@@ -124,6 +124,7 @@ function makeReqClient() {
       lte(col: string, val: any) { this._filters.push(["lte", col, val]); return this; },
       gte(col: string, val: any) { this._filters.push(["gte", col, val]); return this; },
       ilike(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
+      in(col: string, vals: any[]) { this._filters.push(["in", col, vals]); return this; }, // the account of the Buddy
       or() { return this; },
       order() { return this; },
       // PostgREST `.is("category", null)` — reached since this route began
@@ -153,6 +154,7 @@ function makeReqClient() {
           if (op === "eq") out = out.filter((r: any) => r[col] === val);
           if (op === "lte") out = out.filter((r: any) => r[col] <= val);
           if (op === "gte") out = out.filter((r: any) => r[col] >= val);
+          if (op === "in") out = out.filter((r: any) => val.includes(r[col]));
         }
         return out;
       },

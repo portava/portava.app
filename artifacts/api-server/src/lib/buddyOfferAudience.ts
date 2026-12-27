@@ -8,7 +8,9 @@
  * Nor does a ban, a suspension or a request for deletion touch the offer: that stands on the account of the Buddy, and
  * is asked for each time, so the offer is back by itself when it ends.
  */
+import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sendError } from "./http.js";
 import { fetchBlockedSet } from "./blocks.js";
 import { askOwners } from "./contentOwnerAccounts.js";
 import { isAdmin } from "./requireAdmin.js";
@@ -39,6 +41,15 @@ export async function ofOpenAccounts<T>(sc: SupabaseClient, viewerId: string | n
   const known = (row: T) => { const person = personOf(row); return typeof person === "string" ? person : ""; }; // an offer without a person is nobody's to book
   const accounts = await askOwners(sc, viewerId, rows.map(known).filter(Boolean), undefined, where);
   return accounts.unreadable ? null : rows.filter((row) => accounts.isOpen(known(row)));
+}
+
+/** Before a booking is made: refuses it, and answers false, when the account of the Buddy is closed or could not be read. */
+export async function buddyAccountOpen(sc: SupabaseClient, res: Response, travelerId: string, buddyUserId: string): Promise<boolean> {
+  const refused = (await askOwners(sc, travelerId, [buddyUserId], undefined, "a booking")).refused.get(buddyUserId);
+  if (!refused) return true;
+  if (refused === "owner_unreadable") sendError(res, "degraded_unavailable", "This booking could not be checked, so it was not made. Please try again.");
+  else res.status(403).json({ error: "buddy_unavailable", message: "This Buddy can't take bookings right now." });
+  return false;
 }
 
 /**

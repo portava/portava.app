@@ -1987,7 +1987,7 @@ export async function enforceBookingCreationGates(opts: {
     res.status(403).json({ error: "blocked", message: "You cannot book this Buddy." });
     return false;
   }
-
+  if (buddyUserId && !await buddyAccountOpen(serviceClient, res, userId, buddyUserId)) return false; // banned, suspended or being deleted: the offer itself does not say so
   // ── Nightlife / group category approvals ────────────────────────────────────
   if (category === "nightlife" || category === "group") {
     const approvals: Record<string, boolean> = (buddyProfile as any)?.category_approvals ?? {};
@@ -9996,7 +9996,7 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   if (error) log?.error?.({ err: error }, "safety alert: the switch of Rent a Buddy could not be read — the alert is stored all the same");
   return !error && !read.data?.enabled;
 }
-import { within } from "../lib/boundedReads.js"; import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js";
+import { within } from "../lib/boundedReads.js"; import { buddyAccountOpen, isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js";
 /** For what hangs on the page of an offer (days, reviews): answers `nothing` where the page itself is closed, and false. */
 async function offerOpen(req: Request, res: Response, serviceClient: any, nothing: object): Promise<boolean> {
   const audience = await offerAudience(serviceClient, req.params.buddyId as string, (await optionalUser(req))?.user.id ?? null);

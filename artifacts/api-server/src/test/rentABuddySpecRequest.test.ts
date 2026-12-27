@@ -105,6 +105,7 @@ function makeClient() {
       // every case in this file. Treated as eq — these fixtures use exact city
       // names, so case-insensitivity is not what is under test here.
       ilike(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
+      in(col: string, vals: any[]) { this._filters.push(["in", col, vals]); return this; }, // the account of the Buddy
       or() { return this; },
       order() { return this; },
       // PostgREST `.is("category", null)` — reached since this route began

@@ -171,6 +171,27 @@ describe("a Buddy's offer that was stopped", () => {
     }
   });
 
+  for (const [door, path, asked] of [
+    ["a package", `/api/rent-a-buddy/packages/${PACKAGE}/book`, { bookingDate: day(5), groupSize: 1, paymentMode: "full_in_app" }],
+    ["a request", `/api/rent-a-buddy/buddies/${OFFER}/request`, { bookingDate: day(7), durationH: 3, city: "Oslo", category: "city_guide", groupSize: 1, paymentMode: "full_in_app" }],
+  ] as const) it(`nor can a Buddy be booked by ${door} whose account is closed, or could not be read (roadmap 291)`, async () => {
+    const booking = async (account: Row, broken = false) => {
+      world({ category_approvals: { city_guide: true } });
+      Object.assign(w.profile(ANNA), account);
+      for (const who of [ANNA, BEN]) w.profile(who).verification_level = "id_verified";
+      w.add("identity_verifications", ...[ANNA, BEN].map((user_id, n) => ({ id: idOf("c", n), user_id, provider: "mock", provider_mode: "local_mock", status: "verified", is_over_18: true, selfie_match: true, document_country: "NO", verified_at: at(-99), expires_at: at(9999), created_at: at(-99) })));
+      w.add("rent_buddy_city_rollouts", { id: idOf("c", 30), city: "Oslo", country: "Norway", status: "public_mvp" });
+      w.add("payment_parties", { id: idOf("c", 31), profile_id: ANNA });
+      w.add("rent_buddy_payment_recipients", { party_id: idOf("c", 31), provider: "fake", recipient_ref: "fake_acct_anna", country: "NO", settlement_currency: "NOK", onboarding: "verified", charges_enabled: true, payouts_enabled: true, requirements_due: [], provider_updated_at: null });
+      if (broken) w.readErrors[`profiles in.(${ANNA})`] = { code: "57014", message: "canceling statement due to statement timeout" };
+      const { status, body } = await routes.call("ben", path, "POST", asked);
+      return [status, body?.error, w.tables.rent_buddy_bookings!.length];
+    };
+    assert.deepEqual(await booking({}), [201, undefined, 2], "an open account is booked (control)");
+    for (const [name, account] of Object.entries(CLOSED)) assert.deepEqual(await booking(account), [403, "buddy_unavailable", 1], name);
+    assert.deepEqual(await booking({}, true), [503, "degraded_unavailable", 1]);
+  });
+
   it("a Buddy is not offered a colleague whose account is closed, for an introduction (roadmap 291)", async () => {
     const colleagues = async (account: Row, broken = false) => {
       world({ categories: ["city_guide"] });
