@@ -467,11 +467,11 @@ async function toolMemorySearch(sc: SupabaseClient, viewerId: string, args: Reco
   const to = typeof args["to"] === "string" ? (args["to"] as string).slice(0, 10) : null;
   const limit = Math.min(Math.max(Number(args["limit"] ?? 5) || 5, 1), MAX_RESULTS);
 
-  const tokens = tokenize(query);
+  const tokens = tokenize(query); const others = tripId ? history.rows.filter((r) => r.trip_id === tripId && r.owner_id !== viewerId) : [], people = others.length > 0 ? await acceptedCrewOfTrip(sc, tripId as string) : null; if (people && !people.ok) { log.error({ err: people.error, tripId, viewerId }, "memory tools: trip people read failed — refusing"); return refuse("Who is on that trip could not be read, so its Memories are withheld."); } const foreign = new Set(people?.ok ? others.filter((r) => !people.everOn.has(r.owner_id)) : []); // anybody could name the trip and tag the user
   const nowMs = Date.now();
   const scored = history.rows
     .filter((r) => (city ? String(r.location_city ?? "").toLowerCase().includes(city) : true))
-    .filter((r) => (tripId ? r.trip_id === tripId : true))
+    .filter((r) => (tripId ? r.trip_id === tripId && !foreign.has(r) : true))
     .filter((r) => {
       const d = typeof r.starts_at === "string" ? r.starts_at.slice(0, 10) : null;
       if (from && (!d || d < from)) return false;
@@ -632,13 +632,13 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
   }
   if (!crew.ids.has(viewerId)) return refuse("The user is not an accepted member of that trip.");
 
-  const { data, error } = await sc
-    .from("memories")
+  // Anybody could name the trip, so its Memories are those of people who are on it or were.
+  const { data, error } = await readFirstByIds(crew.everOn, (owners) => sc.from("memories")
     .select(MEMORY_FACT_COLUMNS)
-    .eq("trip_id", tripId)
-    .neq("state", "deleted")
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(CANDIDATE_SCAN_LIMIT);
+    .eq("trip_id", tripId).in("owner_id", owners)
+    .neq("state", "deleted"),
+  // The page is added to every part of a long list of people, and to the parts together.
+  { order: [{ column: "starts_at", ascending: true, nullsFirst: false }], limit: CANDIDATE_SCAN_LIMIT });
   if (error) {
     log.error({ err: error, tripId }, "memory tools: trip memories read failed");
     return refuse("That trip's Memories could not be read right now.");
@@ -1112,4 +1112,4 @@ export async function executeMemoryCompassTool(
   }
 }
 
-import { askOwners } from "../lib/contentOwnerAccounts.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { askOwners } from "../lib/contentOwnerAccounts.js"; import { readFirstByIds } from "../lib/idParts.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";

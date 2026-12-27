@@ -239,27 +239,27 @@ export function isAcceptedMembershipRow(r: { role?: string | null; status?: stri
 /**
  * The accepted crew of `tripId` — accepted trip_members rows, plus the
  * trips.owner_id fallback when the owner holds no row (the row wins when one
- * exists, so an owner whose own row says status='removed' is NOT crew). Whoever only holds the record of an ended trip is no crew (isLiveTripMember); `withRecordHolders` counts them, for a caller that wants everybody who may know of the crew.
+ * exists, so an owner whose own row says status='removed' is NOT crew). Whoever only holds the record of an ended trip is no crew (isLiveTripMember); `withRecordHolders` counts them, for a caller that wants everybody who may know of the crew. `everOn`: who is on the trip or was, for asking whose Memories are of it; an invitation and a declined one are neither.
  */
 export async function acceptedCrewOfTrip(
   sc: any,
   tripId: string, options: { withRecordHolders?: boolean } = {},
-): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
+): Promise<{ ok: true; ids: Set<string>; everOn: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
     sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
   if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>();
+  const ids = new Set<string>(), everOn = new Set<string>();
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
-    rowUsers.add(r.user_id as string);
+    rowUsers.add(r.user_id as string); if (ACCEPTED_TRIP_ROLES.has(r.role) && ["accepted", "left", "removed"].includes(r.status ?? "accepted")) everOn.add(r.user_id as string); // somebody who left keeps the role they had
     if (isAcceptedMembershipRow(r) && (options.withRecordHolders || retainedAccessOf(r) !== "retained_record_only")) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
-  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids };
+  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId); if (ownerId) everOn.add(ownerId);
+  return { ok: true, ids, everOn };
 }
 
 /** Check blocks in both directions. Returns true if blocked. */
