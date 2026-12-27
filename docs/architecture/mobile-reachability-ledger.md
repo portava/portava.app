@@ -231,7 +231,7 @@ uses the existing platform store. Server expiry and revocation still apply.
 `POST /api/map/compass-command` (`mapSearch.ts:230`) genuinely have no client caller.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
-mounted at `app/map/index.tsx:3385` - and it already searches, via `searchUnified()`
+mounted at `app/map/index.tsx:3397` - and it already searches, via `searchUnified()`
 (`src/services/discovery.ts:793`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 

@@ -103,7 +103,7 @@ import type { MapMediaAsset } from '../../src/features/map/truth/contributionFlo
 import type { MediaKind } from '../../src/features/map/truth/liveTruth.ts';
 import { openInMaps } from '../../src/lib/openInMaps.ts';
 import { centroidOf } from '../../src/types/mapObjects.ts';
-import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts'; import { useMapCity, wideFound, type FoundPlace } from '../../src/hooks/useMapCity.ts'; import { MapCityPicker } from '../../src/components/map/MapCityPicker.tsx';
+import { centreForPin, pinIsCovered, type PinRoom } from '../../src/features/map/render/pinRoom.ts'; import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts'; import { useMapCity, wideFound, type FoundPlace } from '../../src/hooks/useMapCity.ts'; import { MapCityPicker } from '../../src/components/map/MapCityPicker.tsx';
 import { MeetHereSheet } from '../../src/components/map/MeetHereSheet.tsx';
 import { LocateFriendsPanel } from '../../src/components/map/LocateFriendsPanel.tsx';
 import {
@@ -910,7 +910,7 @@ function FullScreenMapScreenInner() {
   // Shared camera ref — forwarded into DiscoveryMapView so the Camera element
   // inside is the same ref that MapTopControls calls easeTo on.
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
-  const cameraRef = useRef<CameraRef | null>(null);
+  const cameraRef = useRef<CameraRef | null>(null); /* the part of the map that stays free around a chosen pin */ const pinRoom = useRef<PinRoom | null>(null), settledAt = useRef<{ lat: number; lng: number; zoom: number } | null>(null);
   const { locationState, resolvedLocation, requestLocation, isLoading: findingMe } = useLocationContext();
   const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false); const [cityOpen, setCityOpen] = useState(false);
   // A single axis from a link must never be combined with a private coordinate.
@@ -1990,6 +1990,13 @@ function FullScreenMapScreenInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entities]);
 
+  // What stays free between the controls at the top and the buttons for a chosen pin; the same sum as `bottom` below. Refs, because a drawn pin keeps the handler it was drawn with.
+  const pinRoomTop = mapNoticeTop(insets.top), pinShelf = mapBottomLayout({
+    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: pinRoomTop, noticesBottom: pinRoomTop,
+    bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight: 0,
+  }).shelf, pinRoomBottom = pinShelf === null ? 0 : windowHeight - pinShelf - shelfSizes.pinActions;
+  useEffect(() => { pinRoom.current = { top: pinRoomTop, bottom: pinRoomBottom, height: windowHeight }; }, [pinRoomTop, pinRoomBottom, windowHeight]);
+
   /** Called when the user swipes the carousel to a new card. */
   const handleCarouselIndexChange = useCallback(
     (index: number) => {
@@ -2006,19 +2013,19 @@ function FullScreenMapScreenInner() {
       // paths call setActiveIndex directly rather than going through here.
       chosenCard.current = entity.id;
       setSelectedEntityId(entity.id);
-      const zoom = zoomForEntity(entity.type);
+      const zoom = zoomForEntity(entity.type), centre = pinRoom.current ? centreForPin(entity, zoom, live?.get().bearing ?? 0, pinRoom.current) : { lat: entity.lat, lng: entity.lng };
       // Capture camera position in the store so it can be restored on back.
-      setCameraCenter({ lat: entity.lat, lng: entity.lng });
+      setCameraCenter(centre);
       setCameraZoom(zoom);
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         cameraRef.current.easeTo({
-          center: [entity.lng, entity.lat],
+          center: [centre.lng, centre.lat],
           zoom,
           duration: 400,
         });
       }
     },
-    [shownEntities, setCameraCenter, setCameraZoom, setActiveIndex, setSelectedEntityId],
+    [shownEntities, setCameraCenter, setCameraZoom, setActiveIndex, setSelectedEntityId, live],
   );
 
   // ── §17 / §31 render pipeline ───────────────────────────────────────────────
@@ -2601,8 +2608,13 @@ function FullScreenMapScreenInner() {
       setCameraCenter({ lat: entity.lat, lng: entity.lng });
       setCameraZoom(zoomForEntity(entity.type));
       carouselRef.current?.scrollToIndex(index); const layover = layoverMarker(entity); if (layover && !pushedToDetailRef.current) { pushedToDetailRef.current = true; router.push(layover.route as never); } // TR425: this marker says which layover it is, so a tap opens it, and a double tap opens it once; coming back restores the map as from a card
+      const bearing = live?.get().bearing ?? 0, room = pinRoom.current;
+      if (!layover && room && settledAt.current && pinIsCovered(entity, settledAt.current, bearing, room)) { // the buttons that come up for it would lie on the pin
+        const { lat, lng } = centreForPin(entity, settledAt.current.zoom, bearing, room);
+        cameraRef.current?.easeTo?.({ center: [lng, lat], duration: 400 });
+      }
     },
-    [shownEntities, choosing, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
+    [shownEntities, choosing, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom, live],
   );
 
   /**
@@ -2759,7 +2771,7 @@ function FullScreenMapScreenInner() {
         enabledEntityLayers={enabledLayers} transportLayerOn={resolveLayers(effectiveLayerPrefs, layerContext).transport.visible} // census-map M122 (lead ruling D-36a): the Transport layer restyles the base map
         onSelectEntity={handleSelectEntity}
         selectedEntityId={selectedEntityId}
-        onCameraChange={handleCameraChange}
+        onCameraChange={handleCameraChange} onRest={(at) => { settledAt.current = at; }}
         onCameraUnsettled={protectArea ? protect.unsettle : undefined}
         // §30: a user drag/pinch hands the camera to the machine (FREE_EXPLORE).
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a

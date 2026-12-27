@@ -61,11 +61,11 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | S0008 `app/(auth)/sign-in.tsx:250` | The page after sign-in | Correct | The path comes from the function that decides where a signed-in account belongs | Replace | Yes |
 | S0383 `app/create-ai.tsx:71` | The finished image or video | Correct | The app accepts only https on its own storage; a failure is said | Outside | Fixed |
 | S0414 `app/event/[id].tsx:1161` | Tickets | Correct | https only; anything else is said. `ticketLink.test.ts` | Outside | Yes |
-| S0502 `app/map/index.tsx:2469` | View | Correct | Every map object's route has a screen; without a route nothing opens | Push | Fixed |
-| S0503 `app/map/index.tsx:2479` | Add to plan, on the detail page | Correct | As S0502 | Push | Fixed |
-| S0504 `app/map/index.tsx:2507` | Book | Correct | As S0502; offered only for a buddy | Push | Fixed |
-| S0505 `app/map/index.tsx:2603` | The layover of a trip | Correct | Only a layover marker gives a route. `tripLayoverMarker.component.test.tsx` | Push, once per tap | Fixed |
-| S0507 `app/map/index.tsx:3460` | A search result without a position | Correct | As S0502 | Push | Fixed |
+| S0502 `app/map/index.tsx:2476` | View | Correct | Every map object's route has a screen; without a route nothing opens | Push | Fixed |
+| S0503 `app/map/index.tsx:2486` | Add to plan, on the detail page | Correct | As S0502 | Push | Fixed |
+| S0504 `app/map/index.tsx:2514` | Book | Correct | As S0502; offered only for a buddy | Push | Fixed |
+| S0505 `app/map/index.tsx:2610` | The layover of a trip | Correct | Only a layover marker gives a route. `tripLayoverMarker.component.test.tsx` | Push, once per tap | Fixed |
+| S0507 `app/map/index.tsx:3472` | A search result without a position | Correct | As S0502 | Push | Fixed |
 | S0581 `app/notifications.tsx:145` | A notice's page | Correct | As S0915 | Push | Fixed |
 | S0604 `app/place/[id].tsx:277` | The place's website | **Fixed** | "www.example.com" or two addresses in one field opened nothing. Now https is added, the first address is used, and other schemes are not offered. `placeWebsite.component.test.tsx` | Outside | Yes |
 | S0689 `app/profile/verification.tsx:111` | The verification provider | **Fixed** | A page that could not be opened gave no message and left the status unread. `verification.failureUx.component.test.tsx` | Outside | Yes |

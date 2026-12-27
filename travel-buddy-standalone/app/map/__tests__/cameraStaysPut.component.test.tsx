@@ -11,6 +11,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * the methods of the library's own type, the phone's GPS, and the source of the pins.
  */
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import FullScreenMapScreen from '../index.tsx';
@@ -519,5 +520,55 @@ describe('Recenter after a relaunch, when the app has only the position it saved
     await relaunched({ permission: 'undetermined' });
     await recenter();
     expect(mockGps.send).toBeUndefined();
+  });
+});
+
+describe('a chosen pin stands where it can be seen', () => {
+  // A phone: the card of nearby places and the buttons for a chosen pin take 384 of its height, more than half.
+  const height = 760, whole = Dimensions.get('window');
+  beforeEach(() => { Dimensions.set({ window: { ...whole, width: 390, height } }); });
+  afterEach(() => { Dimensions.set({ window: whole }); });
+  const free = { top: 270, bottom: height - 384 };
+  const strip = (): { onIndexChange: (index: number) => void } => jest.requireMock('../../../src/components/map/MapCarousel').__strip;
+  const heightOnScreen = (pin: { lat: number; lng: number }, [lng, lat]: number[], zoom: number, turn = 0) => {
+    const { toScreen } = jest.requireActual('../../../src/features/map/render/collision') as typeof import('../../../src/features/map/render/collision');
+    const at = toScreen(pin.lat, pin.lng, { center: { lat, lng }, zoom, width: 0, height: 0 }), t = (turn * Math.PI) / 180;
+    return height / 2 - at.x * Math.sin(t) + at.y * Math.cos(t);
+  };
+  const FAR = { lat: 14.9, lng: 121.3 };
+  const press = (name: string) => act(async () => { fireEvent.press(screen.getByRole('button', { name })); });
+
+  it.each([0, 90, 200])('not behind the buttons that come up when its card is swiped to, on a map turned by %s degrees', async (turn) => {
+    await open();
+    await act(async () => { mockMap.settled!({ nativeEvent: { center: [120.99, 14.62], zoom: 13, bearing: turn, userInteraction: true } }); });
+    mockCamera.easeTo.mockClear();
+    await act(async () => { strip().onIndexChange(1); });
+    expect(mockCamera.easeTo).toHaveBeenCalledTimes(1);
+    const [{ center, zoom }] = mockCamera.easeTo.mock.calls[0];
+    const y = heightOnScreen(FAR, center, zoom, turn);
+    expect(y).toBeGreaterThan(free.top);
+    expect(y).toBeLessThan(free.bottom - 24);
+  });
+
+  it('a pin that is tapped where the buttons will be is brought up, at the same zoom', async () => {
+    await open();
+    await settle(14.93, 121.3, true); // the pin is well below the middle
+    expect(heightOnScreen(FAR, [121.3, 14.93], 13)).toBeGreaterThan(free.bottom);
+    mockCamera.easeTo.mockClear();
+    await press('Event: far');
+    expect(mockCamera.easeTo).toHaveBeenCalledTimes(1);
+    const [{ center, zoom }] = mockCamera.easeTo.mock.calls[0];
+    expect(zoom).toBeUndefined();
+    expect(heightOnScreen(FAR, center, 13)).toBeLessThan(free.bottom - 24);
+  });
+
+  it('and one that is in the free part does not move the map', async () => {
+    await open();
+    await settle(14.8965, 121.3, true);
+    const y = heightOnScreen(FAR, [121.3, 14.8965], 13);
+    expect(y > free.top && y < free.bottom - 24).toBe(true);
+    mockCamera.easeTo.mockClear();
+    await press('Event: far');
+    expect(mockCamera.easeTo).not.toHaveBeenCalled();
   });
 });

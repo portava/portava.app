@@ -126,6 +126,14 @@ const activeCard = () => screen.getByTestId('active-card').props.children as str
 /** Every place the camera was sent to, each once, in order. (The screen sends it again on every render that finds the same list.) */
 const sentTo = () => [...new Set(mockKnobs.easeTo.mock.calls.map(([c]) => JSON.stringify([c.center, c.zoom])))].map((s) => JSON.parse(s));
 
+/** The camera shows the point in the free part above the buttons, so its own middle lies a little to the south, at most half a screen. */
+const lastShows = ([lng, lat]: number[]) => {
+  const [center, zoom] = sentTo().at(-1);
+  expect([center[0], zoom]).toEqual([lng, 10]);
+  expect(center[1]).toBeLessThan(lat);
+  expect(center[1]).toBeGreaterThan(lat - 0.1);
+};
+
 async function open(read: () => ProjectionRead | Promise<ProjectionRead>, on: MapObject[] = [TRIP_PIN]) {
   mockKnobs.read.mockImplementation(async () => read());
   mockKnobs.objects = on;
@@ -222,19 +230,19 @@ describe('the camera stays with the trip', () => {
     await act(async () => { arrive(WITH_LAYOVER()); });
     await screen.findByLabelText(TITLE);
     expect(activeCard()).toBe('trip:t1');
-    expect(sentTo().at(-1)).toEqual([TOKYO, 10]);
-    expect(sentTo().map(([center]) => center)).not.toContainEqual(HEATHROW);
+    lastShows(TOKYO);
+    expect(sentTo().map(([center]) => center[0])).not.toContain(HEATHROW[0]);
   });
 
   it('goes to the airport when the viewer swipes to its card, and stays when the list is read again', async () => {
     await open(WITH_LAYOVER, [NEAR, TRIP_PIN]);
     await screen.findByLabelText(TITLE);
     await act(async () => { fireEvent.press(screen.getByTestId(`swipe:trip_layover:${SESSION}`)); });
-    expect(sentTo().at(-1)).toEqual([HEATHROW, 10]);
+    lastShows(HEATHROW);
     mockKnobs.objects = [TRIP_PIN]; mockKnobs.entities = mapObjectsToEntities([TRIP_PIN]);
     await screen.rerender(<FullScreenMapScreen />);
     expect(activeCard()).toBe(`trip_layover:${SESSION}`);
-    expect(sentTo().at(-1)).toEqual([HEATHROW, 10]);
+    lastShows(HEATHROW);
   });
 });
 

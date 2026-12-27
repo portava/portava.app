@@ -160,6 +160,8 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * `center` is in {lat, lng}, not MapLibre's [lng, lat], because every
    * consumer of this callback is Portava code that speaks the former.
    */
+  /** Exactly where the map came to rest, every time; onCameraChange is rounded to about a kilometre and throttled. */
+  onRest?: (at: { lat: number; lng: number; zoom: number }) => void;
   onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }, /** Only where the map is expected to open; nothing has come to rest yet. */ opening?: boolean) => void;
   /** An explicit center picker must invalidate an old target as soon as motion starts. */
   onCameraUnsettled?: () => void;
@@ -297,7 +299,7 @@ export function DiscoveryMapView({
   onSelectEntity,
   selectedEntityId, transportLayerOn,
   filterRowOffset,
-  onCameraChange,
+  onCameraChange, onRest,
   onCameraUnsettled,
   onUserPan, onRecenter,
   onLongPressMap,
@@ -476,6 +478,9 @@ export function DiscoveryMapView({
           || !Number.isFinite(e.nativeEvent.zoom)
           || (Math.abs(center[0]) < 0.005 && Math.abs(center[1]) < 0.005)) return;
     }
+
+    const rest = e?.nativeEvent?.center;
+    if (Number.isFinite(rest?.[0]) && Number.isFinite(rest?.[1]) && Number.isFinite(e?.nativeEvent?.zoom)) onRest?.({ lat: rest[1], lng: rest[0], zoom: e.nativeEvent.zoom });
 
     const now = Date.now();
     // A throttled final event could leave a picker pointing at the prior area.
