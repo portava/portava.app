@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertUnambiguousOrder, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
-import { overrides, overridesWith4383, readTrees, REPAIR, shared, WITHDRAWALS } from './trees.mjs';
+import { FOLLOWUPS, overrides, overridesWith4383, readTrees, REPAIR, shared, WITHDRAWALS } from './trees.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : resolve(argv[i + 1]); };
@@ -23,7 +23,7 @@ const twice = (names) => { const n = new Map(); for (const f of names) { const p
 const cases = [
   ['neither history applied', ledger('release', 'base'), [...own827, ...ownRelease]],
   ['PR 827 applied, release pending', ledger('pr827-first', '1-pr827'), ownRelease],
-  ['release applied, PR 827 pending', ledger('release', '1-release'), own827],
+  ['release applied, PR 827 pending', ledger('release', '1-release'), [...own827, ...ownRelease.filter((f) => f >= FOLLOWUPS)]], // the release order ends before these: they need both histories
   ['shared CI on 2026-12-18', ledger('shared-ci', '2-pr827'), ownRelease.filter((f) => !onSharedCi(f))],
   ['both applied', ledger('shared-ci', '3-release'), []],
 ].map(([target, rowsInLedger, names]) => { const chain = names.filter((f) => f !== REPAIR); return [target, rowsInLedger, chain, twice(chain)]; });

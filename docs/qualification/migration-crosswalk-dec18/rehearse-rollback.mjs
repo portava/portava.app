@@ -1,23 +1,30 @@
 #!/usr/bin/env node
-// rehearse-rollback.mjs --out <crosswalk-out>      (LOCAL_DB_URL: the finished shared-ci replay)
+// rehearse-rollback.mjs --out <crosswalk-out> --pr827 <migrations dir> [--recorded <evidence>] [--one-server]
+//   (LOCAL_DB_URL: the finished shared-ci replay)
 // Runs the repository's own rollback files for the files still pending on shared
 // CI, newest first, on the disposable replay, and reports what does not return to
 // the state before them. Then it restores the backup replay.mjs took before those
-// files and compares that. It writes no new rollback and never touches a shared database.
+// files and compares that, and applies the pending files to the restored copy again.
+// --one-server stops the rolled-back server before the backup starts, for a computer with little room.
+// It writes no new rollback and never touches a shared database.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSkipRecordStatement, planApply, runPlan } from '../../../scripts/src/apply-migrations.ts';
 import { checkDistributionStampRollback } from './check-distribution-stamp-rollback.mjs';
 import { checkGrantRollback } from './check-grant-rollback.mjs';
 import { checkFareRollback } from './check-fare-rollback.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { localDatabase } from './local-database.mjs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { REPAIR } from './trees.mjs';
+import { PAUSED, readRollback, ROAM_OFF, ROLLBACKS as dir, rollbackOf } from './rollback-files.mjs';
+import { overrides, overridesFor, readTrees, REPAIR } from './trees.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(resolve(process.argv[process.argv.indexOf('--out') + 1]), 'shared-ci');
+if (!process.argv.includes('--pr827')) throw new Error('--pr827 <migrations dir> is required');
+const trees = readTrees(resolve(process.argv[process.argv.indexOf('--pr827') + 1]));
 let url;
 try { ({ url } = localDatabase()); } catch (e) { console.error(`::error::refusing: ${e.message}`); process.exit(2); }
 const psql = (sql, flags = []) => { const r = spawnSync('psql', ['-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...flags, url, '-f', '-'], { input: sql, encoding: 'utf8', maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error(r.stderr.split('\n').filter((l) => /ERROR|DETAIL|HINT/.test(l)).join(' | ').replace(/psql:<stdin>:/g, 'line ')); return r.stdout; };
@@ -26,15 +33,8 @@ const catalog = () => facts(psql(readFileSync(join(HERE, 'catalog.sql'), 'utf8')
 const run = JSON.parse(readFileSync(join(OUT, 'result.json'), 'utf8'));
 const pending = run.stages[2].pending;
 const before = facts(readFileSync(join(OUT, 'catalog-2-pr827.tsv'), 'utf8'));
-const dir = resolve(HERE, '../../../db/rollback');
-const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
 const steps = [];
-// Several files refuse until their writers are paused. Pause them as an operator would:
-// the Roam flag off, then explicit session confirmations on this isolated replay.
-psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`);
-const PAUSED = [
-  'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers', 'fare_writers', 'roam_delivery',
-].map(group => `SET rumazi.${group}_paused = 'on';\n`).join('');
+psql(ROAM_OFF);
 // PR 827 also uses 4075 and 4076. Never select a release rollback for
 // those different migrations just because a numeric prefix matches.
 const sharedPrefixes = new Set(['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql']);
@@ -53,7 +53,7 @@ checkGrantRollback(psql,
 for (const file of [...pending].reverse()) {
   if (file === patch) continue;
   if (/^407[56]_/.test(file) && !sharedPrefixes.has(file)) throw new Error(`unrecognized rollback owner: ${file}`);
-  const rollback = scripts.find((s) => s.includes(`-${file.slice(0, 4)}-`)) ?? null;
+  const rollback = rollbackOf(file);
   if (file === '4320_trail_fare_disputes.sql') checkFareRollback(psql, readFileSync(join(dir, rollback), 'utf8'));
   let outcome = null;
   let setup = PAUSED;
@@ -64,7 +64,7 @@ for (const file of [...pending].reverse()) {
     setup += `SET rumazi.stamp_writers_paused='on';\nSET rumazi.before_${number}='${quoted}';\n`;
     checkDistributionStampRollback(psql, number, setup, readFileSync(join(dir, rollback), 'utf8'));
   }
-  if (rollback) { try { psql(setup + readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
+  if (rollback) { try { psql(setup + readRollback(rollback)); outcome = 'ran'; } catch (e) { outcome = e.message; } }
   steps.push({ file, rollback, outcome });
   if (file === owner && paired) {
     if (outcome !== 'ran') throw new Error('paired notification rollback failed: ' + outcome);
@@ -106,6 +106,10 @@ if (at > 0) {
 }
 
 // The restore: a second server on the backup, compared with what was there before the files.
+if (process.argv.includes('--one-server')) {
+  const old = psql('SHOW data_directory;').trim();
+  if (spawnSync('pg_ctl', ['-D', old, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' }).status !== 0) fail('the rolled-back server did not stop');
+}
 const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
 const port = '54344';
 const started = spawnSync('pg_ctl', ['-D', backup, '-l', join(backup, 'restore.log'), '-w', 'start', '-o', `-h 127.0.0.1 -p ${port} -k ${backup} -c shared_preload_libraries=pg_cron -c cron.database_name=crosswalk -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024`], { stdio: 'ignore' });
@@ -125,6 +129,25 @@ else {
   };
   console.log(`restore: ${restore.facts} of ${restore.factsCompared} facts and ${restore.tables} of ${restore.tablesCompared} populated tables differ; ${restore.receipts} receipts ${restore.receiptsSame ? 'identical' : 'DIFFER'}`);
   if (restore.facts || restore.tables || !restore.receiptsSame) fail('the restored backup is not the state before the pending files');
+  // Forward again on the restored copy, through the planner. It has to end where the replay ended.
+  const onDisk = trees.release.map((filename) => ({ filename, sql: trees.read(filename) }));
+  const receipts = () => json('SELECT filename, checksum, applied_by, notes FROM public.schema_migration_ledger ORDER BY filename COLLATE "C"');
+  const plan = planApply(onDisk, receipts(), [], overridesFor(trees.release, overrides));
+  for (const o of overrides) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o)); // as the planner does first
+  const outcomes = await runPlan(plan.pending, trees.read, async (f, sql) => { psql(sql); }, { appliedBy: 'ci', notes: 'disposable reapply after restore' });
+  const stop = outcomes.find((o) => o.status !== 'applied') ?? null;
+  const end = facts(readFileSync(join(OUT, 'catalog-3-release.tsv'), 'utf8')), ended = catalog();
+  const endRows = JSON.parse(readFileSync(join(OUT, 'data-3-release.json'), 'utf8')), endedRows = dataSnapshot({ rows, json });
+  const names = (l) => JSON.stringify(l.map((r) => [r.filename, r.checksum, r.applied_by]));
+  restore.reapply = {
+    pending: plan.pending.length, applied: outcomes.filter((o) => o.status === 'applied').length, stoppedAt: stop,
+    facts: [...new Set([...end.keys(), ...ended.keys()])].filter((k) => end.get(k) !== ended.get(k)), factsCompared: end.size,
+    tables: [...new Set([...Object.keys(endRows), ...Object.keys(endedRows)])].filter((t) => JSON.stringify(endRows[t]) !== JSON.stringify(endedRows[t])),
+    receiptsSame: names(receipts()) === names(JSON.parse(readFileSync(join(OUT, 'ledger-3-release.json'), 'utf8'))),
+  };
+  const again = restore.reapply;
+  console.log(`reapply after the restore: ${again.applied} of ${again.pending} files, ${plan.pending.at(-1)} last; ${again.facts.length} of ${again.factsCompared} facts and ${again.tables.length} tables differ from the first apply; receipts ${again.receiptsSame ? 'the same' : 'DIFFER'}`);
+  if (JSON.stringify(plan.pending) !== JSON.stringify(pending) || stop || again.facts.length || again.tables.length || !again.receiptsSame) fail(`the reapply did not end where the first apply did: ${JSON.stringify({ stop, facts: again.facts.slice(0, 5), tables: again.tables })}`);
 }
 const report = { ran: steps.filter((s) => s.outcome === 'ran').length, refused: steps.filter((s) => s.rollback && !s.paired && s.outcome !== 'ran').length, noScript: steps.filter((s) => !s.rollback).length, receiptsLeft: steps.filter((s) => s.receiptKept).length, restore, steps, factsThatDidNotReturn: left.sort() };
 writeFileSync(join(OUT, 'rollback-rehearsal.json'), JSON.stringify(report, null, 1));
