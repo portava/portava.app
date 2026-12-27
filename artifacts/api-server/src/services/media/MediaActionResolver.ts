@@ -185,8 +185,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Never throws.
  *
  * Feed-type selection mirrors GET /media/:id: an item by an author the viewer
- * follows (or their own) is eligible under the "following" gate; otherwise only
- * a public item passes the "for_you" gate.
+ * follows (or their own), and one for a trip's crew, who need not follow the author, is
+ * asked under the "following" gate; otherwise only a public item passes the "for_you" gate.
  */
 export async function loadEligibleMediaRow(
   sc: SupabaseClient,
@@ -197,24 +197,24 @@ export async function loadEligibleMediaRow(
 ): Promise<MediaCandidateRow | null> {
   if (!UUID_RE.test(mediaId)) return null;
 
-  let authorId: string | null = null;
+  let authorId: string | null = null, forCrew = false;
   try {
     const { data } = await (sc as any)
       .from("posts")
-      .select("author_id")
+      .select("author_id, visibility")
       .eq("id", mediaId)
       .maybeSingle();
-    authorId = (data as any)?.author_id ?? null;
+    authorId = (data as any)?.author_id ?? null; forCrew = (data as any)?.visibility === "trip_only";
   } catch {
     return null;
   }
 
-  const ownedOrFollowed =
-    !!authorId && (authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId));
-
-  const rows = await loadEligibleCandidatesOrRefuse(sc, viewer, {
-    feedType: ownedOrFollowed ? "following" : "for_you",
-    authorId: ownedOrFollowed ? authorId : null,
+  const byAuthor =
+    !!authorId && (forCrew || authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId));
+  const asking = forCrew && authorId ? { ...viewer, followedCreatorIds: new Set([authorId]) } : viewer; // the gate still asks for the membership (viewerTripIds)
+  const rows = await loadEligibleCandidatesOrRefuse(sc, asking, {
+    feedType: byAuthor ? "following" : "for_you",
+    authorId: byAuthor ? authorId : null,
     postIds: [mediaId],
     limit: 1,
     nowMs,

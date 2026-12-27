@@ -23,6 +23,7 @@ import { SelfHostedTranslationProvider } from "../lib/selfHostedTranslation.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 import postsRouter from "../routes/posts.js";
 import mediaFeedRouter from "../routes/mediaFeed.js";
+import mediaActionsRouter from "../routes/mediaActions.js";
 import contentStampsRouter from "../routes/contentStamps.js";
 import engagementRouter from "../routes/engagement.js";
 import translationRouter from "../routes/contentTranslation.js";
@@ -72,7 +73,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }; next(); });
-  for (const router of [postsRouter, mediaFeedRouter, contentStampsRouter, engagementRouter, translationRouter]) app.use(router);
+  for (const router of [postsRouter, mediaFeedRouter, mediaActionsRouter, contentStampsRouter, engagementRouter, translationRouter]) app.use(router);
   await new Promise<void>((ready) => { server = app.listen(0, "127.0.0.1", () => ready()); });
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
@@ -147,6 +148,14 @@ describe("the page of its picture in Media", () => {
         assert.equal((await ask(who, "GET", `/media/${POST}`)).status, may ? 200 : 404);
       });
     }
+  }
+  for (const who of [...OTHERS, "left", "author"] as Who[]) {
+    const may = who === "crew" || who === "author";
+    it(`what can be done with it ${may ? "opens" : "stays closed"} for the ${who} of a post for a trip's crew, as the picture does`, async () => {
+      world({ visibility: "trip_only", trip_id: TRIP, ...picture });
+      w.tables.trip_members!.push({ trip_id: TRIP, user_id: PEOPLE.left, role: "member", status: "left" });
+      assert.deepEqual([(await ask(who, "GET", `/media/${POST}`)).status, (await ask(who, "GET", `/media/${POST}/actions`)).status], may ? [200, 200] : [404, 404]);
+    });
   }
   for (const post of [{ visibility: "public" }, { visibility: "followers_only" }, { visibility: "private" }, { visibility: "trip_only", trip_id: TRIP }]) {
     it(`a ${post.visibility} post opens for its author`, async () => {
