@@ -272,7 +272,7 @@ export function TripWishlistPicker({
           <View style={styles.center}>
             <AlertCircle size={28} color={color.mute} />
             <Text style={styles.emptyTitle}>Couldn't load trips</Text>
-            <Pressable style={styles.retryBtn} onPress={load}>
+            <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={load}>
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
           </View>
@@ -282,7 +282,7 @@ export function TripWishlistPicker({
             <Text style={styles.emptyDesc}>
               Create a trip first, then save places to its wishlist.
             </Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.createTripBtn}
               onPress={() => {
                 // BUG CC/CD fix: close first, then navigate after the sheet

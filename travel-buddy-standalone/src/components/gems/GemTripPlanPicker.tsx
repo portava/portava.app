@@ -93,7 +93,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={s.backdrop} onPress={onClose} accessible={false} />
       <View style={s.sheet} testID="gem-plan-picker">
         <View style={s.head}>
           <CalendarPlus size={18} color={color.ink} />

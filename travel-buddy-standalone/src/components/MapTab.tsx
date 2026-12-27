@@ -245,7 +245,7 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
       {/* ── Interactive travel map ─────────────────────────────────────────── */}
       <View style={mp.mapWrap}>
         {/* Full-screen map button */}
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={mp.fullMapBtn}
           onPress={() => router.push('/map?entityTypes=stamps&mode=passport&entry=passport' as any)}
           hitSlop={4}

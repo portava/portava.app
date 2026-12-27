@@ -178,13 +178,13 @@ export function DiscoveryHeader({
       </View>
       <View style={h.controls}>
         <Pressable accessibilityRole="button" accessibilityLabel="Search" style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
-        <Pressable style={h.filterBtn} onPress={onFilter} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={h.filterBtn} onPress={onFilter} hitSlop={6}>
           <SlidersHorizontal size={18} color={color.ink} />
           <Text style={h.filterText}>Filter</Text>
           {filterCount > 0 && <View style={h.badge}><Text style={h.badgeText}>{filterCount}</Text></View>}
         </Pressable>
         <View style={{ flex: 1 }} />
-        <Pressable style={h.savedBtn} onPress={onSaved} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={h.savedBtn} onPress={onSaved} hitSlop={6}>
           <Bookmark size={17} color={color.signal} />
           <Text style={h.savedText}>Saved</Text>
         </Pressable>
@@ -221,8 +221,8 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
           <View style={cp.locRow}><MapPin size={13} color={color.onInk} /><Text style={cp.heroLoc}>{pick.neighborhood}, {pick.city}</Text></View>
           <View style={cp.matchRow}><Info size={13} color={color.onInk} /><Text style={cp.matchText} numberOfLines={2}>{pick.blurb}</Text></View>
           <View style={cp.heroBtns}>
-            <Pressable style={cp.ghostBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={cp.ghostText}>View Details</Text></Pressable>
-            <Pressable style={cp.addBtn} onPress={() => planPicker.open({ id: pick.id, type: 'experience', title: pick.name, city: pick.city, category: 'Compass Pick' })}>
+            <Pressable accessibilityRole="button" style={cp.ghostBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={cp.ghostText}>View Details</Text></Pressable>
+            <Pressable accessibilityRole="button" style={cp.addBtn} onPress={() => planPicker.open({ id: pick.id, type: 'experience', title: pick.name, city: pick.city, category: 'Compass Pick' })}>
               <Plus size={15} color={color.onInk} /><Text style={cp.addText}>Add to Plan</Text>
             </Pressable>
           </View>
@@ -231,7 +231,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
 
       <View style={cp.sideCol}>
         {side.map((s) => (
-          <Pressable key={s.id} style={cp.sideCard} onPress={() => router.push('/(tabs)/ai')}>
+          <Pressable accessibilityRole="button" key={s.id} style={cp.sideCard} onPress={() => router.push('/(tabs)/ai')}>
             <View style={cp.sideBody}>
               <View style={[cp.sideTag, s.source === 'traveler' ? cp.tagGreen : cp.tagGray]}>
                 <Text style={[cp.sideTagText, s.source === 'traveler' ? cp.tagGreenText : cp.tagGrayText]}>
@@ -259,7 +259,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
       {categories.map((c) => {
         const on = c === active;
         return (
-          <Pressable key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
             <Text style={[cc.chipText, on && cc.chipTextOn]}>{c}</Text>
           </Pressable>
         );
@@ -280,7 +280,7 @@ export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () 
         <Text style={fc.sub} numberOfLines={1}>{item.blurb}</Text>
         <View style={fc.locRow}><MapPin size={11} color={color.mute} /><Text style={fc.loc} numberOfLines={1}>{item.neighborhood}</Text></View>
         <View style={fc.btnRow}>
-          <Pressable style={fc.addBtn} onPress={onAdd}><Text style={fc.addText}>Add to Plan</Text></Pressable>
+          <Pressable accessibilityRole="button" style={fc.addBtn} onPress={onAdd}><Text style={fc.addText}>Add to Plan</Text></Pressable>
           <Pressable style={fc.saveBtn} hitSlop={6}><Bookmark size={16} color={color.mute} /></Pressable>
         </View>
       </View>
@@ -294,7 +294,7 @@ export function SectionHead({ title, onViewAll }: { title: string; onViewAll?: (
       <Text style={sh.title}>{title}</Text>
       <View style={{ flex: 1 }} />
       {onViewAll && (
-        <Pressable style={sh.viewAll} onPress={onViewAll} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={sh.viewAll} onPress={onViewAll} hitSlop={6}>
           <Text style={sh.viewAllText}>View all</Text>
           <ChevronRight size={15} color={color.signal} />
         </Pressable>
@@ -435,7 +435,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
               variant="light"
             />
             {onAddToRoute ? (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={({ pressed }) => [g.routeBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => onAddToRoute({ id: gem.id, title: gem.name, lat: null, lng: null, sourceType: 'hidden_gem', sourceId: gem.id, category: gem.category as string })}
                 hitSlop={layout.hitSlop}
@@ -489,7 +489,7 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
 /* ── Neighborhoods / Areas by Vibe ── */
 export function NeighborhoodCard({ n }: { n: NeighborhoodVibe }) {
   return (
-    <Pressable style={nb.card} onPress={() => router.push('/(tabs)/ai')}>
+    <Pressable accessibilityRole="button" style={nb.card} onPress={() => router.push('/(tabs)/ai')}>
       <View style={nb.media} />
       <View style={nb.overlay}>
         <Text style={nb.vibe} numberOfLines={1}>{n.vibe}</Text>
@@ -561,7 +561,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           <Text style={[tpk.saveText, saved && { color: color.signal }]}>{saved ? 'Saved' : 'Save'}</Text>
         </Pressable>
         {onAddToRoute ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [tpk.routeBtn, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => onAddToRoute({ id: pick.id, title: pick.place, lat: null, lng: null, sourceType: 'place', sourceId: pick.id, category: pick.tag })}
           >
@@ -569,7 +569,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
             <Text style={tpk.routeText}>Route</Text>
           </Pressable>
         ) : null}
-        <Pressable style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
+        <Pressable accessibilityRole="button" style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
           <Text style={tpk.addText}>Add to Plan</Text>
         </Pressable>
@@ -620,7 +620,7 @@ export function SavedIdeasSection({ items }: { items: SavedDiscoveryItem[] }) {
                 <Text style={sv.name} numberOfLines={1}>{it.name}</Text>
                 <Text style={sv.meta} numberOfLines={1}>{it.type} · {it.neighborhood}</Text>
               </View>
-              <Pressable style={({ pressed }) => [sv.addBtn, pressed && { opacity: layout.pressedOpacity }]}
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sv.addBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => planPicker.open({ id: it.id, type: 'place', title: it.name, city: it.neighborhood, category: it.type })}>
                 <Plus size={13} color={color.signal} /><Text style={sv.addText}>Add to Plan</Text>
               </Pressable>
@@ -657,7 +657,7 @@ export function AskCompassCard() {
       </View>
       <View style={ac.prompts}>
         {prompts.map((p) => (
-          <Pressable key={p} style={({ pressed }) => [ac.prompt, pressed && { opacity: layout.pressedOpacity }]} onPress={() => router.push('/(tabs)/ai')}>
+          <Pressable accessibilityRole="button" key={p} style={({ pressed }) => [ac.prompt, pressed && { opacity: layout.pressedOpacity }]} onPress={() => router.push('/(tabs)/ai')}>
             <Text style={ac.promptText}>{p}</Text>
             <ChevronRight size={14} color={color.signal} />
           </Pressable>

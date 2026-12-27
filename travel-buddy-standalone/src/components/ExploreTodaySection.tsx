@@ -73,7 +73,7 @@ function isHappeningNow(ev: CityEvent, nowMs: number): boolean {
 function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
   'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   return (
-    <Pressable ref={visibleRef} collapsable={false}
+    <Pressable accessibilityRole="button" ref={visibleRef} collapsable={false}
       style={s.nowChip}
       onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
@@ -91,7 +91,7 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
 function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
   'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse), otherDay = eventOtherDay(ev.startAt, ev.timezone);
   return (
-    <Pressable ref={visibleRef} collapsable={false}
+    <Pressable accessibilityRole="button" ref={visibleRef} collapsable={false}
       style={s.chronRow}
       onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
@@ -154,7 +154,7 @@ export function ExploreTodaySection({
           Nothing on the calendar{city ? ` in ${city}` : ''} yet
         </Text>
         <Text style={s.fallbackSub}>Be the first — create a plan for today.</Text>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={s.fallbackBtn}
           onPress={() => router.push('/trip/new' as any)}
         >

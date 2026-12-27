@@ -813,7 +813,7 @@ export function DiscoveryMapView({
       </Pressable>
 
       {/* ── Travelers layer toggle ──────────────────────────────────────────── */}
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: travelersOn }}
         style={[s.travelersBtn, { top: 58 + topInset }]}
         onPress={() => setTravelersOn(!travelersOn)}
         hitSlop={8}

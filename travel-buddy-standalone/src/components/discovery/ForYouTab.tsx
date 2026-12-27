@@ -464,7 +464,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
               {/* Bottom row: Send to Telegraph + non-compass feedback menu */}
               <View style={buildSharePayload(item) || (item.kind !== 'compass' && isAuthed) ? styles.shareRow : undefined}>
-                {buildSharePayload(item) === null ? <View /> : <Pressable
+                {buildSharePayload(item) === null ? <View /> : <Pressable accessibilityRole="button"
                   style={styles.shareBtn}
                   onPress={() => { if (canAct()) setShareItem(item); }}
                 >
@@ -635,7 +635,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 </Pressable>
               )}
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[styles.citySwitcherConfirm, !citySwitcherInput.trim() && { opacity: 0.4 }]}
               onPress={handleCompassCityConfirm}
               disabled={!citySwitcherInput.trim()}

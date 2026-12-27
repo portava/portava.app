@@ -200,7 +200,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity style={styles.searchBtn} onPress={applySearch}>
+        <TouchableOpacity accessibilityRole="button" style={styles.searchBtn} onPress={applySearch}>
           <Text style={styles.searchBtnText}>Go</Text>
         </TouchableOpacity>
       </View>
@@ -243,7 +243,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
         ) : error ? (
           <View style={styles.center}>
             <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity onPress={refresh} style={styles.retryBtn}>
+            <TouchableOpacity accessibilityRole="button" onPress={refresh} style={styles.retryBtn}>
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
           </View>
@@ -415,7 +415,7 @@ function GemsForViewer() {
         <View style={styles.headerActions}>
           {/* Map / List toggle — only shown on Discover tab */}
           {activeTab === 'Discover' && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.viewToggle}
               onPress={() => router.push('/map?entityTypes=gems&entry=gems' as any)}
               accessibilityLabel="View gems on the map"

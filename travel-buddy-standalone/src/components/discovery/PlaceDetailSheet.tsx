@@ -419,7 +419,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
           {/* Map thumbnail area — tap to open */}
           {place.lat != null && place.lng != null && (
-            <Pressable style={styles.mapThumb} onPress={openMap}>
+            <Pressable accessibilityRole="link" style={styles.mapThumb} onPress={openMap}>
               <Navigation size={18} color={color.deep} />
               <View>
                 <Text style={styles.mapThumbTitle}>View on map</Text>
@@ -461,7 +461,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <Text style={styles.sectionLabel}>Contact</Text>
             <View style={styles.linkRow}>
               {/* Phone — tappable or "Phone not available" */}
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={styles.linkBtn}
                 onPress={place.phone ? openPhone : undefined}
                 disabled={!place.phone}
@@ -473,13 +473,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                 </Text>
               </Pressable>
               {place.website && (
-                <Pressable style={styles.linkBtn} onPress={openWeb}>
+                <Pressable accessibilityRole="link" style={styles.linkBtn} onPress={openWeb}>
                   <Globe size={15} color={color.deep} />
                   <Text style={styles.linkText} numberOfLines={1}>Website</Text>
                 </Pressable>
               )}
               {wikidataEnrichment?.wikipediaUrl && (
-                <Pressable
+                <Pressable accessibilityRole="link"
                   style={styles.linkBtn}
                   onPress={() => Linking.openURL(wikidataEnrichment.wikipediaUrl!).catch(() => {})}
                   testID="place-sheet-wikipedia"
@@ -489,7 +489,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                 </Pressable>
               )}
               {place.wikidataId && (
-                <Pressable
+                <Pressable accessibilityRole="link"
                   style={styles.linkBtn}
                   onPress={() => Linking.openURL(`https://www.wikidata.org/wiki/${place.wikidataId}`).catch(() => {})}
                   testID="place-sheet-wikidata"
@@ -536,7 +536,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
         {/* Admin: generate AI header image */}
         {canGenerateHeader && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.generateHeaderBtn}
             onPress={() => setGenerateSheetVisible(true)}
             testID="place-sheet-generate-header-btn"
@@ -567,19 +567,19 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
         {/* Footer actions */}
         <View style={styles.footer}>
           {hasRealCoords ? (
-            <Pressable style={styles.dirBtn} onPress={openDirections} testID="place-sheet-directions">
+            <Pressable accessibilityRole="link" style={styles.dirBtn} onPress={openDirections} testID="place-sheet-directions">
               <Navigation size={18} color={color.deep} />
               <Text style={styles.dirText}>Directions</Text>
             </Pressable>
           ) : null}
-          {saveId !== null && <Pressable
+          {saveId !== null && <Pressable accessibilityRole="button"
             style={styles.wishlistBtn}
             onPress={() => setPickerVisible(true)}
           >
             <ListPlus size={18} color={color.deep} />
             <Text style={styles.wishlistText}>Save to Trip</Text>
           </Pressable>}
-          {onAddToPlan ? <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
+          {onAddToPlan ? <Pressable accessibilityRole="button" style={styles.addBtn} onPress={() => onAddToPlan(place)}>
             <Plus size={18} color={color.onInk} />
             <Text style={styles.addText}>Plan</Text>
           </Pressable> : null}

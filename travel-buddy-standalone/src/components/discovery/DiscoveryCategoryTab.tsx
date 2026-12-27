@@ -724,11 +724,11 @@ export function DiscoveryCategoryTab({
         <InPlaceOfList {...place}>
           <Text style={styles.emptyTitle}>Couldn't load places</Text>
           <Text style={styles.emptyDesc}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}>
+          <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => load(1, filters, true)}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </InPlaceOfList>
-      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : shown.length === 0 ? (
+      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : shown.length === 0 ? (
         <InPlaceOfList {...place}>
           <Text style={styles.emptyTitle}>{hidHere ? 'You hid these places' : 'No places found'}</Text>
           <Text style={styles.emptyDesc}>
@@ -787,7 +787,7 @@ export function DiscoveryCategoryTab({
             moreRefused ? (
               <View style={styles.moreRefused} testID="discovery-category-more-refused">
                 <Text style={styles.emptyDesc}>We couldn't load places just now — this is on our side, not your filters.</Text>
-                <Pressable style={styles.retryBtn} onPress={handleLoadMore}>
+                <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={handleLoadMore}>
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               </View>

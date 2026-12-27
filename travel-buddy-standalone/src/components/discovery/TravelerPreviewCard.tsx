@@ -75,7 +75,7 @@ export function TravelerPreviewCard({ traveler, onClose }: {
         )}
       </View>
 
-      <Pressable style={s.passportBtn} onPress={openPassport}>
+      <Pressable accessibilityRole="button" style={s.passportBtn} onPress={openPassport}>
         <Text style={s.passportBtnText}>View Passport</Text>
         <ArrowRight size={15} color="#fff" />
       </Pressable>

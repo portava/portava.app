@@ -100,7 +100,7 @@ export function SearchSuggestionsPanel({
     // A nested ScrollView here would create a scroll-capture conflict.
     <View>
       {/* Always-first: run the full search */}
-      <Pressable style={styles.searchForRow} onPress={() => onSubmit(trimmed)}>
+      <Pressable accessibilityRole="button" style={styles.searchForRow} onPress={() => onSubmit(trimmed)}>
         <View style={styles.searchForIcon}>
           <Search size={14} color={color.onInk} />
         </View>
@@ -123,7 +123,7 @@ export function SearchSuggestionsPanel({
 
       {/* Matching recent searches */}
       {matchingRecent.map((entry) => (
-        <Pressable key={entry.id} style={styles.row} onPress={() => onPickRecent(entry)}>
+        <Pressable accessibilityRole="button" key={entry.id} style={styles.row} onPress={() => onPickRecent(entry)}>
           <View style={styles.avatarFallback}>
             <Clock size={13} color={color.mute} />
           </View>
@@ -146,7 +146,7 @@ export function SearchSuggestionsPanel({
           </View>
           {group.items.map((item) => (
             <VisibleRecommendation key={`${item.type}:${item.id}`} item={item.id} token={item.recommendationId}>
-            <ImagePressable
+            <ImagePressable accessibilityRole="button"
               style={styles.row}
               onPress={() => onPickResult(item)}
             >

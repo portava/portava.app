@@ -113,11 +113,11 @@ export default function BecomeGuideScreen() {
           <Text style={styles.doneTitle}>{done.title}</Text>
           <Text style={[styles.body, { textAlign: 'center' }]}>{done.body}</Text>
           {outcome === 'active' ? (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace(`/gems/guide?userId=${userId}` as any)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => router.replace(`/gems/guide?userId=${userId}` as any)}>
               <Text style={styles.secondaryBtnText}>View your guide profile</Text>
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace('/gems/submit')}>
+            <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => router.replace('/gems/submit')}>
               <Text style={styles.secondaryBtnText}>Add a gem</Text>
             </TouchableOpacity>
           )}

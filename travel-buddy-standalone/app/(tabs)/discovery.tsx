@@ -945,7 +945,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             </Pressable>
 
             {activeFilters.sortBy != null && (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove sort: ${activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : ''}`}
                 style={styles.activeSortChip}
                 onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
                 hitSlop={6}
@@ -1097,7 +1097,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 nearestLocating={nearestLocating}
               />
               {(activeFilters.radiusKm !== 10 || activeFilters.openNow || activeFilters.minRating !== null || activeFilters.sortBy != null) && (
-                <Pressable style={styles.resetFiltersBtn} onPress={handleResetFilters}>
+                <Pressable accessibilityRole="button" style={styles.resetFiltersBtn} onPress={handleResetFilters}>
                   <Text style={styles.resetFiltersText}>Reset filters</Text>
                 </Pressable>
               )}
@@ -1152,7 +1152,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           {trendingHashtags.length > 0 && (
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
               {trendingHashtags.map((ht) => (
-                <Pressable key={ht.id} style={styles.trendingChip} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
+                <Pressable accessibilityRole="button" key={ht.id} style={styles.trendingChip} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
                   <Hash size={10} color={color.deep} />
                   <Text style={styles.trendingChipText}>{ht.slug}</Text>
                   {ht.usageCount > 0 && (

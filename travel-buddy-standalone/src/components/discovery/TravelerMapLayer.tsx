@@ -150,7 +150,7 @@ export function TravelerClusterMarkers({ travelers, zoom, onPressTraveler, onPre
           </Marker>
         ) : (
           <Marker key={`tvc-${c.key}`} lngLat={[c.lng, c.lat]}>
-            <Pressable onPress={() => onPressCluster(c)} hitSlop={6}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${c.items.length} travelers here`} onPress={() => onPressCluster(c)} hitSlop={6}>
               <View style={m.clusterBubble}>
                 <Text style={m.clusterCount}>{c.items.length}</Text>
               </View>

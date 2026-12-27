@@ -106,7 +106,7 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
           ) : null}
           <Text style={s.attribution}>{MAP_CREDIT}</Text>
         </View>
-        <Pressable
+        <Pressable accessibilityRole="link"
           style={s.openMapsBtn}
           onPress={() => openInMaps(lat, lng)}
           hitSlop={8}

@@ -533,7 +533,7 @@ function PhotoStep({
       )}
 
       {form.imageUrl && (
-        <TouchableOpacity style={styles.photoReplaceBtn} onPress={pickAndUpload} disabled={uploading}>
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: uploading }} style={styles.photoReplaceBtn} onPress={pickAndUpload} disabled={uploading}>
           <Text style={styles.photoReplaceBtnText}>Replace photo</Text>
         </TouchableOpacity>
       )}

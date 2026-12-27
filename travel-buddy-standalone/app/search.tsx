@@ -682,7 +682,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
       {/* Location needed banner */}
       {showTabs && needsLocationForNearby && (
-        <Pressable style={styles.locationBanner} onPress={requestLocation}>
+        <Pressable accessibilityRole="button" style={styles.locationBanner} onPress={requestLocation}>
           <AlertCircle size={14} color={color.warn} />
           <Text style={styles.locationBannerText}>
             Enable location to find nearby results
@@ -739,7 +739,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           <ActivityIndicator color={color.signal} />
         </View>
       ) : error ? (
-        <Pressable style={styles.center} onPress={() => runSearch(query, activeTab)}>
+        <Pressable accessibilityRole="button" style={styles.center} onPress={() => runSearch(query, activeTab)}>
           <Text style={styles.errorText}>{error}</Text>
           <Text style={styles.retryHint}>Tap to retry</Text>
         </Pressable>
@@ -809,14 +809,14 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   <Sparkles size={12} color={color.signal} />
                   <Text style={styles.chipText}>Post in Pulse</Text>
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.chip}
                   onPress={() => handleTabChange('travelers')}
                 >
                   <Zap size={12} color={color.signal} />
                   <Text style={styles.chipText}>Find Buddies</Text>
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.chip}
                   onPress={() => {
                     // Strip location hint from current query and let user type a new city
@@ -836,7 +836,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           {compassFallback.length === 0 && !compassFallbackLoading && (
             <View style={[styles.chipsRow, { marginTop: space.lg }]}>
               {locationGranted && (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={[styles.chip, styles.chipPrimary]}
                   onPress={() => submitSearch('travelers nearby')}
                 >
@@ -845,7 +845,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                 </Pressable>
               )}
               {!locationGranted && (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={[styles.chip, styles.chipPrimary]}
                   onPress={requestLocation}
                 >
@@ -853,7 +853,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   <Text style={[styles.chipText, { color: color.onInk }]}>Enable location</Text>
                 </Pressable>
               )}
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.chip}
                 onPress={() => router.push('/(tabs)/ai' as any)}
               >
@@ -868,7 +868,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               <Text style={[styles.chipsLabel, { marginTop: space.xl }]}>Try searching for</Text>
               <View style={styles.chipsRow}>
                 {recoveryChips.slice(0, 4).map((chip) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={chip}
                     style={styles.chip}
                     onPress={() => submitSearch(chip)}
@@ -932,13 +932,13 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               <Text style={styles.historyTitle}>Try searching for</Text>
               <View style={[styles.chipsRow, { marginTop: space.sm }]}>
                 {locationGranted && (
-                  <Pressable style={[styles.chip, styles.chipPrimary]} onPress={() => submitSearch('travelers nearby')}>
+                  <Pressable accessibilityRole="button" style={[styles.chip, styles.chipPrimary]} onPress={() => submitSearch('travelers nearby')}>
                     <MapPin size={12} color={color.onInk} />
                     <Text style={[styles.chipText, { color: color.onInk }]}>Travelers nearby</Text>
                   </Pressable>
                 )}
                 {recoveryChips.map((chip) => (
-                  <Pressable key={chip} style={styles.chip} onPress={() => submitSearch(chip)}>
+                  <Pressable accessibilityRole="button" key={chip} style={styles.chip} onPress={() => submitSearch(chip)}>
                     <Zap size={12} color={color.signal} />
                     <Text style={styles.chipText}>{chip}</Text>
                   </Pressable>

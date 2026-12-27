@@ -16,7 +16,7 @@ export function DestinationBar({ destination, onSelectPlace }: DestinationBarPro
 
   return (
     <>
-      <Pressable style={styles.bar} onPress={() => setPickerVisible(true)}>
+      <Pressable accessibilityRole="button" style={styles.bar} onPress={() => setPickerVisible(true)}>
         <MapPin size={14} color={color.signal} />
         <Text style={styles.dest} numberOfLines={1}>
           {destination || 'Pick a destination'}
