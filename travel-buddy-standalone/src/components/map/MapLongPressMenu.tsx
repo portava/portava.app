@@ -21,13 +21,13 @@
  * the header line comes from `describeTarget`, which coarsens a coordinate and
  * refuses to name anyone at a §23 rung that forbids identity.
  *
- * NOTHING IS HIDDEN, AND THE HEIGHT IS FIXED
- * ==========================================
- * All seven rows always render, in §25's order, at a fixed row height, so the
- * menu is the same size and shape for every press. An unavailable row is dimmed
- * and states its reason on its second line instead of vanishing — the reason
- * belongs next to the control, and a menu that changed height per press would
- * move the row the user was reaching for.
+ * NOTHING IS HIDDEN
+ * =================
+ * All seven rows always render, in §25's order. An unavailable row is dimmed
+ * and states its reason below its name instead of vanishing — the reason
+ * belongs next to the control. How tall that makes the menu depends on the
+ * reasons and on the size of the text, so it is placed by its measured height,
+ * and it scrolls where the screen is not tall enough for it.
  *
  * The second line of the SHARE row is the §37 bound the share would open with
  * ("Place-level · expires in 60 min"). That is not decoration: §37 forbids
@@ -40,8 +40,9 @@
  * file reads it rather than restating it, and iterates it directly so the
  * rendered order is that list's order.
  */
-import React, { useCallback, useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bookmark,
   CalendarPlus,
@@ -68,8 +69,9 @@ import { LONG_PRESS_ACTIONS } from './MapBottomActions.tsx';
 // ── Geometry ──────────────────────────────────────────────────────────────────
 
 const MENU_WIDTH = 252;
-/** Two lines fit in every row, so the menu's height never depends on the target. */
 const ROW_MIN_HEIGHT = 50;
+/** A row with a reason on two lines. */
+const ROW_WITH_REASON = 64;
 const HEADER_HEIGHT = 40;
 const MENU_PADDING = 6;
 /** Keep the card off the screen edges and clear of the finger. */
@@ -78,8 +80,9 @@ const ANCHOR_GAP = 14;
 /** Matches `SHEET_CLOSE_MS` in lib/deferredNavigate.ts — see `handlePress`. */
 const MENU_CLOSE_MS = 320;
 
+/** Until it has been measured. */
 const ESTIMATED_HEIGHT =
-  HEADER_HEIGHT + ROW_MIN_HEIGHT * LONG_PRESS_ACTIONS.length + MENU_PADDING * 2;
+  HEADER_HEIGHT + ROW_WITH_REASON * LONG_PRESS_ACTIONS.length + MENU_PADDING * 2;
 
 function clamp(value: number, min: number, max: number): number {
   if (max < min) return min;
@@ -95,15 +98,19 @@ export interface LongPressAnchor {
 function placeMenu(
   anchor: LongPressAnchor | null | undefined,
   win: { width: number; height: number },
-): { left: number; top: number } {
+  safe: { top: number; bottom: number },
+  measured: number,
+): { left: number; top: number; maxHeight: number } {
+  const first = safe.top + EDGE_MARGIN, last = win.height - safe.bottom - EDGE_MARGIN;
+  const maxHeight = Math.max(ROW_MIN_HEIGHT, last - first), height = Math.min(measured, maxHeight);
   const maxLeft = Math.max(EDGE_MARGIN, win.width - MENU_WIDTH - EDGE_MARGIN);
-  const maxTop = Math.max(EDGE_MARGIN, win.height - ESTIMATED_HEIGHT - EDGE_MARGIN);
 
   if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) {
     // No anchor supplied — centre it rather than guessing at a press point.
     return {
       left: clamp((win.width - MENU_WIDTH) / 2, EDGE_MARGIN, maxLeft),
-      top: clamp((win.height - ESTIMATED_HEIGHT) / 2, EDGE_MARGIN, maxTop),
+      top: clamp((win.height - height) / 2, first, last - height),
+      maxHeight,
     };
   }
 
@@ -111,10 +118,10 @@ function placeMenu(
   const below = anchor.y + ANCHOR_GAP;
   // Prefer below the finger; flip above when it would run off the bottom.
   const top =
-    below + ESTIMATED_HEIGHT <= win.height - EDGE_MARGIN
+    below + height <= last
       ? below
-      : anchor.y - ANCHOR_GAP - ESTIMATED_HEIGHT;
-  return { left, top: clamp(top, EDGE_MARGIN, maxTop) };
+      : anchor.y - ANCHOR_GAP - height;
+  return { left, top: clamp(top, first, last - height), maxHeight };
 }
 
 // ── Row presentation ──────────────────────────────────────────────────────────
@@ -195,6 +202,8 @@ export function MapLongPressMenu({
   onUnavailable,
 }: MapLongPressMenuProps) {
   const win = useWindowDimensions();
+  const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
+  const [height, setHeight] = useState(ESTIMATED_HEIGHT);
 
   const items = useMemo(
     () => (visible ? resolveLongPressActions(target, context) : []),
@@ -202,8 +211,8 @@ export function MapLongPressMenu({
   );
 
   const position = useMemo(
-    () => placeMenu(anchor, { width: win.width, height: win.height }),
-    [anchor, win.width, win.height],
+    () => placeMenu(anchor, { width: win.width, height: win.height }, { top: safeTop, bottom: safeBottom }, height),
+    [anchor, win.width, win.height, safeTop, safeBottom, height],
   );
 
   const handlePress = useCallback(
@@ -245,7 +254,8 @@ export function MapLongPressMenu({
       />
 
       <View
-        style={[s.menu, { left: position.left, top: position.top }]}
+        style={[s.menu, position]}
+        onLayout={(e) => setHeight(Math.ceil(e.nativeEvent.layout.height))}
         accessibilityRole="menu"
         accessibilityLabel={`Actions for ${heading}`}
         testID="map-long-press-menu"
@@ -256,6 +266,7 @@ export function MapLongPressMenu({
           </Text>
         </View>
 
+        <ScrollView testID="map-long-press-rows" style={s.rows} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
         {LONG_PRESS_ACTIONS.map((spec) => {
           const item = longPressItemFor(items, spec.action);
           const enabled = item?.enabled === true;
@@ -291,6 +302,7 @@ export function MapLongPressMenu({
             </Pressable>
           );
         })}
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -335,6 +347,8 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: MENU_BORDER,
   },
+  /** As tall as its rows, or less where the menu has reached its greatest height. */
+  rows: { flexGrow: 0, flexShrink: 1 },
   heading: {
     ...t.stamp,
     color: color.onInkMute,
