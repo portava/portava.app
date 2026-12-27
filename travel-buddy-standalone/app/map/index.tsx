@@ -1543,7 +1543,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [askNow, setAskNow] = useState(0); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -2432,7 +2432,7 @@ function FullScreenMapScreenInner() {
    * Routes to the SAME flows MapEntityActionRow already uses, rather than
    * reimplementing them — two navigate paths would drift.
    */
-  const handleMapAction = useCallback(
+  const askCompassHere = useCallback(() => { dispatchMapEvent({ type: 'ENTER_MODE', mode: 'COMPASS' }); if (isFlagEnabled('map_search_enabled')) setAskNow((n) => n + 1); else router.push('/(tabs)/ai' as never); }, [dispatchMapEvent, isFlagEnabled]); /* the mode alone shows nothing; without the bar its own page takes the question */ const handleMapAction = useCallback(
     (action: MapAction, obj: MapObject | null) => {
       // The rail renders with nothing selected too, so a null subject is a
       // normal state rather than a bug — the action simply has no object.
@@ -2463,7 +2463,7 @@ function FullScreenMapScreenInner() {
           setContributeObject(obj);
           return;
         case 'ask_compass':
-          dispatchMapEvent({ type: 'ENTER_MODE', mode: 'COMPASS' });
+          askCompassHere();
           return;
         case 'view':
           if (obj.interaction?.detailRoute) router.push(obj.interaction.detailRoute as never);
@@ -2550,7 +2550,7 @@ function FullScreenMapScreenInner() {
     // without it would freeze that first-render `false` in place and the §22
     // entry point would stay dead even after the flag is switched on.
     [
-      dispatchMapEvent,
+      dispatchMapEvent, askCompassHere,
       compassPickObjects,
       locateSessionId,
       dropCheckpoint,
@@ -2912,7 +2912,7 @@ function FullScreenMapScreenInner() {
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
-            onResults={handleCompassResults} onAsking={setAsking} compact={barCompact}
+            onResults={handleCompassResults} onAsking={setAsking} compact={barCompact} askNow={askNow}
             onClear={handleCompassClear}
           />
         </View>
@@ -3290,7 +3290,7 @@ function FullScreenMapScreenInner() {
           }
           if (action === 'ask_compass') {
             const pt = coordinateOf(target);
-            if (pt) void geocodeAndFly(`${pt.lat.toFixed(3)},${pt.lng.toFixed(3)}`);
+            if (pt) { area.goElsewhere(); cameraRef.current?.easeTo?.({ center: [pt.lng, pt.lat], duration: 500 }); } askCompassHere();
             return;
           }
           if (action === 'create_checkpoint') {

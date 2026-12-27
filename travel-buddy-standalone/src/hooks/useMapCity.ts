@@ -167,7 +167,7 @@ export function useMapCity({ live, title, destination, opened, camera, me, zoom 
       const own: Parameters<typeof fly>[0] = {
         get current() {
           const now = signal.aborted ? null : camera.current;
-          return now && { easeTo: (stop) => { at = { lat: stop.center[1], lng: stop.center[0] }; now.easeTo(stop); } };
+          return now && { easeTo: (stop: Parameters<CameraRef['easeTo']>[0]) => { at = { lat: stop.center[1], lng: stop.center[0] }; now.easeTo(stop); } };
         },
       };
       await fly(own, async (query) => { at = signal.aborted ? null : await lookUp(query, signal); return at; });

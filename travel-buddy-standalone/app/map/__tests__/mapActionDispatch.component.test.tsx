@@ -250,10 +250,11 @@ jest.mock('../../../src/components/map/MapContributionSheet', () => {
 // this file had no flags mock at all.
 // NOTE: intentionally exhaustive — the real provider fetches
 // /api/feature-flags over the network at mount.
+let mockBarOn = false; // the Compass bar of the map
 jest.mock('../../../src/context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({
     isEnabled: (flag: string) =>
-      flag === 'map_contributions_enabled' || flag === 'intel_capture_quick_signal',
+      (mockBarOn && flag === 'map_search_enabled') || flag === 'map_contributions_enabled' || flag === 'intel_capture_quick_signal',
     isLivePlacesEnabled: () => false,
     loading: false,
   }),
@@ -286,7 +287,7 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapTopControls', () => { const holder: { shown?: object } = {}; return { __holder: holder, MapTopControls: (props: object) => { holder.shown = props; return null; } }; });
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+jest.mock('../../../src/components/map/AskCompassBar', () => { const holder: { askNow?: number } = {}; return { __holder: holder, AskCompassBar: (p: { askNow?: number }) => { holder.askNow = p.askNow; return null; } }; });
 // NOTE: intentional stub — the rail is the dispatch surface under test.
 jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
 // NOTE: intentional stub — passport mode is not exercised here.
@@ -460,6 +461,25 @@ afterEach(() => {
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe('§25 rail — ask Compass', () => {
+  afterEach(() => { mockBarOn = false; });
+  it('opens the page of Compass while the bar of the map is switched off', async () => {
+    const onAction = await selectAndGetAction('event:e1');
+    push().mockClear();
+    await act(async () => { onAction('ask_compass', EVENT); });
+    expect(push().mock.calls).toEqual([['/(tabs)/ai']]);
+  });
+  it('opens the question field: a change of mode alone showed nothing', async () => {
+    mockBarOn = true;
+    const askNow = () => (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { askNow?: number } }).__holder.askNow ?? 0;
+    const onAction = await selectAndGetAction('event:e1');
+    const before = askNow();
+    await act(async () => { onAction('ask_compass', EVENT); });
+    expect(askNow()).toBe(before + 1);
+    expect(push()).not.toHaveBeenCalledWith('/(tabs)/ai');
+  });
+});
 
 describe('FullScreenMapScreen — §25 save', () => {
   it('opens the wishlist picker with the object as its subject', async () => {

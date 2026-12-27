@@ -88,7 +88,7 @@ export interface AskCompassBarProps {
   /** Bottom inset so the bar clears the safe area. */
   bottomInset?: number; /** Told when its text field comes into use, and when it no longer is. */ onAsking?: (asking: boolean) => void;
   /** Only the text field, without the suggestions above it. */
-  compact?: boolean;
+  compact?: boolean; /** Goes up by one each time "Ask Compass" is chosen elsewhere on the map: the field takes the cursor. */ askNow?: number;
 }
 
 export function AskCompassBar({
@@ -97,14 +97,14 @@ export function AskCompassBar({
   city,
   userLat,
   userLng,
-  bottomInset = 0, onAsking, compact = false,
+  bottomInset = 0, onAsking, compact = false, askNow = 0,
 }: AskCompassBarProps) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const inputRef = useRef<TextInput>(null); // Android's "back" closes the keyboard and leaves the field in use, so nobody would hear that the asking is over.
-  useEffect(() => { if (Platform.OS !== 'android') return; const s = Keyboard.addListener('keyboardDidHide', () => inputRef.current?.blur()); return () => s.remove(); }, []);
+  useEffect(() => { if (Platform.OS !== 'android') return; const s = Keyboard.addListener('keyboardDidHide', () => inputRef.current?.blur()); return () => s.remove(); }, []); useEffect(() => { if (!askNow) return; const t = setTimeout(() => inputRef.current?.focus(), 350); return () => clearTimeout(t); }, [askNow]); // after the menu has faded out: a closing Modal takes the keyboard down with it
   // §35 telemetry context. Optional store: this bar renders inside the map
   // screen's MapStoreProvider, but the hook fails soft so a stray mount (or a
   // test) can never crash on a missing provider.

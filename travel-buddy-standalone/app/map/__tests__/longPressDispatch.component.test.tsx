@@ -105,10 +105,11 @@ jest.mock('react-native-safe-area-context', () => ({
 
 // NOTE: intentionally exhaustive — the screen reads only `isEnabled` from this
 // context, and §30 LOCATE_FRIENDS opens on flag + group scope + viewer identity.
+let mockBarOn = false; // the Compass bar, for the one row that opens it
 // Only that one flag is on: turning them all on would mount unrelated surfaces.
 jest.mock('../../../src/context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({
-    isEnabled: (flag: string) => flag === 'locate_friends_enabled',
+    isEnabled: (flag: string) => flag === 'locate_friends_enabled' || (mockBarOn && flag === 'map_search_enabled'),
     isLivePlacesEnabled: () => false,
     loading: false,
   }),
@@ -224,7 +225,7 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+jest.mock('../../../src/components/map/AskCompassBar', () => { const holder: { askNow?: number } = {}; return { __holder: holder, AskCompassBar: (p: { askNow?: number }) => { holder.askNow = p.askNow; return null; } }; });
 // NOTE: intentional stub — the long-press menu is the dispatch surface here.
 jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
 // NOTE: intentional stub — the panel owns read/publish polls of its own.
@@ -307,11 +308,11 @@ jest.mock('../../../src/components/map/LivePulseCard', () => {
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const holder: { onLongPressMap?: (p: unknown) => void } = {};
+  const holder: { onLongPressMap?: (p: unknown) => void; externalCameraRef?: { current: unknown } } = {};
   return {
     __holder: holder,
-    DiscoveryMapView: (props: { onLongPressMap?: (p: unknown) => void }) => {
-      holder.onLongPressMap = props.onLongPressMap;
+    DiscoveryMapView: (props: { onLongPressMap?: (p: unknown) => void; externalCameraRef?: { current: unknown } }) => {
+      holder.onLongPressMap = props.onLongPressMap; holder.externalCameraRef = props.externalCameraRef;
       return <View testID="map-view" />;
     },
   };
@@ -364,6 +365,7 @@ function mapMock() {
         screenX?: number;
         screenY?: number;
       }) => void;
+      externalCameraRef?: { current: unknown };
     };
   };
 }
@@ -503,6 +505,25 @@ describe('§25 long-press — the gesture that opens the menu', () => {
     await pressAt(14.5, 120.9);
     await act(async () => { menuMock().__holder.onSelect!('save', OBJECT_TARGET); });
     expect(menuMock().__holder.visible).toBe(false);
+  });
+});
+
+describe('§25 long-press — ask Compass about here', () => {
+  const askNow = () => (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { askNow?: number } }).__holder.askNow ?? 0;
+  it('opens the question field over the pressed point, and looks nothing up elsewhere', async () => {
+    mockBarOn = true;
+    const lookUp = jest.spyOn(globalThis, 'fetch');
+    await render(<FullScreenMapScreen />);
+    await waitFor(() => expect(mapMock().__holder.onLongPressMap).toBeDefined());
+    const easeTo = jest.fn();
+    mapMock().__holder.externalCameraRef!.current = { easeTo };
+    await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.7, lng: 121.1, screenX: 180, screenY: 402 }); });
+    const before = askNow();
+    await act(async () => { menuMock().__holder.onSelect!('ask_compass', menuMock().__holder.target!); });
+    expect(askNow()).toBe(before + 1);
+    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [121.1, 14.7] }));
+    expect(lookUp.mock.calls.filter(([url]) => String(url).includes('nominatim'))).toEqual([]);
+    lookUp.mockRestore(); mockBarOn = false;
   });
 });
 

@@ -32,6 +32,22 @@ it('the bar on the map is lifted above the keyboard, and says when it is in use'
   act(() => { tree.unmount(); });
 });
 
+it('takes the cursor when "Ask Compass" is chosen elsewhere on the map, once for each time', () => {
+  jest.useFakeTimers();
+  const bar = (askNow?: number) => <AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" askNow={askNow} />;
+  const tree = drawn(bar(0));
+  const focus = jest.spyOn(tree.root.findByType(TextInput).instance, 'focus'); focus.mockClear();
+  const wait = () => act(() => { jest.advanceTimersByTime(1000); });
+  wait(); expect(focus).not.toHaveBeenCalled(); // the map has only opened
+  act(() => { tree.update(bar(1)); });
+  expect(focus).not.toHaveBeenCalled(); // the menu is still closing, and would take the keyboard down with it
+  wait(); expect(focus).toHaveBeenCalledTimes(1);
+  act(() => { tree.update(bar(1)); }); wait(); expect(focus).toHaveBeenCalledTimes(1);
+  act(() => { tree.update(bar(2)); }); wait(); expect(focus).toHaveBeenCalledTimes(2);
+  act(() => { tree.update(bar(3)); tree.unmount(); }); wait(); expect(focus).toHaveBeenCalledTimes(2);
+  jest.useRealTimers();
+});
+
 it.each(['android', 'ios'] as const)('on %s a keyboard that is closed with "back" ends the asking on Android only', (os) => {
   jest.replaceProperty(Platform, 'OS', os);
   const stop = jest.fn();
