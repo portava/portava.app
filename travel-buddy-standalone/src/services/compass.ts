@@ -105,7 +105,7 @@ export interface CompassFeedResponse {
   nextCursor: string | null;
   fallback: boolean;
   fallbackReason?: string;
-  compassEnabled?: boolean;
+  compassEnabled?: boolean; /** Names of what the server could not read. The sections then lack something. */ unreadSources?: string[];
   safeItems?: CompassFeedItem[];
 }
 
@@ -177,7 +177,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
     nextCursor:    raw.nextCursor ?? null,
     fallback:      raw.fallback ?? false,
     fallbackReason: raw.fallbackReason ?? undefined,
-    compassEnabled: raw.compassEnabled ?? !raw.fallback,
+    compassEnabled: raw.compassEnabled ?? !raw.fallback, unreadSources: Array.isArray(raw.unreadSources) ? raw.unreadSources : undefined,
     safeItems:     (raw.safeItems ?? []).map((fi: any): CompassFeedItem => {
       const inner = fi.item ?? fi;
       return {
@@ -1944,8 +1944,8 @@ export interface CompassHomePerson {
 
 export interface CompassHomeResponse {
   compassEnabled: boolean;
-  fallback:       boolean;
-  timeOfDay?:     'morning' | 'afternoon' | 'evening' | 'night';
+  fallback:       boolean; /** Per section: did the server get an answer? An older one does not say. */ sources?: Partial<Record<'bestNextMove' | 'circleActivity' | 'startingSoon' | 'tonightVibe' | 'weatherWindow', 'ok' | 'unavailable'>>;
+  timeOfDay?:    'morning' | 'afternoon' | 'evening' | 'night';
   contextState?:  string;
   city?:          string | null;
   bestNextMove?:  {

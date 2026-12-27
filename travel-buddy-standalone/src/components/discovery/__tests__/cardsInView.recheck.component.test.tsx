@@ -25,8 +25,8 @@ const mockPicks = [
   { id: `place:${uuid(5)}`, type: 'place', category: 'food', title: 'Noodles', recommendationToken: 'a'.repeat(30) },
   { id: uuid(6), type: 'event', category: 'music', title: 'Concert', recommendationToken: 'b'.repeat(30) },
 ];
-/** `gone`: withdrawn ids. `lists`: reads of a whole list. `asked`: the names in each small question. */
-const mockServer = { gone: new Set<string>(), down: false, closed: false, lists: 0, asked: [] as string[][] };
+/** `gone`: withdrawn ids. `lists`: reads of a whole list. `asked`: the names in each small question. `unread`: what a Compass list says it lacks. */
+const mockServer = { gone: new Set<string>(), down: false, closed: false, lists: 0, asked: [] as string[][], unread: undefined as string[] | undefined };
 
 // NOTE: intentionally exhaustive, the server's lists; the real module imports Supabase.
 jest.mock('../../../services/discovery', () => ({
@@ -58,7 +58,7 @@ jest.mock('../../../services/compass', () => ({
   fetchCompassSection: async (name: string) => {
     mockServer.lists++;
     if (mockServer.closed) return { ok: true, data: { sections: [], nextCursor: null, fallback: true, compassEnabled: false } };
-    return { ok: true, data: { sections: [{ name, total: 2, items: mockPicks }], nextCursor: null, fallback: false, compassEnabled: true } };
+    return { ok: true, data: { sections: [{ name, total: 2, items: mockPicks }], nextCursor: null, fallback: false, compassEnabled: true, unreadSources: mockServer.unread } };
   },
 }));
 // NOTE: the login observer without the native client.
@@ -138,7 +138,7 @@ const lastAsked = () => [...(mockServer.asked.at(-1) ?? [])].sort();
 
 beforeEach(() => {
   jest.useFakeTimers();
-  Object.assign(mockServer, { gone: new Set(), down: false, closed: false, lists: 0, asked: [] });
+  Object.assign(mockServer, { gone: new Set(), down: false, closed: false, lists: 0, asked: [], unread: undefined });
   mockOnePipeline = true;
   mockSession = { isAuthed: true, userId: 'viewer' };
   appListeners = [];
@@ -229,6 +229,42 @@ it('Compass’s own list in For You loses a withdrawn card and is not read again
   await pass(5_000);
   expect(there('Noodles', 'Concert')).toEqual(['Noodles']);
   expect(mockServer.lists).toBe(lists);
+});
+
+describe.each([
+  ['Compass Picks', () => <CompassPicksSection city="Da Nang" />],
+  ['Compass’s own list in For You', () => <ForYouTab destination="Da Nang" onAddToPlan={jest.fn()} />],
+])('%s', (_name, page) => {
+  const notice = () => screen.queryAllByText('Some picks couldn’t be loaded just now, so this list may be incomplete.');
+  beforeEach(() => { mockOnePipeline = false; });
+
+  it('says that it lacks something when the server could not read all of it, also after a card was withdrawn', async () => {
+    mockServer.unread = ['events'];
+    await render(page());
+    await pass(0);
+    expect(there('Noodles', 'Concert')).toEqual(['Noodles', 'Concert']);
+    expect(notice()).toHaveLength(1);
+    mockServer.gone.add(uuid(6));
+    await pass(5_000);
+    expect(there('Noodles', 'Concert')).toEqual(['Noodles']);
+    expect(notice()).toHaveLength(1);
+  });
+
+  it.each([[undefined], [[]]])('says nothing of the kind about a whole list (%p)', async (unread) => {
+    mockServer.unread = unread;
+    await render(page());
+    await pass(0);
+    expect(there('Noodles', 'Concert')).toEqual(['Noodles', 'Concert']);
+    expect(notice()).toHaveLength(0);
+  });
+});
+
+it('does not say it about the place page, which the Compass list is no part of', async () => {
+  mockServer.unread = ['events'];
+  await render(<ForYouTab destination="Da Nang" onAddToPlan={jest.fn()} />);
+  await pass(0);
+  expect(there('Rooftop')).toEqual(['Rooftop']);
+  expect(screen.queryByTestId('for-you-compass-partial')).toBeNull();
 });
 
 it('reads the Compass list again, by its own rule, when the server gives no recommendations any more', async () => {

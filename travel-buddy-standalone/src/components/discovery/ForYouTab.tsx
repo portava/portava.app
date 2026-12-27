@@ -401,7 +401,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             bookmark icons it explains are ON those cards. Small and quiet on
             purpose: nothing was lost, one read did not come back, and whatever
             the last good read wrote is still what the cards show. */}
-        {source === 'osm' && osmPartial && (<View style={styles.notice} testID="for-you-partial"><Text style={styles.noticeText}>{listPartialNotice('places')}</Text></View>)}{savedIdsUnavailable && (
+        {source === 'osm' && osmPartial && (<View style={styles.notice} testID="for-you-partial"><Text style={styles.noticeText}>{listPartialNotice('places')}</Text></View>)}{source === 'compass' && !!compass.data?.unreadSources?.length && (<View style={styles.notice} testID="for-you-compass-partial"><Text style={styles.noticeText}>{listPartialNotice('picks')}</Text></View>)}{savedIdsUnavailable && (
           <View style={styles.notice} testID="for-you-saved-unavailable">
             <Text style={styles.noticeText}>
               Couldn't check your saved places just now. Your saves are safe — pull to refresh.

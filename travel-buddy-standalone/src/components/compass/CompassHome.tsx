@@ -30,7 +30,7 @@ import {
   type CompassHomeResponse,
   type CompassHomeEvent,
 } from '../../services/compass.ts';
-import { CompassRediscover } from './CompassRediscover.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { CompassRediscover } from './CompassRediscover.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { listPartialNotice } from '../../services/discoveryCoverageNotice.ts';
 
 // ── Six core actions — each prefills a grounded intent into the chat flow ─────
 
@@ -110,7 +110,7 @@ function withoutHidden(home: CompassHomeResponse | null, hidden: HiddenSets): Co
 // ── Public component ──────────────────────────────────────────────────────────
 
 /** Content older than this refetches automatically when the app foregrounds. */
-export const HOME_STALE_MS = 5 * 60 * 1000;
+export const HOME_STALE_MS = 5 * 60 * 1000; const SUGGESTIONS = ['bestNextMove', 'circleActivity', 'startingSoon', 'tonightVibe'] as const; // the forecast suggests nothing
 
 export function CompassHome({
   onAsk,
@@ -211,7 +211,7 @@ export function CompassHome({
       {loading ? (
         <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} />
       ) : null}
-
+      {showData && SUGGESTIONS.some((one) => home?.sources?.[one] === 'unavailable') ? <Text style={s.cardMeta} testID="compass-home-partial">{listPartialNotice('suggestions')}</Text> : null}
       {/* Best next move */}
       {showData && home?.bestNextMove ? (
         <View>

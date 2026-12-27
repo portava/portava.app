@@ -123,6 +123,38 @@ describe('CompassHome', () => {
     expect(screen.getByText('Surprise Me')).toBeTruthy();
   });
 
+  describe('a page of which the server could not read a part', () => {
+    const NOTICE = 'Some suggestions couldn’t be loaded just now, so this list may be incomplete.';
+    const ok = { bestNextMove: 'ok', circleActivity: 'ok', startingSoon: 'ok', tonightVibe: 'ok', weatherWindow: 'ok' };
+    const open = async (data: object) => {
+      mockFetchCompassHome.mockResolvedValue({ ok: true, data });
+      await render(<CompassHome onAsk={jest.fn()} />);
+      await waitFor(() => expect(screen.getByText(/^Good evening/)).toBeTruthy());
+    };
+
+    it.each(['bestNextMove', 'circleActivity', 'startingSoon', 'tonightVibe'])('says so once: %s', async (section) => {
+      await open({ ...FULL_HOME, [section]: null, sources: { ...ok, [section]: 'unavailable' }, degraded: true });
+      expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+    });
+
+    it('says so when nothing else is left to show', async () => {
+      await open({
+        compassEnabled: true, fallback: false, timeOfDay: 'evening', city: null, bestNextMove: null, circleActivity: null, startingSoon: null,
+        tonightVibe: null, weatherWindow: null, sources: { ...ok, bestNextMove: 'unavailable', startingSoon: 'unavailable' }, degraded: true,
+      });
+      expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+    });
+
+    it('does not say it when all was read, when only the forecast is missing, or to an older server’s answer', async () => {
+      await open({ ...FULL_HOME, sources: ok, degraded: false });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      await open({ ...FULL_HOME, weatherWindow: null, sources: { ...ok, weatherWindow: 'unavailable' }, degraded: true });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      await open(FULL_HOME);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
+  });
+
   it('navigates to the real event screen from a starting-soon row', async () => {
     mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
     await render(<CompassHome onAsk={jest.fn()} />);

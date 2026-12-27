@@ -21,7 +21,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, AccessibilityInfo,
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts';
+import { listPartialNotice } from '../../services/discoveryCoverageNotice.ts'; import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts';
 import { compassCardKey, compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
@@ -610,7 +610,7 @@ export function CompassPicksSection({
   return (
     <>
       <View style={s.container}>
-        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} titleRef={heading} />
+        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} titleRef={heading} />{compass.data?.unreadSources?.length ? <Text style={[s.notice, s.partial]} testID="compass-picks-partial">{listPartialNotice('picks')}</Text> : null}
         <CardsInViewContext.Provider value={cards}><EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -647,7 +647,7 @@ export function CompassPicksSection({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  notice: { ...t.small, color: color.ink },
+  notice: { ...t.small, color: color.ink }, partial: { paddingHorizontal: space.lg, paddingBottom: space.sm },
   container: {
     marginTop: space.xl,
   },
