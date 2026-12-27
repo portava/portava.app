@@ -71,7 +71,7 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
         // Hide chips with 0 items (except "All")
         if (value !== 'all' && count === 0) return null;
         return (
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: isActive }}
+          <Pressable accessibilityRole="button" aria-pressed={isActive} // react-native-web drops accessibilityState
             key={value}
             style={[f.chip, isActive && f.chipActive]}
             onPress={() => onChange(value)}
@@ -171,7 +171,7 @@ interface PinBadgeProps {
 
 function DestinationPinBadge({ label, selected, onPress }: PinBadgeProps) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} hitSlop={12}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} aria-pressed={selected} onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <MapPin size={selected ? 14 : 12} color="#fff" />
         <Text style={[pin.label, selected && pin.labelSelected]} numberOfLines={1}>
@@ -319,7 +319,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
         {filteredGroups.length === 1 ? 'destination' : 'destinations'}
       </Text>
       <View style={s.toggleBtns}>
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === 'list' }}
+        <Pressable accessibilityRole="button" aria-pressed={viewMode === 'list'}
           style={[s.toggleBtn, viewMode === 'list' && s.toggleBtnActive]}
           onPress={() => setViewMode('list')}
           hitSlop={6}
@@ -329,7 +329,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
             List
           </Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === 'map' }}
+        <Pressable accessibilityRole="button" aria-pressed={viewMode === 'map'}
           style={[s.toggleBtn, viewMode === 'map' && s.toggleBtnActive]}
           onPress={() => setViewMode('map')}
           hitSlop={6}

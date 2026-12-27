@@ -40,7 +40,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
       <Pressable
         style={mp.chip}
         accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name} accessibilityValue={ringState?.hasActive ? { text: ringState.allViewed ? 'All viewed' : 'New highlights' } : undefined}
+        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}, ${ringState.allViewed ? 'all viewed' : 'new'}` : user.name /* react-native-web drops accessibilityValue, and a button may have no aria-valuetext */}
         disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >
@@ -76,7 +76,7 @@ interface CountryPinBadgeProps {
 
 function CountryPinBadge({ country, count, selected, onPress }: CountryPinBadgeProps) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${country}, ${count} ${count === 1 ? 'stamp' : 'stamps'}`} accessibilityState={{ selected }} onPress={onPress} hitSlop={12}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${country}, ${count} ${count === 1 ? 'stamp' : 'stamps'}`} aria-pressed={selected} onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <Text style={[pin.label, selected && pin.labelSelected]}>
           {count > 99 ? '99+' : String(count)}
