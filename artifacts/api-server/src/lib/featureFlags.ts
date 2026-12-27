@@ -273,16 +273,31 @@ function readFlagRowThroughCache(sc: any, flag: string, columns: string, read: (
 }
 
 async function readFlagRowRemembering(key: string, read: () => any): Promise<any> {
-  const remembered = rememberedFlagRow(key);
+  let remembered = rememberedFlagRow(key);
   if (remembered) return { data: remembered.row, error: null };
-  const generation = flagCacheGeneration();
-  const answer = await read();
-  const data = answer && typeof answer === "object" ? answer.data : undefined;
-  // Only the two shapes maybeSingle() answers on success: a row object, or null for no row.
-  if (answer && typeof answer === "object" && answer.error == null && (data === null || (typeof data === "object" && !Array.isArray(data)))) {
-    rememberFlagRow(key, data, generation);
+  // PERF-005: somebody is already reading this row. Wait for them (bounded), then
+  // look again. Nothing remembered means their read failed or a flag write
+  // overtook it, and this caller reads for itself. The generation is part of the
+  // key, so nobody who asks after a write waits for a read begun before it.
+  const inFlight = flagMisses.wait(`${flagCacheGeneration()}\u0000${key}`);
+  if (inFlight) {
+    await inFlight;
+    remembered = rememberedFlagRow(key);
+    if (remembered) return { data: remembered.row, error: null };
   }
-  return answer;
+  const generation = flagCacheGeneration();
+  return flagMisses.lead(`${generation}\u0000${key}`, async () => {
+    const answer = await read();
+    const data = answer && typeof answer === "object" ? answer.data : undefined;
+    // Only the two shapes maybeSingle() answers on success: a row object, or null for no row.
+    if (answer && typeof answer === "object" && answer.error == null && (data === null || (typeof data === "object" && !Array.isArray(data)))) {
+      rememberFlagRow(key, data, generation);
+    }
+    return answer;
+  });
 }
 
 import { flagCacheGeneration, flagRowCacheKey, isHotPathCacheableClient, rememberFlagRow, rememberedFlagRow } from "./hotPathCache.js";
+import { SharedMisses } from "./sharedMiss.js";
+
+const flagMisses = new SharedMisses();

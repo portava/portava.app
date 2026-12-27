@@ -1,0 +1,2 @@
+check:test-runner-flags PASSED (6 file(s) scanned, 8 truncating flag(s) checked, none present)
+exit 0
