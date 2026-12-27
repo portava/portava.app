@@ -19,7 +19,8 @@ import { loadReachablePeople } from "../services/telegraph/reachablePeopleQuery.
 import followsRouter from "../routes/follows.js";
 import locationPreferencesRouter from "../routes/locationPreferences.js";
 import { getCompassProfile } from "../compass/CompassProfileService.js";
-import { DISCOVERY_DEFAULT, PULSE_DEFAULT } from "../../../../travel-buddy-standalone/src/lib/locationModeWords.ts";
+import { DISCOVERY_DEFAULT, pulseLine, pulseShowsPlace } from "../../../../travel-buddy-standalone/src/lib/locationModeWords.ts";
+import { wordInForce } from "../lib/postPlaceWordRead.js";
 import { HOST, look, makeWorld, THIRD, VIEWER } from "./helpers/secondPerson.js";
 
 type Row = Record<string, any>;
@@ -367,9 +368,15 @@ describe("the page says what the default of a mode does", () => {
       assert.deepEqual([shown(false), shown(true)], [words.usually, words.duringActivity ?? words.usually], `${mode} ${stored}`);
     }
   });
-  it("in Pulse, as a post is stored", () => {
-    for (const mode of modes) {
-      assert.equal(effectivePulseVisibility({ locationMode: mode, sharingPaused: false, pulseVisibility: null } as any), PULSE_DEFAULT[mode], mode);
+  it("in Pulse, as a new post is shown: with and without the word that is stored beside it, and also for a choice", () => {
+    for (const mode of modes) for (const paused of [false, true]) for (const chosen of [null, "city_only", "venue_tagged"] as const) {
+      const setting = { location_mode: mode, sharing_paused: paused, pulse_visibility: chosen ?? "everyone" }, name = `${mode} ${paused} ${chosen}`;
+      const none = !pulseShowsPlace(mode, paused);
+      assert.equal(wordInForce([], setting), none ? "no_location" : chosen, name);
+      if (chosen) continue;
+      const beside = effectivePulseVisibility({ locationMode: mode, sharingPaused: paused, pulseVisibility: null } as any);
+      assert.equal(wordInForce([{ location_visibility: beside }], setting), none ? "no_location" : null, `${name}: ${beside}`);
+      assert.equal(pulseLine(mode, paused, null), none ? "Default: no place is shown on new posts" : "Default: what you choose for each post", name);
     }
   });
 });

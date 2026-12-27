@@ -38,7 +38,7 @@ import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCirc
 import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
 import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
-import { defaultInMode, visibilityLine, VISIBILITY_LABELS } from '../../../src/lib/locationModeWords.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
+import { discoveryDefault, discoveryLine, pulseDefault, pulseLine, VISIBILITY_LABELS } from '../../../src/lib/locationModeWords.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
 
@@ -388,13 +388,13 @@ function LocationAvailabilityScreenInner() {
           >
             <SettingsRow
               title="Pulse posts"
-              subtitle={visibilityLine('pulse', prefs.locationMode, prefs.pulseVisibility)}
+              subtitle={pulseLine(prefs.locationMode, prefs.sharingPaused, prefs.pulseVisibility)}
               onPress={() => setShowPulseSheet(true)}
             />
             <SettingsDivider />
             <SettingsRow
               title="Discovery"
-              subtitle={visibilityLine('discovery', prefs.locationMode, prefs.discoveryVisibility)}
+              subtitle={discoveryLine(prefs.locationMode, prefs.discoveryVisibility)}
               onPress={() => setShowDiscoverySheet(true)}
             />
           </SettingsSection>
@@ -575,7 +575,7 @@ function LocationAvailabilityScreenInner() {
         <OptionSheet
           title="Pulse Visibility"
           options={[
-            { key: '__inherit__', label: 'Default (follow mode)', desc: defaultInMode('pulse', prefs.locationMode), selected: !prefs.pulseVisibility },
+            { key: '__inherit__', label: 'Default', desc: pulseDefault(prefs.locationMode, prefs.sharingPaused), selected: !prefs.pulseVisibility },
             ...ORDERED_VISIBILITY.map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],
@@ -595,7 +595,7 @@ function LocationAvailabilityScreenInner() {
         <OptionSheet
           title="Discovery Visibility"
           options={[
-            { key: '__inherit__', label: 'Default (follow mode)', desc: defaultInMode('discovery', prefs.locationMode), selected: !prefs.discoveryVisibility },
+            { key: '__inherit__', label: 'Default (follow mode)', desc: discoveryDefault(prefs.locationMode), selected: !prefs.discoveryVisibility },
             ...ORDERED_VISIBILITY.slice(0, 3).map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],

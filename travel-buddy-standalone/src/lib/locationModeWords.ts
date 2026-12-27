@@ -1,9 +1,9 @@
 /**
  * What a location mode does, in the words of the settings page.
  *
- * "Default" in the rows "Pulse posts" and "Discovery" means: as the mode decides. The server decides it (Discovery:
- * effectiveDiscoveryVisibility, Pulse: effectivePulseVisibility), and its test locationModeSurfaces.test.ts compares the
- * two tables below with those functions. Nothing here decides what anybody sees.
+ * "Default" in the row "Discovery" means: as the mode decides. In the row "Pulse posts" it means: as the composer says for
+ * each post. The server decides both (effectiveDiscoveryVisibility, and wordInForce in lib/postPlaceWordRead), and its test
+ * locationModeSurfaces.test.ts compares the words below with those functions. Nothing here decides what anybody sees.
  */
 import type { LocationMode, LocationVisibility } from './locationPrefWords.ts';
 
@@ -24,29 +24,32 @@ export const DISCOVERY_DEFAULT: Record<LocationMode, { usually: LocationVisibili
   trusted_circle_live:  { usually: 'no_location' },
 };
 
-/** What a post says of somebody who chose nothing for Pulse. */
-export const PULSE_DEFAULT: Record<LocationMode, LocationVisibility> = {
-  off:                  'no_location',
-  city_only:            'city_only',
-  nearby:               'neighborhood',
-  live_during_activity: 'neighborhood',
-  trusted_circle_live:  'venue_tagged',
-};
+/** Is a place shown on a new post at all? Sharing that is off or paused hides it, also from a choice for Pulse. */
+export const pulseShowsPlace = (mode: LocationMode, paused: boolean): boolean => !paused && mode !== 'off';
 
-export type VisibilityRow = 'pulse' | 'discovery';
+/** What "Default" does for Pulse: no mode limits a post, what is chosen in the composer stands. */
+export function pulseDefault(mode: LocationMode, paused: boolean): string {
+  return pulseShowsPlace(mode, paused) ? 'What you choose for each post' : 'No place is shown on new posts';
+}
 
-/** What "Default" does in this mode. */
-export function defaultInMode(row: VisibilityRow, mode: LocationMode): string {
-  if (row === 'pulse') return VISIBILITY_LABELS[PULSE_DEFAULT[mode]];
+/** The line under "Pulse posts". */
+export function pulseLine(mode: LocationMode, paused: boolean, chosen: LocationVisibility | null): string {
+  const byDefault = pulseDefault(mode, paused);
+  if (!chosen) return `Default: ${byDefault.charAt(0).toLowerCase()}${byDefault.slice(1)}`;
+  return pulseShowsPlace(mode, paused) || chosen === 'no_location' ? VISIBILITY_LABELS[chosen] : `${VISIBILITY_LABELS[chosen]}. Now no place is shown on new posts`;
+}
+
+/** What "Default" does for Discovery in this mode. */
+export function discoveryDefault(mode: LocationMode): string {
   const { usually, duringActivity } = DISCOVERY_DEFAULT[mode];
   return duringActivity ? `${VISIBILITY_LABELS[usually]}, ${VISIBILITY_LABELS[duringActivity]} during an activity` : VISIBILITY_LABELS[usually];
 }
 
-/** The line under a row: the choice, or the default. For Discovery also what the mode makes of a choice that is wider. */
-export function visibilityLine(row: VisibilityRow, mode: LocationMode, chosen: LocationVisibility | null): string {
-  if (!chosen) return `Default (${defaultInMode(row, mode)})`;
+/** The line under "Discovery": the choice and what the mode makes of one that is wider, or the default. */
+export function discoveryLine(mode: LocationMode, chosen: LocationVisibility | null): string {
+  if (!chosen) return `Default (${discoveryDefault(mode)})`;
   const label = VISIBILITY_LABELS[chosen];
-  if (row === 'pulse' || chosen === 'no_location') return label;
+  if (chosen === 'no_location') return label;
   if (mode === 'off' || mode === 'trusted_circle_live') return `${label}. Not shown in this location mode`;
   return mode === 'live_during_activity' && chosen !== 'city_only' ? `${label} during an activity, otherwise ${VISIBILITY_LABELS.city_only}` : label;
 }

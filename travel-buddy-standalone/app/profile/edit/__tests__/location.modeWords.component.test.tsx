@@ -53,24 +53,39 @@ const open = async (locationMode: string, more: object = {}) => { stored = { loc
 const press = async (role: 'button' | 'radio', name: string | RegExp) => { await act(async () => { fireEvent.press(screen.getByRole(role, { name })); }); };
 const rowText = (name: string) => screen.getByRole('button', { name }).props.accessibilityValue?.text;
 
+// Without a choice for "Pulse posts" the composer decides for each post; no mode puts a limit on it, except where nothing is shown.
+const EACH_POST = 'what you choose for each post', NO_PLACE = 'no place is shown on new posts';
 const DEFAULTS: Array<[mode: string, pulse: string, discovery: string]> = [
-  ['off', 'No location', 'No location'],
-  ['city_only', 'City only', 'City only'],
-  ['nearby', 'Neighborhood', 'Neighborhood'],
-  ['live_during_activity', 'Neighborhood', 'City only, Neighborhood during an activity'],
-  ['trusted_circle_live', 'Venue tagged', 'No location'],
+  ['off', NO_PLACE, 'No location'],
+  ['city_only', EACH_POST, 'City only'],
+  ['nearby', EACH_POST, 'Neighborhood'],
+  ['live_during_activity', EACH_POST, 'City only, Neighborhood during an activity'],
+  ['trusted_circle_live', EACH_POST, 'No location'],
 ];
 for (const [mode, pulse, discovery] of DEFAULTS) {
   it(`"Default" says what it does in the mode ${mode}, in the rows and in the sheets`, async () => {
     await open(mode);
-    expect([rowText('Pulse posts'), rowText('Discovery')]).toEqual([`Default (${pulse})`, `Default (${discovery})`]);
+    expect([rowText('Pulse posts'), rowText('Discovery')]).toEqual([`Default: ${pulse}`, `Default (${discovery})`]);
     await press('button', 'Pulse posts');
-    expect(screen.getByRole('radio', { name: /^Default/ }).props.accessibilityLabel).toContain(`: ${pulse}`);
+    expect(screen.getByRole('radio', { name: /^Default/ }).props.accessibilityLabel).toMatch(new RegExp(`^Default: ${pulse}`, 'i'));
     await press('button', 'Close');
     await press('button', 'Discovery');
     expect(screen.getByRole('radio', { name: /^Default/ }).props.accessibilityLabel).toContain(`: ${discovery}`);
   });
 }
+
+it('while sharing is paused or off, no place is on a new post, whatever was chosen for posts', async () => {
+  await open('nearby', { sharingPaused: true });
+  expect(rowText('Pulse posts')).toBe(`Default: ${NO_PLACE}`);
+  await cleanup();
+  for (const [mode, more] of [['nearby', { sharingPaused: true }], ['off', {}]] as const) {
+    await open(mode, { ...more, pulseVisibility: 'venue_tagged' });
+    expect(rowText('Pulse posts')).toBe('Venue tagged. Now no place is shown on new posts');
+    await cleanup();
+  }
+  await open('trusted_circle_live', { pulseVisibility: 'venue_tagged' });
+  expect(rowText('Pulse posts')).toBe('Venue tagged');
+});
 
 it('a choice for Discovery that the mode narrows is not shown as if it were in force', async () => {
   await open('trusted_circle_live', { discoveryVisibility: 'neighborhood' });
@@ -117,7 +132,7 @@ it('Live during activity says what is seen outside of one, and that a meetup wit
 
 describe('a choice that the server cannot store yet', () => {
   const SENTENCE = "This choice can't be saved yet. Nothing was changed.";
-  for (const [row, was, now] of [['Pulse posts', 'Default (Neighborhood)', /^Venue tagged/], ['Discovery', 'Default (Neighborhood)', /^City only/]] as const) {
+  for (const [row, was, now] of [['Pulse posts', `Default: ${EACH_POST}`, /^Venue tagged/], ['Discovery', 'Default (Neighborhood)', /^City only/]] as const) {
     it(`${row}: the server's sentence is shown, and the row goes back to what is stored`, async () => {
       patchReply = () => answer({ error: 'choice_not_available_yet', message: SENTENCE }, 409);
       await open('nearby');
