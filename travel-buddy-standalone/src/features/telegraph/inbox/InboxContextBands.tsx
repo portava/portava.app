@@ -36,11 +36,11 @@
  * band is absent rather than claiming "nobody nearby". It shows counts and
  * buckets only — the projection carries no name and no distance, by design.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
+import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { useTelegraphConnection } from '../connection/connectionMonitor.ts'; import { useReconnectCatchUp } from '../hooks/useReconnectCatchUp.ts';
 
 export interface InboxContextBandsProps {
   /** Opens a conversation (NOW, UPCOMING). */
@@ -101,6 +101,14 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     return () => clearInterval(h);
   }, [nowMs]);
 
+  // Asked again on "Retry", when requests are answered again after an outage, and
+  // when the app comes back: otherwise "Couldn't load your status" would stay for
+  // up to ten minutes under a banner that has already gone.
+  const [ask, setAsk] = useState(0); const again = () => setAsk((n) => n + 1);
+  useReconnectCatchUp(again, initialData === null);
+  const connection = useTelegraphConnection().state; const before = useRef(connection);
+  useEffect(() => { if (before.current === 'OFFLINE' && connection !== 'OFFLINE') again(); before.current = connection; }, [connection]);
+
   useEffect(() => {
     if (initialData !== null) return;
     let cancelled = false;
@@ -112,7 +120,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     // Re-ask on a bounded interval, so what began after mount reaches the tab.
     const h = setInterval(() => void read(), INBOX_BANDS_REFRESH_MS);
     return () => { cancelled = true; clearInterval(h); };
-  }, [initialData]);
+  }, [initialData, ask]);
 
   const now = nowMs ?? Date.now();
   const data = initialData ?? (raw ? deriveInboxBands(raw, now, zones) : null);
@@ -132,9 +140,14 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
         <View testID="telegraph-band-status">
           <Text style={styles.label}>YOUR STATUS</Text>
           {statusFailed ? (
-            <Text style={styles.failed} testID="telegraph-band-status-failed">
-              Couldn't load your status
-            </Text>
+            <View style={styles.failedRow}>
+              <Text style={styles.failed} testID="telegraph-band-status-failed">
+                Couldn't load your status
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry loading your status" onPress={again} style={styles.retry}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
           ) : (
             <Text style={styles.line}>{status}</Text>
           )}
@@ -211,7 +224,10 @@ function makeStyles(p: TelegraphPalette) {
     },
     label: { ...t.small, color: p.mute, letterSpacing: 0.6, fontWeight: '700' },
     line: { ...t.body, color: p.recvText },
-    failed: { ...t.body, color: p.mute },
+    failedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+    failed: { ...t.body, color: p.mute, flexShrink: 1 },
+    retry: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+    retryText: { ...t.body, color: p.operational, fontWeight: '600' },
   });
 }
 

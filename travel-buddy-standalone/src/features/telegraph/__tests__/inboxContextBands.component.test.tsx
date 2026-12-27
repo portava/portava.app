@@ -17,7 +17,7 @@ jest.mock('../../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigure
 // NOTE: intentionally exhaustive — the reads take one function from it.
 jest.mock('../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok-1' }));
 
-import { readTripZones } from '../../../services/calendar.ts'; import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx';
+import { readTripZones } from '../../../services/calendar.ts'; import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx'; import { _resetConnectionMonitor, currentConnection, noteTelegraphRequest } from '../connection/connectionMonitor.ts';
 import {
   fetchInboxBands,
   openSessions,
@@ -280,5 +280,39 @@ describe('a plan of a trip in another zone', () => {
       clock.mockRestore(); global.fetch = realFetch;
       if (realBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = realBase;
     }
+  });
+});
+
+describe('a status that could not be loaded', () => {
+  const realFetch = global.fetch;
+  let down = true;
+  beforeEach(() => {
+    down = true;
+    _resetConnectionMonitor();
+    global.fetch = jest.fn(async (url: unknown) => {
+      if (down) throw new TypeError('Network request failed');
+      const body = String(url).includes('quick-availability') ? { status: 'free_now', expiresAt: null } : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => { global.fetch = realFetch; _resetConnectionMonitor(); });
+
+  it('is read again when "Retry" is pressed', async () => {
+    await render(<InboxContextBands />);
+    await screen.findByText("Couldn't load your status");
+    down = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading your status' }));
+    await screen.findByText('Free now');
+    expect(screen.queryByText("Couldn't load your status")).toBeNull();
+  });
+
+  it('is read again by itself when requests are answered after an outage', async () => {
+    await render(<InboxContextBands />);
+    await screen.findByText("Couldn't load your status");
+    await act(async () => { for (let i = 0; i < 5; i++) noteTelegraphRequest('network'); });
+    expect(currentConnection().state).toBe('OFFLINE');
+    down = false;
+    await act(async () => { noteTelegraphRequest('ok'); });
+    await screen.findByText('Free now');
   });
 });
