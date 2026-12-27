@@ -22,6 +22,7 @@
  *
  * Pure module — no React, no network, no RN — unit-testable under node:test.
  */
+import { personLines } from '../../../lib/displayIdentity.ts';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 
 /** A badge to render on a suggestion row, and to announce to a screen reader. */
@@ -76,6 +77,13 @@ export function rowSubtitle(s: Pick<InputSuggestion, 'subtitle' | 'distanceBand'
     (p): p is string => typeof p === 'string',
   );
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** What a row says: a traveler or buddy whose name is not shown is their @handle, once, and everything else is what was sent. */
+export function rowLines(s: Pick<InputSuggestion, 'label' | 'entityType' | 'subtitle' | 'distanceBand'>): { title: string; subtitle: string | null } {
+  if (s.entityType !== 'user' && s.entityType !== 'buddy') return { title: s.label, subtitle: rowSubtitle(s) };
+  const person = personLines(s.label, s.subtitle);
+  return { title: person.title, subtitle: rowSubtitle({ ...s, subtitle: person.subtitle ?? undefined }) };
 }
 
 /**

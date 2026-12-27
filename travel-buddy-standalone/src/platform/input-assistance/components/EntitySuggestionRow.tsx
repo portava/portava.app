@@ -22,7 +22,7 @@ import { rowLineLimit } from './overlayFit.ts';
 import { EntityIcon } from './entityIcon.tsx';
 import { freshnessDisplay } from './freshnessDisplay.ts';
 import { suggestionBadges } from './suggestionBadges.ts';
-import { rowSubtitle } from './suggestionBadges.ts';
+import { rowLines } from './suggestionBadges.ts';
 import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
 
 export interface EntitySuggestionRowProps {
@@ -47,11 +47,11 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
   // make the row fit, it makes the ANSWER shorter: "Đà Nẵng, Vietnam" becomes
   // "Đà Na…" for exactly the readers who need the whole of it. The budget grows
   // with the scale and the overlay's internal ScrollView absorbs the height.
-  const lines = rowLineLimit(PixelRatio.getFontScale());
+  const lines = rowLineLimit(PixelRatio.getFontScale()), { title, subtitle } = rowLines(suggestion);
   const a11yLabel = [
-    suggestion.label,
+    title,
     suggestion.entityType,
-    rowSubtitle(suggestion),
+    subtitle,
     ...badges.map((b) => b.label),
     fresh,
   ]
@@ -104,7 +104,7 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
       <View style={styles.body}>
         <View style={styles.titleLine}>
           <Text style={styles.title} numberOfLines={lines} testID="ia-row-title">
-            {suggestion.label}
+            {title}
           </Text>
           {fresh ? (
             <View style={styles.freshBadge}>
@@ -114,9 +114,9 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
             </View>
           ) : null}
         </View>
-        {rowSubtitle(suggestion) ? (
+        {subtitle ? (
           <Text style={styles.subtitle} numberOfLines={lines} testID="ia-row-subtitle">
-            {rowSubtitle(suggestion)}
+            {subtitle}
           </Text>
         ) : null}
         {badges.length > 0 ? (

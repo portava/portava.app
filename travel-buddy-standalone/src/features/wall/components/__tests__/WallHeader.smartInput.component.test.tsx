@@ -189,6 +189,11 @@ describe('resolveWallIntent (pure §17)', () => {
     expect(resolveWallIntent(s).filter?.kind).toBe('person');
   });
 
+  it('calls somebody who shows no name by their @handle, as the row did', () => {
+    const s: InputSuggestion = { ...base, type: 'entity', label: 'lab_ana', subtitle: '@lab_ana', entityType: 'user', entityId: 'u-1' };
+    expect(resolveWallIntent(s)).toMatchObject({ text: '@lab_ana', filter: { kind: 'person', entityId: 'u-1', label: '@lab_ana' } });
+  });
+
   it('returns text-only for a query completion (no entityId)', () => {
     const s: InputSuggestion = {
       ...base,
