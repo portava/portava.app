@@ -10,7 +10,7 @@ export function MapCredit() {
       style={s.badge}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel="About this map"
+      accessibilityLabel="About this map" accessibilityValue={{ text: '© OpenStreetMap' }}
       onPress={() => Alert.alert('About this map', MAP_CREDIT, [
         { text: 'Copyright page', onPress: () => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); } },
         { text: 'OK', style: 'cancel' },

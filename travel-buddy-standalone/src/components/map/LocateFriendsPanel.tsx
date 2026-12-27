@@ -484,7 +484,7 @@ function MemberRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}: ${display.text}`}
+      accessibilityLabel={`${name}${isViewer ? ' (you)' : ''}: ${display.text}`} accessibilityValue={{ text: display.degraded && display.kind !== 'not_sharing' ? 'Reduced accuracy' : undefined }}
     >
       {body}
     </Pressable>

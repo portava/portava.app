@@ -92,7 +92,7 @@ export function travelerInitials(name: string): string {
 const FRESH_COLOR: Record<MapTraveler['freshness'], string> = {
   live: '#22C55E',
   recent: '#F59E0B',
-};
+}; const FRESH_LABEL: Record<MapTraveler['freshness'], string> = { live: 'Active now', recent: 'Recently active' }; // what the colour of the dot says
 
 // ── Marker views ──────────────────────────────────────────────────────────────
 
@@ -109,7 +109,7 @@ function TravelerAvatarMarker({ traveler, onPress }: {
   const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl;
   const showImage = !!hydratedAvatarUrl && !imgFailed;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || "Traveler"} onPress={() => onPress(traveler)} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || "Traveler"} accessibilityValue={{ text: FRESH_LABEL[traveler.freshness] }} onPress={() => onPress(traveler)} hitSlop={6}>
       <View style={m.avatarWrap}>
         {showImage ? (
           <Image

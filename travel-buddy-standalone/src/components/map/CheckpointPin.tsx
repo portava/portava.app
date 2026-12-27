@@ -189,7 +189,7 @@ export function MemberPresenceMarker({
       onPress={onPress}
       hitSlop={space.sm}
       accessibilityRole="button"
-      accessibilityLabel={member.displayName ?? 'Group member'}
+      accessibilityLabel={(nameable && member.displayName) || 'Group member'} accessibilityValue={{ text: [!asAvatar && 'Approximate location', stale && 'Not updated recently'].filter(Boolean).join(', ') || undefined }}
     >
       {body}
     </Pressable>

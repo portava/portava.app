@@ -139,7 +139,7 @@ export function FollowingHighlightsStrip({
               style={styles.item}
               onPress={() => setViewingUserId(u.userId)}
               accessibilityRole="button"
-              accessibilityLabel={`View ${label}'s highlights`} accessibilityValue={{ text: allViewed ? "All viewed" : "New highlights" }}
+              accessibilityLabel={`View ${label}'s highlights`} accessibilityValue={{ text: `${allViewed ? "All viewed" : "New highlights"}${mediaType?.startsWith('video/') ? ', Video' : ''}` }}
             >
               <HighlightRing hasActive allViewed={allViewed} size={AVATAR_SIZE} mediaType={mediaType}>
                 {posterUri ? (

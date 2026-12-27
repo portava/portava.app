@@ -64,6 +64,8 @@ it('a ring says whether there is something new in it, and nothing when it has no
   expect(view.getByRole('button', { name: 'Rae', value: { text: 'All viewed' } })).toBeTruthy();
   await view.rerender(ring(false, false));
   expect(view.getByRole('button', { name: 'Rae' }).props.accessibilityValue).toBeUndefined();
+  await view.rerender(<HighlightRing hasActive allViewed={false} mediaType="video/mp4" size={48} onPress={jest.fn()} accessibilityLabel="Rae"><Text>picture</Text></HighlightRing>);
+  expect(view.getByRole('button', { name: 'Rae', value: { text: 'New highlights, Video' } })).toBeTruthy(); // the play badge
 });
 
 it('a ring in the circle of a trip says whose highlights it opens', async () => {
