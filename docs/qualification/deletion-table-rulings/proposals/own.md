@@ -129,7 +129,7 @@ Would go. One of the 312 undecided tables.
 - **Holds:** Postcards in the passport: photo, note and place, made from a post.
 - **Why:** Your postcards go with the account. If you work for the team and withdrew the stamp on somebody else's postcard, only your name goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: user_id gone, post_id gone, stamp_revoked_by unnamed by its key (src/migrations/2138_profiles_fk_convergence_prep.sql:104); no code fills it today, older entries are possible. The database does it. Written at src/routes/postcards.ts:1216 and src/routes/posts.ts:807. A postcard goes also when an empty remainder of its post stays. POS-12, POS-14.
+- **Shown by:** measured: user_id gone, post_id gone, stamp_revoked_by unnamed by its key (src/migrations/2138_profiles_fk_convergence_prep.sql:104); no code fills it today, older entries are possible. The database does it. Written at src/routes/postcards.ts:1214 and src/routes/posts.ts:807. A postcard goes also when an empty remainder of its post stays. POS-12, POS-14.
 
 ## `place_ai_summaries`
 
@@ -192,7 +192,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:**
   1. The rows go where `post_id` leads to a row of `posts` whose `author_id` is the person.
   2. Also right after the start of the deletion, before any content goes.
-- **Shown by:** measured: post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays, and the link still says at which event it was made, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/lib/mediaEventLinks.ts:139 and src/routes/postcards.ts:403, :1540, only for the author's own post. It names no person. Ruling 3 (as small as possible), POS-1.
+- **Shown by:** measured: post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays, and the link still says at which event it was made, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/lib/mediaEventLinks.ts:139 and src/routes/postcards.ts:401, :1540, only for the author's own post. It names no person. Ruling 3 (as small as possible), POS-1.
 
 ## `stamp_award_events`
 
@@ -608,7 +608,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** The city, country or venue shown with a post.
 - **Why:** It belongs to your post and can show where you were. It goes with the account, also when the post itself stays as an empty remainder.
 - **Not certain:** The column for the author may be empty. An old entry without an author would stay with the empty remainder of a post. The server of today always fills it in.
-- **Shown by:** measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:89 and :134, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:962). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.
+- **Shown by:** measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:82 and :134, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:962). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.
 
 ## `quick_availability_status`
 
