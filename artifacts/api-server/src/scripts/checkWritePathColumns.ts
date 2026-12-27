@@ -289,7 +289,7 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/routes/telegraphKinds.ts|select|select list not statically resolvable", 1],
   ["src/routes/telegraphLifecycle.ts|select|select list not statically resolvable", 1],
   ["src/routes/telegraphMemory.ts|insert|payload not statically resolvable", 1],
-  ["src/routes/telegraphMemory.ts|select|select list not statically resolvable", 2], ["src/services/telegraph/inboxReads.ts|select|dynamic table name", 1], ["src/services/telegraph/inboxReads.ts|select|select list not statically resolvable", 3], // inboxReads (TELEGRAPH lane 2026-10-03): bounded/chunked/paged readers whose table+columns are their callers' literals in routes/messaging.ts ('thread_id, sender_id, created_at', 'user_id, thread_id', PROFILE_PUBLIC); one line so cited lines below hold
+  ["src/routes/telegraphMemory.ts|select|select list not statically resolvable", 2], ["src/services/telegraph/inboxReads.ts|select|dynamic table name", 1], // inboxReads (TELEGRAPH lane 2026-10-03): bounded/chunked/paged readers whose table+columns are their callers' literals in routes/messaging.ts ('thread_id, sender_id, created_at', 'user_id, thread_id', PROFILE_PUBLIC); one line so cited lines below hold
   // #764 (2026-10-20), the same two shapes as the entries above, owner-approved:
   //   contextKernel.ts — `.select(membershipSelect("user_id, left_at", boundOn))`
   //     on message_thread_members, the helper conversationCapabilityPolicy.ts
@@ -407,8 +407,21 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // rentABuddy: select lists that mix static columns with awaited sub-selects.
   // stamps: OWNER_STAMP_COLS / PUBLIC_STAMP_COLS prefix is now audited; the
   // stamp_definitions embedded resource + artCol suffix are skipped/dynamic.
-  ["src/routes/stamps.ts|select|payload partially resolvable", 9],
+  ["src/routes/stamps.ts|select|payload partially resolvable", 8],
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
+  // 2026-12-27, each read by hand; the columns behind the name all exist:
+  //   groupChatSync.ts: seats built just above as { thread_id, user_id, role, joined_at, left_at }.
+  //   messaging.ts: unfinishedAccepts' `columns`; its one caller passes originSelect(), which the same file also selects.
+  //   admin.ts, adminMedia.ts, resolveAppeal.ts: ...draftColumns() of lib/postRejection.ts, that is
+  //     postcard_draft_state, visibility and postcard_requested_visibility.
+  //   posts.ts: the patch of the location mode (post_status, published_at, publish_*, visibility) and
+  //     ...datePostedAgain() of lib/authorRelease.ts, that is created_at.
+  ["src/services/groupChatSync.ts|upsert|payload not statically resolvable", 1],
+  ["src/routes/messaging.ts|select|payload partially resolvable", 1],
+  ["src/routes/admin.ts|update|payload partially resolvable", 1],
+  ["src/routes/adminMedia.ts|update|payload partially resolvable", 1],
+  ["src/services/appeals/resolveAppeal.ts|update|payload partially resolvable", 1],
+  ["src/routes/posts.ts|update|payload partially resolvable", 2],
 
   // ── Truly unresolvable select lists (dynamic variable / runtime value) ────
   // submitGem, getGem, the list query and the guide edit use GEM_SELECT_COLS,
