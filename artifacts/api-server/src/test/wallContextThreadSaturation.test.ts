@@ -605,6 +605,17 @@ describe("attachContextThreads — gathering certain items together", () => {
     assert.ok(compared > 350);
   });
 
+  it("an item whose gather throws stays on the page without a thread, and its partner keeps its own", async () => {
+    const good = pairedPage();
+    const want = await attachContextThreads(fuzzClient(good.db, good.fail).sc, good.items, good.viewer, good.opts);
+    assert.ok(want[1]!.contextThread, "the partner earns no thread, so this proves nothing");
+    const broken = Object.defineProperty({ ...good.items[0]! }, "place", { enumerable: false, get() { throw new Error("unreadable place"); } });
+    const got = await attachContextThreads(fuzzClient(good.db, good.fail).sc, [broken, good.items[1]!], good.viewer, good.opts);
+    assert.equal(got.length, 2);
+    assert.equal(got[0], broken);
+    assert.deepStrictEqual(got[1], want[1]);
+  });
+
   it("an item joins a run only if its window is open under EVERY outcome of the items before it", () => {
     const { contextGatherRun } = _internal;
     const bits = (n: number, len: number) => Array.from({ length: len }, (_, i) => Boolean(n & (1 << i)));
@@ -613,7 +624,7 @@ describe("attachContextThreads — gathering certain items together", () => {
       const placed = bits(n, len);
       const full = (marks: boolean[]) => marks.slice(Math.max(0, marks.length - (size - 1))).filter(Boolean).length >= cap;
       const run = contextGatherRun(placed, 10, cap, size);
-      assert.ok(run <= 2, "more than two items gathered at once: the stage's reads in flight are no longer bounded at eight");
+      assert.ok(run <= 2, "more than two items gathered at once: the stage's reads in flight are no longer bounded by two gathers");
       assert.equal(run === 0, full(placed), "a full window was gathered for, or an open one was not");
       for (let k = 1; k < run; k++) for (let o = 0; o < 1 << k; o++) assert.equal(full([...placed, ...bits(o, k)]), false, "an item was gathered that might have been refused");
       if (run === 1) { alone += 1; assert.ok(full([...placed, true]), "an item that was certain waited anyway"); }
@@ -624,3 +635,9 @@ describe("attachContextThreads — gathering certain items together", () => {
     assert.equal(contextGatherRun([], 0, 2, 6), 0);
   });
 });
+
+/** Two items gathered together, each of which earns a memory thread. */
+function pairedPage() {
+  const db = { feature_flags: FLAG_ON, passport_memories: [memory(0), memory(1)] };
+  return { db: db as Record<string, any[]>, fail: { error: new Set<string>(), throws: new Set<string>() }, items: [item(0), item(1)], viewer: viewer(), opts: {} as AttachContextThreadsOptions };
+}
