@@ -68,7 +68,7 @@ import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
-import { observeRecovery, presentRecovery } from '../src/services/passwordRecovery.ts';
+import { observeRecovery, presentRecovery } from '../src/services/passwordRecovery.ts'; import { startLink } from '../src/lib/startLink.ts';
 import { installWallAnalytics } from '../src/features/wall/services/installWallAnalytics';
 import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
@@ -305,7 +305,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
       warmLink = true;
       void recovery.handleLink(url);
     });
-    void Linking.getInitialURL().then(url => {
+    void startLink().then(url => {
       if (url && !warmLink) void recovery.handleLink(url);
     }).catch(() => {});
     return () => { sub.remove(); recovery.dispose(); };

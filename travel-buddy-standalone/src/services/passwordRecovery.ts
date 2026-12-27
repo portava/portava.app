@@ -54,7 +54,7 @@ export function presentRecovery(ownerId: string | null): boolean {
 
 export function observeRecovery(requestPresentation: () => void) {
   let observing = true;
-  type Exchange = { before?: Identity | null; seen: Identity | null; conflict: boolean; recovery: boolean };
+  type Exchange = { before?: Identity | null; repeated?: boolean; seen: Identity | null; conflict: boolean; recovery: boolean };
   let exchange: Exchange | null = null;
   function grant(session: Session | null) {
     const who = identity(session);
@@ -70,7 +70,8 @@ export function observeRecovery(requestPresentation: () => void) {
     if (exchange) {
       // The login that was there before the link: at a cold start the SDK announces it again, or
       // that it has ended, while the link is already being handled. That is no second login.
-      if (exchange.before === undefined || (!exchange.seen && same(exchange.before, who))) return;
+      if (exchange.before === undefined) return;
+      if (!exchange.seen && same(exchange.before, who)) { exchange.repeated = true; return; }
       if (!who || (exchange.seen && !same(exchange.seen, who))) exchange.conflict = true;
       exchange.seen = who;
       if (event === 'PASSWORD_RECOVERY') exchange.recovery = true;
@@ -102,8 +103,10 @@ export function observeRecovery(requestPresentation: () => void) {
       if (!observing) return;
       // The native implicit exchange emits SIGNED_IN. Only accept it as
       // part of this exact reset link and its matching SDK acknowledgement.
-      // PKCE must additionally carry the SDK's recovery event.
-      if (result.error || pending.conflict || !same(pending.seen, identity(result.data.session))
+      // PKCE must additionally carry the SDK's recovery event. A link opened twice
+      // belongs to the login that is already there.
+      const announced = pending.seen ?? (pending.repeated ? pending.before! : null);
+      if (result.error || pending.conflict || !same(announced, identity(result.data.session))
         || (action.kind === 'pkce' && !pending.recovery)) return publish('expired');
       grant(result.data.session);
     } catch {

@@ -89,19 +89,20 @@ it('keeps a late SDK password result from restoring the previous account or sign
 describe('a link that starts the app', () => {
   // What the SDK finds in the secure store and announces while the link is already being handled.
   const stored = (over: object) => JSON.stringify({ access_token: second, refresh_token: 'stored-fixture', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'second' }, ...over });
-  const start = async (session: string | null) => {
+  const start = async (session: string | null, times = 1) => {
     jest.resetModules(); mockStored.clear();
     if (session) mockStored.set('sb-recovery-auth-token', session);
     const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
     const { observeRecovery, presentRecovery, recoverySnapshot } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
     const observer = observeRecovery(() => presentRecovery('first')); // at once, as the root of the app does
     try {
-      await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
+      while (times--) await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
       return [recoverySnapshot().phase, recoverySnapshot().grant?.ownerId];
     } finally { observer.dispose(); await supabase.auth.stopAutoRefresh(); }
   };
   afterAll(() => { mockStored.clear(); jest.resetModules(); });
   it('opens the form when nobody was signed in', async () => { expect(await start(null)).toEqual(['ready', 'first']); });
+  it('opens the form again when the same link is opened twice', async () => { expect(await start(null, 2)).toEqual(['ready', 'first']); });
   it('opens the form when an account is still signed in on this phone', async () => { expect(await start(stored({}))).toEqual(['ready', 'first']); });
   it('opens the form when the stored login has run out and cannot be renewed', async () => {
     refuseRefresh = true;
