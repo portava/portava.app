@@ -18,6 +18,8 @@ async function context(landside = true, departsInH = 9) {
   return { u, s };
 }
 const create = (u: PressedUser, sid: string, over = {}) => call("/sessions", u, { layoverSessionId: sid, timerMinutes: 480, ...over });
+/** The certified deadline passes while the timer runs. A timer whose deadline has passed cannot be started any more. */
+const overdue = (timerId: string) => db.exec(`UPDATE public.layover_safe_return_links SET certified_deadline=now()-interval '1 minute' WHERE safe_return_session_id='${timerId}'`);
 describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_REASON }, () => {
   before(async () => {
     db = await openForPress(PRESS); await productionBaseFlags(db); await applyPress(db, PRESS); app = await startPressedLayoverApp(db);
@@ -128,8 +130,8 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     assert.equal((await db.query<any>(`SELECT status FROM public.safe_return_sessions WHERE id='${id}'`))[0].status,"safe");
   });
   it("S4 an overdue linked timer reuses the existing escalation and never authorizes contacts by itself", async () => {
-    const { u, s } = await context(true, 1); const c=await create(u,s.id); assert.equal(c.status,201,JSON.stringify(c.body)); const id=c.body.session.id;
-    assert.equal((await call(`/sessions/${id}/start`,u)).status,200);
+    const { u, s } = await context(); const c=await create(u,s.id); assert.equal(c.status,201,JSON.stringify(c.body)); const id=c.body.session.id;
+    assert.equal((await call(`/sessions/${id}/start`,u)).status,200); await overdue(id);
     const missed=await call(`/sessions/${id}/trigger-missed`,u); assert.equal(missed.status,200,JSON.stringify(missed.body)); assert.equal(missed.body.session.status,"missed");
     assert.equal((await db.query<any>(`SELECT id FROM public.safe_return_contacts WHERE session_id='${id}'`)).length,0);
     assert.ok((await db.query<any>(`SELECT id FROM public.safe_return_events WHERE session_id='${id}' AND event_type='check_in_missed'`)).length>0);
@@ -148,8 +150,8 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     } finally {await db.setFlags({layover_canonical_snapshot_enabled:false});}
   });
   it("S6 the real background scheduler and foreground retry atomically claim one escalation", async () => {
-    const {u,s}=await context(true,1); const c=await create(u,s.id); assert.equal(c.status,201,JSON.stringify(c.body)); const id=c.body.session.id;
-    assert.equal((await call(`/sessions/${id}/start`,u)).status,200);
+    const {u,s}=await context(); const c=await create(u,s.id); assert.equal(c.status,201,JSON.stringify(c.body)); const id=c.body.session.id;
+    assert.equal((await call(`/sessions/${id}/start`,u)).status,200); await overdue(id);
     const {processExpiredSessions}=await import("../../lib/safeReturnScheduler.js");
     await Promise.all([processExpiredSessions(db.client),call(`/sessions/${id}/trigger-missed`,u)]);
     await processExpiredSessions(db.client);
@@ -160,9 +162,9 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
   it("S7 only the traveller's existing explicit trusted-circle choice permits contact alerts", async () => {
     await db.setFlags({safe_return_trusted_circle_alerts_enabled:true});
     for (const optedIn of [false,true]) {
-      const {u,s}=await context(true,1), recipient=await db.seedUser(`sfr-contact-${optedIn}`);
+      const {u,s}=await context(), recipient=await db.seedUser(`sfr-contact-${optedIn}`);
       const c=await create(u,s.id,{escalationLevel:1,trustedCircleEnabled:optedIn,contacts:[{contactUserId:recipient.id,contactMethod:"in_app",canReceiveLiveLocation:false}]}); assert.equal(c.status,201,JSON.stringify(c.body));
-      assert.equal((await call(`/sessions/${c.body.session.id}/start`,u)).status,200);
+      assert.equal((await call(`/sessions/${c.body.session.id}/start`,u)).status,200); await overdue(c.body.session.id);
       const missed=await call(`/sessions/${c.body.session.id}/trigger-missed`,u); assert.equal(missed.status,200,JSON.stringify(missed.body));
       const notices=await db.query<any>(`SELECT id FROM public.notifications WHERE user_id='${recipient.id}' AND source_id='${c.body.session.id}'`);
       assert.equal(notices.length,optedIn?1:0);
@@ -201,8 +203,8 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     finally {await db.setFlags({layover_live_signals_enabled:false});await db.exec("DELETE FROM public.airport_fact_observations WHERE source_ref='fixture:official-security'");}
   });
   it("S12 a timer whose layover has ended is named as such, cannot be extended, and is closed by the ordinary confirmation", async () => {
-    const { u, s } = await context(true, 1); const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body)); const id = c.body.session.id;
-    assert.equal((await call(`/sessions/${id}/start`, u)).status, 200);
+    const { u, s } = await context(); const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body)); const id = c.body.session.id;
+    assert.equal((await call(`/sessions/${id}/start`, u)).status, 200); await overdue(id);
     assert.equal((await call(`/sessions/${id}/trigger-missed`, u)).status, 200);
     const layover = async () => {
       const r = await fetch(`${base}/api/me/safe-return/sessions/active`, { headers: { authorization: `Bearer ${u.token}` } });
@@ -216,5 +218,16 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     const longer = await call(`/sessions/${id}/extend`, u, { minutes: 15 }); assert.equal(longer.status, 403); assert.equal(longer.body.reason, "layover_deadline_cannot_extend");
     const safe = await call(`/sessions/${id}/confirm`, u); assert.equal(safe.status, 200, JSON.stringify(safe.body)); assert.equal(safe.body.session.status, "safe");
     assert.equal((await call("/sessions", u, { timerMinutes: 30 })).status, 201);
+  });
+  it("S13 an airport timer whose certified deadline has passed is never started; it can only be cancelled", async () => {
+    // Too short a layover to leave: its deadline has passed before the timer is set up.
+    const { u, s } = await context(true, 1); const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body)); const id = c.body.session.id;
+    assert.ok(Date.parse(c.body.session.timerEndAt) <= Date.now(), "the fixture's deadline has passed");
+    const started = await call(`/sessions/${id}/start`, u); assert.equal(started.status, 404, JSON.stringify(started.body));
+    const { processExpiredSessions } = await import("../../lib/safeReturnScheduler.js"); await processExpiredSessions(db.client);
+    assert.equal((await db.query<any>(`SELECT status FROM public.safe_return_sessions WHERE id='${id}'`))[0].status, "pending");
+    assert.deepEqual(await db.query(`SELECT session_id FROM public.safe_return_start_receipts WHERE session_id='${id}'`), []);
+    assert.deepEqual(await db.query(`SELECT id FROM public.safe_return_events WHERE session_id='${id}' AND event_type IN ('session_started','check_in_missed')`), []);
+    assert.equal((await call(`/sessions/${id}/cancel`, u, { reviewedStatus: "pending" })).status, 200);
   });
 });

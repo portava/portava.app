@@ -389,7 +389,7 @@ export async function startSession(
   try {
     if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
     if (!review) {
-      // Older clients can still start a pending timer without a review receipt.
+      // The setup sheet, and older clients, start a pending timer without a review receipt.
       // A stored phone number or email has no delivery path for missed check-ins.
       const recipients = await db.from("safe_return_contacts").select("contact_user_id, contact_method").eq("session_id", sessionId);
       if (recipients.error) throw recipients.error;
@@ -406,7 +406,7 @@ export async function startSession(
         })
       : await db.from("safe_return_sessions")
           .update({ status: "active", timer_start_at: now, updated_at: now })
-          .eq("id", sessionId).eq("user_id", userId).eq("status", "pending")
+          .eq("id", sessionId).eq("user_id", userId).eq("status", "pending").or(`timer_end_at.is.null,timer_end_at.gt.${now}`) // never overdue
           .select("*").single();
     const result = settleMutation(data, error, "startSession");
     if (result.outcome === "ok") { await writeEvent(db, sessionId, userId, "session_started"); return result; }
@@ -428,7 +428,7 @@ export async function startSession(
 
 type ReviewedTimer = { status: "active" | "pending"; endsAt: string };
 
-/** Extend timer_end_at by `minutes`. */
+/** Extend timer_end_at by `minutes`. The person's own word: without a review it also stands after the deadline, before and after the miss is recorded. */
 export async function extendTimer(
   db: SupabaseClient,
   sessionId: string,
@@ -487,7 +487,7 @@ export async function extendTimer(
   }
 }
 
-/** User confirms they are safe (status → safe). */
+/** User confirms they are safe (status → safe). Without a review it also stands after the deadline, before and after the miss is recorded. */
 export async function confirmSafe(
   db: SupabaseClient,
   sessionId: string,
@@ -532,7 +532,7 @@ export async function confirmSafe(
   }
 }
 
-/** User explicitly cancels before expiry (status → cancelled). */
+/** User explicitly cancels before expiry (status → cancelled). From its deadline on a running timer is missed; one that never started can always be cancelled. */
 export async function cancelSession(
   db: SupabaseClient,
   sessionId: string,
@@ -546,7 +546,7 @@ export async function cancelSession(
       .update({ status: "cancelled", closed_at: now, updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", pendingOnly ? ["pending"] : ["pending", "active"])
+      .in("status", pendingOnly ? ["pending"] : ["pending", "active"]).or(`status.eq.pending,timer_end_at.is.null,timer_end_at.gt.${now}`)
       .select("*")
       .single();
 
@@ -720,7 +720,7 @@ export async function findExpiredActiveSessions(
       .select("*")
       .eq("status", "active")
       .not("timer_end_at", "is", null)
-      .lt("timer_end_at", now).limit(50);
+      .lte("timer_end_at", now).limit(50);
 
     if (error) {
       // The scheduler's `expired.length === 0 → return` was the entire

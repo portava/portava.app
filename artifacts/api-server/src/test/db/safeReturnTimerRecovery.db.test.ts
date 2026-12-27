@@ -5,8 +5,8 @@
  * Creation and starting have separate receipts. A start whose reply was lost
  * is retried by the client: it must get the ORIGINAL receipt, never a 404 and
  * never a second `session_started`, and the deadline never moves.
- * Recovery closes at the reviewed end. Legacy unreviewed airport starts
- * retain the existing overdue behavior.
+ * From the exact end on no timer is started, with or without a review, and a
+ * running one counts as missed: it cannot be cancelled any more.
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -199,6 +199,33 @@ describe("Safe Return interrupted timer recovery", { skip: PRESSED_SKIP_REASON }
       assert.equal(result.status, delta < 0 ? 200 : 409, JSON.stringify(result.body));
       assert.equal((await rows(owner.id))[0]?.status, delta < 0 ? "active" : "pending");
     }
+  });
+
+  it("a start without a review is closed exactly at the end and afterward too", async () => {
+    for (const delta of [0, 1000, -1000]) {
+      const owner = await user("srplain");
+      const { session } = (await call("/sessions", owner, { timerMinutes: 30 })).body;
+      const realNow = Date.now;
+      let result;
+      try {
+        Date.now = () => Date.parse(session.timerEndAt) + delta;
+        result = await call(`/sessions/${session.id}/start`, owner);
+      } finally { Date.now = realNow; }
+      assert.equal(result.status, delta < 0 ? 200 : 404, JSON.stringify(result.body));
+      assert.equal((await rows(owner.id))[0]?.status, delta < 0 ? "active" : "pending");
+      assert.deepEqual(await events(session.id), delta < 0 ? ["session_created", "session_started"] : ["session_created"]);
+    }
+  });
+
+  it("a cancellation after the end is refused and the next scan records the miss", async () => {
+    const owner = await user("srlatecancel");
+    const id = (await call("/sessions", owner, { timerMinutes: 30 })).body.session.id;
+    assert.equal((await call(`/sessions/${id}/start`, owner)).status, 200);
+    await db.exec(`UPDATE public.safe_return_sessions SET timer_end_at=now()-interval '1 second' WHERE id='${id}'`);
+    assert.equal((await call(`/sessions/${id}/cancel`, owner)).status, 404);
+    const { processExpiredSessions } = await import("../../lib/safeReturnScheduler.js"); await processExpiredSessions(db.client);
+    assert.equal((await rows(owner.id))[0]?.status, "missed");
+    assert.deepEqual(await events(id), ["session_created", "session_started", "check_in_missed"]);
   });
 
   it("start and cancellation in either order end closed, with no reopened timer", async () => {

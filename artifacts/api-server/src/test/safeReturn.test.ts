@@ -6,7 +6,7 @@
  *
  * Run: node --import tsx/esm --test src/test/safeReturn.test.ts
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -21,7 +21,7 @@ import {
 } from "../services/safeReturn/SafeReturnTriggerService.js";
 import { stripGPS, toPublicSession } from "../services/safeReturn/SafeReturnPrivacyGuard.js";
 import { closeLayoverSafeReturnAtAirport } from "../services/airport/LayoverSafeReturnService.js";
-import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { confirmSafe } from "../services/safeReturn/SafeReturnService.js";
+import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { confirmSafe, findExpiredActiveSessions } from "../services/safeReturn/SafeReturnService.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -98,6 +98,17 @@ interface FakeState {
   beforeTimerUpdate?: () => void;
 }
 
+/** One term of an or-filter. A form that is not understood fails the test, it never matches. */
+function orTerm(term: string): (r: any) => boolean {
+  const [, col, op, val] = /^(\w+)\.(is|eq|gt|lte)\.(.+)$/.exec(term) ?? [];
+  assert.ok(col && op && val, `fixture supports the filter ${term}`);
+  if (op === "eq") return (r) => String(r[col]) === val;
+  if (op === "is") { assert.equal(val, "null"); return (r) => r[col] == null; }
+  const at = Date.parse(val);
+  assert.ok(Number.isFinite(at), `fixture compares times: ${term}`);
+  return (r) => r[col] != null && (op === "gt" ? Date.parse(r[col]) > at : Date.parse(r[col]) <= at);
+}
+
 function makeFakeClient(state: FakeState = {}) {
   const inserted: Record<string, any[]> = {};
   const updated: Record<string, any[]> = {};
@@ -147,11 +158,13 @@ function makeFakeClient(state: FakeState = {}) {
       upsert(row: any) { pendingInsert = row; return b; },
       delete() { return b; },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
-      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { if (table === "blocks") return b; const cutoff=expression.split("timer_end_at.lte.")[1]; assert.ok(cutoff,"fixture supports the due-or-manual timer predicate"); filters.push(r=>r.timer_end_at==null || Date.parse(r.timer_end_at)<=Date.parse(cutoff)); return b; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { if (table === "blocks") return b; const terms = expression.split(",").map(orTerm); filters.push((r) => terms.some((t) => t(r))); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
       lt(col: string, val: any) { filters.push((r) => r[col] < val); return b; },
+      lte(col: string, val: any) { filters.push((r) => r[col] <= val); return b; },
       gt(col: string, val: any) { filters.push((r) => r[col] > val); return b; },
+      not(col: string, op: string, val: any) { assert.ok(op === "is" && val === null, "fixture supports not-is-null"); filters.push((r) => r[col] != null); return b; },
       order() { return b; },
       limit(n: number) { _limit = n; return b; },
       maybeSingle() { _maybe = true; _single = true; return resolve(); },
@@ -486,6 +499,80 @@ describe("Session lifecycle", () => {
     const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/cancel`);
     assert.equal(r.status, 200);
     assert.ok(r.body.ok);
+  });
+
+  // ── The exact deadline counts as missed ─────────────────────────────────────
+
+  /** Runs `at` with the clock standing still, `offset` ms after the deadline of one timer. */
+  async function atDeadline(offset: number, over: Record<string, unknown>, at: (client: any, end: string) => Promise<void>) {
+    const end = new Date(Date.now() + 60_000).toISOString();
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: end, ...over };
+    const client = makeFakeClient(enabledState({ sessions: [row] }));
+    setClients(client);
+    mock.timers.enable({ apis: ["Date"], now: Date.parse(end) + offset });
+    try { await at(client, end); } finally { mock.timers.reset(); }
+  }
+  const eventsOf = (client: any) => (client.__inserted.safe_return_events ?? []).map((e: any) => e.event_type);
+
+  it("the scan picks up a timer at its exact deadline, and not a millisecond earlier", async () => {
+    for (const [offset, found] of [[-1, 0], [0, 1], [1, 1]] as const) {
+      await atDeadline(offset, {}, async (client) => {
+        const read = await findExpiredActiveSessions(client);
+        assert.ok(read.ok);
+        assert.equal(read.value.length, found, `${offset} ms after the deadline`);
+      });
+    }
+  });
+
+  it("an overdue timer is never started, also without a review, which is how the setup sheet starts one", async () => {
+    for (const offset of [0, 60_000]) {
+      await atDeadline(offset, { status: "pending" }, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+        assert.equal(r.status, 404, `${offset} ms after the deadline: ${JSON.stringify(r.body)}`);
+        assert.deepEqual(eventsOf(client), []);
+      });
+    }
+  });
+
+  it("a timer with time left, or with no end time, starts; a running one replays its receipt after the deadline", async () => {
+    for (const [offset, over] of [[-1, {}], [0, { timer_end_at: null }]] as const) {
+      await atDeadline(offset, { status: "pending", ...over }, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual(eventsOf(client), ["session_started"]);
+      });
+    }
+    await atDeadline(1000, { timer_start_at: "2026-01-01T00:00:00.000Z" }, async (client) => {
+      const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.replayed, true);
+      assert.deepEqual(eventsOf(client), []);
+    });
+  });
+
+  it("a running timer cannot be cancelled from its deadline on; a pending one always can", async () => {
+    for (const [offset, status, over] of [
+      [-1, 200, {}], [0, 404, {}], [60_000, 404, {}],
+      [60_000, 200, { status: "pending" }], [0, 200, { timer_end_at: null }],
+    ] as const) {
+      await atDeadline(offset, over, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/cancel`);
+        assert.equal(r.status, status, JSON.stringify({ offset, over, body: r.body }));
+        assert.deepEqual(eventsOf(client), status === 200 ? ["session_cancelled"] : []);
+      });
+    }
+  });
+
+  it("the person's own +15 min and \"I'm safe\" stay open after the deadline, before and after the scan", async () => {
+    for (const status of ["active", "missed"]) {
+      for (const [action, body] of [["extend", { minutes: 15 }], ["confirm", undefined]] as const) {
+        await atDeadline(1000, { status }, async (_client, end) => {
+          const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/${action}`, body);
+          assert.equal(r.status, 200, JSON.stringify({ status, action, body: r.body }));
+          if (action === "extend") assert.equal(Date.parse(r.body.session.timerEndAt), Date.parse(end) + 1000 + 15 * 60_000);
+        });
+      }
+    }
   });
 
   it("4e. trigger-missed endpoint marks session as missed and returns escalation level", async () => {
