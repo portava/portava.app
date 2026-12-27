@@ -20,7 +20,7 @@ import { orderLiveForYou } from "../services/roam/LiveForYou.js";
  */
 import { createHash,randomUUID } from "node:crypto";
 import { Router } from "express";
-import { z } from "zod"; import { isExcluded, readBlockExclusions, readPairExclusion } from "../lib/exclusionSet.js";
+import { z } from "zod"; import { isExcluded, readBlockExclusions, readMuteExclusions, readPairExclusion } from "../lib/exclusionSet.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, sendError, isLiveTripMember } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
@@ -1116,7 +1116,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       allRows = [];
     }
   }
-  const openGems = await gemsOfOpenSubmitters(sc, user.id, allRows, req.log); if (!openGems) gemsFailed.note("profiles", new Error("the accounts of the submitters could not be read")); allRows = await keepRecommendations(sc, user.id, (openGems ?? []).filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
+  const openGems = await gemsOfOpenSubmitters(sc, user.id, allRows, req.log); if (!openGems) gemsFailed.note("profiles", new Error("the accounts of the submitters could not be read")); allRows = await keepRecommendations(sc, user.id, (await gemsForThisReader(sc, user.id, openGems ?? [], gemsFailed)).filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
   try {
     allRows = await currentGemRows(sc, allRows);
   } catch (err) {
@@ -2873,3 +2873,30 @@ async function gemsOfOpenSubmitters<T extends { submitted_by?: unknown }>(
   return accounts.unreadable ? null : rows.filter((g) => typeof g.submitted_by !== "string" || accounts.isOpen(g.submitted_by));
 }
 import { askOwners } from "../lib/contentOwnerAccounts.js";
+
+/**
+ * For the older gems list: nothing of somebody the reader muted, and of a private account
+ * only what somebody they follow added. The catalog function asks both by itself. What a
+ * read that failed would have decided is left out, and the read is named in the answer.
+ */
+async function gemsForThisReader<T extends { submitted_by?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, readerId: string, rows: T[], failed: FailedSources,
+): Promise<T[]> {
+  const others = [...new Set(rows.flatMap((g) => typeof g.submitted_by === "string" && g.submitted_by !== readerId ? [g.submitted_by] : []))];
+  if (others.length === 0) return rows;
+  const closed = new Set<string>();
+  const mutes = await readMuteExclusions(sc, readerId);
+  if (!mutes.ok) failed.note("user_mutes", mutes.reason);
+  for (const by of others) if (!mutes.ok || mutes.ids.has(by)) closed.add(by);
+
+  const { data: hidden, error: privacyError } = await sc.from("profiles").select("id").in("id", others).eq("is_private", true);
+  if (privacyError) { failed.note("profiles", privacyError); for (const by of others) closed.add(by); }
+  const privateIds = ((hidden ?? []) as Array<{ id: string }>).map((p) => p.id);
+  if (privateIds.length > 0) {
+    const { data: followed, error: followsError } = await sc.from("user_follows").select("following_id").eq("follower_id", readerId).in("following_id", privateIds);
+    if (followsError) failed.note("user_follows", followsError);
+    const follows = new Set(((followed ?? []) as Array<{ following_id: string }>).map((f) => f.following_id));
+    for (const by of privateIds) if (!follows.has(by)) closed.add(by);
+  }
+  return rows.filter((g) => typeof g.submitted_by !== "string" || !closed.has(g.submitted_by));
+}

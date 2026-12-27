@@ -182,6 +182,43 @@ function accountsUnreadable(which: (ids: string[]) => boolean = () => true): voi
   };
 }
 
+/** The catalog function asks both by itself. The older list, while the catalog is off, asked neither. */
+describe("the gems of Media while the catalog is off", () => {
+  const gems = async () => { const body = JSON.parse(await ask("/media/gems-feed")); return { ids: body.items.map((g: Row) => g.id), failed: body.failedSources }; };
+  const gemWorld = () => { world(["MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED"]); w.tables.user_mutes = []; };
+  const all = [...SHOWN.map(post), NOBODYS_GEM], without = (who: string) => all.filter((gem) => gem !== post(who));
+  const makePrivate = (who: string) => { w.tables.profiles!.find((p) => p.id === author(who))!.is_private = true; };
+
+  it("nothing of somebody the viewer muted; a mute of somebody else changes nothing", async () => {
+    gemWorld();
+    w.tables.user_mutes = [{ muter_id: VIEWER, muted_id: author("open") }, { muter_id: author("open"), muted_id: VIEWER }, { muter_id: id("a000", 7), muted_id: author("suspended until yesterday") }];
+    assert.deepEqual(await gems(), { ids: without("open"), failed: undefined });
+  });
+  it("nothing of a private account the viewer does not follow; one they follow stays", async () => {
+    gemWorld();
+    makePrivate("open"); makePrivate("suspended until yesterday");
+    w.tables.user_follows = w.tables.user_follows!.filter((f) => f.following_id !== author("open"));
+    assert.deepEqual(await gems(), { ids: without("open"), failed: undefined });
+  });
+  it("the viewer's own stays when their account is private", async () => {
+    gemWorld();
+    w.tables.profiles!.find((p) => p.id === VIEWER)!.is_private = true;
+    w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
+    assert.deepEqual(await gems(), { ids: all, failed: undefined });
+  });
+  for (const [table, left, what] of [
+    ["user_mutes", [NOBODYS_GEM], "every gem somebody is named on"],
+    ["user_follows", without("open"), "the gem of a private account"],
+  ] as const) it(`leaves out ${what}, and says so, when ${table} cannot be read`, async () => {
+    gemWorld();
+    makePrivate("open");
+    w.readErrors[table] = { code: "57014", message: "statement timeout" };
+    const { ids, failed } = await gems();
+    assert.deepEqual(ids, [...left]);
+    assert.ok(failed.includes(table), JSON.stringify(failed));
+  });
+});
+
 describe("the gems beside a search of Media", () => {
   const gems = async () => { const body = JSON.parse(await ask("/media/search?q=harbour")); return { ids: (body.hiddenGems ?? []).map((g: Row) => g.gemId).sort(), body }; };
   it("nothing of an account that is suspended, banned or deactivated; one that nobody is named on stays", async () => {
