@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../../lib/logger.js";
-import { listContacts, mapSession, markContactNotified, type SafeReturnSession } from "./SafeReturnService.js";
+import { listContacts, mapSession, markContactNotified, recordMiss, type SafeReturnSession } from "./SafeReturnService.js";
 import {
   alertFellShort, CHECKED_IN, notifyHost, notifyTripCrew, notifyTrustedCircle,
   sendMissedCheckIn, type AlertOutcome,
@@ -73,8 +73,10 @@ export async function resumeMissedAlerts(db: SupabaseClient, circleEnabled: bool
         if (!current.data) continue;
         const session = mapSession(current.data);
         const outcome = await deliverAudience(db, session, job.audience, circleEnabled);
-        await acknowledgeAlert(db, session, job.audience, outcome);
-        if (alertFellShort(outcome)) throw new Error("Alert incomplete");
+        // Every miss owes the traveller an alert. The process that stored the miss may have ended before it wrote the history.
+        const recorded = job.audience !== "traveller" || await recordMiss(db, session);
+        if (recorded) await acknowledgeAlert(db, session, job.audience, outcome);
+        if (!recorded || alertFellShort(outcome)) throw new Error("Alert incomplete");
       } catch {
         logger.error({ sessionId: job.session_id, audience: job.audience }, "Safe Return retry incomplete");
       }

@@ -6,7 +6,7 @@
  * Backward-compat: existing location_sessions rows for session_type='safe_return'
  * are untouched; new sessions write to safe_return_sessions only.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { errorText, logger as rootLogger } from "../../lib/logger";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { affectedRows } from "../../lib/affectedRows";
@@ -208,6 +208,22 @@ async function writeEvent(
     return { ok: false, reason: describeError(error) };
   }
   return { ok: true };
+}
+
+/**
+ * Writes that a check-in was missed, once per miss. The id comes from the session and the time of the miss, so the
+ * recovery of the alerts can write it again after a process that ended right after it stored the miss.
+ */
+export async function recordMiss(db: SupabaseClient, session: Pick<SafeReturnSession, "id" | "userId" | "lastPromptAt">): Promise<boolean> {
+  const at = new Date(session.lastPromptAt ?? NaN);
+  if (Number.isNaN(at.getTime())) return false;
+  const h = createHash("sha256").update(`safe-return-miss:${session.id}:${at.getTime()}`).digest("hex");
+  const { error } = await db.from("safe_return_events").upsert({
+    id: `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`,
+    session_id: session.id, user_id: session.userId, event_type: "check_in_missed", metadata: {}, created_at: at.toISOString(),
+  }, { onConflict: "id", ignoreDuplicates: true });
+  if (error) logger.error({ err: error, sessionId: session.id }, "recordMiss: the missed check-in is not in the history yet");
+  return !error;
 }
 
 // ── Service functions ─────────────────────────────────────────────────────────
@@ -579,7 +595,7 @@ export async function markMissed(
       .single();
 
     const result = settleMutation(data, error, "markMissed");
-    if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "check_in_missed");
+    if (result.outcome === "ok") await recordMiss(db, result.session);
     return result;
   } catch (err) {
     logger.error({ err, sessionId }, "markMissed: threw — escalation NOT started");

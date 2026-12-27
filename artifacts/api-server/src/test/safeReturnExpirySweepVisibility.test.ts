@@ -122,6 +122,7 @@ describe("recovering committed Safe Return start events", () => {
 });
 
 import { resumeMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
+import { recordMiss } from "../services/safeReturn/SafeReturnService.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 
 describe("recovering committed missed check-ins", () => {
@@ -131,8 +132,8 @@ describe("recovering committed missed check-ins", () => {
     const stamp = new Date(now).toISOString();
     const jobs: Row[] = [{ session_id: "session", audience: "traveller", missed_at: stamp, attempt: 0, retry_at: stamp }];
     const sessions: Row[] = [{ id: "session", user_id: "owner", status: "missed", last_prompt_at: stamp }];
-    const notices: Row[] = [];
-    const tables: Record<string, Row[]> = { safe_return_pending_alerts: jobs, safe_return_sessions: sessions, notifications: notices };
+    const notices: Row[] = [], events: Row[] = [], refuse = { events: 0 };
+    const tables: Record<string, Row[]> = { safe_return_pending_alerts: jobs, safe_return_sessions: sessions, notifications: notices, safe_return_events: events };
     const db = { from(name: string) {
       const rows = tables[name];
       const matches: ((r:Row)=>boolean)[] = [];
@@ -149,12 +150,18 @@ describe("recovering committed missed check-ins", () => {
         lte(k:string,v:string) { matches.push(r=>r[k]<=v); return q; },
         update(v:Row) { patch=v; return q; },
         delete() { remove=true; return q; },
+        async upsert(row: Row, how: Row) {
+          assert.deepEqual([name, how], ["safe_return_events", { onConflict: "id", ignoreDuplicates: true }]);
+          if (refuse.events-- > 0) return { error: { code: "57014" } };
+          if (!events.some((e) => e.id === row.id)) events.push(row);
+          return { error: null };
+        },
         async maybeSingle() { return {data:run()[0]??null,error:null}; },
         then(resolve:(v:unknown)=>void) { resolve({data:run(),error:null}); },
       };
       return q;
     }};
-    return { jobs, sessions, notices, db: db as never };
+    return { jobs, sessions, notices, events, refuse, db: db as never };
   }
 
   it("retries an unconfirmed write after the lease and recognizes a stored notice despite a lost reply", async t => {
@@ -176,6 +183,27 @@ describe("recovering committed missed check-ins", () => {
     assert.deepEqual(ids,[ids[0],ids[0]]);
     assert.equal(notices.length,1);
     assert.equal(jobs.length,0);
+  });
+
+  it("writes the miss into the history once, at its own time, and still owes the alert while that fails", async t => {
+    const {db,jobs,notices,events,refuse} = fixture();
+    t.mock.method(NotificationService.prototype, "create", async (input: Row) => {
+      if (!notices.length) notices.push({ id: input.idempotentId, user_id: input.userId, source_id: input.sourceId, source_type: input.sourceType, event_type: input.eventType });
+      return null;
+    });
+    refuse.events = 1;
+    await resumeMissedAlerts(db,true,now);
+    assert.deepEqual([events.length, jobs.length], [0, 1]);
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.deepEqual([events.length, jobs.length, notices.length], [1, 0, 1]);
+    assert.deepEqual([events[0].session_id, events[0].user_id, events[0].event_type, events[0].created_at], ["session", "owner", "check_in_missed", new Date(now).toISOString()]);
+    assert.match(events[0].id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    // The process that stored the miss was only slow: its own write is the same row, also in the form the database gives the time.
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: "2026-12-21T12:00:00+00:00" }), true);
+    assert.equal(events.length, 1);
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: new Date(now+60000).toISOString() }), true);
+    assert.equal(events.length, 2, "the next miss of the same timer is another one");
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: null }), false);
   });
 
   it("does not send when the timer closed or a later miss replaced it", async t => {
