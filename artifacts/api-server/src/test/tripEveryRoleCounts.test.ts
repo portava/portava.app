@@ -21,7 +21,7 @@ const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: 
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
 let doors: Doors;
-before(async () => { doors = await openDoors(["routes/availability"]); });
+before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief"]); });
 after(() => doors.close());
 
 function world(over: Row = {}) {
@@ -101,5 +101,16 @@ describe("the days on which the people of a trip are free", () => {
     const at = world(); days(at); at.w.tables.trip_availability = [];
     await sendAvailabilityNudges(at.trip.id, PEOPLE.host, [free], { info() {}, warn() {}, error() {} });
     assert.deepEqual(at.w.tables.availability_nudges!.map((n) => n.recipient_id).sort(), [PEOPLE.cohost, PEOPLE.member, PEOPLE.viewer].sort());
+  });
+});
+
+describe("the brief of the day", () => {
+  countsEverybody("is about the trip for everybody on it", async (who, { w, trip }) => {
+    for (const t of ["daily_briefs", "daily_brief_dismissals", "user_preference_profiles", "trip_plan_items", "meetups", "meetup_invites", "trip_stages", "trip_proposals", "trip_destinations", "discovery_places"]) w.tables[t] ??= [];
+    const { status, body, text } = await doors.ask(who, `/trips/${trip.id}/daily-brief?date=${day(0)}`);
+    assert.equal(status, 200, text);
+    if (body.access !== "full") { assert.equal(body.brief, null); return false; }
+    assert.equal(body.brief.activeTripId, trip.id, text);
+    return true;
   });
 });

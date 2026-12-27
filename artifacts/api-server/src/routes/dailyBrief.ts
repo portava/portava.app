@@ -231,7 +231,7 @@ async function getPreferenceProfile(client: any, userId: string) {
 }
 
 /* ── Active trip resolution ─────────────────────────────────────────────────
- * Checks trip_members for accepted membership (owner|member role), covering
+ * Checks trip_members for accepted membership (any role but invited), covering
  * both trips the user owns and trips they have been invited to and accepted.
  * Priority: in_progress > upcoming-within-3-days.
  */
@@ -249,13 +249,13 @@ async function fetchActiveTripForUser(
   today: string,
 ): Promise<ActiveTripInfo | null> {
   try {
-    // Gather all trip IDs where the user is an accepted member (owner OR member role).
+    // Gather all trip IDs where the user is on the trip, in any role but `invited`.
     // The trip_members table includes owners with role='owner', so this covers both.
     const { data: memberRows } = await client
       .from("trip_members")
       .select("trip_id, permissions")
       .eq("user_id", userId)
-      .in("role", ["owner", "member"]).eq("status", "accepted");
+      .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
 
     const tripIds = await tripIdsThatStand(client, memberRows ?? []);
     if (tripIds.length === 0) return null;

@@ -15,7 +15,7 @@
  *  - Non-members get access_denied verdict, not a 403 crash.
  *
  * Access level semantics:
- *   full         — accepted trip member (owner or member role)
+ *   full         — on the trip, in any role but `invited`
  *   partial      — authenticated but no trip specified (global commands)
  *   access_denied — pending invite, not a member, or DB error
  *   unauthenticated — (returned by requireUser before resolver is reached)
@@ -167,7 +167,7 @@ export async function resolveContext(
     }
 
     const isOwner = role === "owner";
-    const isAccepted = role === "owner" || role === "member";
+    const isAccepted = ["owner", "co_host", "member", "viewer"].includes(role);
 
     if (!isAccepted) {
       return { ...base, access: "access_denied", denialReason: "insufficient_role" };
