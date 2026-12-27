@@ -21,9 +21,9 @@ import {
 import { localDatabase, trySql, whileOpen } from './local-database.mjs';
 import { rehearseMemoryDefinitions } from './rehearse-memory-definitions.mjs';
 import { rehearse } from './planner-command.mjs';
-import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
+import { controlProblems, feeRuleProblem, followupControls, followupProblems, unexpectedStops } from './verifier-evidence.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
-import { overrides, overridesFor, overridesWith4383, readTrees, shared, WITHDRAWALS } from './trees.mjs';
+import { FOLLOWUPS, overrides, overridesFor, overridesWith4383, readTrees, shared, WITHDRAWALS } from './trees.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -37,11 +37,12 @@ const die = (msg) => { console.error(`::error::crosswalk: ${msg}`); process.exit
 const release = (keep = () => true) => ({ tree: 'release', keep });
 const throughDec15 = (f) => f < '4318' && !/^407[56]_/.test(f);
 const ARMS = {
-  release: [release()],
+  // The release history on its own ends before the files that need both.
+  release: [release((f) => f < FOLLOWUPS)],
   pr827: [{ tree: 'pr827', keep: () => true }],
   'pr827-first': [{ tree: 'pr827', keep: () => true }, release()],
   // The other way round on a target that has neither history.
-  'release-first': [release(), { tree: 'pr827', keep: () => true }],
+  'release-first': [release((f) => f < FOLLOWUPS), { tree: 'pr827', keep: () => true }, release()],
   // Plain filename order of both trees together, which is what scripts/local-db/up.sh and, since
   // decision D2, the planner run on a fresh database from a merged checkout.
   merged: [
@@ -162,7 +163,7 @@ function snapshot(label) {
     writeFileSync(join(OUT, `verify-${label}.txt`), report);
     // The legacy grant in 4047 reopens captions when applied after 4399.
     // Require a specific refusal even if a different check already stopped.
-    const mediaConflict = arm === 'release-first' && label === '2-pr827';
+    const mediaConflict = arm === 'release-first' && ['2-pr827', '3-release'].includes(label);
     if (/^STOP \| 4399 media access \|/m.test(report) !== mediaConflict ||
         (mediaConflict && !/^RESULT \| STOP \|/m.test(report))) {
       throw new Error(`Unexpected 4399 media verdict for ${arm} at ${label}`);
@@ -247,6 +248,8 @@ for (const [i, stage] of ARMS[arm].entries()) {
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of stage.command ? [] : inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of stage.command ? [] : plan.pending) {
+    // make-verifier.mjs compares the end of this order with the state before the first follow-up.
+    if (arm === 'merged' && filename === plan.pending.find((f) => f >= FOLLOWUPS)) writeFileSync(join(OUT, 'catalog-before-followups.tsv'), catalogText(true));
     if (arm === 'shared-ci' && ['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql'].includes(filename)) {
       const number = filename.slice(0, 4);
       const owner = number === '4075' ? 'distribution' : 'stamps';
@@ -352,6 +355,8 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
     ['a grant changed outside the ledger', 'GRANT SELECT ON public.recommendations TO service_role', () => 'REVOKE SELECT ON public.recommendations FROM service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
+  // One object of every file that follows both histories.
+  for (const [file, [, change, undo]] of followupControls) { psql(`${change};`); const v = verdict(); tamper[file] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo};`); }
   // Two roles that cannot see enough must be told to stop, not to review. Row security hides the
   // receipts from the first. The second reads them all, and may not read the other tables.
   for (const [name, attribute] of [['a role that can read neither the receipts nor the rows', ''], ['a role that reads the receipts but not the rows', 'BYPASSRLS']]) {
@@ -362,7 +367,7 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
   }
   tamper['after undoing every change'] = verdict();
   writeFileSync(join(OUT, 'verifier-tamper.json'), JSON.stringify(tamper, null, 1));
-  for (const problem of controlProblems(tamper)) { console.error(`::error::${problem}`); process.exitCode = 1; }
+  for (const problem of [...controlProblems(tamper), ...followupProblems(tamper)]) { console.error(`::error::${problem}`); process.exitCode = 1; }
 }
 console.log(`${arm}: ${failed ? 'STOPPED' : 'completed'}; ${files.filter((f) => f.status === 'applied').length} files applied`);
 // A stop is a finding about the ordering, not a harness failure; compare.mjs decides.

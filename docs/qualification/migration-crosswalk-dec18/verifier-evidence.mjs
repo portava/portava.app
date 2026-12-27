@@ -2,7 +2,7 @@
 // ledger, triggers and functions must still agree with the generated verifier.
 export function unexpectedStops(report) {
   return report.split('\n').filter(line =>
-    /^STOP \| (?:function |trigger |receipt (?:drifted|unproven) \||receipt for a file in neither tree \|)/.test(line));
+    /^STOP \| (?:function |trigger |object |receipt (?:drifted|unproven) \||receipt for a file in neither tree \|)/.test(line));
 }
 
 /**
@@ -45,3 +45,39 @@ export function controlProblems(results) {
   }
   return problems;
 }
+
+// One object of each file that follows both histories is taken away and put back. A rename does
+// that without losing anything. 4407 removes a function, so its control brings one back.
+const bare = (name) => /^[a-z0-9_]+/.exec(name)[0];
+const gone = (type, name) => [`ALTER ${type} public.${name} RENAME TO crosswalk_gone`, `ALTER ${type} public.crosswalk_gone${name.slice(bare(name).length)} RENAME TO ${bare(name)}`];
+const fnGone = (name) => ['function missing | public.' + name, ...gone('FUNCTION', name)];
+const tableGone = (name) => ['object missing | table public.' + name, ...gone('TABLE', name)];
+const indexGone = (name) => ['object missing | index public.' + name, ...gone('INDEX', name)];
+const triggerGone = (table, name) => [`trigger missing | ${name} on public.${table}`, `ALTER TRIGGER ${name} ON public.${table} RENAME TO crosswalk_gone`, `ALTER TRIGGER crosswalk_gone ON public.${table} RENAME TO ${name}`];
+const constraintGone = (table, name) => [`object missing | constraint public.${table}.${name}`, `ALTER TABLE public.${table} RENAME CONSTRAINT ${name} TO crosswalk_gone`, `ALTER TABLE public.${table} RENAME CONSTRAINT crosswalk_gone TO ${name}`];
+export const followupControls = new Map([
+  ['4407', ['function present, but the receipts say it should not be | public.record_verified_booking_commission(jsonb)', "CREATE FUNCTION public.record_verified_booking_commission(jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT $1'", 'DROP FUNCTION public.record_verified_booking_commission(jsonb)']],
+  ['4408', ['object missing | view public.discovery_qualified_referral_sources', ...gone('VIEW', 'discovery_qualified_referral_sources')]],
+  ['4410', tableGone('story_publication_receipts')],
+  ['4411', triggerGone('user_deletion_requests', 'refuse_claim_while_operator_needed')],
+  ['4412', triggerGone('rent_buddy_booking_payments', 'rab_check_addon_charge')],
+  ['4413', tableGone('safe_return_pending_alerts')],
+  ['4414', fnGone('auth_sessions_ended(uuid[])')],
+  ['4415', constraintGone('intel_historical_patterns', 'intel_historical_patterns_min_contributors')],
+  ['4416', fnGone('rab_repair_trip_projection(uuid)')],
+  ['4417', fnGone('trip_kernel_execute(jsonb)')],
+  ['4418', fnGone('event_guard_manager_decision()')],
+  ['4419', triggerGone('rent_buddy_bookings', 'booking_lost_traveler')],
+  ['4420', tableGone('account_table_ruling_numbers')],
+  ['4421', ['object missing | column public.message_threads.person_left', 'ALTER TABLE public.message_threads RENAME person_left TO crosswalk_gone', 'ALTER TABLE public.message_threads RENAME crosswalk_gone TO person_left']],
+  ['4422', indexGone('ban_return_signs_code')],
+  ['4423', indexGone('events_not_over_idx')],
+  ['4424', ['object is not the expected one | column public.trips.show_in_discovery', 'ALTER TABLE public.trips ALTER show_in_discovery DROP DEFAULT', 'ALTER TABLE public.trips ALTER show_in_discovery SET DEFAULT true']],
+  ['4425', fnGone('can_see_postcard(uuid)')],
+  ['4426', fnGone('system_promote_admissible_intel_claims(timestamp with time zone)')],
+  ['4427', triggerGone('trip_members', 'trip_members_max_members_guard_update')],
+]);
+
+/** What the check missed, for the results of the controls above, by the number of the file. */
+export const followupProblems = (results) => [...followupControls].filter(([file, [expected]]) => !results[file]?.noticed?.some((line) => line.startsWith('STOP | ' + expected)))
+  .map(([file]) => `verifier missed an object of ${file}${results[file]?.result?.startsWith('error') ? ': ' + results[file].result : ''}`);

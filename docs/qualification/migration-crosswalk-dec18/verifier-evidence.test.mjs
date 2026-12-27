@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { controlProblems, feeRuleProblem, unexpectedStops } from './verifier-evidence.mjs';
+import { controlProblems, feeRuleProblem, followupControls, followupProblems, unexpectedStops } from './verifier-evidence.mjs';
+import { listMigrationFiles } from '../../../scripts/src/apply-migrations.ts';
+import { FOLLOWUPS } from './trees.mjs';
 
 test('newly applied files must be recognized even when other findings block release', () => {
   const receipts = [
@@ -44,4 +46,15 @@ test('a replay may end only with the trial fee rule off, or without it where 407
   // A missing or unexplained switch would make "off" an empty statement.
   assert.match(feeRuleProblem([], true), /4079 ran, and feature_flags has 0 rows/);
   assert.match(feeRuleProblem([{ enabled: false }], false), /4079 did not run, and feature_flags has 1 rows/);
+});
+
+test('every file that follows both histories has a control, and only its own stop satisfies it', () => {
+  assert.deepEqual([...followupControls.keys()], listMigrationFiles().filter((f) => f >= FOLLOWUPS).map((f) => f.slice(0, 4)));
+  const results = Object.fromEntries([...followupControls].map(([file, [expected]]) => [file, { noticed: [`STOP | ${expected} (${file})`], result: 'RESULT | STOP' }]));
+  assert.deepEqual(followupProblems(results), []);
+  results['4410'].noticed = ['STOP | history | not a recognised state'];
+  results['4423'] = { noticed: [], result: 'error: statement timeout' };
+  assert.deepEqual(followupProblems(results), ['verifier missed an object of 4410', 'verifier missed an object of 4423: error: statement timeout']);
+  // A complaint about one of these objects on a genuine replay is a false alarm, like the others.
+  assert.deepEqual(unexpectedStops('STOP | object missing | table public.story_publication_receipts'), ['STOP | object missing | table public.story_publication_receipts']);
 });

@@ -7,12 +7,16 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { checksumOf } from '../../../scripts/src/apply-migrations.ts';
-import { leftOut, readTrees } from './trees.mjs';
+import { FOLLOWUPS, leftOut, readTrees } from './trees.mjs';
 const opt = (n) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? undefined : process.argv[i + 1]; };
 const IN = resolve(opt('replays'));
 const { own827, ownRelease, read } = readTrees(resolve(opt('pr827')));
 const lastRelease = ownRelease.at(-1).slice(0, 4);
-const group = (f) => (f < '4318' && !/^407[56]_/.test(f) ? 'release 4200-4317' : `release 4075, 4076, 4318-${lastRelease}`);
+// 4407 needs the commission tables of PR 827, so it and every later file can only follow both
+// histories. They are a group of their own, and their facts come from the merged replay.
+const followups = ownRelease.filter((f) => f >= FOLLOWUPS && !leftOut.includes(f));
+const lastAlone = ownRelease.filter((f) => f < FOLLOWUPS).at(-1).slice(0, 4);
+const group = (f) => (f >= FOLLOWUPS ? `release ${followups[0].slice(0, 4)}-${lastRelease}` : f < '4318' && !/^407[56]_/.test(f) ? 'release 4200-4317' : `release 4075, 4076, 4318-${lastAlone}`);
 const expected = [...own827.map((f) => ['PR 827', f, checksumOf(read(f))]), ...ownRelease.map((f) => [group(f), f, checksumOf(read(f))])];
 
 const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', r: '\r', '\\': '\\' })[c] ?? c);
@@ -25,10 +29,14 @@ const base = catalogOf('release', 'base');
 const ends = [['release 4200-4317', catalogOf('shared-ci', '1-release')], [group('4318'), catalogOf('release', '1-release')], ['PR 827', catalogOf('pr827', '1-pr827')]];
 const WATCH = /\.(roam_calendar|roam_upcoming_panel|roam_consume_review|roam_issue_last_call|roam_inbox_delivery|roam_unscoped_delivery_step|rab_payout_balance|rab_dispatch_guard|rab_payout_credits|notification_insert_unless_duplicate|notification_require_guarded_writer|notification_require_retry_claim|resolve_notification_dispatch|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip|trail_fare_instruction_internal|trail_fare_instruction_unfenced|trail_fare_capture_pending|trail_review_action_4097)\(/;
 const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def ?? ''); return m ? createHash('md5').update(m[2]).digest('hex') : ''; };
+const joint = filesOf('merged').filter((f) => f.filename >= FOLLOWUPS);
+if (joint.some((f) => f.status !== 'applied') || JSON.stringify(joint.map((f) => f.filename)) !== JSON.stringify(followups)) throw new Error('the merged replay must apply every file that follows both histories, in order');
+const middle = catalogOf('merged', 'before-followups'), latest = catalogOf('merged', '6-release');
 const functions = [];
-for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {
+for (const k of new Set([...ends.flatMap(([, c]) => [...c.keys()]), ...latest.keys()])) {
   const [kind, key] = k.split('\t');
-  if (kind !== 'function' || !(base.has(k) || WATCH.test(key))) continue;
+  const replaced = bodyHash(middle.get(k)) !== bodyHash(latest.get(k));
+  if (kind !== 'function' || !(base.has(k) || replaced || WATCH.test(key))) continue;
   const start = bodyHash(base.get(k));
   if (base.has(k) && !start) continue; // not written as a quoted body, so there is nothing to compare
   const [early, late, pr827] = ends.map(([, c]) => bodyHash(c.get(k)));
@@ -36,14 +44,28 @@ for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {
   if (early !== start) rows.push(['1', ends[0][0], early]);
   if (late !== early) rows.push(['2', ends[1][0], late]);
   if (pr827 !== start) { if (rows.length > 1) throw new Error(`${key} is replaced by both histories; the verifier cannot say which body to expect`); rows.push(['1', ends[2][0], pr827]); }
+  if (replaced) rows.push(['4', group(FOLLOWUPS), bodyHash(latest.get(k))]);
   if (rows.length > 1) functions.push(...rows.map((r) => [key.replace(/(\(|, )[a-z_0-9]+ /g, '$1'), ...r]));
 }
 // Triggers: every file that adds, replaces or removes one, so the last recorded file decides.
 const triggers = [];
 for (const c of [...base.keys()].filter((k) => k.startsWith('trigger\t'))) { const [s, t, ...n] = c.split('\t')[1].split('.'); triggers.push(['', `${s}.${t}`, n.join('.'), 'present']); }
 const touched = new Set();
-for (const arm of ['release', 'pr827']) for (const f of filesOf(arm)) for (const c of f.changes) if (c.kind === 'trigger') { const [s, t, ...n] = c.key.split('.'); touched.add(`${s}.${t}\t${n.join('.')}`); triggers.push([f.filename, `${s}.${t}`, n.join('.'), c.op === 'remove' ? 'absent' : 'present']); }
+for (const f of [...filesOf('release'), ...filesOf('pr827'), ...joint]) for (const c of f.changes) if (c.kind === 'trigger') { const [s, t, ...n] = c.key.split('.'); touched.add(`${s}.${t}\t${n.join('.')}`); triggers.push([f.filename, `${s}.${t}`, n.join('.'), c.op === 'remove' ? 'absent' : 'present']); }
 triggers.splice(0, triggers.length, ...triggers.filter((r) => touched.has(`${r[1]}\t${r[2]}`)));
+// Everything else that the follow-up files add, change or remove, by the last file that did so.
+// catalog.sql defines each fact for the replay and for the target alike. PostgreSQL 17 adds
+// MAINTAIN to every grant of ALL, so that privilege is left out on both sides.
+const CATALOG = /^WITH ([\s\S]*?\n\))\nSELECT kind, key,/m.exec(readFileSync(join(import.meta.dirname, 'catalog.sql'), 'utf8'))[1];
+const CLIENTS = ['PUBLIC', 'anon', 'authenticated', 'service_role'];
+const factHash = (k) => (latest.has(k) ? createHash('md5').update(k.startsWith('grant-') ? latest.get(k).replace(/,?MAINTAIN\*?/, '') : latest.get(k)).digest('hex') : '');
+const lastFile = new Map();
+for (const f of joint) for (const { kind, key, op } of f.changes) {
+  if (/^(table|view|sequence|column|constraint|index|policy|rls|enum)$/.test(kind) || (kind.startsWith('grant-') && CLIENTS.some((role) => key.endsWith(` TO ${role}`)))) lastFile.set(`${kind}\t${key}`, f.filename);
+  // Nobody else may use what these files created, whatever the target grants by default.
+  if (op === 'add' && /^(table|view|sequence|function)$/.test(kind)) for (const role of CLIENTS) lastFile.set(`grant-${kind === 'function' ? kind : 'relation'}\t${key} TO ${role}`, f.filename);
+}
+const objects = [...lastFile].map(([k, file]) => [file, ...k.split('\t'), factHash(k)]);
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.sort((a, b) => (a.join() < b.join() ? -1 : 1)).map((r) => `  (${r.map(q).join(',')})`).join(',\n');
 
@@ -78,7 +100,9 @@ ${values(expected)}
 ${values(triggers)}
 ), expected_function(fn, seq, part, body_md5) AS (VALUES
 ${values(functions)}
-), may_leave_out(filename) AS (VALUES
+), expected_object(filename, kind, key, md5) AS (VALUES
+${values(objects)}
+), ${CATALOG}, may_leave_out(filename) AS (VALUES
 ${values(leftOut.map((f) => [f]))}
 ), boundary(filename, tbl, priv) AS (VALUES
   ('4053_trail_audit_minimization.sql','public.discovery_admin_audit_events','SELECT'),
@@ -150,9 +174,9 @@ granted AS (
   UNION ALL SELECT 3, CASE WHEN row_security_active('public.schema_migration_ledger'::regclass) THEN 'STOP' ELSE 'OK' END, 'ledger is fully visible to this role', (SELECT count(*) FROM ledger)::text || ' receipts'
   UNION ALL SELECT 3, CASE WHEN row_security_active('public.feature_flags'::regclass) THEN 'STOP' ELSE 'OK' END, 'feature flags are fully visible to this role', (SELECT count(*) FROM public.feature_flags)::text || ' flags'
   UNION ALL SELECT 4, CASE WHEN proven + pending < files THEN 'STOP' WHEN proven > 0 AND pending > 0 THEN 'STOP' ELSE 'INFO' END, 'receipts: ' || part, format('%s of %s proven, %s pending%s%s', proven, files, pending, CASE WHEN left_out > 0 THEN format(', %s left out', left_out) ELSE '' END, CASE WHEN proven > 0 THEN format(', applied %s to %s', first_at, last_at) ELSE '' END) FROM part
-  UNION ALL SELECT 5, CASE WHEN s LIKE '%part%' OR s NOT IN ('all,none,none','all,none,all','all,all,all','none,none,none','none,none,all','none,all,all') THEN 'STOP' ELSE 'INFO' END, 'history',
-    CASE s WHEN 'none,none,none' THEN 'neither history applied' WHEN 'none,all,all' THEN 'release only, complete' WHEN 'all,none,none' THEN 'PR 827 only'
-      WHEN 'all,none,all' THEN 'release 4200-4317 and PR 827 applied, the rest pending (shared CI on 2026-12-18)' WHEN 'none,none,all' THEN 'release 4200-4317 only' WHEN 'all,all,all' THEN 'both complete' ELSE 'not a recognised state: ' || s END FROM shape
+  UNION ALL SELECT 5, CASE WHEN s LIKE '%part%' OR s NOT IN ('all,none,none,none','all,none,all,none','all,all,all,none','all,all,all,all','none,none,none,none','none,none,all,none','none,all,all,none') THEN 'STOP' ELSE 'INFO' END, 'history',
+    CASE s WHEN 'none,none,none,none' THEN 'neither history applied' WHEN 'none,all,all,none' THEN 'release only, through ${lastAlone}' WHEN 'all,none,none,none' THEN 'PR 827 only'
+      WHEN 'all,none,all,none' THEN 'release 4200-4317 and PR 827 applied, the rest pending (shared CI on 2026-12-18)' WHEN 'none,none,all,none' THEN 'release 4200-4317 only' WHEN 'all,all,all,none' THEN 'both applied through ${lastAlone}, the rest pending' WHEN 'all,all,all,all' THEN 'both complete' ELSE 'not a recognised state: ' || s END FROM shape
   UNION ALL SELECT 6, 'STOP', 'receipt ' || state, filename FROM receipt WHERE state IN ('drifted','unproven')
   UNION ALL SELECT 7, 'STOP', 'receipt for a file in neither tree', filename FROM ledger l WHERE filename COLLATE "C" >= '4044' AND NOT EXISTS (SELECT FROM expected e WHERE e.filename = l.filename)
   UNION ALL SELECT 8, CASE WHEN has IS NULL THEN 'STOP'
@@ -173,6 +197,9 @@ granted AS (
   UNION ALL SELECT 10, CASE WHEN f.unclear THEN 'REVIEW' ELSE 'STOP' END, CASE WHEN f.unclear THEN 'function body not checked: its history is only partly recorded' WHEN f.body_md5 = '' THEN 'function present, but the receipts say it should not be' WHEN p.oid IS NULL THEN 'function missing' ELSE 'function body is not the expected one' END, format('%s (expected from %s)', f.fn, f.set_by)
     FROM function_state f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
     WHERE f.unclear OR CASE f.body_md5 WHEN '' THEN p.oid IS NOT NULL ELSE md5(p.prosrc) IS DISTINCT FROM f.body_md5 END
+  UNION ALL SELECT 10, 'STOP', CASE WHEN o.md5 = '' THEN 'object present, but the receipts say it should not be' WHEN f.key IS NULL THEN 'object missing' ELSE 'object is not the expected one' END, format('%s %s (%s)', o.kind, o.key, o.filename)
+    FROM expected_object o JOIN receipt r ON r.filename = o.filename AND r.state = 'proven' LEFT JOIN facts f ON f.kind = o.kind AND f.key = o.key
+    WHERE CASE o.md5 WHEN '' THEN f.key IS NOT NULL ELSE md5(CASE WHEN o.kind LIKE 'grant-%' THEN regexp_replace(f.def, ',?MAINTAIN\\*?', '') ELSE f.def END) IS DISTINCT FROM o.md5 END
   UNION ALL SELECT 11, CASE WHEN n = 'absent' OR n = '0' THEN 'OK' WHEN n = 'hidden' THEN 'STOP' WHEN before_file <> '' AND before_state = 'proven' THEN 'INFO' ELSE verdict END, 'rows: ' || label, CASE n WHEN 'absent' THEN 'the table or column does not exist here' WHEN 'hidden' THEN 'this role cannot count them' ELSE n END FROM counted
   UNION ALL SELECT 12, CASE WHEN f.enabled THEN 'STOP' ELSE 'OK' END, 'PR 827 feature flag ' || feature.flag, CASE WHEN f.flag IS NULL THEN 'absent' WHEN f.enabled THEN 'ON; release-only servers do not support it' ELSE 'off' END FROM feature LEFT JOIN public.feature_flags f ON f.flag = feature.flag
   UNION ALL SELECT 13, CASE answer WHEN 'true' THEN 'OK' ELSE 'STOP' END, 'readiness ' || fn, CASE answer WHEN 'hidden' THEN 'this role cannot ask' ELSE coalesce(answer, 'no answer') END FROM probe

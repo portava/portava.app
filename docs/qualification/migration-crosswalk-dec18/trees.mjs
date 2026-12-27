@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { MIGRATIONS_DIR, listMigrationFiles, readOrderOverrides, readSharedPrefixes } from '../../../scripts/src/apply-migrations.ts';
 
 const FIRST_OWN = '4044'; // both trees are the same through 4043
+/** The first release file that needs both histories: 4407 reads PR 827's commission tables. */
+export const FOLLOWUPS = '4407';
 
 export function readTrees(pr827Dir) {
   const all827 = listMigrationFiles(pr827Dir);
