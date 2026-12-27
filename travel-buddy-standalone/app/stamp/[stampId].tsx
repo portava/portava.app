@@ -16,7 +16,7 @@ import { ArrowLeft, Link } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
 import { cityDesign } from '../../src/lib/cityStamps/catalog.ts';
-import { StampArtwork } from '../../src/components/StampArtwork';
+import { StampPersonalizer } from '../../src/components/stamps/StampPersonalizer.tsx';
 import { StampShareCard } from '../../src/components/StampShareCard';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -73,6 +73,7 @@ function StampDetailContent({
   return (
     <>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.body}
         bounces={false}
@@ -80,7 +81,7 @@ function StampDetailContent({
         scrollEventThrottle={16}
       >
         <View style={styles.artworkWrap}>
-          <StampArtwork stamp={legacy} size={city ? 180 : 120} />
+          <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={city ? 180 : 120} />
         </View>
 
         <Text style={styles.name} numberOfLines={3}>
@@ -384,7 +385,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     alignItems: 'center',
   },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

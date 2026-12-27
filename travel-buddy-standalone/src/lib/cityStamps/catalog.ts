@@ -1,11 +1,16 @@
 import type { PassportStamp } from '../../types/models.ts';
 import { LATIN_LETTER_FOLD, stripCombiningMarks } from '../latinLetterFold.ts';
+import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts';
+import { CITY_ALIASES } from '../cityCentroids.ts';
+import { landmark } from './landmark.ts';
+import { landmarks } from './atlas.ts';
 import { hash, Print } from './print.ts';
 import * as asia from './asia.ts';
 import * as europe from './europe.ts';
 import * as world from './world.ts';
 
 interface Scene {
+  subject?: string;
   draw: (p: Print) => string;
   city: string;
   country: string;
@@ -17,7 +22,7 @@ function scene(draw: Scene['draw'], city: string, country: string, colors: strin
   return { draw, city, country, colors, aliases };
 }
 
-export const scenes = [
+export const scenes: Scene[] = [
   scene(asia.cebu, 'Cebu', 'PH', '064452 079EA0 90E3CF 29BCCD FFB836', 'Cebu City', 'Sugbo'),
   scene(asia.manila, 'Manila', 'PH', '153E37 348975 F9CE80 E9834B FCB337', 'Metro Manila', 'Maynila'),
   scene(asia.davao, 'Davao', 'PH', '173F35 54914B E0D961 79C4AE FFA22E', 'Davao City'),
@@ -58,14 +63,16 @@ export const scenes = [
   scene(world.berlin, 'Berlin', 'DE', '342942 865072 EAA188 EA7158 FFCB64'),
   scene(world.mumbai, 'Mumbai', 'IN', '4E2732 B84730 F5AB4D FF774A FFE379', 'Bombay'),
   scene(world.seattle, 'Seattle', 'US', '103C42 357E82 81C4B0 47999F FF8C4D'),
+  ...landmarks.map(landmark),
 ];
 
-const countries: Record<string, string> = {
-  DE: 'Germany', IN: 'India', PH: 'Philippines', JP: 'Japan', TH: 'Thailand', ID: 'Indonesia', SG: 'Singapore', KR: 'South Korea',
-  VN: 'Vietnam', TW: 'Taiwan', MY: 'Malaysia', HK: 'Hong Kong', CN: 'China', FR: 'France', GB: 'United Kingdom',
-  ES: 'Spain', PT: 'Portugal', TR: 'Turkey', IT: 'Italy', NL: 'Netherlands', IS: 'Iceland',
-  AE: 'United Arab Emirates', US: 'United States', CA: 'Canada', MX: 'Mexico', BR: 'Brazil', AU: 'Australia', EG: 'Egypt',
-};
+const countries = new Map<string,string>();
+const countryCodes = new Map<string,string>();
+for (const { code, label, aliases } of COUNTRY_DICTIONARY) {
+  if (!code) continue;
+  countries.set(code,label);
+  for (const alias of [label, ...aliases ?? []]) countryCodes.set(normalizeName(alias), code);
+}
 
 export function normalizeName(name: string) {
   return stripCombiningMarks(name.normalize('NFD'))
@@ -77,7 +84,14 @@ const byName = new Map<string, Scene>();
 for (const entry of scenes) {
   for (const name of [entry.city, ...entry.aliases]) byName.set(normalizeName(name), entry);
 }
-const countryCodes = new Map(Object.entries(countries).map(([code,name]) => [normalizeName(name), code]));
+for (const [alias, city] of Object.entries({
+  ...CITY_ALIASES, Xian: "Xi'an", Bangalore: 'Bengaluru', Calcutta: 'Kolkata', 'Nur-Sultan': 'Astana',
+  Nursultan: 'Astana', Odessa: 'Odesa', Goteborg: 'Gothenburg', 'Washington D.C.': 'Washington DC',
+  Cologne: 'Köln', Munchen: 'Munich', 'Quezon': 'Quezon City', Madras: 'Chennai',
+})) {
+  const entry = byName.get(normalizeName(city));
+  if (entry) byName.set(normalizeName(alias), entry);
+}
 for (const [alias, code] of Object.entries({
   USA: 'US', 'UNITED STATES OF AMERICA': 'US', UK: 'GB', ENGLAND: 'GB', UAE: 'AE', TURKIYE: 'TR',
   'REPUBLIC OF KOREA': 'KR', 'KOREA, REPUBLIC OF': 'KR', 'VIET NAM': 'VN', 'HONG KONG SAR': 'HK',
@@ -103,11 +117,11 @@ export function cityDesign(stamp: PassportStamp): CityDesign | null {
   const country = stamp.country?.trim() || (legacy ? stamp.sublabel?.match(/^([A-Z]{2})\b/)?.[1] : '') || '';
   const normalized = normalizeName(country);
   const code = countryCodes.get(normalized) ?? normalized;
-  const match = entry && (!code || code === entry.country || (entry.country === 'HK' && code === 'CN')) ? entry : undefined;
+  const match = entry && (!code || code === entry.country || (entry.country === 'HK' && code === 'CN') || (entry.country === 'PR' && code === 'US')) ? entry : undefined;
   const city = match?.city ?? raw;
   return {
     city, scene: match,
-    country: code === 'XX' ? '' : Object.prototype.hasOwnProperty.call(countries, code) ? countries[code] : country,
+    country: code === 'XX' ? '' : countries.get(code) ?? country,
     seed: hash(normalizeName(city) + '|' + (match?.country ?? code)),
   };
 }

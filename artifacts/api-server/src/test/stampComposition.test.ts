@@ -215,6 +215,17 @@ describe("hero art prompt v2", () => {
     assert.doesNotMatch(buildHeroArtPrompt({ ...ENTRY, stamp_type: "country" }, identity), /outrigger banca/);
   });
 
+  it("picks the illustrated subject for additional places, aliases and folded names", () => {
+    const prompt = (city: string, country_code: string) => buildHeroArtPrompt(
+      { ...ENTRY, city, country_code, country: null }, fallbackIdentity(ENTRY));
+    assert.match(prompt("Pristina", "XK"), /National Library/);
+    assert.match(prompt("Hanoi", "VN"), /Turtle Tower/);
+    assert.match(prompt("Łódź", "PL"), /Manufaktura/);
+    assert.match(prompt("Nur-Sultan", "KZ"), /Bayterek/);
+    assert.doesNotMatch(prompt("San José", "US"), /National Theatre/);
+    assert.match(prompt("San José", "CR"), /National Theatre/);
+  });
+
   it("legacy prompt still asks for full stamp (unchanged behavior when flag off)", () => {
     const prompt = buildStampPrompt(ENTRY);
     assert.ok(/Typography/i.test(prompt));

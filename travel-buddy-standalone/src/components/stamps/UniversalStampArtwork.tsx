@@ -25,11 +25,13 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
+import { useStampStyle } from '../../hooks/useStampStyle.ts';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { resolveArtwork } from '../../lib/stampArtworkResolver.ts';
 import type { PassportStamp } from '../../types/models.ts';
 
 interface Props {
+  isOwner?: boolean;
   activeArtworkUrl?: string | null;
   thumbnailUrl?: string | null;
   stamp: PassportStamp;
@@ -45,11 +47,13 @@ function isValidUrl(u: string | null | undefined): u is string {
 export function UniversalStampArtwork({
   activeArtworkUrl,
   thumbnailUrl,
-  stamp,
+  stamp: base,
+  isOwner,
   size = 88,
   rotate = 0,
   showPendingLabel = false,
 }: Props) {
+  const { stamp } = useStampStyle(base, isOwner);
   // Build the ordered list of URLs to try based on render size.
   const useThumbnailFirst = size < 120;
   const orderedUrls: string[] = useThumbnailFirst
@@ -77,7 +81,7 @@ export function UniversalStampArtwork({
   const art = resolveArtwork(stamp);
   const artLabel = `${stamp.label ?? art.categoryLabel} — ${art.rarity} stamp${stamp.locked ? ', locked' : ''}`;
 
-  if (hasArtwork) {
+  if (hasArtwork && !stamp.personalStyle) {
     return (
       <View style={{ width: size, height: size }}>
         <Image

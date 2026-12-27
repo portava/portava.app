@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Image,
 } from 'react-native';
+import { useStampStyle } from '../../hooks/useStampStyle.ts';
 import { cityDesign } from '../../lib/cityStamps/catalog.ts';
 import { CityStampArtwork } from '../stamps/CityStampArtwork.tsx';
 import { Compass } from 'lucide-react-native';
@@ -75,7 +76,8 @@ function VerificationMark({ verification }: { verification: StampVerification })
   );
 }
 
-function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => void }) {
+function StampChit({ stamp: base, isOwner, onPress }: { stamp: PassportStamp; isOwner?: boolean; onPress?: () => void }) {
+  const { stamp } = useStampStyle(base, isOwner);
   const accent = kindAccent(stamp.kind);
   // Load state belongs to ONE artwork source. Each source change starts a new
   // attempt (`attempt`), so a failure of old artwork (including one delivered
@@ -121,7 +123,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
         </View>
       ) : city ? (
         <View style={[ch.artArea, { padding: 0 }]}>
-          <CityStampArtwork design={city} size={ART_H} />
+          <CityStampArtwork personal={stamp.personalStyle} design={city} size={ART_H} />
         </View>
       ) : (
         <View style={[ch.artArea, { backgroundColor: accent }]}>
@@ -232,6 +234,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
           <>
             {shown.map((stamp) => (
               <StampChit
+                isOwner={isOwner}
                 key={stamp.id}
                 stamp={stamp}
                 onPress={() => onStampPress?.(stamp)}

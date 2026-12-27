@@ -13,7 +13,7 @@ import { X, Link, Route, Globe } from 'lucide-react-native';
 import { journeysHref, myWorldHref } from '../../features/passport/passportNav.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
 import { cityDesign } from '../../lib/cityStamps/catalog.ts';
-import { StampArtwork } from '../StampArtwork.tsx';
+import { StampPersonalizer } from './StampPersonalizer.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
 import { useStampSettings } from '../../hooks/useStampSettings.ts';
@@ -100,13 +100,14 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
           </Pressable>
 
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.body}
             bounces={false}
           >
             {/* Artwork */}
             <View style={styles.artworkWrap}>
-              <StampArtwork stamp={legacy} size={cityDesign(legacy) ? 180 : 120} />
+              <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={cityDesign(legacy) ? 180 : 120} />
             </View>
 
             {/* Name + rarity */}
@@ -326,7 +327,7 @@ const styles = StyleSheet.create({
   },
   closeBtn: { position: 'absolute', right: space.md, top: space.md, zIndex: 10, padding: 4 },
   body: { padding: space.xl, paddingTop: space.xl + 8, gap: space.sm, alignItems: 'center' },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

@@ -70,7 +70,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
       </View>
     );
   } else if (city) {
-    child = <CityStampArtwork design={city} size={size} rotate={rotate} label={`${stamp.label}, ${city.city} stamp`} />;
+    child = <CityStampArtwork personal={stamp.personalStyle} design={city} size={size} rotate={rotate} label={`${stamp.label}, ${city.city} stamp`} />;
   } else if (size < 56) {
     child = <StampIcon stamp={stamp} size={size} />;
   } else if (size < 120) {

@@ -427,6 +427,8 @@ export interface PassportStamp {
    * (definition names / title overrides) can diverge from the city name.
    */
   city?: string | null;
+  /** On-device owner decoration. Never populated by server data. */
+  personalStyle?: import('../lib/cityStamps/personal.ts').StampStyle;
   /** Public location accompanying the city, used to disambiguate namesakes. */
   country?: string | null;
   /**

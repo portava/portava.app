@@ -1,4 +1,5 @@
 import { normalizeName, type CityDesign } from './catalog.ts';
+import { cleanDistrict, lighting, original, postmarks, type StampStyle } from './personal.ts';
 import { lettering } from './lettering.ts';
 import { cityLandscape } from './landscapes.ts';
 import { group, line, paper, path, Print, randomSeries, repeat } from './print.ts';
@@ -47,15 +48,16 @@ function edge(n: number) {
 const fine = edge(16);
 const coarse = edge(12);
 
-export function cityStampSvg(design: CityDesign, size: number, uid: string) {
+export function cityStampSvg(design: CityDesign, size: number, uid: string, style: StampStyle = original) {
   const { scene, seed } = design;
-  const p = new Print(scene?.colors ?? palettes[seed % palettes.length], seed);
+  const palette = style.light === 'original' ? scene?.colors ?? palettes[seed % palettes.length] : lighting[style.light];
+  const p = new Print(palette, seed, style.light);
   const mini = size < 56;
   const detail = size >= 116;
   const id = 'window' + uid.replace(/[^a-zA-Z0-9]/g, '');
   const frame = detail ? fine : coarse;
   const city = normalizeName(design.city);
-  const country = normalizeName(design.country);
+  const country = normalizeName(cleanDistrict(style.district) || design.country);
   const largeTitle = !detail || !country || country === city;
   const height = mini ? 168 : largeTitle ? 125 : 116;
   const cut = seed % 3;
@@ -67,6 +69,7 @@ export function cityStampSvg(design: CityDesign, size: number, uid: string) {
   const caption = !largeTitle ? lettering(country, 174, 114, 9, '#FFE3A4', true)
     + line(p.gold,1.4,'M22 174H38M162 174H178')
     + path(p.gold,'M24 171L27 174L24 177L21 174ZM176 171L179 174L176 177L173 174Z') : '';
+  const emblems = postmarks(p, style, design.city, mini, detail, 16 + height);
   const grain = randomSeries(seed);
   const flecks = detail ? path(paper, repeat(140,()=>`M${grain(165)} ${grain(113)}h${1 + grain(3)}v.75h-1Z`),.18) : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="${size}" height="${size}">`
@@ -74,5 +77,5 @@ export function cityStampSvg(design: CityDesign, size: number, uid: string) {
     + path(p.ink,'M12 12H188V188H12Z')
     + `<defs><clipPath id="${id}"><path d="${mask}"/></clipPath></defs>`
     + `<g transform="translate(16 16)"><g clip-path="url(#${id})">${sceneLayer}${flecks}</g>`
-    + line(paper,1.15,mask) + '</g>' + title + caption + '</svg>';
+    + line(paper,1.15,mask) + '</g>' + emblems + title + caption + '</svg>';
 }

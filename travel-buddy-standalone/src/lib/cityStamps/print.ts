@@ -1,6 +1,8 @@
 // Coordinates are in the 168 x 116 picture window of the postage stamp.
 // The drawing functions only accept our own paths and ink values. No place
 // names, API strings, image links or IDs are interpolated into drawing paths.
+import type { StampStyle } from './personal.ts';
+
 export const paper = '#FFF4D7';
 export function path(fill: string, d: string, opacity = 1) {
   return `<path fill="${fill}" d="${d}"${opacity < 1 ? ` opacity="${opacity}"` : ''}/>`;
@@ -40,7 +42,7 @@ export class Print {
   readonly light: string;
   readonly sky: string;
   readonly gold: string;
-  constructor(colors: string, readonly seed: number) {
+  constructor(colors: string, readonly seed: number, private readonly lightSetting: StampStyle['light'] = 'original') {
     [this.ink, this.mid, this.light, this.sky, this.gold] = colors.split(' ').map(c => '#' + c);
   }
 
@@ -58,6 +60,22 @@ export class Print {
 
   skyAt(x: number, y: number, radius: number, mode: 'sun' | 'moon' | 'rays' | 'haze' = 'sun') {
     const rnd = randomSeries(this.seed);
+    // Keep the landmark fixed as the sun, moon and sky change.
+    if (this.lightSetting === 'night') {
+      mode = 'moon';
+      y = Math.min(y, 30);
+      radius = Math.min(radius, 19);
+    } else if (this.lightSetting === 'dawn') {
+      mode = 'haze';
+      y = 56;
+    } else if (this.lightSetting === 'sunset') {
+      mode = 'rays';
+      y = 47;
+      radius = Math.max(radius, 31);
+    } else if (this.lightSetting === 'day') {
+      mode = 'sun';
+      y = 24;
+    }
     const night = mode === 'moon';
     const rays = mode === 'rays' ? path(paper, repeat(15, i => {
       const a = i * Math.PI / 7.5;

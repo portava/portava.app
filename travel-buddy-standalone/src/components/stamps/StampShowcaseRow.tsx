@@ -71,6 +71,7 @@ function ShowcaseCard({ item, onPress, anim }: {
       >
         <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
           <UniversalStampArtwork
+            isOwner
             activeArtworkUrl={item.definition?.artworkUrl ?? null}
             stamp={legacy}
             size={CARD_SIZE}

@@ -47,6 +47,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
         showGlow && { borderWidth: 1.5, borderRadius: 12, borderColor: RARITY_COLORS[rarity].ring },
       ]}>
         <UniversalStampArtwork
+          isOwner={isOwner}
           activeArtworkUrl={stamp.activeArtworkUrl ?? stamp.definition?.universalArtworkUrl}
           thumbnailUrl={stamp.thumbnailUrl}
           stamp={legacy}

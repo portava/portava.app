@@ -6,7 +6,7 @@ import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { PulseFilterRail } from '../src/components/PulseFilterRail';
-import { StampArtwork } from '../src/components/StampArtwork';
+import { OwnerStampArtwork, StampPersonalizer } from '../src/components/stamps/StampPersonalizer.tsx';
 import { getMyPassportStamps, updateStampVisibility } from '../src/services/passportStamps';
 import type { PassportStampNew, SettableStampVisibility } from '../src/services/passportStamps';
 import { deriveStampVerification, stampEarnedLabel, toLegacyStamp as toLegacy } from '../src/services/passportStampMappers.ts';
@@ -134,7 +134,7 @@ function StampList() {
             return (
               <View key={s.id} style={styles.cell}>
                 <View style={styles.stampContainer}>
-                  <StampArtwork stamp={leg} size={90} rotate={((i % 3) - 1) * 4} onPress={() => setSelected(s)} />
+                  <OwnerStampArtwork stamp={leg} size={90} rotate={((i % 3) - 1) * 4} onPress={() => setSelected(s)} />
                 </View>
                 <View style={styles.textContainer}>
                   <Text style={styles.cellName} numberOfLines={1}>{leg.label}</Text>
@@ -169,9 +169,9 @@ function StampList() {
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (
-              <ScrollView contentContainerStyle={{ gap: space.md }}>
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
                 <View style={{ alignItems: 'center' }}>
-                  <StampArtwork stamp={toLegacy(selected)} size={168} />
+                  <StampPersonalizer isOwner neighborhood={selected.neighborhood} stamp={toLegacy(selected)} size={168} />
                 </View>
                 {/* Name + rarity */}
                 <View style={{ alignItems: 'center', gap: space.xs }}>

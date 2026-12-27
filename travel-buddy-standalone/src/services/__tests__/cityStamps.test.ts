@@ -1,6 +1,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CITY_CENTROIDS } from '../../lib/cityCentroids.ts';
+import { activities, lights, readStyle, cleanDistrict, original } from '../../lib/cityStamps/personal.ts';
+import { CITY_ALIASES, CITY_CENTROIDS } from '../../lib/cityCentroids.ts';
 import { cityDesign, scenes, normalizeName } from '../../lib/cityStamps/catalog.ts';
 import { cityStampSvg } from '../../lib/cityStamps/postage.ts';
 import type { PassportStamp } from '../../types/models.ts';
@@ -26,16 +27,18 @@ it('keeps all authored landmark scenes distinct even below the size at which lab
   const artwork = new Set<string>();
   for (const scene of scenes) {
     assert.equal(design(scene.city,scene.country).scene,scene);
+    assert.equal(design(scene.city,design(scene.city,scene.country).country).scene,scene);
     const mini = plate(scene.city,scene.country,44);
     assert.ok(!artwork.has(mini),scene.city);
     artwork.add(mini);
   }
-  assert.ok(artwork.size >= 40);
+  assert.ok(artwork.size >= 227);
 });
 
-it('prints repeatable, distinct pictures for the offline city index, including places outside the illustrated set', () => {
+it('prints repeatable, distinct pictures for the offline city index, including historical names', () => {
   const seen = new Map<string,string>();
   for (const city of Object.keys(CITY_CENTROIDS)) {
+    assert.ok(design(city).scene, city);
     const normalized = normalizeName(design(city).city);
     const small = plate(city,undefined,44);
     assert.equal(small,plate(city,undefined,44));
@@ -43,7 +46,38 @@ it('prints repeatable, distinct pictures for the offline city index, including p
     assert.doesNotMatch(small,/NaN|undefined|Infinity/);
     seen.set(small, normalized);
   }
+  for (const [alias, canonical] of Object.entries(CITY_ALIASES)) {
+    assert.equal(plate(alias), plate(canonical), alias);
+  }
   assert.ok(seen.size > 200);
   assert.notEqual(plate('Springfield','US',44),plate('Springfield','AU',44));
   assert.doesNotMatch(plate('A</text><script>alert(1)</script>','GB'), /<script>/);
+});
+
+it('keeps real landmarks tied to their country while extending to new places', () => {
+  assert.equal(design('San José', 'United States').scene, undefined);
+  assert.equal(design('San José', 'Costa Rica').scene?.city, 'San José');
+  assert.equal(plate('Kiev','UA'), plate('Kyiv','Ukraine'));
+  assert.equal(plate('Gothenburg','SE'), plate('Göteborg','Sweden'));
+  assert.notEqual(plate('Springfield','US',44),plate('Springfield','CA',44));
+});
+
+it('draws every light and activity separately, with bounded and escaped district captions', () => {
+  const print = (style: typeof original) => cityStampSvg(design('Tokyo','JP'),180,'proof',style);
+  assert.equal(print(original),plate('Tokyo','JP'));
+  const variants = new Set<string>();
+  for (const light of Object.keys(lights) as (keyof typeof lights)[]) {
+    for (const activity of Object.keys(activities) as (keyof typeof activities)[]) {
+      const art = print({ light, activity, district: 'Asakusa' });
+      assert.doesNotMatch(art,/undefined|NaN|Infinity/);
+      variants.add(art);
+    }
+  }
+  assert.equal(variants.size, 65);
+  assert.notEqual(print({...original,district: 'Shibuya'}), print({...original,district: 'Shinjuku'}));
+  assert.equal(cleanDistrict('Main   Square <&>'), 'Main Square');
+  assert.equal(cleanDistrict('a'.repeat(200)).length, 22);
+  assert.doesNotMatch(print({...original,district: 'a</text><script>'}), /<script>/);
+  assert.equal(readStyle('bad'), null);
+  assert.equal(readStyle(JSON.stringify({...original, light: 'constructor'})), null);
 });
