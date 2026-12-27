@@ -177,7 +177,7 @@ describe("only what a person lets everybody see is counted", () => {
     const event = (n: number, over: Row) => ({ host_id: `person-${n}`, city: TOWN, visibility: "public", state: "open", created_at: NOW, ...over });
     const profiles = people(ENOUGH);
     assert.equal(await listed({ profiles, events: each(ENOUGH, event) }), true);
-    for (const state of ["draft"]) {
+    for (const state of ["draft", "cancelled", "archived"]) {
       assert.equal(await listed({ profiles, events: [...each(ENOUGH - 1, event), event(ENOUGH - 1, { state })] }), false, state);
     }
   });

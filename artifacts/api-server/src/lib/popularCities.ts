@@ -189,7 +189,7 @@ async function aggregateActivity(db: SupabaseClient): Promise<CityScore[]> {
       .limit(ROW_LIMIT),
     db.from("events")
       .select("host_id, city, location_lat, location_lng")
-      .not("city", "is", null).eq("visibility", "public").neq("state", "draft")
+      .not("city", "is", null).eq("visibility", "public").not("state", "in", '("draft","cancelled","archived")')
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("profiles")
