@@ -176,7 +176,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
   const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
   const otherMember = item.otherMembers[0]; const [viewerOpen, setViewerOpen] = useState(false); const ringState = useHighlightRingState(item.threadType === 'trip' || item.threadType === 'circle' ? null : otherMember?.id ?? null);
   const displayName = isGroup
-    ? (item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat'))
+    ? (item.title ?? untitledChat(item.threadType))
     : (otherMember ? primaryIdentityText({ name: otherMember.name, handle: otherMember.handle }) : 'Unknown');
 
   const lmp = item.lastMessagePreview;
@@ -697,7 +697,7 @@ function archivedSectionItems(threads: ThreadSummary[]): InboxItem[] {
 /** The name ThreadRow draws for a conversation, for the Unarchive action's accessibility label. */
 function conversationName(item: ThreadSummary): string {
   const other = item.otherMembers[0];
-  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
+  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? untitledChat(item.threadType);
   return other ? primaryIdentityText({ name: other.name, handle: other.handle }) : 'Unknown';
 }
 
@@ -1372,3 +1372,8 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   },
   emptyBtnText: { ...t.body, color: p.recvText },
 });
+
+/** What a chat of several people is called while it has no title of its own. */
+function untitledChat(threadType: ThreadSummary['threadType']): string {
+  return threadType === 'trip' ? 'Trip Chat' : threadType === 'circle' ? 'Circle chat' : 'Group chat';
+}
