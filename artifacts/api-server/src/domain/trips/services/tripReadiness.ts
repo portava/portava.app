@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; import { errorText } from "../../../lib/logger.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; import { errorText } from "../../../lib/logger.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -281,14 +281,14 @@ export async function loadAcceptedMemberIds(
   if (ownerId) ids.add(ownerId);
   const { data, error } = await sc
     .from("trip_members")
-    .select("user_id, role, status")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId);
   if (error) return null;
   for (const row of (((data as any) ?? []) as any[])) {
-    const role = (row as any).role as string;
-    const status = (row as any).status as string | null | undefined;
-    if (!["owner", "co_host", "member", "viewer"].includes(role)) continue;
-    if (status != null && status !== "accepted") continue;
+    // An invitation nobody answered and the record of a trip that ended are
+    // accepted rows too. Neither of them travels: nobody asks for their
+    // passport, and no arrival board waits for them.
+    if (!takesPartInTrip(row)) continue;
     const uid = (row as any).user_id as string | null;
     if (uid) ids.add(uid);
   }

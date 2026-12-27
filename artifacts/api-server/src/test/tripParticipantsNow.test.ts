@@ -25,6 +25,7 @@ import { buildTripFreedomProjection } from "../domain/trips/projections/TripFree
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
 import { readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
+import { computeReadiness } from "../domain/trips/services/tripReadiness.js";
 
 const PEOPLE = { host: person(1), crew: person(2), invited: person(3), record: person(4), left: person(5) };
 type Who = keyof typeof PEOPLE;
@@ -138,6 +139,21 @@ function hostWith(...others: Who[]) {
   w.tables.trip_members = w.tables.trip_members!.filter((m) => m.user_id === PEOPLE.host || others.some((who) => PEOPLE[who] === m.user_id));
   return w;
 }
+
+describe("whether the trip is ready", () => {
+  it("only who is on the trip is asked for a passport, and awaited on the arrival board", async () => {
+    const { client, tables, trip } = world();
+    for (const t of ["trip_budgets", "trip_documents", "trip_reservations", "trip_traveler_passports", "trip_destinations", "entry_requirements", "trip_readiness_items"]) tables[t] = [];
+    const { items } = await computeReadiness(client, trip.id);
+    assert.deepEqual(names(items.filter((i) => i.category === "entry" && i.userId).map((i) => i.userId!)), ON_IT);
+    const doors = await openDoors(["routes/tripReadiness"]);
+    try {
+      const r = await doors.ask("host", `/trips/${trip.id}/arrival-board`);
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual(names(r.body.board.map((b: Row) => b.userId)), ON_IT);
+    } finally { doors.close(); }
+  });
+});
 
 describe("the people who joined through an invite link", () => {
   it("whoever is not on the trip any more is marked as removed, with its record too", async () => {

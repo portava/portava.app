@@ -3208,7 +3208,7 @@ export async function readTripLifecycleFacts(
   const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!.filter((p) => !isSomebodyElsesLayover(p, viewerId)), await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see. TR425: somebody else's layover is nothing that this trip did for them
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
-  const recordOnly = sessionRows?.length ? await readRecordHolders(sc, tripId) : new Set<string>(); const tripSessions = recordOnly === null ? null : sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known
+  const recordOnly = sessionRows?.length ? await readRecordHolders(sc, tripId) : new Set<string>(); const tripSessions = recordOnly === null ? null : sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows, recordOnly) : sessionRows; // null: not readable, so the fact is not known
   return {
     confirmedBookings: resRows === null ? null : resRows.length,
     // §3.1's TRAVELING and RETURNING are about the journey, so only the two
@@ -3422,9 +3422,9 @@ async function sendVisitorTripView(sc: any, res: any, viewerId: string | null, t
  * A session row alone does not show that its owner was ever on the trip. The record of its start
  * does: createSession writes it, after the route checked the trip. Null when either is unreadable.
  */
-async function sessionsOfTrip(sc: any, tripId: string, ownerId: string | null, sessions: any[]): Promise<any[] | null> {
+async function sessionsOfTrip(sc: any, tripId: string, ownerId: string | null, sessions: any[], recordOnly: ReadonlySet<string>): Promise<any[] | null> {
   const crew = await loadAcceptedMemberIds(sc, tripId, ownerId);
-  if (crew === null) return null;
+  if (crew === null) return null; crew.push(...recordOnly); // somebody with only the record was on the trip, so their session is one of it
   const others = sessions.filter((s) => !crew.includes(String(s.user_id)));
   if (others.length === 0) return sessions;
   const { data, error } = await sc.from("safe_return_events").select("session_id, user_id, metadata")
