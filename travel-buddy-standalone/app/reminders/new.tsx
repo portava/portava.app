@@ -375,7 +375,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           This reminder lives on this device only. Alerts hide your title and notes. Reinstalling the app removes your reminders.
         </Text>
 
-        <Pressable style={[styles.createBtn, saving && styles.createBtnDisabled]} onPress={handleCreate} disabled={saving}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Create reminder" accessibilityState={{ busy: saving }} style={[styles.createBtn, saving && styles.createBtnDisabled]} onPress={handleCreate} disabled={saving}>
           {saving ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createBtnText}>Create reminder</Text>}
         </Pressable>
       </KeyboardSafeView>

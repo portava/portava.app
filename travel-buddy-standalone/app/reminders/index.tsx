@@ -34,7 +34,7 @@ function ReminderRow({ reminder, current }: { reminder: Reminder; current: () =>
   'use no memo'; const Icon = TARGET_ICON[reminder.targetType];
   const overdue = reminder.status === 'upcoming' && new Date(reminder.remindAt).getTime() < Date.now();
   return (
-    <Pressable style={styles.row} onPress={() => current() && router.push(`/reminders/${reminder.id}` as any)}>
+    <Pressable accessibilityRole="button" style={styles.row} onPress={() => current() && router.push(`/reminders/${reminder.id}` as any)}>
       <View style={[styles.iconWrap, reminder.status === 'completed' && styles.iconWrapDone]}>
         {reminder.status === 'completed'
           ? <CheckCircle2 size={16} color={color.success} />
@@ -101,7 +101,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Reminders</Text>
-        <Pressable style={styles.createBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="New reminder" style={styles.createBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
           <Plus size={16} color={color.onInk} />
           <Text style={styles.createBtnText}>New</Text>
         </Pressable>
@@ -116,7 +116,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           <Text style={styles.emptySub}>
             Create a reminder for a trip, a plan item, a saved place, or anything else you don't want to forget.
           </Text>
-          <Pressable style={styles.emptyBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
+          <Pressable accessibilityRole="button" style={styles.emptyBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
             <Plus size={16} color={color.onInk} />
             <Text style={styles.emptyBtnText}>Create your first reminder</Text>
           </Pressable>

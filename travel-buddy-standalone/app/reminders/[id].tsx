@@ -271,9 +271,9 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {editing ? (
           <>
             <Text style={styles.label}>Title</Text>
-            <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+            <TextInput accessibilityLabel="Title" style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
             <Text style={styles.label}>Note</Text>
-            <TextInput
+            <TextInput accessibilityLabel="Note"
               style={[styles.input, styles.noteInput]}
               value={note}
               onChangeText={setNote}
@@ -285,10 +285,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             <Text style={styles.label}>Time</Text>
             <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
             <View style={styles.editActions}>
-              <Pressable style={styles.secondaryBtn} onPress={() => setEditing(false)} disabled={busy}>
+              <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={() => setEditing(false)} disabled={busy}>
                 <Text style={styles.secondaryBtnText}>Cancel</Text>
               </Pressable>
-              <Pressable style={styles.primaryBtn} onPress={handleSaveEdit} disabled={busy}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy }} style={styles.primaryBtn} onPress={handleSaveEdit} disabled={busy}>
                 {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnText}>Save</Text>}
               </Pressable>
             </View>
@@ -305,21 +305,21 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             </View>
             {reminder.note ? <Text style={styles.noteText}>{reminder.note}</Text> : null}
 
-            <Pressable style={styles.secondaryBtn} onPress={() => setEditing(true)}>
+            <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={() => setEditing(true)}>
               <Text style={styles.secondaryBtnText}>Edit</Text>
             </Pressable>
 
             {reminder.status === 'upcoming' && (
               <View style={styles.snoozeRow}>
                 {SNOOZE_OPTIONS.map((opt) => (
-                  <Pressable key={opt.minutes} style={styles.snoozeChip} onPress={() => handleSnooze(opt.minutes)} disabled={busy}>
+                  <Pressable accessibilityRole="button" key={opt.minutes} style={styles.snoozeChip} onPress={() => handleSnooze(opt.minutes)} disabled={busy}>
                     <Text style={styles.snoozeChipText}>Snooze {opt.label}</Text>
                   </Pressable>
                 ))}
               </View>
             )}
 
-            <Pressable style={styles.primaryBtn} onPress={handleToggleComplete} disabled={busy}>
+            <Pressable accessibilityRole="button" accessibilityLabel={reminder.status === 'upcoming' ? 'Mark complete' : 'Reopen'} accessibilityState={{ busy }} style={styles.primaryBtn} onPress={handleToggleComplete} disabled={busy}>
               {busy ? <ActivityIndicator color={color.onInk} /> : (
                 <>
                   {reminder.status === 'upcoming' ? <CheckCircle2 size={16} color={color.onInk} /> : <RotateCcw size={16} color={color.onInk} />}

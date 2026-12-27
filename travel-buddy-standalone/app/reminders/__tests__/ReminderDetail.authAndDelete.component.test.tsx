@@ -161,6 +161,24 @@ describe('ReminderDetailScreen — delete confirmation ordering', () => {
   });
 });
 
+it('its buttons say what they are, also while one is busy, and the edit fields have names', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  let done!: () => void;
+  mockCompleteReminder.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve({ ...mockReminder, status: 'completed' }); }));
+  await render(<ReminderDetailScreen />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  expect(screen.getAllByRole('button', { name: /^Snooze/ })).not.toHaveLength(0);
+  await act(async () => { void fireEvent.press(button('Mark complete')); });
+  expect(button('Mark complete').props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  await act(async () => { done(); });
+
+  await fireEvent.press(button('Edit'));
+  expect(screen.getByLabelText('Title').props.value).toBe(mockReminder.title);
+  expect(screen.getByLabelText('Note')).toBeTruthy();
+  expect(button('Cancel')).toBeTruthy();
+  expect(button('Save').props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+});
+
 it('retires a retained delete confirmation and private details after a viewer change', async () => {
   mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
   mockDeleteReminder.mockClear();

@@ -128,6 +128,7 @@ describe('RemindersScreen — Upcoming / Completed sections', () => {
     expect(screen.getByText('Completed')).toBeTruthy();
     expect(screen.getByText('Upcoming: pack bags')).toBeTruthy();
     expect(screen.getByText('Completed: buy tickets')).toBeTruthy();
+    for (const name of [/^Upcoming: pack bags/, /^Completed: buy tickets/, 'New reminder']) expect(screen.getByRole('button', { name })).toBeTruthy();
   });
 
   it('renders a saved_place reminder in the Upcoming section with its target label, distinct from the trip reminder', async () => {
