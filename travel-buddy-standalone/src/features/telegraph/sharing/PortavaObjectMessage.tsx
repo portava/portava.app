@@ -70,7 +70,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   const projection = revocation.resolved?.available ? revocation.resolved.projection : null;
   const title = projection?.title ?? prettyType(parsed.objectType);
   const subtitle = projection?.subtitle ?? null;
-  const deepLink = projection?.deepLink ?? null;
+  const deepLink = projection?.deepLink && projection.deepLink !== '/' ? projection.deepLink : null; // "/": the server knows no screen for this family
 
   if (projection && parsed.objectType === 'POST' && hasSharedMessageMedia(projection)) {
     return <SharedPostMediaMessage projection={projection} messageId={messageId} caption={parsed.caption}

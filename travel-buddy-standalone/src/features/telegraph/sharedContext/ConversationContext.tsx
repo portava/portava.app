@@ -38,7 +38,7 @@ export async function currentSharedObjectLink(threadId: string, item: ShareRef):
   const source = answerFor(ref, answer.data.projections);
   if (!source?.available) throw new Error('This shared item is no longer available.');
   const link = source.deepLink;
-  if (typeof link !== 'string' || !link.startsWith('/') || link.startsWith('//') || link.includes('\\')) throw new Error('This shared item cannot be opened.');
+  if (typeof link !== 'string' || !link.startsWith('/') || link === '/' || link.startsWith('//') || link.includes('\\')) throw new Error('This shared item cannot be opened.');
   return link;
 }
 
