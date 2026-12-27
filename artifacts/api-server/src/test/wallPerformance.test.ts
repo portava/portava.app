@@ -885,7 +885,7 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   /** Flag reads one first page still issues with the flag-row cache warm (see the case below). */
   const WARM_FLAG_READS_RATCHET = 1;
   /** Flag reads eight first pages issue when started together on an empty cache. */
-  const CONCURRENT_MISS_FLAG_READS_RATCHET = 30;
+  const CONCURRENT_MISS_FLAG_READS_RATCHET = 24;
 
   it("PERF-000: the flag-row cache, cold, warm and under concurrent identical misses", async () => {
     const restore = useCachingClient();
@@ -933,8 +933,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
         warmFlags <= WARM_FLAG_READS_RATCHET,
         `a warm flag cache still issued ${warmFlags} flag reads, over the recorded ${WARM_FLAG_READS_RATCHET} — a flag read has left the cached helper`,
       );
-      // PERF-005: pages that miss together share the read. Recorded 27 for eight
-      // pages (160 before): 19 rows read once, plus the uncached ranking query a page.
+      // PERF-005: pages that miss together share the read. Recorded 24 for eight
+      // pages (160 before): 16 rows read once, plus the uncached ranking query a page.
       assert.ok(
         togetherFlags <= CONCURRENT_MISS_FLAG_READS_RATCHET,
         `${K} pages together on an empty cache issued ${togetherFlags} flag reads, over the recorded ratchet of ${CONCURRENT_MISS_FLAG_READS_RATCHET} — simultaneous misses are no longer shared`,
