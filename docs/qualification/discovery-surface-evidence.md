@@ -367,17 +367,17 @@ The [registry](../../artifacts/api-server/src/lib/discoveryServeLog.ts#L69) and 
 
 | Source ID | Path | Existing exposure writer |
 | --- | --- | --- |
-| 1 | [Cache A in memory](../../artifacts/api-server/src/routes/discovery.ts#L1914) | Scored rows use `logImpression`, other results use `logDiscoveryServe` |
-| 2 | [Cache A fresh L2](../../artifacts/api-server/src/routes/discovery.ts#L1915) | Same branch with its own ID |
-| 3 | [Cache A stale L2](../../artifacts/api-server/src/routes/discovery.ts#L1916) | Same branch with its own ID |
-| 4 | [Cache B hit](../../artifacts/api-server/src/routes/discovery.ts#L2159) | Stored Compass order, current serve |
-| 5 | [Fresh Compass order](../../artifacts/api-server/src/routes/discovery.ts#L2253) | Current ranked slice |
-| 6 | [Cold legacy ranking](../../artifacts/api-server/src/routes/discovery.ts#L2321) | Scored results carry the explicit cold ID |
-| 7 | [Feed](../../artifacts/api-server/src/routes/discovery.ts#L2791) | Serve log with feed origin |
+| 1 | [Cache A in memory](../../artifacts/api-server/src/routes/discovery.ts#L1893) | Scored rows use `logImpression`, other results use `logDiscoveryServe` |
+| 2 | [Cache A fresh L2](../../artifacts/api-server/src/routes/discovery.ts#L1894) | Same branch with its own ID |
+| 3 | [Cache A stale L2](../../artifacts/api-server/src/routes/discovery.ts#L1895) | Same branch with its own ID |
+| 4 | [Cache B hit](../../artifacts/api-server/src/routes/discovery.ts#L2138) | Stored Compass order, current serve |
+| 5 | [Fresh Compass order](../../artifacts/api-server/src/routes/discovery.ts#L2232) | Current ranked slice |
+| 6 | [Cold legacy ranking](../../artifacts/api-server/src/routes/discovery.ts#L2301) | Scored results carry the explicit cold ID |
+| 7 | [Feed](../../artifacts/api-server/src/routes/discovery.ts#L2770) | Serve log with feed origin |
 | 8 | [Search](../../artifacts/api-server/src/routes/discoverySearch.ts#L258) | Serve log with search origin |
-| 9 | [Suggestions](../../artifacts/api-server/src/routes/discoverySearch.ts#L544) | Serve log with suggestion origin |
-| 10 | [Community](../../artifacts/api-server/src/routes/discovery.ts#L3199) | Community origin with additional audience checks |
-| 11 | [Gems](../../artifacts/api-server/src/routes/hiddenGems.ts#L568) and [related results](../../artifacts/api-server/src/routes/hiddenGems.ts#L752) | Both use the Gems ID |
+| 9 | [Suggestions](../../artifacts/api-server/src/routes/discoverySearch.ts#L546) | Serve log with suggestion origin |
+| 10 | [Community](../../artifacts/api-server/src/routes/discovery.ts#L3178) | Community origin with additional audience checks |
+| 11 | [Gems](../../artifacts/api-server/src/routes/hiddenGems.ts#L573) and [related results](../../artifacts/api-server/src/routes/hiddenGems.ts#L757) | Both use the Gems ID |
 | 12 | [Map search](../../artifacts/api-server/src/routes/mapSearch.ts#L287) | Serve log with map origin |
 | 13 | [Output kinds](../../artifacts/api-server/src/routes/discoveryOutputKinds.ts#L95) | Serve log with the output kinds ID |
 
