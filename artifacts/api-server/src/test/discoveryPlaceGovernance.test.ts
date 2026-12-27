@@ -600,6 +600,46 @@ describe('selected post mentions across publication and a fresh read', () => {
     assert.equal(db._store.notifications!.length, 0);
   });
 
+  // The first request stops after the post is stored and before its links are: both of them, and the person beside them, were sent.
+  it('a retry tells the person named beside the links of a post cut short before its links were saved, once, and nobody called like a link', async () => {
+    const db: any = fixture(); db._store.delayed_post_location_events = [];
+    const text = content + ' with @person21';
+    const send = () => call(posts.base, 'POST', '/posts', id(20), { composerPublicationOperationId: id(28), content: text, entityMentions: mentions, addToPassport: false });
+    const from = db.from; let stopped = false;
+    db.from = (table: string) => {
+      if (stopped) throw new Error('process stopped');
+      const b = from(table);
+      if (table === 'posts') { const insert = b.insert; b.insert = (...args: any[]) => { const r = insert(...args); const single = r.single; r.single = (...a: any[]) => { stopped = true; return single(...a); }; return r; }; }
+      return b;
+    };
+    await send();
+    stopped = false; db.from = from;
+    assert.deepEqual([db._store.posts!.length, db._store.post_entity_mentions!.length, db._store.tags!.length], [1, 0, 0], 'fixture check: only the post was stored');
+    for (const attempt of [1, 2, 3]) {
+      const retry = await send();
+      assert.deepEqual([retry.status, retry.body.id, retry.body.entityMentionsSaved], [201, db._store.posts![0].id, false]);
+      assert.deepEqual(db._store.tags!.map((t: any) => t.tagged_user_id), [id(21)], `attempt ${attempt}`);
+      assert.deepEqual(db._store.notifications!.map((n: any) => [n.user_id, n.event_type]), [[id(21), 'pulse.user_tagged']], `attempt ${attempt}`);
+    }
+  });
+
+  it('a retry without links tells the person when the table of the links does not exist, and nobody when it cannot be read', async () => {
+    for (const [code, told] of [['42P01', [id(21)]], ['57014', []]] as const) {
+      const db: any = fixture();
+      const send = () => call(posts.base, 'POST', '/posts', id(20), { composerPublicationOperationId: id(28), content: 'With @person21', addToPassport: false });
+      assert.equal((await send()).status, 201);
+      db._store.tags!.length = 0; db._store.notifications!.length = 0; // as if the first request had stopped before it told anybody
+      const from = db.from;
+      db.from = (table: string) => {
+        if (table !== 'post_entity_mentions') return from(table);
+        const b: any = new Proxy({}, { get: (_t, key) => key === 'then' ? (done: any) => done({ data: null, count: null, error: { code, message: 'synthetic' } }) : () => b });
+        return b;
+      };
+      assert.equal((await send()).status, 201);
+      assert.deepEqual(db._store.notifications!.map((n: any) => n.user_id), told, code);
+    }
+  });
+
   it('a retry of a post edited since then tags nobody from the old text', async () => {
     const db: any = fixture();
     const send = () => call(posts.base, 'POST', '/posts', id(20), { composerPublicationOperationId: id(28), content: 'With @person21', addToPassport: false });

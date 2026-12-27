@@ -633,9 +633,9 @@ router.post("/posts", async (req, res) => {
     const original = await withPostMediaOne(flagSc, row);
     const refs = parsed.data.entityMentions ?? [];
     // A retry that omits a saved entity span must not notify the matching @handle.
-    const sameLinks = row.content === content && ((!refs.length && !content.includes('@')) || await savedMentionReceipt(client, row.id, refs).catch(() => false));
-    if (sameLinks) await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
-    else if (refs.length && row.content === content && !(await noteUnsavedNames(client, row, refs)) && !isOut(row)) { sendError(res, 'degraded_unavailable', LINKS_UNFINISHED_MESSAGE); return; } // the first request stopped before its links were saved
+    const links = row.content !== content ? 'other' : !refs.length && !content.includes('@') ? 'same' : await savedMentionReceipt(client, row, refs).catch(() => 'unreadable' as const), sameLinks = links === 'same';
+    if (!sameLinks && refs.length && row.content === content && !(await noteUnsavedNames(client, row, refs)) && !isOut(row)) { sendError(res, 'degraded_unavailable', LINKS_UNFINISHED_MESSAGE); return; } // the first request stopped before its links were saved
+    if (sameLinks || links === 'none') await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
     res.status(201).json(refs.length ? { ...original, entityMentionsSaved: sameLinks } : original); };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();

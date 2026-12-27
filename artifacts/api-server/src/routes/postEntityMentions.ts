@@ -79,14 +79,22 @@ export async function savePostMentions(sc: SupabaseClient, postId: string, refs:
 
 // An acknowledged publication can be retried after the first response was
 // lost. Report the original saved links without adding or changing any rows.
-export async function savedMentionReceipt(sc: SupabaseClient, postId: string, refs: Mention[]) {
+// `none`: the first request stored no links, and nothing says that it was sent
+// other ones than this retry. `other`: they differ. `unreadable`: not known.
+export async function savedMentionReceipt(sc: SupabaseClient, post: { id: string; content?: string | null }, refs: Mention[]): Promise<'same' | 'none' | 'other' | 'unreadable'> {
   const { data, error, count } = await sc.from('post_entity_mentions')
     .select('post_id,start_char,end_char,event_id,place_id', { count: 'exact' })
-    .eq('post_id', postId).order('start_char').limit(11);
-  return !error && Array.isArray(data) && count === refs.length && data.length === refs.length &&
-    refs.every((m, i) => data[i].post_id === postId && data[i].start_char === m.startChar &&
+    .eq('post_id', post.id).order('start_char').limit(11);
+  if (error && !refs.length && isTableAbsentError(error)) return 'same'; // without the table there are no links
+  if (error || !Array.isArray(data)) return 'unreadable';
+  if (refs.length && !data.length && count === 0) {
+    const names = linkedNames(post.content, refs), noted = await notedNames(sc, post.id);
+    return names.length === refs.length && (!noted.length || [...names].sort().join('\n') === [...noted].sort().join('\n')) ? 'none' : 'other';
+  }
+  return count === refs.length && data.length === refs.length &&
+    refs.every((m, i) => data[i].post_id === post.id && data[i].start_char === m.startChar &&
       data[i].end_char === m.endChar && data[i].event_id === (m.type === 'event' ? m.id : null) &&
-      data[i].place_id === (m.type === 'place' ? m.id : null));
+      data[i].place_id === (m.type === 'place' ? m.id : null)) ? 'same' : 'other';
 }
 
 // Keep the original caption intact. Only the automatic handle and hashtag
@@ -105,8 +113,11 @@ export function userTagText(content: string, refs?: Mention[]) {
 // nobody is taken for one of them. The links themselves stay away.
 type NotedPost = { id: string; author_id: string; content?: string | null };
 
+const linkedNames = (content: string | null | undefined, spans: { startChar: number; endChar: number }[]) =>
+  spans.map(m => (content ?? '').slice(m.startChar, m.endChar)).filter(name => name.startsWith('@'));
+
 async function noteNames(sc: SupabaseClient, post: NotedPost, spans: { startChar: number; endChar: number }[]): Promise<boolean> {
-  const names = spans.map(m => (post.content ?? '').slice(m.startChar, m.endChar)).filter(name => name.startsWith('@'));
+  const names = linkedNames(post.content, spans);
   const { error } = await sc.from('delayed_post_location_events').insert({
     post_id: post.id, user_id: post.author_id, event_type: 'privacy_changed', metadata: { entity_names: names },
   });
