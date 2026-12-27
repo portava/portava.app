@@ -28,7 +28,7 @@ const token = (letter: string) => letter.repeat(22);
 /** `gone`: withdrawn ids. `asked`: each small question, as its path and its parameters. */
 const mockServer = { gone: new Set<string>(), down: false, lists: 0, asked: [] as { path: string; query: Record<string, string> }[], hold: null as Promise<void> | null,
   /** The event of the first event post, and under which ones the server says that each post may stand. An older server does not say. */
-  event: null as string | null, under: undefined as Record<string, (string | null)[]> | undefined };
+  event: null as string | null, under: undefined as Record<string, (string | null)[]> | undefined, holdList: null as Promise<void> | null };
 const mockRows = [mockFirst, mockSecond];
 const mockForgotten = jest.fn();
 
@@ -38,6 +38,7 @@ jest.mock('../../../services/discovery', () => ({
   getPlaceLiveStatus: async () => null, getWikidataEnrichment: async () => null, recordAlreadyKnown: async () => true,
   getDiscoveryFeed: async () => {
     mockServer.lists++;
+    if (mockServer.holdList) await mockServer.holdList;
     return { ok: true, data: { sessionId: 's', posts: mockRows.map((id, at) => ({ id, content: `post ${at + 1}`, linkedEventId: at === 0 ? mockServer.event : null, recommendationId: 'p'.repeat(21) + at })) } };
   },
 }));
@@ -118,7 +119,7 @@ const signOut = () => { disposeObservedOwnerSession(); setDiscoveryViewerFromSes
 
 beforeEach(() => {
   jest.useFakeTimers();
-  Object.assign(mockServer, { gone: new Set(), down: false, lists: 0, asked: [], hold: null, event: null, under: undefined });
+  Object.assign(mockServer, { gone: new Set(), down: false, lists: 0, asked: [], hold: null, event: null, under: undefined, holdList: null });
   mockForgotten.mockClear();
   appListeners = [];
   AppState.currentState = 'active';
@@ -225,6 +226,28 @@ it('an event post goes when its card names an event that closed, though the post
   mockServer.under = { [mockFirst]: [other], [mockSecond]: [null] };
   await pass(5_000);
   expect(there('post 1', 'post 2')).toEqual(['post 2']);
+});
+
+it('an event post that was read again under another event stays, though the question went out for the old card', async () => {
+  const [closes, other] = [uuid(7), uuid(8)];
+  mockServer.event = closes;
+  await render(<DiscoveryEventPostsRail destination="Da Nang" />);
+  await pass(3_100);
+  await app('background');
+  await pass(61_000); // long enough for the list to be read again on the return
+  let answer = () => {}, list = () => {};
+  mockServer.hold = new Promise((done) => { answer = done; });
+  mockServer.holdList = new Promise((done) => { list = done; });
+  mockServer.event = other;
+  mockServer.under = { [mockFirst]: [other], [mockSecond]: [null] };
+  const before = mockServer.asked.length;
+  await app('active');
+  await pass(3_100);
+  expect([mockServer.lists, mockServer.asked.length]).toEqual([2, before + 1]); // both on their way
+  await act(async () => { list(); });
+  await act(async () => { answer(); });
+  await pass(100);
+  expect(there('post 1', 'post 2')).toEqual(['post 1', 'post 2']);
 });
 
 it('a withdrawn place page closes once, leaves memory, and leaves the lists behind it', async () => {

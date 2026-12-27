@@ -69,7 +69,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
 
   // Monotonic guard so a slow response for a previous destination can't clobber
   // a newer one.
-  const loadIdRef = useRef(0); const cards = useServedItemsRecheck(posts.map((post) => [post.id, post.id]), (ids, signal) => eventPostsStillShown(ids, signal, posts), (gone) => setPosts((now) => now.filter((post) => !gone.has(post.id))));
+  const loadIdRef = useRef(0); const postsNow = useRef(posts); useEffect(() => { postsNow.current = posts; }, [posts]); const cards = useServedItemsRecheck(posts.map((post) => [post.id, post.id]), (ids, signal) => eventPostsStillShown(ids, signal, () => postsNow.current),(gone) => setPosts((now) => now.filter((post) => !gone.has(post.id))));
   const returns = useReturns(lat != null || lng != null);  // each one asks again: the posts stay until the answer is here, and go when there is none
   useEffect(() => {
     if (!destination && (lat == null || lng == null)) {

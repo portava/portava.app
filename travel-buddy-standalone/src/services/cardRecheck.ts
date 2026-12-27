@@ -38,13 +38,13 @@ export const communityCardsStillShown = (city: string, ids: string[], signal: Ab
 
 /**
  * The posts of "Live from events". Neither the position nor the town is sent: they withdraw no post. A card names its
- * event, so one of `cards` goes too when that event closed and the post now stands only under another one or its venue.
+ * event, so one of `cardsNow`, read when the answer is here, goes too when that event closed and the post now stands elsewhere.
  */
 export async function eventPostsStillShown(
-  ids: string[], signal: AbortSignal, cards: readonly Pick<DiscoveryEventPost, 'id' | 'linkedEventId'>[] = [],
+  ids: string[], signal: AbortSignal, cardsNow: () => readonly Pick<DiscoveryEventPost, 'id' | 'linkedEventId'>[] = () => [],
 ): Promise<ReadonlySet<string> | null> {
   const body = await answerOf('discovery/feed', {}, ids, signal);
-  const still = namesIn(body), under = (body as { under?: Record<string, unknown> } | null)?.under;
+  const still = namesIn(body), under = (body as { under?: Record<string, unknown> } | null)?.under, cards = cardsNow();
   return still && new Set([...still].filter((id) => {
     const card = cards.find((one) => one.id === id), events = under?.[id];
     return !card || !Array.isArray(events) || events.includes(card.linkedEventId ?? null);
