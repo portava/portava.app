@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useActiveLocation } from '../useActiveLocation.ts';
 import { EMPTY_PLACE } from '../activeLocation.state.ts';
+import { forgetUnsentCity } from '../activeLocation.unsent.ts';
 import { permissionNow, positionGoneFor } from '../positionHeld.ts';
 import { getCurrentGps, checkLocationPermission, reverseGeocodeToPlace } from '../../services/location.ts';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
@@ -48,6 +49,7 @@ let connection: ((status: RealtimeStatus) => void) | undefined;
 
 beforeEach(async () => {
   await AsyncStorage.clear();
+  await forgetUnsentCity('first'); // also what the app remembers of the test before
   offline = false;
   serverDate = undefined;
   connection = undefined;
@@ -836,5 +838,22 @@ describe('what the server did not hear', () => {
     await connected();
     await waitFor(() => expect(writes).toEqual([{ source: 'none', coords: null, permissionStatus: 'denied' }]));
     expect(await kept()).toBe('');
+  });
+
+  it.each([
+    ['another city, with a server an hour ahead', braga, () => ({ source: 'manual_city', manualCity: 'Braga', manualCountry: 'Portugal', manualSelectedAt: ago(-60), updatedAt: ago(-60) })],
+    ['no city, with a server a minute ahead', null, () => ({ source: 'none', manualCity: null, manualSelectedAt: ago(60), updatedAt: ago(-1) })],
+  ])('sends a city chosen after one that the server confirmed, where a browser cannot read the clock of the server: %s', async (_what, before, confirmed) => {
+    const hook = await mount();
+    await act(async () => { await (before ? hook.result.current.setManualCity(before) : hook.result.current.clearManualCity()); });
+    expect(writes).toHaveLength(1);
+    expect(await kept()).toBe('');
+    offline = true;
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    offline = false;
+    stored = confirmed();
+    await connected();
+    await waitFor(() => expect(writes.slice(1)).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+    expect(hook.result.current.locationState.place.city).toBe('Porto');
   });
 });

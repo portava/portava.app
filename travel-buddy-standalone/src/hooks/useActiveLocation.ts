@@ -493,7 +493,7 @@ async function saveInTurn(read: LocationRead, next: (now: UnsentLocation) => { b
   const { account } = read;
   if (account) await inTurn(account, async () => {
     const save = next(await readUnsent(account));
-    if (save && await saveLocationToApi(save.body, read)) await settleUnsent(account, save.heard);
+    if (save && await saveLocationToApi(save.body, read)) await settleUnsent(account, save.heard, save.body);
   });
 }
 

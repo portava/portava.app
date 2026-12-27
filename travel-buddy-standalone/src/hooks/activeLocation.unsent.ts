@@ -18,6 +18,8 @@ interface CityNames {
   manualCountry?: string | null;
 }
 
+const namesOf = ({ manualCity, manualCountry }: CityNames): CityNames => ({ manualCity, manualCountry });
+
 /** What useActiveLocation sends for a city, or for none. */
 interface CityBody {
   source?: 'manual_city';
@@ -31,7 +33,7 @@ export interface UnsentLocation {
   withdrawnAt?: number;
   /** The last position that a screen of this phone saved for the account. It stays when nothing is unsent. */
   positionAt?: number;
-  /** `earlier`: the choices of this phone before it that had no clear answer. The server can still get them late. */
+  /** `earlier`: the choices of this phone before it, as far as the server can have got them late or has a newer time for them. */
   city?: { at: number; body: CityBody; earlier?: CityNames[] };
 }
 
@@ -106,6 +108,9 @@ async function write(ownerId: string, unsent: UnsentLocation): Promise<void> {
   waiting.delete(ownerId);
 }
 
+/** The last choice of each account that the server confirmed, while the app runs. */
+const confirmed = new Map<string, CityNames>();
+
 /** Answers everything that is unsent after it, as far as it is known. */
 const apply = (ownerId: string, change: Change): Promise<UnsentLocation> => inOrder(keyOf(ownerId), async () => {
   let unsent: UnsentLocation | undefined;
@@ -122,25 +127,30 @@ export const readUnsent = (ownerId: string): Promise<UnsentLocation> => (
 /** Keeps `change` and answers everything that is unsent now. A storage that fails holds up no sending. */
 export function keepUnsent(ownerId: string | null, change: UnsentLocation): Promise<UnsentLocation> {
   if (!ownerId) return Promise.resolve(change);
+  const before = confirmed.get(ownerId);
   return apply(ownerId, unsent => {
     const next = { ...unsent, ...change };
     const { withdrawnAt = 0, positionAt = 0 } = unsent;
     if (change.positionAt) next.positionAt = Math.max(change.positionAt, positionAt);
     // Never earlier than a position of this phone, whatever its clock says now, and never the same as an older withdrawal.
     if (change.withdrawnAt) next.withdrawnAt = Math.max(change.withdrawnAt, positionAt, withdrawnAt + 1);
-    if (change.city && unsent.city) {
-      const { body: { manualCity, manualCountry }, earlier = [] } = unsent.city;
-      next.city = { ...change.city, earlier: [...earlier, { manualCity, manualCountry }] };
+    if (change.city) {
+      const earlier = unsent.city ? [...unsent.city.earlier ?? [], namesOf(unsent.city.body)] : before && [before];
+      next.city = { ...change.city, ...(earlier ? { earlier } : {}) };
     }
     return next;
   });
 }
 
-/** The server has `done`, or something newer. What was decided meanwhile stays. */
-export const settleUnsent = (ownerId: string, done: UnsentLocation): Promise<unknown> => apply(ownerId, unsent => without(unsent, done));
+/** The server has `done`, or something newer. What was decided meanwhile stays. `body` is what it confirmed. */
+export function settleUnsent(ownerId: string, done: UnsentLocation, body: CityNames = {}): Promise<unknown> {
+  if (body.manualCity !== undefined) confirmed.set(ownerId, namesOf(body));
+  return apply(ownerId, unsent => without(unsent, done));
+}
 
 /** The login has ended: only a withdrawal waits for its account. Answers whether the rest is gone. */
 export function forgetUnsentCity(ownerId: string): Promise<boolean> {
+  confirmed.delete(ownerId);
   return inOrder(keyOf(ownerId), async () => { await write(ownerId, { withdrawnAt: (await read(ownerId)).withdrawnAt }); return true; }).catch(() => false);
 }
 
