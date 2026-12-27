@@ -155,7 +155,7 @@ export function MapHeader({
           accessibilityRole="button"
           accessibilityLabel={
             hasCity ? `Current area: ${cityLabel}. Change city or area` : 'Choose a city or area'
-          }
+          } accessibilityValue={{ text: areaLabel ?? undefined }}
           style={({ pressed }) => [s.citySelector, pressed && s.pressed]}
         >
           <View style={s.cityText}>

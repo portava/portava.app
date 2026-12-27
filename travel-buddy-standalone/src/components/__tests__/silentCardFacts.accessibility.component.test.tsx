@@ -12,6 +12,7 @@ import { MediaCard } from '../cards/MediaCard.tsx';
 import { PassportStampsRail } from '../PassportStampsRail.tsx';
 import { ActiveCallPill } from '../calls/ActiveCallPill.tsx';
 import { VisibilityPicker } from '../intel/VisibilityPicker.tsx';
+import { MapHeader } from '../map/MapHeader.tsx';
 import { LivePulseCard } from '../map/LivePulseCard.tsx';
 import { PassportQuickLinks } from '../passport/PassportQuickLinks.tsx';
 import { ChangingNowCard } from '../../features/media/components/ChangingNowCard.tsx';
@@ -86,6 +87,12 @@ it('what is changing now: the line under the title', async () => {
   const item = { id: 'c', title: 'Ribeira', subtitle: 'Filling up early', state: null, freshness: 'recent' } as never;
   await render(<ChangingNowCard item={item} onPress={jest.fn()} />);
   expect(screen.getByRole('button', { name: 'Ribeira', value: { text: 'Filling up early' } })).toBeTruthy();
+});
+
+it('the header of the map says the district under the city, and that layers were changed', async () => {
+  await render(<MapHeader city="Lisbon" area="Alfama" customisedLayerCount={2} />);
+  expect(screen.getByRole('button', { name: 'Current area: Lisbon. Change city or area', value: { text: 'Alfama' } })).toBeTruthy();
+  expect(screen.getByRole('button', { value: { text: 'Changed' } })).toBeTruthy();
 });
 
 it('a call that is being put back together says so', async () => {
