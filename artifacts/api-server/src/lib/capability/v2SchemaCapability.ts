@@ -322,8 +322,10 @@ const dependencies: Record<string, readonly string[]> = {
   memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
   push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce", "auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"],
   stories_enabled: ["publish_story()"],
-  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], safe_return_trusted_circle_alerts_enabled: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"],
+  safe_return_live_share_enabled: ["safe_return_start_live_share()"],
+  safe_return_enabled: ["safe_return_start_live_share()", ...buddyQuoteColumns, "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], safe_return_trusted_circle_alerts_enabled: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"],
   airport_mode_enabled: [
+    "notification_devices.layover_return_reminders_capable",
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
@@ -336,6 +338,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_invitation_response_once()",
   ],
   layover_flight_connections_enabled: [
+    "notification_devices.layover_return_reminders_capable",
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
@@ -351,6 +354,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_invitation_response_once()",
   ],
   trip_kernel_enabled: [ ...placeInUse, ...entityMentions, ...groupCallSeats,
+    "trip_apply_departure()",
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",

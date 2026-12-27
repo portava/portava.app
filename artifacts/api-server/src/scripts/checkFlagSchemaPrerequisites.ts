@@ -326,10 +326,11 @@ export const KNOWN: Record<string, Known> = {
   airport_mode_enabled: {
     classification: "guarded",
     objects: [
+      "notification_devices.layover_return_reminders_capable",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
   external_places_enabled: {
     classification: "guarded",
@@ -349,10 +350,11 @@ export const KNOWN: Record<string, Known> = {
   layover_flight_connections_enabled: {
     classification: "guarded",
     objects: [
+      "notification_devices.layover_return_reminders_capable",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
   layover_plans_enabled: {
     classification: "guarded",
@@ -388,6 +390,7 @@ export const KNOWN: Record<string, Known> = {
   trip_kernel_enabled: {
     classification: "guarded",
     objects: [
+      "trip_apply_departure()",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
       "event_menu_legacy_add()",
@@ -396,7 +399,7 @@ export const KNOWN: Record<string, Known> = {
       "trip_legacy_invitation_response()",
       "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.post_id", "post_entity_mentions.start_char", "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts). An event that is called off or left ends the seats in its voice room (lib/calls/eventCallDeparture.ts), which reads the seats of 4339: without them that read fails, nobody is taken out, the change of the event stands, and the sweep tries again (eventCallDeparture.test.ts). Rooms cannot be joined without 4339 either.",
+    note: "Without 4440 the trip leave route withholds the leave action and refuses an unavailable departure. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts). An event that is called off or left ends the seats in its voice room (lib/calls/eventCallDeparture.ts), which reads the seats of 4339: without them that read fails, nobody is taken out, the change of the event stands, and the sweep tries again (eventCallDeparture.test.ts). Rooms cannot be joined without 4339 either.",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
@@ -734,7 +737,12 @@ export const KNOWN: Record<string, Known> = {
   memory_public_feed_projection_enabled: { classification: "guarded", objects: ["memory_public_feed_scoped()"], note: "4377 is in the tree, not in the production capture. The service client checks its migration receipt before the place-scoped feed call; a refusal answers unavailable and never falls back to the unscoped feed." },
   push_notifications_enabled: { classification: "guarded", objects: ["push_retry_queue.claim_nonce", "auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"], note: "4387 provides the retry claim and 4414 provides ended-session filtering. Verify both receipts before enabling push on this server." },
   stories_enabled: { classification: "guarded", objects: ["publish_story()"], note: "The service client requires the 4410 checksum before publication. An unverified receipt returns 503 even for an older client. Cancellation is independently guarded and remains available when sharing is disabled." },
-  safe_return_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4202, 4361 and 4413 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start." }, safe_return_trusted_circle_alerts_enabled: { classification: "guarded", objects: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4413 is in the tree, not in the production capture. Without its receipt the service client refuses the pending alert reads and writes, and each refusal is logged. The first alerts of a missed check-in are still sent; only the repeat after an interrupted delivery is missing until 4413 is applied." },
+  safe_return_live_share_enabled: {
+    classification: "guarded",
+    objects: ["safe_return_start_live_share()"],
+    note: "4452 adds keyed starts. Without its receipt the contacts route omits support. When the command is missing a first keyed request is refused and a recovery is unconfirmed. Neither falls back to an unkeyed start (safeReturnShareGrant.test.ts).",
+  },
+  safe_return_enabled: { classification: "guarded", objects: ["safe_return_start_live_share()", "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "Without the matching 4452 receipt the contacts route omits receipt support. If the operation is missing a keyed start cannot report success. 4202, 4361 and 4413 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start." }, safe_return_trusted_circle_alerts_enabled: { classification: "guarded", objects: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4413 is in the tree, not in the production capture. Without its receipt the service client refuses the pending alert reads and writes, and each refusal is logged. The first alerts of a missed check-in are still sent; only the repeat after an interrupted delivery is missing until 4413 is applied." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────
