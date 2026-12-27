@@ -129,4 +129,17 @@ describe('an app that was started without a server', () => {
     await wait(300_000);
     expect(asked).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['is accepted and never answered', () => new Promise<Response>(() => {})],
+    ['begins to answer and never ends', async () => ({ ok: true, json: () => new Promise(() => {}) }) as Response],
+  ])('does not wait for ever for a request that %s', async (_what, never) => {
+    const asked = jest.spyOn(global, 'fetch').mockImplementation(never);
+    await mount();
+    await wait(14_999); expect(state()).toBe('loading');
+    await wait(1); expect(state()).toBe('off');
+    asked.mockResolvedValue(reply(true));
+    await wait(2_000);
+    expect(state()).toBe('on');
+  });
 });

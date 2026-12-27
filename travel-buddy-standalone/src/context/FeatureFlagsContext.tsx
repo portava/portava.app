@@ -17,7 +17,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native'; import { READ_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,9 +54,9 @@ export function FeatureFlagsProvider({ children }: { children: React.ReactNode }
     const request = ++latestRequest.current; clearTimeout(retry.current); let read = false;
     const base = API_BASE();
     try {
-      const res = await fetch(`${base}/api/feature-flags`);
-      if (!res.ok) return; // keep previous flags on transient server error
-      const body: { flags?: Record<string, boolean> } = await res.json();
+      // Without an answer in time, or with an error from the server, the previous flags stay.
+      const body: { flags?: Record<string, boolean> } | null = await answerWithin(READ_ANSWER_MS, (signal) =>
+        fetch(`${base}/api/feature-flags`, { signal }).then(res => (res.ok ? res.json() : null)), null);
       if (request !== latestRequest.current) return;
       const fresh = body?.flags;
       if (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) { setFlags(fresh); read = true; }
