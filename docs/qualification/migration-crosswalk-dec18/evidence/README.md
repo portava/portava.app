@@ -146,6 +146,8 @@ The fresh shared CI rehearsal applied 237 files. With 4337 included, 58 scripts 
 
 On the same checkout, all 391 API and documentation checks passed with zero skips using `node --import tsx/esm --test --test-concurrency=2 src/test/{docCitations,eventAdmissionAuthority,eventWaitlist*,eventsWaitlist*}.test.ts`. The local rehearsal of prepare-plan-copy.sh restored the function-dependent constraints after the event clone closed. Both the original database and its plan copy returned the original constraint definitions.
 
+On December 27 the same way back and return ran on the whole chain through 4462, now with 4418 as the first to come off: 4418, 4364, 4359 through 4356, 4337 and 3906, then all eight again through the planner. The seat, the live offer, the queue place, the attendance record, the receipts and the full catalog were the same afterwards, and the holder of the offer still got the last seat. 3906 also comes off and goes back alone, with 4337 and the later files in place: they then still refuse a second offer for the last seat. This is kept in `eventAdmissionReturn.db.test.ts`. It is a local rehearsal. No target was changed.
+
 ### Memory, postcard and group call recovery
 
 On the PostgreSQL 16.15 release clone through 4385 the [rehearsal](../event-roundtrip.mjs) tested four more migrations before the seven event migrations. Each pause setting records an operator assertion. Stop callers and disable automated applies before setting it. Confirm the two memory signatures were absent before installation. The scripts cannot tell whether an identical function once existed outside the migration ledger.
