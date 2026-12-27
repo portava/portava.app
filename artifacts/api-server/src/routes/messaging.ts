@@ -889,8 +889,8 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   }
 
   // Restore only our decision after a proven setup failure. Never overwrite
-  // a later response or promise the user a retry until the restore is confirmed.
-  const restoreRequest = async () => {
+  // a later response or promise the user a retry until the restore is confirmed. `leases`: what this process wrote as updated_at. A write that was not confirmed may or may not be stored.
+  const leases = [now], restoreRequest = async () => {
     // A failed recovery cannot retract a prior decision or restart the preview window.
     if (progress) {
       sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE);
@@ -899,7 +899,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     const restored = await sc.from('message_requests')
       .update({ status: 'pending', responded_at: null })
       .eq('id', requestId).eq('recipient_id', user.id).eq('sender_id', req_.sender_id)
-      .eq('status', 'accepted').eq('responded_at', now).eq('updated_at', now).select('id');
+      .eq('status', 'accepted').eq('responded_at', now).in('updated_at', leases).select('id');
     if (!restored.error && restored.data?.length === 1 && restored.data[0]?.id === requestId) return true;
     req.log.error({ requestId }, 'message-request accept: restore not confirmed');
     sendError(res, 'degraded_unavailable', 'Could not confirm the request status. Refresh your conversations and requests.');
@@ -941,9 +941,9 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
 
     threadId = (thread as any).id;
   }
-  // Held up for long enough, another process takes the accept over, or the request is declined or ended by a block. Only the
-  // holder of the decision adds people or puts them back; a new thread with no members was never seen, an old one stays.
-  const held = await sc.from('message_requests').update({ updated_at: now })
+  // Held up for long enough, another process takes the accept over, or the request is declined or ended by a block. Only the holder of the decision adds people or
+  // puts them back; a new thread with no members was never seen, an old one stays. This check stores a later lease, so an answer that read the request before it matches no row.
+  const lease = new Date(Math.max(Date.now(), Date.parse(now) + 1)).toISOString(); leases.push(lease); const held = await sc.from('message_requests').update({ updated_at: lease })
     .eq('id', requestId).eq('status', 'accepted').eq('updated_at', now).select('id');
   if (held.error || held.data?.length !== 1) {
     const cleanup = existingDirectThreadId ? null : await sc.from('message_threads').delete().eq('id', threadId);

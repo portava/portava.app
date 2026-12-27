@@ -46,6 +46,25 @@ async function during(label: string, asking: () => Promise<Reply>, run: () => Pr
   return reply;
 }
 
+/**
+ * The other order: `slow` is held at `at`, `answer` reads the request as unfinished and is held at its own write `write`.
+ * Then the accept goes on and finishes, and only then is the answer written.
+ */
+async function acceptWakesFirst(at: string, slow: Api, write: (op: any) => boolean, answer: () => Promise<Reply>): Promise<{ accepted: Reply; answered: Reply }> {
+  const accept = gate(), writing = gate(), first = nth(at);
+  w.gw.before = async (op) => { if (first(op)) await accept.arrive(); else if (write(op)) await writing.arrive(); };
+  try {
+    const accepting = slow.accept();
+    assert.equal(await Promise.race([accept.reached.then(() => "held"), accepting.then((r) => `answered ${r.status}`)]), "held");
+    const answering = answer();
+    assert.equal(await Promise.race([writing.reached.then(() => "held"), answering.then((r) => `answered ${r.status}`)]), "held");
+    accept.open();
+    const accepted = await accepting;
+    writing.open();
+    return { accepted, answered: await answering };
+  } finally { accept.open(); writing.open(); }
+}
+
 describe("an accept that stopped before there was a conversation", () => {
   for (const [label, rejoin] of [["request:accept", false], ["thread:create", false], ["request:hold", false], ["request:accept", true]] as const) {
     it(`after ${label}${rejoin ? ", with a conversation both had left" : ""}: the recipient sees it, and accepting finishes it`, async () => {
@@ -154,6 +173,38 @@ describe("declining an accepted request", () => {
     assert.equal(accepted.status, 503);
   });
 
+  for (const old of [false, true]) {
+    it(`does not count when the held-up process went on after the request was read, ${old ? "old" : "new"} conversation`, async () => {
+      if (old) await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+      const slow = await w.api(), other = await later();
+      const { accepted, answered } = await acceptWakesFirst(old ? "request:hold" : "thread:create", slow, nth("request:declined"), () => decline(other));
+      await w.settle();
+      const p = await w.picture();
+      assert.deepEqual([p.request, p.conversations.map((c) => c.active), p.empty, p.accepted], ["accepted", [2], 0, 1]);
+      assert.deepEqual([accepted.status, answered.status], [200, 503]);
+      assert.deepEqual(w.journal().filter((e) => e.type === "request.declined"), []);
+    });
+  }
+
+  it("the check that did not hear back still offers the request again", async () => {
+    const api = await w.api(), held = nth("request:hold");
+    w.gw.after = async (op) => held(op) ? { drop: true } : undefined;
+    assert.equal((await api.accept()).status, 503);
+    w.gw.after = null;
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.empty], ["pending", 0, 0]);
+    assert.equal((await api.accept()).status, 200);
+  });
+
+  it("a conversation the database refuses after the check still offers the request again", async () => {
+    const api = await w.api(), members = nth("members:create");
+    w.gw.before = async (op) => members(op) ? { error: { status: 400, code: "23514", message: "refused" } } : undefined;
+    assert.equal((await api.accept()).status, 500);
+    w.gw.before = null;
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.empty], ["pending", 0, 0]);
+  });
+
   it("and finishing it at the same moment: one of them counts", async () => {
     await cutShort("request:accept");
     const [a, b] = [await later(), await later()];
@@ -215,6 +266,20 @@ describe("a block between the two ends an unfinished accept for good", () => {
     const p = await w.picture();
     assert.deepEqual([p.request, p.conversations.map((c) => [c.id, c.active, c.messages.length]), p.empty, p.accepted], ["cancelled", [[OLD_THREAD, 0, 1]], 0, 0]);
     assert.equal(reply.status, 503);
+  });
+
+  it("lifted while the held-up accept goes on: the accept counts, and lifting it can be repeated", async () => {
+    await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+    const slow = await w.api(), other = await w.api();
+    const { answered } = await acceptWakesFirst("request:hold", slow, (op) => op.label === "request:cancelled" && op.query.has("updated_at"), async () => {
+      await block(other, BEN, ANA);
+      return unblock(other, BEN, ANA);
+    });
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.map((c) => c.active)], ["accepted", [2]]);
+    assert.equal(answered.status, 503);
+    assert.equal((await unblock(other, BEN, ANA)).status, 200);
+    assert.equal((await w.picture()).request, "accepted");
   });
 
   it("and lifted before the two minutes are over", async () => {
