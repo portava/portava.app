@@ -108,7 +108,7 @@ router.get("/shared-moments/:id", asyncHandler(async (req, res) => {
   const role = await momentRole(ctx.sc, row.id, ctx.userId);
   if (!role) { sendError(res, "not_member", "Join this Moment to view it"); return; } const blocked = await fetchBlockedSet(ctx.sc, ctx.userId); if (blocked === null) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; } if (blocked.has(row.owner_id)) { sendError(res, "not_found"); return; }
   const chatAvailable = await isLivePlacesCapabilityEnabled(ctx.sc, "shared_moments_chat_enabled");
-  const { data: members } = await ctx.sc.from("shared_moment_memberships").select("user_id, role, status").eq("moment_id", row.id).eq("status", "accepted");
+  const { data: members, error: membersError } = await ctx.sc.from("shared_moment_memberships").select("user_id, role, status").eq("moment_id", row.id).eq("status", "accepted"); if (membersError) { sendError(res, "degraded_unavailable", "We could not load who is in this Moment. Please try again."); return; }
   res.json({ moment: mapMoment(row, role), members: (members ?? []).filter((m: any) => !blocked.has(m.user_id)).map((m: any) => ({ userId: m.user_id, role: m.role })), chat: { available: chatAvailable, reason: chatAvailable ? null : "Chat is not available for Shared Moments yet." } });
 }));
 

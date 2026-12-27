@@ -245,6 +245,28 @@ describe("GET /shared-moments/:id/preview — the door an invitation or a reques
   }, baseState(), new Set(["blocks"])));
 });
 
+describe("GET /shared-moments/:id — who is in it", () => {
+  it("lists the accepted members", () => withApp(async (base) => {
+    const { status, body } = await call(base, "GET", `/api/shared-moments/${M_OPEN}`, "invitee");
+    assert.equal(status, 200);
+    assert.deepEqual(body.members.map((m: any) => m.userId).sort(), [OWNER, INVITEE, PRIVATE_MEMBER].sort());
+  }));
+
+  it("asks to try again when the members cannot be read, and never says that there are none", () => withApp(async (base, state) => {
+    // Only the list of members fails; the read of the caller's own part, which asks for one row, still answers.
+    const client: any = makeClient(state), from = client.from;
+    client.from = (table: string) => {
+      const read = from(table);
+      if (table === "shared_moment_memberships") read.then = (onF: any, onR: any) => Promise.resolve({ data: null, error: { code: "57014", message: "canceling statement due to timeout" } }).then(onF, onR);
+      return read;
+    };
+    _setTestClient(client, true);
+    const { status, body } = await call(base, "GET", `/api/shared-moments/${M_OPEN}`, "invitee");
+    assert.deepEqual([status, body.error, body.members], [503, "degraded_unavailable", undefined], JSON.stringify(body));
+    assert.ok(!JSON.stringify(body).includes("canceling"));
+  }));
+});
+
 describe("GET /me/shared-moment-invites — where an invitation is found", () => {
   it("lists the caller's pending invitations only", () => withApp(async (base) => {
     const { status, body } = await call(base, "GET", "/api/me/shared-moment-invites", "invitee");
