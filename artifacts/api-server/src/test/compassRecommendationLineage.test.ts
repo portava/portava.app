@@ -31,6 +31,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { linkOutcomeSignal, recordOutcome, revokeServedRecommendation, FIT_DELTA_THRESHOLD, REVOCATION_REASONS } from "../compass/CompassOutcomeEngine.js";
 import { resetSchemaCapabilityMemo } from "../lib/capability/schemaCapability.js";
@@ -42,8 +43,12 @@ const REC = "rec-token-1";
 type Row = Record<string, any>;
 interface Store { served: Row[]; outcomes: Row[]; prefs: Row[]; }
 
-/** A table fake with the operators the engine and the probe use; `absent` drops 2997's columns from every read. */
-function makeDb(store: Store, opts: { absent?: boolean } = {}) {
+/**
+ * A table fake with the operators the engine and the probe use; `absent` drops 2997's columns from every read.
+ * A filter is judged when the statement runs and a read returns copies, so two requests can overtake each other.
+ * `onWrite` runs just before a write: it can change the store as somebody else would, or answer true to make it fail.
+ */
+function makeDb(store: Store, opts: { absent?: boolean; onWrite?: (table: string, kind: "update" | "delete" | "upsert") => boolean | void } = {}) {
   const tables: Record<string, Row[]> = {
     compass_served_recommendations: store.served,
     compass_outcome_events: store.outcomes,
@@ -52,7 +57,10 @@ function makeDb(store: Store, opts: { absent?: boolean } = {}) {
   };
   const NEW_COLS = new Set(["revoked_at", "revocation_reason", "weight_nudge"]);
   const from = (table: string) => {
-    let rows = tables[table] ?? [];
+    const filters: Array<(r: Row) => boolean> = [];
+    let most = Infinity;
+    const hits = () => (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).slice(0, most);
+    const DOWN = { code: "08006", message: "down" };
     let selected: string[] | null = null;
     let op: { kind: "update" | "delete"; patch?: Row } | null = null;
     // In `absent` mode a read or write that NAMES a 2997 column fails 42703
@@ -67,15 +75,19 @@ function makeDb(store: Store, opts: { absent?: boolean } = {}) {
         }
         return b;
       },
-      eq(c: string, v: any) { rows = rows.filter((r) => r[c] === v); return b; },
-      in(c: string, vs: any[]) { rows = rows.filter((r) => vs.includes(r[c])); return b; },
-      gte() { return b; }, order() { return b; }, limit(n: number) { rows = rows.slice(0, n); return b; },
-      maybeSingle() { return Promise.resolve(failure ? { data: null, error: failure } : { data: rows[0] ?? null, error: null }); },
+      // A JSON column is compared by its value, with a literal, as PostgREST does.
+      eq(c: string, v: any) { filters.push((r) => r[c] !== null && typeof r[c] === "object" ? isDeepStrictEqual(r[c], JSON.parse(v)) : r[c] === v); return b; },
+      is(c: string, v: null) { filters.push((r) => (r[c] ?? null) === v); return b; },
+      in(c: string, vs: any[]) { filters.push((r) => vs.includes(r[c])); return b; },
+      gte() { return b; }, order() { return b; }, limit(n: number) { most = n; return b; },
+      maybeSingle() { return Promise.resolve(failure ? { data: null, error: failure } : { data: structuredClone(hits()[0] ?? null), error: null }); },
       then(res: any) {
         if (failure) { res({ data: null, error: failure }); return; }
-        if (op?.kind === "update") { for (const r of rows) Object.assign(r, op.patch); res({ data: null, error: null }); return; }
-        if (op?.kind === "delete") { tables[table] = tables[table]!.filter((r) => !rows.includes(r)); (store as any)[table === "compass_outcome_events" ? "outcomes" : "served"] = tables[table]!; res({ data: null, error: null }); return; }
-        res({ data: rows, error: null });
+        if (op && opts.onWrite?.(table, op.kind)) { res({ data: null, error: DOWN }); return; }
+        const rows = hits();
+        if (op?.kind === "update") for (const r of rows) Object.assign(r, structuredClone(op.patch));
+        if (op?.kind === "delete") { tables[table] = tables[table]!.filter((r) => !rows.includes(r)); (store as any)[table === "compass_outcome_events" ? "outcomes" : "served"] = tables[table]!; }
+        res({ data: op && !selected ? null : structuredClone(rows), error: null });
       },
       insert(row: Row) {
         if (opts.absent && Object.keys(row).some((k) => NEW_COLS.has(k))) return Promise.resolve({ error: { code: "42703", message: "no such column" } });
@@ -87,6 +99,7 @@ function makeDb(store: Store, opts: { absent?: boolean } = {}) {
       },
       delete() { op = { kind: "delete" }; return b; },
       upsert(row: Row) {
+        if (opts.onWrite?.(table, "upsert")) return Promise.resolve({ error: DOWN });
         const i = tables[table]!.findIndex((r) => r.user_id === row.user_id);
         if (i >= 0) Object.assign(tables[table]![i], row); else tables[table]!.push(row);
         return Promise.resolve({ error: null });
@@ -384,6 +397,59 @@ describe("lineage — recording carries provenance, revocation follows it", () =
     assert.equal(store.prefs[0]!.category_weights.nightlife, 0);
     assert.equal(store.served[0]!.revoked_at, "2026-09-20T12:00:00.000Z");
     assert.equal(store.served[0]!.revocation_reason, "consent_withdrawn");
+  });
+
+  describe("withdrawn more than once", () => {
+    const withdraw = (opts: Parameters<typeof makeDb>[1] = {}) => revokeServedRecommendation(makeDb(store, opts), USER, REC, "user_withdrawn");
+    const weight = () => store.prefs[0]!.category_weights.nightlife;
+    /** Two outcomes that took the weight from 3 to 1. */
+    beforeEach(async () => {
+      store.prefs[0]!.category_weights = { nightlife: 3, music: 4 };
+      for (const stage of ["viewed", "saved"] as const) await recordOutcome(makeDb(store), USER, { recommendationId: REC, stage });
+      assert.equal(weight(), 1);
+    });
+    const done = { revoked: true, recommendationId: REC, outcomesRemoved: 2, weightsReversed: { nightlife: 2 } };
+    const again = { revoked: false, reason: "already_revoked" };
+
+    it("two requests at the same moment reverse the steps once, and one of them says that it was done already", async () => {
+      const db = makeDb(store);
+      const answers = await Promise.all([1, 2].map(() => revokeServedRecommendation(db, USER, REC, "user_withdrawn")));
+      assert.deepEqual(store.prefs[0]!.category_weights, { nightlife: 3, music: 4 });
+      assert.deepEqual(answers.sort((a, b) => Number(b.revoked) - Number(a.revoked)), [done, again]);
+      assert.equal(store.outcomes.length, 0);
+      assert.deepEqual(await withdraw(), again);
+      assert.equal(weight(), 3);
+    });
+
+    for (const [table, kind] of [["compass_served_recommendations", "update"], ["compass_user_preferences", "update"], ["compass_outcome_events", "delete"]] as const) {
+      it(`a withdrawal that stops at the ${kind} of ${table} leaves everything as it was, and the next one reverses the steps once`, async () => {
+        let failed = false;
+        const result = await withdraw({ onWrite: (t, k) => {
+          // The weights were written with an upsert before; whichever it is, the first write fails.
+          const hit = !failed && t === table && (k === kind || (k === "upsert" && kind === "update"));
+          return hit ? (failed = true) : false;
+        } });
+        assert.equal(failed, true);
+        assert.deepEqual(result, { revoked: false, reason: "error" });
+        assert.deepEqual([weight(), store.outcomes.length, store.served[0]!.revoked_at, store.served[0]!.revocation_reason], [1, 2, null, null]);
+        assert.deepEqual(await withdraw(), done);
+        assert.deepEqual([weight(), store.outcomes.length], [3, 0]);
+      });
+    }
+
+    it("a weight that somebody else changed meanwhile is not written over", async () => {
+      let once = true;
+      assert.deepEqual(await withdraw({ onWrite: (t, k) => {
+        if (once && t === "compass_user_preferences") { once = false; store.prefs[0]!.category_weights = { nightlife: 2, music: 7 }; }
+      } }), done);
+      assert.deepEqual(store.prefs[0]!.category_weights, { nightlife: 4, music: 7 });
+    });
+
+    it("weights that were cleared meanwhile start again from nothing, as before", async () => {
+      store.prefs.length = 0;
+      assert.deepEqual(await withdraw(), done);
+      assert.deepEqual(store.prefs.map((p) => p.category_weights), [{ nightlife: 2 }]);
+    });
   });
 
   it("an outcome that recorded NO nudge (null) reverses nothing — never a guessed step", async () => {

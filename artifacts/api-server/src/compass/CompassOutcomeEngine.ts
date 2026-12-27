@@ -192,6 +192,8 @@ export async function revokeServedRecommendation(
   nowIso: string = new Date().toISOString(),
 ): Promise<RevokeResult> {
   if (!db) return { revoked: false, reason: "db_unavailable" };
+  /** Gives the withdrawal back, so that the next request can do all of it. Only this request's own mark is taken away. */
+  let giveBack: () => PromiseLike<unknown> = async () => {};
   try {
     if (!(await lineageSchemaReady(db))) return { revoked: false, reason: "schema_not_applied" };
     const { data: rec, error: recErr } = await db
@@ -204,57 +206,55 @@ export async function revokeServedRecommendation(
     if (!rec) return { revoked: false, reason: "no_recommendation" };
     if ((rec as any).revoked_at) return { revoked: false, reason: "already_revoked" };
 
+    // The mark comes first. Of two requests at the same moment one sets it, and the other stops here and reverses nothing.
+    const atomic = useAtomicOutcomes();
+    if (!atomic) {
+      giveBack = () => db
+        .from("compass_served_recommendations")
+        .update({ revoked_at: null, revocation_reason: null })
+        .eq("user_id", userId).eq("recommendation_id", recommendationId).eq("revoked_at", nowIso);
+      const { data: marked, error: markErr } = await db
+        .from("compass_served_recommendations")
+        .update({ revoked_at: nowIso, revocation_reason: reason })
+        .eq("user_id", userId).eq("recommendation_id", recommendationId).is("revoked_at", null)
+        .select("recommendation_id");
+      if (markErr) throw markErr;
+      if (!marked?.length) return { revoked: false, reason: "already_revoked" };
+    }
+
     const { data: outcomes, error: outErr } = await db.from("compass_outcome_events")
       .select("id, recommendation_id, stage, item_type, weight_nudge")
       .eq("user_id", userId).eq("item_type", rec.item_type).in("item_id", itemIdForms(rec));
-    if (outErr) return { revoked: false, reason: "error" };
+    if (outErr) throw outErr;
     const itemRows = (outcomes as Array<{ recommendation_id: string; stage: OutcomeStage; item_type: string; weight_nudge: number | null }> | null) ?? [];
     const rows = itemRows.filter((o) => o.recommendation_id === recommendationId);
     const kept = keptOutcomes(itemRows, recommendationId);
-    if (useAtomicOutcomes()) { const done = await withdrawAtomicOutcome(db, userId, rec, reason); return done.revoked ? { ...done, ...kept } : done; }
+    if (atomic) { const done = await withdrawAtomicOutcome(db, userId, rec, reason); return done.revoked ? { ...done, ...kept } : done; }
 
-    // Reverse the recorded nudges, per category, in one read-modify-write.
+    // Reverse the recorded nudges, per category, in one write.
     const reversal: Record<string, number> = {};
     for (const o of rows) {
       if (typeof o.weight_nudge === "number" && o.weight_nudge !== 0) {
         reversal[o.item_type] = (reversal[o.item_type] ?? 0) - o.weight_nudge;
       }
     }
-    if (Object.keys(reversal).length > 0) {
-      const { data: prefs, error: prefErr } = await db
-        .from("compass_user_preferences")
-        .select("category_weights")
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (prefErr) return { revoked: false, reason: "error" };
-      const weights: Record<string, number> = ((prefs as any)?.category_weights as Record<string, number>) ?? {};
-      for (const [cat, delta] of Object.entries(reversal)) {
-        weights[cat] = Math.max(-10, Math.min(10, (weights[cat] ?? 0) + delta));
-      }
-      const { error: upErr } = await db
-        .from("compass_user_preferences")
-        .upsert({ user_id: userId, category_weights: weights, updated_at: nowIso }, { onConflict: "user_id" });
-      if (upErr) return { revoked: false, reason: "error" };
-    }
-
+    const moved = await moveWeights(db, userId, reversal, nowIso);
     if (rows.length > 0) {
       const { error: delErr } = await db
-        .from("compass_outcome_events")
-        .delete()
-        .eq("user_id", userId)
-        .eq("recommendation_id", recommendationId);
-      if (delErr) return { revoked: false, reason: "error" };
+        .from("compass_outcome_events").delete()
+        .eq("user_id", userId).eq("recommendation_id", recommendationId);
+      if (delErr) {
+        // The outcomes are still there, so their steps go back in. If that fails too the mark stays: a second
+        // withdrawal would reverse them twice.
+        const putBack = Object.fromEntries(Object.entries(moved).map(([cat, by]) => [cat, -by]));
+        await moveWeights(db, userId, putBack, nowIso).catch((e) => { giveBack = async () => {}; throw e; });
+        throw delErr;
+      }
     }
-
-    const { error: markErr } = await db
-      .from("compass_served_recommendations")
-      .update({ revoked_at: nowIso, revocation_reason: reason })
-      .eq("user_id", userId)
-      .eq("recommendation_id", recommendationId);
-    if (markErr) return { revoked: false, reason: "error" };
 
     return { revoked: true, recommendationId, outcomesRemoved: rows.length, weightsReversed: reversal, ...kept };
   } catch {
+    try { await giveBack(); } catch { /* the answer is an error either way */ }
     return { revoked: false, reason: "error" };
   }
 }
@@ -650,4 +650,35 @@ export interface KeptOutcome { recommendationId: string; stage: OutcomeStage }
 function keptOutcomes(rows: Array<{ recommendation_id: string; stage: OutcomeStage }>, withdrawn: string): { outcomesKept?: KeptOutcome[] } {
   const others = rows.filter((o) => o.recommendation_id !== withdrawn);
   return others.length === 0 ? {} : { outcomesKept: others.map((o) => ({ recommendationId: o.recommendation_id, stage: o.stage })) };
+}
+
+/**
+ * Adds `by` to the stored category weights and answers by how much each really moved, because a weight ends at 10.
+ * It writes only over the weights that it read. When somebody else changed them meanwhile, it reads them again.
+ */
+async function moveWeights(db: SupabaseClient, userId: string, by: Record<string, number>, nowIso: string): Promise<Record<string, number>> {
+  if (Object.keys(by).length === 0) return {};
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await db.from("compass_user_preferences").select("category_weights").eq("user_id", userId).maybeSingle();
+    if (error) throw error;
+    const held = (data as { category_weights: Record<string, number> | null } | null)?.category_weights ?? null;
+    const weights: Record<string, number> = { ...held }, moved: Record<string, number> = {};
+    for (const [category, delta] of Object.entries(by)) {
+      const before = weights[category] ?? 0, after = Math.max(-10, Math.min(10, before + delta));
+      weights[category] = after;
+      moved[category] = after - before;
+    }
+    if (held === null) {
+      const { error: addErr } = await db.from("compass_user_preferences")
+        .upsert({ user_id: userId, category_weights: weights, updated_at: nowIso }, { onConflict: "user_id" });
+      if (addErr) throw addErr;
+      return moved;
+    }
+    const { data: written, error: writeErr } = await db.from("compass_user_preferences")
+      .update({ category_weights: weights, updated_at: nowIso })
+      .eq("user_id", userId).eq("category_weights", JSON.stringify(held)).select("user_id");
+    if (writeErr) throw writeErr;
+    if (written?.length) return moved;
+  }
+  throw new Error("the category weights kept changing");
 }

@@ -66,7 +66,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
     const predicates: Array<(row: Row) => boolean> = [];
     let operation: "read" | "delete" | "upsert" | "insert" | "update" = "read";
     let values: Row[] = [];
-    let conflict: string[] = [];
+    let conflict: string[] = [], returning = false;
     let executed: Promise<QueryResult> | undefined;
     const execute = (single = false): Promise<QueryResult> => {
       if (executed) return executed;
@@ -97,7 +97,8 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
             else (tables[table] ??= []).push(structuredClone(value));
           }
         }
-        return { data: null, error: null, count: matching.length };
+        // An update that ends with a select answers the rows that it changed.
+        return { data: operation === "update" && returning ? structuredClone(matching) : null, error: null, count: matching.length };
       })();
       return executed;
     };
@@ -106,7 +107,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
       get(_target, property: string) {
         if (property === "then") return (resolve: (result: QueryResult) => unknown, reject: (error: unknown) => unknown) => execute().then(resolve, reject);
         if (property === "maybeSingle" || property === "single") return () => execute(true);
-        if (property === "select") return (columns = "*") => { query.columns = columns; return builder; };
+        if (property === "select") return (columns = "*") => { query.columns = columns; returning = operation !== "read"; return builder; };
         if (property === "eq" || property === "is") return (column: string, value: unknown) => {
           query.filters[column] = value;
           predicates.push((row) => row[column] === value);
