@@ -149,6 +149,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /admin/compass/users/:userId/remove-boost-eligibility",
     "GET /admin/dev/interaction-test",
     "POST /admin/discovery/:kind/:id/visit-review",
+    "POST /admin/event-signals/community-assignments",
     "GET /admin/events",
     "PATCH /admin/events/:eventId/moderate",
     "GET /admin/events/:eventId/source-review",
