@@ -70,7 +70,7 @@ const ROW_LIMIT = 2000;
 const OTHER_ALPHABET = /[^\p{Script=Latin}\P{L}]/u;
 
 function nameKey(name: string): string {
-  return OTHER_ALPHABET.test(name) ? name.normalize("NFKC").trim().toLowerCase() : normalizeLocationName(name);
+  const plain = name.normalize("NFKC"); return OTHER_ALPHABET.test(plain) ? plain.trim().toLowerCase() : normalizeLocationName(plain); // "" for a name of signs only
 }
 
 /** key = normalized name | normalized country (country may be empty) */
@@ -139,7 +139,7 @@ function enoughPeople(mentions: readonly Mention[]): boolean {
 function byTown(mentions: readonly Mention[]): Map<string, Mention[]> {
   const towns = new Map<string, Mention[]>();
   for (const m of mentions) {
-    if (typeof m.city !== "string" || !m.city.trim()) continue;
+    if (typeof m.city !== "string" || !nameKey(m.city)) continue; // names without a key are not one town: each is one person's words
     const key = cityKey(m.city, m.country);
     const town = towns.get(key);
     if (town) town.push(m); else towns.set(key, [m]);
@@ -154,7 +154,7 @@ function scoreOf(mentions: readonly Mention[]): CityScore {
     town.score += m.weight;
     // Prefer the longer variant as display ("Cebu City" over "Cebu")
     if (name.length > town.name.length) town.name = name;
-    town.country ??= m.country?.trim() || null;
+    town.country ??= m.country && nameKey(m.country) ? m.country.trim() : null;
     const at = townPoint(m);
     if (town.lat == null && at) { town.lat = at.lat; town.lng = at.lng; }
   }

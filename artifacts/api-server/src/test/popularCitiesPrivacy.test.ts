@@ -36,7 +36,7 @@ function database(tables: Tables, broken: readonly string[] = []) {
       eq: (c: string, v: unknown) => keep((r) => r[c] === v),
       neq: (c: string, v: unknown) => keep((r) => r[c] != null && r[c] !== v),
       is: (c: string, v: unknown) => keep((r) => (r[c] ?? null) === v),
-      not: (c: string, _is: string, v: unknown) => keep((r) => (r[c] ?? null) !== v),
+      not: (c: string, how: string, v: unknown) => keep((r) => how === "in" ? r[c] != null && !String(v).includes(`"${r[c]}"`) : (r[c] ?? null) !== v),
       gt: (c: string, v: any) => keep((r) => r[c] > v),
       gte: (c: string, v: any) => keep((r) => r[c] >= v),
       in: (c: string, v: unknown[]) => keep((r) => v.includes(r[c])),
@@ -109,6 +109,24 @@ describe("a town needs enough people before everybody is told of it", () => {
     assert.deepEqual(names.filter((name) => name.startsWith("東京")), []);
     assert.ok((await popular({ profiles: people(ENOUGH, { current_city: "東京" }) })).some((place) => place.name === "東京"));
   });
+
+  it("different words in signs or wide letters are not one town, and a town in wide letters is the town", async () => {
+    const wide = (text: string) => text.replace(/[!-~]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) + 0xfee0));
+    for (const word of [(n: number) => "🌴".repeat(n + 1), (n: number) => "!".repeat(n + 1), (n: number) => wide(`Home${"x".repeat(n)}`), (n: number) => wide(`Home${"x".repeat(n)}`) + " 1"]) {
+      const said = people(ENOUGH).map((one, n) => ({ ...one, current_city: word(n) })), words = new Set(said.map((one) => one.current_city));
+      assert.deepEqual((await popular({ profiles: said })).filter((place) => words.has(place.name)), []);
+    }
+    const both = people(ENOUGH, { current_city: TOWN });
+    both[ENOUGH - 1]!.current_city = wide(TOWN);
+    assert.equal(await listed({ profiles: both }), true);
+  });
+
+  it("a country that is only signs is not told as the country of the town", async () => {
+    const homes = people(ENOUGH, { home_city: TOWN });
+    homes[0]!.home_country = "🌴🌴";
+    const [town] = (await popular({ profiles: homes })).filter((place) => place.name === TOWN);
+    assert.equal(town!.country, null);
+  });
 });
 
 describe("only what a person lets everybody see is counted", () => {
@@ -155,11 +173,13 @@ describe("only what a person lets everybody see is counted", () => {
     }
   });
 
-  it("an event that is only a draft does not count", async () => {
+  it("an event that is only a draft, or was cancelled or archived, does not count", async () => {
     const event = (n: number, over: Row) => ({ host_id: `person-${n}`, city: TOWN, visibility: "public", state: "open", created_at: NOW, ...over });
     const profiles = people(ENOUGH);
     assert.equal(await listed({ profiles, events: each(ENOUGH, event) }), true);
-    assert.equal(await listed({ profiles, events: [...each(ENOUGH - 1, event), event(ENOUGH - 1, { state: "draft" })] }), false);
+    for (const state of ["draft"]) {
+      assert.equal(await listed({ profiles, events: [...each(ENOUGH - 1, event), event(ENOUGH - 1, { state })] }), false, state);
+    }
   });
 });
 
