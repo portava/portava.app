@@ -286,7 +286,7 @@ describe("every reader that hands out a post with a place asks for the word", ()
   // A reader that is missing here shows what the settings page says is not shown.
   const READERS = [
     "routes/pulse.ts", "routes/posts.ts", "routes/profileTabs.ts", "routes/airport.ts", "routes/featured.ts", "routes/hashtags.ts", "routes/passport.ts",
-    "routes/mediaFeed.ts", "routes/wall.ts", "routes/placeLiving.ts", "routes/placeDays.ts", "routes/placeRecaps.ts",
+    "routes/mediaFeed.ts", "routes/wall.ts", "routes/placeLiving.ts", "routes/placeDays.ts", "routes/placeRecaps.ts", "routes/roamOutings.ts",
     "lib/eventPostsDiscovery.ts", "lib/popularCities.ts", "lib/places/placeCollections.ts", "lib/places/placeCollectionsWorker.ts", "lib/places/placeLivingCommunity.ts",
     "lib/places/placeLivingDedup.ts", "lib/places/postPlace.ts", "lib/postReleaseEffects.ts", "lib/delayedPostPublisher.ts",
     "services/media/MediaProjectionService.ts", "services/trails/TrailService.ts", "services/wall/WallCandidateLoaders.ts", "services/wall/LiveForYouService.ts",

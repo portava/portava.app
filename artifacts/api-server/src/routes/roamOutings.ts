@@ -932,14 +932,11 @@ router.get(
   "/roam/posts/:id/recaps",
   asyncHandler(async (req, res) => {
     const ctx = await context(req, res);
-    if (ctx)
-      respond(
-        res,
-        await ctx.client.rpc("roam_source_recaps", {
-          actor: ctx.actor,
-          source: ctx.id,
-        }),
-      );
+    if (!ctx) return;
+    const shown = await postsThatShowTheirPlace(ctx, [ctx.id]);
+    if (!shown) sendError(res, "db_error"); // each of these outings names the place the post was made at
+    else if (!shown.has(ctx.id)) res.json({ outings: [] });
+    else respond(res, await ctx.client.rpc("roam_source_recaps", { actor: ctx.actor, source: ctx.id }));
   }),
 );
 router.post(
@@ -1056,13 +1053,10 @@ router.get(
       respond(res, result);
       return;
     }
-    res.json(
-      rankMediaSearch(
-        query.trim().toLowerCase(),
-        result.data.contract,
-        result.data.cards,
-      ),
-    );
+    const cards = (result.data.cards ?? []) as Parameters<typeof rankMediaSearch>[2];
+    const shown = await postsThatShowTheirPlace(ctx, cards.map((card) => card.post));
+    if (!shown) { sendError(res, "db_error"); return; } // found by its town, and called by its venue when it has no text
+    res.json(rankMediaSearch(query.trim().toLowerCase(), result.data.contract, cards.filter((card) => shown.has(card.post))));
   }),
 );
 router.get(
@@ -1278,7 +1272,21 @@ router.post(
 );
 export default router;
 
-import { isExactObjectPath } from "../lib/mediaUrl.js";
+import { isExactObjectPath } from "../lib/mediaUrl.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { postPlaceWithheld } from "../lib/postSchemas.js"; import { readByIds } from "../lib/idParts.js";
+/**
+ * Those of these posts whose author lets this person read the place; null: not known. The database functions of Roam
+ * know the mode of a post (roam_public_source), but not its author's "Pulse posts" setting or a pause of their sharing.
+ * So a reader that finds a post by its place, or leads from a post to one, asks here. The author sees their own.
+ */
+async function postsThatShowTheirPlace({ client, actor }: { client: NonNullable<ReturnType<typeof getServiceClient>>; actor: string }, ids: string[]): Promise<Set<string> | null> {
+  if (ids.length === 0) return new Set();
+  try {
+    const { data, error } = await readByIds<{ id: string; author_id: string | null; location_privacy_mode: string | null }>([...new Set(ids)], (part) => client.from("posts").select("id, author_id, location_privacy_mode, post_status, published_at").in("id", part));
+    if (error || !Array.isArray(data)) return null;
+    return new Set((await withPlaceWords(client, data, actor, { orThrow: true })).filter((post) => post.author_id === actor || !postPlaceWithheld(post)).map((post) => post.id));
+  } catch { return null; }
+}
+
 /**
  * PostgreSQL ends one of two calls that wait for each other (40P01) and rolls
  * it back. Nothing of it was stored, so a withdrawal is asked for once more
