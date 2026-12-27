@@ -41,6 +41,8 @@ import type { ViewerResolved } from "../services/media/MediaProjectionService.js
 
 const VIEWER = "11111111-1111-1111-1111-111111111111";
 const STRANGER = "22222222-2222-2222-2222-222222222222";
+/** The place that a gem is linked to unless a case says otherwise. Nobody withholds it. */
+const PLACE = { id: "44444444-4444-4444-8444-444444444444", moderation_status: "visible", merged_into_place_id: null };
 
 const NOW = Date.parse("2026-09-15T12:00:00.000Z");
 
@@ -95,7 +97,7 @@ function makeGem(o: GemOverrides = {}): Record<string, any> {
     save_count: o.save_count ?? 0,
     visit_count: o.visit_count ?? 0,
     crowd_level: o.crowd_level === undefined ? null : o.crowd_level,
-    canonical_place_id: o.canonical_place_id === undefined ? `place-${id}` : o.canonical_place_id,
+    canonical_place_id: o.canonical_place_id === undefined ? PLACE.id : o.canonical_place_id,
     created_at: isoAgo(400),
     updated_at: o.updated_at ?? isoAgo(400),
   };
@@ -114,7 +116,7 @@ function makeGem(o: GemOverrides = {}): Record<string, any> {
 function clientWith(gems: Record<string, any>[], extra: Record<string, any[]> = {}) {
   return makeFailClosedClient({
     rows: {
-      hidden_gems: gems,
+      hidden_gems: gems, places: [PLACE],
       hidden_gem_verifications: [],
       hidden_gem_visits: [],
       hidden_gem_contributions: [],
@@ -263,7 +265,7 @@ describe("MD360 — GET /media/gems serves a §16 gem-STATE projection", () => {
     // be read, the lens must say so rather than serve a gem graded on silence.
     const sc = makeFailClosedClient({
       rows: {
-        hidden_gems: [makeGem({ id: "g1" })],
+        hidden_gems: [makeGem({ id: "g1" })], places: [PLACE],
         hidden_gem_verifications: [],
         hidden_gem_visits: [],
         hidden_gem_contributions: [],
@@ -353,7 +355,7 @@ describe("who shared the gem, and what the person chose", () => {
   ] as const) {
     it(`does not say 'no gems here' when only ${what} could not be read`, async () => {
       const rows = {
-        hidden_gems: [gemOf("theirs"), gemOf("mine", { submitted_by: VIEWER })], profiles: [account(STRANGER, "active", [], { verified: true })],
+        hidden_gems: [gemOf("theirs"), gemOf("mine", { submitted_by: VIEWER })], places: [PLACE], profiles: [account(STRANGER, "active", [], { verified: true })],
         compass_user_preferences: [{ user_id: VIEWER, ...choice }], trust_profiles: [],
       };
       assert.deepEqual(await shown(makeFailClosedClient({ rows })), ["mine", "theirs"], "with every read working");
@@ -396,9 +398,32 @@ describe("who shared the gem, and what the person chose", () => {
   it("the observations of a refused gem are not read", async () => {
     const asked: unknown[] = [];
     await lens(makeFailClosedClient({
-      rows: { hidden_gems: [gemOf("theirs"), gemOf("other", { submitted_by: VERIFIED })], profiles: [account(STRANGER, "deactivated"), account(VERIFIED)] },
+      rows: { hidden_gems: [gemOf("theirs"), gemOf("other", { submitted_by: VERIFIED })], places: [PLACE], profiles: [account(STRANGER, "deactivated"), account(VERIFIED)] },
       failOn: (ctx) => { if (ctx.table.startsWith("hidden_gem_")) asked.push(...ctx.filters.filter((f) => f.col === "gem_id").map((f) => f.val)); return null; },
     }));
     assert.deepEqual(asked, [["other"], ["other"], ["other"]]);
+  });
+
+  /** As the Gems list too: visibleGemPlaces in HiddenGemPrivacyGuard.ts, which spares nobody's own gem either. */
+  const HELD = "55555555-5555-4555-8555-555555555555", MERGED = "66666666-6666-4666-8666-666666666666", GONE = "77777777-7777-4777-8777-777777777777";
+  const places = [PLACE, { ...PLACE, id: HELD, moderation_status: "withheld" }, { ...PLACE, id: MERGED, merged_into_place_id: HELD }];
+  const linked = () => [
+    gemOf("held", { canonical_place_id: HELD }), gemOf("held-by-merge", { canonical_place_id: MERGED }), gemOf("place-gone", { canonical_place_id: GONE }),
+    gemOf("mine-held", { canonical_place_id: HELD, submitted_by: VIEWER }), gemOf("open"), gemOf("no-place", { canonical_place_id: null }),
+  ];
+
+  it("leaves out a gem whose place a moderator withholds, in every spelling of the hold", async () => {
+    const out = await lens(clientWith(linked(), { places, profiles: [account(STRANGER)] }));
+    assert.deepEqual(out.gems.map((g) => g.gemId).sort(), ["no-place", "open"]);
+    assert.equal(JSON.stringify(out).includes(HELD), false);
+    assert.equal(out.determined, true);
+  });
+
+  it("does not say 'no gems here' when only the holds on places could not be read", async () => {
+    const out = await lens(makeFailClosedClient({
+      rows: { hidden_gems: linked(), places, profiles: [account(STRANGER)] },
+      failOn: (ctx) => (ctx.table === "places" ? { message: "boom", code: "57P01" } : null),
+    }));
+    assert.deepEqual([out.gems, out.determined, out.undetermined], [[], false, ["gems"]]);
   });
 });

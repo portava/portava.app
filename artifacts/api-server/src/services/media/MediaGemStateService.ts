@@ -76,7 +76,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger as rootLogger } from "../../lib/logger.js";
-import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { blockedAmong } from "../memory/memoryReadPolicy.js"; import { gemsOfOpenSubmitters } from "../hiddenGems/gemDoor.js"; import { keepRecommendations, recommendedGem } from "../../lib/recommendationChoices.js";
+import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { blockedAmong } from "../memory/memoryReadPolicy.js"; import { inGoodStanding } from "../../compass/CompassItemStanding.js"; import { keepRecommendations, recommendedGem } from "../../lib/recommendationChoices.js";
 import {
   deriveHiddenGemState,
   deriveGemConfidence,
@@ -432,18 +432,18 @@ export interface MediaGemStateItem {
 }
 
 /**
- * The two rules that the Gems list has beyond disclosure and blocks: nothing of somebody
- * whose account is closed or banned, and the person's Compass choices. One's own stay.
- * Null: the accounts, the choices, or what the choices ask of the submitters (trust score,
- * verification) could not be read, and the lens must not say that there is nothing.
+ * The rules that the Gems list has beyond disclosure and blocks: nothing of somebody whose
+ * account is closed or banned, and the person's Compass choices, where one's own stay; and
+ * nothing linked to a place that a moderator withholds, one's own neither. Null: one of these,
+ * or what the choices ask of the submitters, could not be read. That is not "there is nothing".
  */
 async function asInTheGemsList(sc: SupabaseClient, viewerId: string, gems: any[]): Promise<any[] | null> {
   const [open, read] = await Promise.all([
-    gemsOfOpenSubmitters(sc, viewerId, gems.map((gem) => ({ gem })), "media gems lens"), readCompassChoices(sc, viewerId),
+    inGoodStanding(sc, viewerId, gems, (gem) => ({ type: "hidden_gem", ownerId: gem.submitted_by, linkedPlaceId: gem.canonical_place_id })), readCompassChoices(sc, viewerId),
   ]);
-  if (!open || !read.ok) return null;
+  if (open.unread.length > 0 || !read.ok) return null;
   try {
-    return await keepRecommendations(sc, viewerId, open.map(({ gem }) => gem), recommendedGem, { choices: read.choices, mustRead: true });
+    return await keepRecommendations(sc, viewerId, open.rows, recommendedGem, { choices: read.choices, mustRead: true });
   } catch (err) {
     logger.warn({ err }, "mediaGemLens: the choices could not be applied — the lens reports undetermined rather than 'no gems'");
     return null;
