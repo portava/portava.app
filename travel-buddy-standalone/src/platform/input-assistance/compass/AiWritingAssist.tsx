@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   },
   provenance: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     flexShrink: 1,
   },
   loadingRow: {

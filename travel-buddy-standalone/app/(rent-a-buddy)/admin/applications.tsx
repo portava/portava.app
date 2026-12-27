@@ -234,7 +234,7 @@ export default function AdminApplicationsScreen() {
           <TextInput
             style={modal.input}
             placeholder="Review notes (optional)" accessibilityLabel="Review notes (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={notes}
             onChangeText={setNotes}
             multiline
@@ -411,7 +411,7 @@ const row = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   badge: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
   badgeText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  date: { ...t.small, color: color.faint, marginLeft: 'auto' },
+  date: { ...t.small, color: color.mute, marginLeft: 'auto' },
   city: { ...t.bodyStrong, color: color.ink },
   userId: { ...t.small, color: color.mute },
   cats: { ...t.small, color: color.deep },

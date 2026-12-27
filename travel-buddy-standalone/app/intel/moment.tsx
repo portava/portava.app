@@ -176,13 +176,13 @@ export default function MomentScreen() {
 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 function StepRow({ index, title, state }: { index: number; title: string; state: 'todo' | 'busy' | 'done' | 'blocked' }) {
-  const tint = state === 'done' ? color.success : state === 'blocked' ? color.faint : color.ink;
+  const tint = state === 'done' ? color.success : state === 'blocked' ? color.mute : color.ink;
   return (
-    <View style={[styles.stepRow, state === 'blocked' && { opacity: 0.5 }]}>
+    <View style={styles.stepRow}>
       <View style={[styles.stepBadge, { borderColor: tint }]}>
         {state === 'done' ? <Check size={13} color={color.success} /> : <Text style={[styles.stepIndex, { color: tint }]}>{index}</Text>}
       </View>
-      <Text style={styles.stepTitle}>{title}</Text>
+      <Text style={[styles.stepTitle, state === 'blocked' && { color: color.mute }]}>{title}</Text>
     </View>
   );
 }
@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   reviewBanner: { padding: space.md, borderRadius: radius.sm, backgroundColor: color.haze },
   reviewBannerText: { ...typography.caption, color: color.ink, lineHeight: 19 },
   confirmedNote: { ...typography.caption, color: color.success },
-  plannedNote: { ...typography.caption, color: color.faint, fontStyle: 'italic' },
+  plannedNote: { ...typography.caption, color: color.mute, fontStyle: 'italic' },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   errorText: { ...typography.caption, color: color.signal },
 });

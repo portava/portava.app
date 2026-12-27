@@ -141,7 +141,7 @@ function FlagRow({
       )}
       {item.status !== 'open' && (
         <View style={row.resolved}>
-          <ShieldOff size={12} color={color.faint} />
+          <ShieldOff size={12} color={color.mute} />
           <Text style={row.resolvedText}>{item.status}</Text>
         </View>
       )}
@@ -295,7 +295,7 @@ export default function AdminFlagsScreen() {
             <TextInput
               style={modal.input}
               placeholder="Admin notes (optional)" accessibilityLabel="Admin notes (optional)"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={notes}
               onChangeText={setNotes}
               multiline
@@ -409,7 +409,7 @@ const row = StyleSheet.create({
   sevBadge: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
   sevText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
   category: { ...t.small, fontWeight: '700', color: color.ink, flex: 1 },
-  date: { ...t.small, color: color.faint },
+  date: { ...t.small, color: color.mute },
   excerpt: { ...t.small, color: color.mute, fontStyle: 'italic', backgroundColor: color.haze, padding: 6, borderRadius: 6 },
   meta: { ...t.small, color: color.mute },
   case: { gap: 6 },
@@ -417,7 +417,7 @@ const row = StyleSheet.create({
   btn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.sm },
   btnText: { ...t.small, fontWeight: '700' },
   resolved: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  resolvedText: { ...t.small, color: color.faint },
+  resolvedText: { ...t.small, color: color.mute },
 });
 
 const modal = StyleSheet.create({
@@ -438,7 +438,7 @@ const modal = StyleSheet.create({
 });
 
 const detail = StyleSheet.create({
-  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.faint, letterSpacing: 1.5, marginTop: space.md },
+  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1.5, marginTop: space.md },
   value: { ...t.body, color: color.ink },
   threadLink: { marginTop: space.lg, padding: space.md, borderRadius: radius.sm, backgroundColor: color.haze, alignItems: 'center' },
   threadLinkText: { ...t.bodyStrong, color: color.ink },

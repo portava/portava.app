@@ -85,13 +85,13 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
           </View>
 
           <View style={sp.searchRow}>
-            <Search size={16} color={color.faint} />
+            <Search size={16} color={color.mute} />
             <TextInput
               style={sp.searchInput}
               value={query}
               onChangeText={setQuery}
               placeholder="Search stamps" accessibilityLabel="Search stamps"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               autoCapitalize="none"
               autoCorrect={false}
             />
@@ -112,7 +112,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
 
           {empty && (
             <View style={sp.stateWrap}>
-              <Stamp size={22} color={color.faint} />
+              <Stamp size={22} color={color.mute} />
               <Text style={sp.stateText}>
                 {q ? 'No stamps match your search.' : 'No stamps available yet — earn stamps by traveling, or tag a city with a universal stamp.'}
               </Text>

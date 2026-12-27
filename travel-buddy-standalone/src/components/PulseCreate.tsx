@@ -834,7 +834,7 @@ function PostDraft({
                     <TextInput
                       style={uc.input}
                       placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'} accessibilityLabel={selectedType === 'share_food_spot' ? 'Name of spot' : 'Place name'}
-                      placeholderTextColor={color.faint}
+                      placeholderTextColor={color.mute}
                       value={placeName}
                       onChangeText={setPlaceName}
                       editable={!submitting}
@@ -867,7 +867,7 @@ function PostDraft({
                       selectedType === 'share_postcard' ? 'Add a caption…' :
                       'Share a tip, story, or update…'
                     }
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     multiline
                     value={text}
                     onChangeText={setText}
@@ -1221,7 +1221,7 @@ const uc = StyleSheet.create({
     marginBottom: 2,
   },
   typeLabel: { ...t.bodyStrong, fontSize: 13, color: color.deep },
-  typeSub: { ...t.small, fontSize: 10, color: color.faint, lineHeight: 13 },
+  typeSub: { ...t.small, fontSize: 10, color: color.mute, lineHeight: 13 },
 
   /* form */
   form: { gap: space.md },
@@ -1254,7 +1254,7 @@ const uc = StyleSheet.create({
   mediaEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
   mediaEmptyIcons: { flexDirection: 'row', gap: 10, marginBottom: 2 },
   mediaEmptyText: { ...t.small, color: color.mute, fontWeight: '600' },
-  mediaEmptySub: { ...t.small, fontSize: 10, color: color.faint },
+  mediaEmptySub: { ...t.small, fontSize: 10, color: color.mute },
   mediaPreviewWrap: { flex: 1 },
   mediaPreview: { width: '100%', height: '100%' },
   videoPreview: { backgroundColor: '#11110F', alignItems: 'center', justifyContent: 'center', gap: 6 },

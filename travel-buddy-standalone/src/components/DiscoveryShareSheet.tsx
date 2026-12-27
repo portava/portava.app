@@ -386,7 +386,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         <TextInput
           style={s.captionInput}
           placeholder="Add a note (optional)…" accessibilityLabel="Note (optional)"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={caption}
           onChangeText={setCaption}
           maxLength={200}
@@ -402,7 +402,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           <TextInput
             style={s.searchInput}
             placeholder="Search chats or find someone…" accessibilityLabel="Search chats or find someone"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={threadSearch}
             onChangeText={handleSearchChange}
             editable={!sending}
@@ -444,7 +444,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         ) : !isSearchActive ? (
           filteredThreads.length === 0 ? missing ? null : (
             <View style={s.loadingRow}>
-              <MessageCircle size={24} color={color.faint} />
+              <MessageCircle size={24} color={color.mute} />
               <Text style={s.emptyLabel}>No existing chats yet.</Text>
             </View>
           ) : (
@@ -464,7 +464,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           )
         ) : filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0 ? (
           <View style={s.loadingRow}>
-            <MessageCircle size={24} color={color.faint} />
+            <MessageCircle size={24} color={color.mute} />
             <Text style={s.emptyLabel}>{missing ? `No people found for "${threadSearch}". Not all of your chats could be searched.` : `No results for "${threadSearch}".`}</Text>
           </View>
         ) : (
@@ -503,7 +503,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               ))
             ) : (
               <View style={s.loadingRow}>
-                <MessageCircle size={20} color={color.faint} />
+                <MessageCircle size={20} color={color.mute} />
                 <Text style={s.emptyLabel}>No people found.</Text>
               </View>
             )}

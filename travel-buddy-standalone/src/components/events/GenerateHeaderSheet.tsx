@@ -578,7 +578,7 @@ const s = StyleSheet.create({
   // Preview
   previewLabel:    { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   previewImage:    { width: '100%', height: 200, borderRadius: radius.md, backgroundColor: color.haze },
-  previewNote:     { ...t.small, color: color.faint, textAlign: 'center' },
+  previewNote:     { ...t.small, color: color.mute, textAlign: 'center' },
 
   // Actions
   actions:         { flexDirection: 'row', gap: space.sm, marginTop: space.sm },

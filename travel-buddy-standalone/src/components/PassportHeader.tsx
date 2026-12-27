@@ -41,7 +41,7 @@ export function InfoBar({
               <Text style={styles.n}>{it.n >= 1000 ? (it.n / 1000).toFixed(1) + 'k' : it.n}</Text>
               <Text style={styles.l}>{it.label}</Text>
             </View>
-            <ChevronRight size={14} color={color.faint} />
+            <ChevronRight size={14} color={color.mute} />
           </Pressable>
         </React.Fragment>
       ))}

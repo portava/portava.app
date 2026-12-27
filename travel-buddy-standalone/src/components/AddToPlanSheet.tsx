@@ -117,7 +117,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               value={title}
               onChangeText={setTitle}
               placeholder="e.g. Dinner at Anzani" accessibilityLabel="Title"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               returnKeyType="next"
             />
 
@@ -167,7 +167,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               value={locationName}
               onChangeText={setLocationName}
               placeholder="e.g. Ayala Mall, Cebu" accessibilityLabel="Location (optional)"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
             />
 
             <Text style={sh.label}>Autopilot handling</Text>
@@ -179,7 +179,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               value={notes}
               onChangeText={setNotes}
               placeholder="Any extra details…" accessibilityLabel="Notes (optional)"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               multiline
               numberOfLines={3}
               textAlignVertical="top"

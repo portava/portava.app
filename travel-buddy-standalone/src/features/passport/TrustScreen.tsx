@@ -155,7 +155,7 @@ function DomainRow({ row }: { row: TrustDomainRow }) {
           note ? `${row.domain}: ${row.standing}. ${note}` : `${row.domain}: ${row.standing}`
         }
       >
-        <Glyph size={icon.s16} color={row.applicable ? color.deep : color.faint} />
+        <Glyph size={icon.s16} color={row.applicable ? color.deep : color.mute} />
         <Text style={[s.domainName, !row.applicable && s.domainNameMuted]} numberOfLines={1}>
           {row.domain}
         </Text>
@@ -253,7 +253,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <ShieldHalf size={icon.s26} color={color.faint} />
+      <ShieldHalf size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load trust</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -276,7 +276,7 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
 function DegradedBanner({ onRetry }: { onRetry: () => void }) {
   return (
     <View style={s.degradedBanner} accessibilityLabel="Trust records are unavailable right now">
-      <ShieldHalf size={icon.s16} color={color.faint} />
+      <ShieldHalf size={icon.s16} color={color.mute} />
       <View style={s.degradedText}>
         <Text style={s.degradedTitle}>Trust records are unavailable right now</Text>
         <Text style={s.degradedCopy}>
@@ -295,7 +295,7 @@ function DegradedBanner({ onRetry }: { onRetry: () => void }) {
 function UnavailableView() {
   return (
     <View style={s.center}>
-      <ShieldHalf size={icon.s26} color={color.faint} />
+      <ShieldHalf size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Trust summary isn&apos;t available</Text>
       <Text style={s.centerText}>
         This traveler&apos;s trust details aren&apos;t shown in this view.
@@ -541,7 +541,7 @@ const s = StyleSheet.create({
   },
   scoreDenom: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontFamily: 'Courier',
     marginBottom: 6,
   },
@@ -676,7 +676,7 @@ const s = StyleSheet.create({
     fontSize: 15,
   },
   domainNameMuted: {
-    color: color.faint,
+    color: color.mute,
   },
   standingPill: {
     paddingHorizontal: space.sm,
@@ -698,7 +698,7 @@ const s = StyleSheet.create({
     color: color.success,
   },
   standingTextOff: {
-    color: color.faint,
+    color: color.muteStrong,
     fontWeight: '600',
   },
 

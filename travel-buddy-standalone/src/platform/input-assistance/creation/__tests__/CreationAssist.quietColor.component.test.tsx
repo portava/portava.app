@@ -1,10 +1,10 @@
 /**
  * CreationAssist's optional `quietColor` (census-media §31.13).
  *
- * The creation notice draws two tertiary marks in `faint`: the correction
+ * The creation notice draws two tertiary marks: the correction
  * banner's dismiss icon, and a duplicate row's "why this matched" reason. On
- * the add-gem sheet's `paperRaised` card both read 2.88:1. Without the prop
- * nothing changes for any screen. The add-gem sheet passes `mute` (5.55:1),
+ * the add-gem sheet's `paperRaised` card both read 2.88:1 in `faint`, so they
+ * are drawn in `mute` (5.55:1). A screen may pass another colour,
  * which CreationAssist hands to CorrectionBanner as `dismissColor` and to
  * EntitySuggestionRow as `reasonColor`.
  *
@@ -54,18 +54,18 @@ async function mount(el: React.ReactElement) {
 }
 
 describe('CreationAssist quietColor', () => {
-  it('without it, the dismiss icon and the reason stay `faint`', async () => {
+  it('without it, the dismiss icon and the reason take `mute`, which can be read on every light ground', async () => {
     const m = await mount(<CreationAssist duplicates={[duplicate]} validation={validation} />);
-    expect(m).toEqual({ dismissColor: color.faint, reasonColor: color.faint, messageColor: color.ink });
-  });
-  it('with it, both take the given colour and nothing else changes', async () => {
-    const m = await mount(<CreationAssist duplicates={[duplicate]} validation={validation} quietColor={color.mute} />);
     expect(m).toEqual({ dismissColor: color.mute, reasonColor: color.mute, messageColor: color.ink });
   });
-  it('CorrectionBanner and EntitySuggestionRow take the colour directly, and keep `faint` without it', async () => {
-    expect((await mount(<CorrectionBanner message={validation.message} onDismiss={() => {}} />)).dismissColor).toBe(color.faint);
-    expect((await mount(<CorrectionBanner message={validation.message} onDismiss={() => {}} dismissColor={color.mute} />)).dismissColor).toBe(color.mute);
-    expect((await mount(<EntitySuggestionRow suggestion={suggestion} onPress={() => {}} />)).reasonColor).toBe(color.faint);
-    expect((await mount(<EntitySuggestionRow suggestion={suggestion} onPress={() => {}} reasonColor={color.mute} />)).reasonColor).toBe(color.mute);
+  it('with it, both take the given colour and nothing else changes', async () => {
+    const m = await mount(<CreationAssist duplicates={[duplicate]} validation={validation} quietColor={color.deep} />);
+    expect(m).toEqual({ dismissColor: color.deep, reasonColor: color.deep, messageColor: color.ink });
+  });
+  it('CorrectionBanner and EntitySuggestionRow take the colour directly, and `mute` without it', async () => {
+    expect((await mount(<CorrectionBanner message={validation.message} onDismiss={() => {}} />)).dismissColor).toBe(color.mute);
+    expect((await mount(<CorrectionBanner message={validation.message} onDismiss={() => {}} dismissColor={color.ink} />)).dismissColor).toBe(color.ink);
+    expect((await mount(<EntitySuggestionRow suggestion={suggestion} onPress={() => {}} />)).reasonColor).toBe(color.mute);
+    expect((await mount(<EntitySuggestionRow suggestion={suggestion} onPress={() => {}} reasonColor={color.ink} />)).reasonColor).toBe(color.ink);
   });
 });

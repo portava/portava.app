@@ -200,7 +200,7 @@ export function EventCommunitySection({ event }: Props) {
             <TextInput
               style={s.input}
               placeholder={tab === 'posts' ? 'Share something with everyone going…' : 'Add a comment…'}
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={draft}
               onChangeText={setDraft}
               maxLength={tab === 'posts' ? 2000 : 1000}

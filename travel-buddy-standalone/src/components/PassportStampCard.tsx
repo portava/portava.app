@@ -51,7 +51,7 @@ function toView(s: PassportStamp): StampView {
 
 export function PassportStampCard({ stamp, rotate = 0, onPress }: { stamp: PassportStamp; rotate?: number; onPress?: () => void }) {
   const v = toView(stamp);
-  const tint = v.locked ? color.faint : color.deep;
+  const tint = v.locked ? color.mute : color.deep;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
       <View style={[sc.card, { borderColor: tint, transform: [{ rotate: `${rotate}deg` }] }, v.locked && sc.locked]}>

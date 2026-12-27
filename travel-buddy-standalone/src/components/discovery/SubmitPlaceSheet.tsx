@@ -244,7 +244,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 value={name}
                 onChangeText={setName}
                 placeholder="e.g. Secret rooftop bar" accessibilityLabel="Name"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={120}
               />
               <Text style={styles.geocodeHint}>
@@ -282,7 +282,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 value={neighborhood}
                 onChangeText={setNeighborhood}
                 placeholder="e.g. Montmartre" accessibilityLabel="Neighborhood"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={80}
               />
 
@@ -293,7 +293,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 value={blurb}
                 onChangeText={setBlurb}
                 placeholder="What makes this place special?" accessibilityLabel="Description"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 multiline
                 numberOfLines={3}
                 maxLength={300}
@@ -306,7 +306,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 value={note}
                 onChangeText={setNote}
                 placeholder="Any insider advice? (e.g. Go at sunset)" accessibilityLabel="Personal tip"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 multiline
                 numberOfLines={2}
                 maxLength={200}
@@ -319,7 +319,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 value={tag}
                 onChangeText={setTag}
                 placeholder="e.g. romantic, budget-friendly" accessibilityLabel="Tag"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={40}
               />
 

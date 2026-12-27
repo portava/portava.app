@@ -124,7 +124,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
       })}
       {payment && (
         <>
-          <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.faint} accessibilityLabel="Amount to refund" />
+          <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.mute} accessibilityLabel="Amount to refund" />
           {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>Enter an amount up to {money(payment.remainingMinor, payment.currency)}.</Text>}
           <Pressable testID="refund-payment" disabled={!ready} onPress={confirm} accessibilityRole="button" accessibilityState={{ disabled: !ready }} style={[s.button, !ready && s.off]}>
             <Text style={s.buttonText}>{sending ? 'Refunding…' : 'Refund this payment'}</Text>
@@ -148,7 +148,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
 
 const s = StyleSheet.create({
   root: { gap: space.sm, marginTop: space.md },
-  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.faint, letterSpacing: 1.5 },
+  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1.5 },
   payment: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 2 },
   on: { borderColor: color.ink, borderWidth: 2 },
   off: { opacity: 0.5 },

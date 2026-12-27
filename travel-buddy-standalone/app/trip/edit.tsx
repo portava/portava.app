@@ -358,7 +358,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <TextInput
             style={styles.input}
             placeholder="e.g. Visayas, June" accessibilityLabel="Trip name"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={title}
             onChangeText={setTitle}
             autoCapitalize="words"
@@ -396,7 +396,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           ) : (
             <View style={styles.pickerField}>
               <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
-                <MapPin size={15} color={place ? color.signal : color.faint} />
+                <MapPin size={15} color={place ? color.signal : color.mute} />
                 <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
                   {place ? place.displayName : 'Choose a city…'}
                 </Text>
@@ -412,7 +412,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <Text style={styles.label}>Trip dates (optional)</Text>
           <View style={styles.pickerField}>
             <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
-              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
+              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.mute} />
               <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
             </Pressable>
             {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
@@ -480,7 +480,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <TextInput
             style={[styles.input, styles.notesInput]}
             placeholder="Add notes, reminders, or a description…" accessibilityLabel="Trip notes (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={tripNotes}
             onChangeText={setTripNotes}
             multiline
@@ -631,7 +631,7 @@ const styles = StyleSheet.create({
   },
   pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   pickerText: { flex: 1, ...t.body, color: color.ink },
-  pickerPlaceholder: { color: color.faint },
+  pickerPlaceholder: { color: color.mute },
   notesInput: { height: 100, paddingTop: space.md },
   visRow: { flexDirection: 'row', gap: space.sm },
   visBtn: {

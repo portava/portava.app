@@ -22,7 +22,7 @@ export interface CorrectionBannerProps {
   /** Dismiss the banner (keep the user's original input). */
   onDismiss?: () => void;
   /** 'warning' (default) or 'error' — non-color-only cue via the leading icon + label. */
-  tone?: 'warning' | 'error'; /** Optional colour for the dismiss icon (census-media §31.13), e.g. `mute` where `faint` is below 3:1 on the banner. Absent: renders exactly as before. */ dismissColor?: string;
+  tone?: 'warning' | 'error'; /** Optional colour for the dismiss icon (census-media §31.13), for a banner where `mute` is below 3:1. Absent: `mute`. */ dismissColor?: string;
   testID?: string;
 }
 
@@ -64,7 +64,7 @@ function CorrectionBannerBase({
           accessibilityLabel="Dismiss"
           hitSlop={{ top: 10, right: 12, bottom: 10, left: 8 }}
         >
-          <X size={iconToken.s16} color={dismissColor ?? color.faint} />
+          <X size={iconToken.s16} color={dismissColor ?? color.mute} />
         </Pressable>
       ) : null}
     </View>

@@ -78,11 +78,11 @@ function TripCard({ trip }: { trip: TripRow }) {
       <Text style={tr.title} numberOfLines={1}>{trip.title}</Text>
       {dates ? (
         <View style={tr.dateRow}>
-          <Calendar size={12} color={color.faint} />
+          <Calendar size={12} color={color.mute} />
           <Text style={tr.dates}>{dates}</Text>
         </View>
       ) : null}
-      <ChevronRight size={16} color={color.faint} style={tr.chevron} />
+      <ChevronRight size={16} color={color.mute} style={tr.chevron} />
     </Pressable>
   );
 }
@@ -344,7 +344,7 @@ const tr = StyleSheet.create({
   },
   timelineDot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2, backgroundColor: color.haze },
   timelineText: { ...t.body, flex: 1, color: color.ink },
-  timelineDate: { ...t.small, color: color.faint, fontSize: 12 },
+  timelineDate: { ...t.small, color: color.mute, fontSize: 12 },
 
   empty: { paddingHorizontal: space.xl, paddingTop: space.xxxl, alignItems: 'center', gap: space.md },
   emptyIcon: { fontSize: 48 },

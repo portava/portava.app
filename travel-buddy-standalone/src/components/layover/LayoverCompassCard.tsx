@@ -160,7 +160,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
               testID="compass-input"
               style={styles.input}
               placeholder="Can I make it to the old town and back?" accessibilityLabel="Your question for Compass"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={question}
               onChangeText={setQuestion}
               returnKeyType="send"
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   clarify:    { ...t.small, color: color.deep, fontWeight: '600' },
   violation:  { ...t.small, color: color.signalDim, fontWeight: '600' },
   tools:          { marginTop: space.xs, fontSize: 11, color: color.mute },
-  cert:       { ...t.stamp, color: color.faint, marginTop: 4 },
+  cert:       { ...t.stamp, color: color.mute, marginTop: 4 },
   unavailable:{ ...t.small, color: color.mute },
   inputRow:   { flexDirection: 'row', gap: space.sm },
   input:      { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },

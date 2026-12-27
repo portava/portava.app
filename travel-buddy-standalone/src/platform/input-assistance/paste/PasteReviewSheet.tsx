@@ -168,7 +168,7 @@ export function PasteReviewSheet({
                 onChangeText={setText}
                 multiline
                 placeholder={'Da Nang\nHoi An\nhttps://maps.google.com/…'}
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 style={styles.input}
                 accessibilityLabel="Pasted list, link or coordinates"
                 testID="paste-input"

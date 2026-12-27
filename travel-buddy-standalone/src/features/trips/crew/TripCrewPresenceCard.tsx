@@ -107,7 +107,7 @@ function PresenceRow({ entry, name }: { entry: PresenceEntry; name: string }) {
   const stale = !entry.isCurrent;
   return (
     <View style={s.row} testID={`presence-${entry.userId}`}>
-      <Radio size={14} color={stale ? color.faint : color.success} />
+      <Radio size={14} color={stale ? color.mute : color.success} />
       <View style={{ flex: 1 }}>
         <Text style={[s.name, stale && { color: color.mute }]}>{name}</Text>
         <Text style={s.detail}>
@@ -270,7 +270,7 @@ export function TripCrewPresenceCard({
 
       {noPresence.length > 0 && (
         <View style={s.row} testID="trip-presence-not-sharing">
-          <EyeOff size={14} color={color.faint} />
+          <EyeOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={[s.name, { color: color.mute }]}>
               {noPresence.length} not sharing

@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
   },
   city: {
     ...typography.caption,
-    color: color.faint,
+    color: color.mute,
   },
   text: {
     ...typography.body,

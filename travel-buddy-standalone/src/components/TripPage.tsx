@@ -118,7 +118,7 @@ export function TripHero({ trip, timezone, shownStatus, underHead }: { trip: Tri
         <View style={{ gap: space.sm, marginTop: space.md, alignSelf: 'stretch' }}>
           {trip.progressSteps.map((s) => (
             <View key={s.label} style={hero.stepRow}>
-              {s.done ? <CheckCircle2 size={18} color={color.success} /> : <CircleIcon size={18} color={color.faint} />}
+              {s.done ? <CheckCircle2 size={18} color={color.success} /> : <CircleIcon size={18} color={color.mute} />}
               <Text style={[hero.stepText, s.done && hero.stepDone]}>{s.label}</Text>
             </View>
           ))}
@@ -437,7 +437,7 @@ const tsp = StyleSheet.create({
   },
   emptyText: {
     ...t.body,
-    color: color.faint,
+    color: color.mute,
     fontSize: 13,
   },
   strip: {
@@ -486,7 +486,7 @@ const tsp = StyleSheet.create({
   address: {
     ...t.small,
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
   },
   removeBtn: {
     width: icon.s24,
@@ -1215,7 +1215,7 @@ const cb = StyleSheet.create({
   itemTypeChip: { backgroundColor: color.signal + '15', borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 },
   itemTypeText: { ...t.small, color: color.signal, fontSize: 9, fontWeight: '700' as const, textTransform: 'uppercase' as const, letterSpacing: 0.4 },
   itemTitle:    { ...t.bodyStrong, color: color.ink, fontSize: 13, lineHeight: 17 },
-  itemCity:     { ...t.small, color: color.faint, fontSize: 10 },
+  itemCity:     { ...t.small, color: color.mute, fontSize: 10 },
   itemReason:   { ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' as const, lineHeight: 13 },
   itemBtnRow:   { marginTop: 2, flexDirection: 'row' as const, gap: 4 },
   itemBtn:      { flex: 1, borderRadius: radius.sm, paddingVertical: 7, alignItems: 'center' as const, justifyContent: 'center' as const },

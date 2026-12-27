@@ -281,7 +281,7 @@ export function MediaSourceSheet({
               {busy === 'camera' ? (
                 <ActivityIndicator size="small" color={color.signalStrong} />
               ) : (
-                <Camera size={20} color={cameraDenied ? color.faint : color.signal} />
+                <Camera size={20} color={cameraDenied ? color.mute : color.signal} />
               )}
             </View>
             <View style={s.rowText}>
@@ -317,7 +317,7 @@ export function MediaSourceSheet({
             {busy === 'library' ? (
               <ActivityIndicator size="small" color={color.deep} />
             ) : (
-              <ImageIcon size={20} color={libraryDenied ? color.faint : color.deep} />
+              <ImageIcon size={20} color={libraryDenied ? color.mute : color.deep} />
             )}
           </View>
           <View style={s.rowText}>

@@ -62,7 +62,7 @@ export function EventCancelControl({ eventId, onCancelled, onUnconfirmed }: Prop
       <TextInput
         style={s.input}
         placeholder="Reason (optional)"
-        placeholderTextColor={color.faint}
+        placeholderTextColor={color.mute}
         value={reason}
         onChangeText={setReason}
         maxLength={500}

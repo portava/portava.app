@@ -211,7 +211,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
             value={label}
             onChangeText={(v) => { setLabel(v); if (picked && v !== picked.label) setPicked(null); }}
             placeholder="Where are you? e.g. Night market, by the north gate"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             maxLength={200}
             accessibilityLabel="Where you are"
             style={styles.input}

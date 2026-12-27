@@ -122,7 +122,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
             <TextInput
               style={s.search}
               placeholder="Search by name or @handle"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={query}
               onChangeText={setQuery}
               accessibilityLabel="Search people to invite"

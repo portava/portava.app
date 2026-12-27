@@ -208,7 +208,7 @@ export function DecisionExposureChips({ living, enabled, onResolveConflict }: De
                   {liveStateLabel(state, claim.conflictState)}
                 </Text>
               ) : null}
-              <Info size={12} color={color.faint} />
+              <Info size={12} color={color.mute} />
             </Pressable>
           );
         })}
@@ -364,7 +364,7 @@ const sheet = StyleSheet.create({
   detailValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   detailValue: { ...typography.body, color: color.ink, flexShrink: 1, textAlign: 'right' },
   why: { ...typography.caption, color: color.mute, lineHeight: 19 },
-  note: { ...typography.caption, color: color.faint, fontStyle: 'italic', lineHeight: 18 },
+  note: { ...typography.caption, color: color.mute, fontStyle: 'italic', lineHeight: 18 },
   conflictBox: {
     gap: space.sm,
     padding: space.md,

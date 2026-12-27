@@ -177,6 +177,6 @@ const s = StyleSheet.create({
   },
   notNowText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
   },
 });

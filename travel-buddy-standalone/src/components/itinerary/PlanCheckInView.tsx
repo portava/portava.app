@@ -222,7 +222,7 @@ const s = StyleSheet.create({
   checkInBtnText:{ ...t.body, color: '#fff', fontWeight: '700' },
   arrivedRow:    { flexDirection: 'row', alignItems: 'center', gap: 8 },
   arrivedText:   { ...t.body, color: color.success, fontWeight: '600' },
-  peerNote:      { ...t.small, color: color.faint, lineHeight: 16 },
+  peerNote:      { ...t.small, color: color.mute, lineHeight: 16 },
   publicCard:    { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: color.haze, borderRadius: radius.sm, padding: 12 },
   publicLabel:   { ...t.body, color: color.ink, fontWeight: '600' },
   publicSub:     { ...t.small, color: color.mute, marginTop: 2 },

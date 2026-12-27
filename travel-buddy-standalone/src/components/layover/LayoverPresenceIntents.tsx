@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   box:        { marginTop: space.sm, gap: space.xs, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md },
   head:       { ...t.bodyStrong, color: color.ink },
   body:       { ...t.small, color: color.ink },
-  hint:       { ...t.stamp, color: color.faint },
+  hint:       { ...t.stamp, color: color.mute },
   link:       { ...t.small, color: color.signal },
   notice:     { ...t.small, color: color.warn },
   chipRow:    { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

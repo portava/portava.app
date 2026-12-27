@@ -316,7 +316,7 @@ export default function StampCatalogDetail() {
               value={rejectReason}
               onChangeText={setRejectReason}
               placeholder="Reason" accessibilityLabel="Reason for rejection"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               multiline
               autoFocus
               testID="reject-reason-input"
@@ -431,7 +431,7 @@ const styles = StyleSheet.create({
   candidateImg:         { width: '100%', aspectRatio: aspect.square, borderRadius: radius.sm, backgroundColor: '#F9FAFB' },
   staleVersionBadge:    { backgroundColor: '#FEF3C7', borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: '#FDE68A' },
   staleVersionText:     { fontSize: 9, fontWeight: '700', color: '#92400E' },
-  candidateMeta:        { fontSize: 9, color: color.faint },
+  candidateMeta:        { fontSize: 9, color: color.mute },
   activateBtn:       { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.success, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill },
   activateBtnDisabled: { opacity: 0.5 },
   activateBtnText:   { color: color.onInk, fontSize: 10, fontWeight: '700' },
@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
   auditRow:          { paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: color.haze },
   auditAction:       { ...t.small, color: color.ink, fontWeight: '700', textTransform: 'uppercase' },
   auditNotes:        { ...t.small, color: color.mute },
-  auditDate:         { fontSize: 10, color: color.faint },
+  auditDate:         { fontSize: 10, color: color.mute },
   modalBackdrop:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: space.lg },
   modalCard:         { backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md, gap: space.sm },
   modalTitle:        { ...t.heading, color: color.ink },

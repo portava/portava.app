@@ -293,7 +293,7 @@ const cc = StyleSheet.create({
   label: {
     fontFamily: 'Courier',
     fontSize: 8,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     letterSpacing: 0.4,
     lineHeight: 11,

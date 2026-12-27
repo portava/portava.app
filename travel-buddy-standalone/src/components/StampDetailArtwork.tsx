@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
   lockedMsg: {
     fontFamily: 'Courier',
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     letterSpacing: 0.4,
   },

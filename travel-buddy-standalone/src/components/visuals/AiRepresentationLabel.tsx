@@ -126,7 +126,7 @@ const s = StyleSheet.create({
   sheetNote: {
     fontSize: 12,
     lineHeight: 17,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
 });

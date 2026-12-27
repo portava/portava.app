@@ -368,7 +368,7 @@ export default function NewTrip() {
           <TextInput
             style={[styles.input, styles.nlInput]}
             placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…" accessibilityLabel="Describe your trip (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={nlText}
             onChangeText={setNlText}
             multiline
@@ -445,7 +445,7 @@ export default function NewTrip() {
           ) : (
             <View style={styles.pickerField}>
               <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
-                <MapPin size={15} color={place ? color.signal : color.faint} />
+                <MapPin size={15} color={place ? color.signal : color.mute} />
                 <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
                   {place ? place.displayName : 'Choose a city…'}
                 </Text>
@@ -510,7 +510,7 @@ export default function NewTrip() {
           <TextInput
             style={[styles.input, styles.notesInput]}
             placeholder="Add notes, reminders, or a description…" accessibilityLabel="Notes (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={tripNotes}
             onChangeText={setTripNotes}
             multiline
@@ -524,7 +524,7 @@ export default function NewTrip() {
           <Text style={styles.label}>Trip Dates (optional)</Text>
           <View style={styles.pickerField}>
             <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
-              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
+              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.mute} />
               <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
             </Pressable>
             {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
@@ -588,7 +588,7 @@ function Field({
       <TextInput
         style={styles.input}
         placeholder={placeholder} accessibilityLabel={label}
-        placeholderTextColor={color.faint}
+        placeholderTextColor={color.mute}
         value={value}
         onChangeText={onChange}
         autoCapitalize="words"
@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
   },
   pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   pickerText: { flex: 1, ...t.body, color: color.ink },
-  pickerPlaceholder: { color: color.faint },
+  pickerPlaceholder: { color: color.mute },
   notesInput: { height: 100, paddingTop: space.md },
   coverPreview: { borderRadius: radius.md, overflow: 'hidden' },
   coverImg: { width: '100%', height: 160 },

@@ -18,7 +18,7 @@ export function SuppressedNotice({ reason }: { reason: Exclude<SuppressReason, n
   const map = {
     disabled: {
       Icon: Lock,
-      tint: color.faint,
+      tint: color.mute,
       title: 'Signals aren’t collecting here yet',
       body: 'This feature is turned off. Nothing is being captured.',
     },
@@ -78,7 +78,7 @@ export function PrivateLocationBadge({
           </Text>
         </View>
       </View>
-      <Clock size={14} color={color.faint} />
+      <Clock size={14} color={color.mute} />
     </View>
   );
 }

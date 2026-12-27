@@ -131,7 +131,7 @@ export default function FollowRequestsScreen() {
 const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl },
   empty: { ...t.body, color: color.mute, fontWeight: '600', textAlign: 'center' },
-  emptySub: { ...t.small, color: color.faint, textAlign: 'center' },
+  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -176,7 +176,7 @@ const card = StyleSheet.create({
   address: {
     ...t.small,
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
   },
   routeBtn: {
     flexDirection: 'row',
@@ -378,7 +378,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
     return (
       <View style={s.empty}>
         <View style={s.emptyIcon}>
-          <MapPin size={28} color={color.faint} />
+          <MapPin size={28} color={color.mute} />
         </View>
         <Text style={s.emptyTitle}>No pins available</Text>
         <Text style={s.emptyBody}>
@@ -432,7 +432,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
       {shouldShowNoPinsOverlay(effectiveCategory, visible.length) && (
         <View style={s.noPinsOverlay}>
           <View style={s.noPinsIcon}>
-            <MapPin size={22} color={color.faint} />
+            <MapPin size={22} color={color.mute} />
           </View>
           <Text style={s.noPinsTitle}>No pins in this category</Text>
           <Text style={s.noPinsBody}>None of your saved places in "{effectiveCategory}" have map coordinates.</Text>
@@ -476,7 +476,7 @@ const s = StyleSheet.create({
   },
   emptyBody: {
     ...t.body,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     maxWidth: 260,
   },
@@ -508,7 +508,7 @@ const s = StyleSheet.create({
   noPinsBody: {
     ...t.body,
     fontSize: 13,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     maxWidth: 240,
   },

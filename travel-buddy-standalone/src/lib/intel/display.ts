@@ -174,7 +174,7 @@ export function liveStateColor(state: LiveState, conflictState?: ConflictState |
       ? color.deep
       : state === 'typical'
         ? color.warn
-        : color.faint;
+        : color.mute;
 }
 
 // ── Claim value formatting ───────────────────────────────────────────────────

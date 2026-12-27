@@ -90,7 +90,7 @@ export function DatePickerField({
             ? `${label}: ${mode === 'time' ? formatTime(value) : formatDate(value)}`
             : `${label}: ${placeholder}`}
         >
-          <CalendarClock size={14} color={value ? color.signal : color.faint} />
+          <CalendarClock size={14} color={value ? color.signal : color.mute} />
           <Text style={[s.fieldText, !value && s.placeholder]}>
             {value ? (mode === 'time' ? formatTime(value) : formatDate(value)) : placeholder}
           </Text>

@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   abortBtn:      { marginTop: space.md, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center', justifyContent: 'center' },
   abortBtnBusy:  { opacity: 0.6 },
   abortBtnText:  { ...t.bodyStrong, color: color.onInk, letterSpacing: 0.6 },
-  inactiveNote:  { ...t.small, color: color.faint, marginTop: space.sm },
+  inactiveNote:  { ...t.small, color: color.mute, marginTop: space.sm },
 
   notice:        { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: space.md, backgroundColor: 'rgba(200,133,26,0.10)', borderRadius: radius.sm, padding: space.md },
   noticeBad:     { backgroundColor: 'rgba(255,77,46,0.10)' },
@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
   contractSub:   { ...t.small, color: color.mute },
   effectLine:    { ...t.small, color: color.signalDim, fontWeight: '600' },
 
-  cert:          { ...t.stamp, color: color.faint, marginTop: space.md, lineHeight: 15 },
+  cert:          { ...t.stamp, color: color.mute, marginTop: space.md, lineHeight: 15 },
 });
 
 // L221: location is requested only by this explicit control, never at mount or by the basic abort action.

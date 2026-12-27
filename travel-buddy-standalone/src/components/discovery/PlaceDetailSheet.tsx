@@ -467,7 +467,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, city, r
                 disabled={!place.phone}
                 testID="place-sheet-phone"
               >
-                <Phone size={15} color={place.phone ? color.deep : color.faint} />
+                <Phone size={15} color={place.phone ? color.deep : color.mute} />
                 <Text style={[styles.linkText, !place.phone && styles.linkTextNA]}>
                   {place.phone ?? 'Phone not available'}
                 </Text>
@@ -733,7 +733,7 @@ const styles = StyleSheet.create({
   },
   lastKnownNote: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
   },
   saveHeaderBtn: {
@@ -797,7 +797,7 @@ const styles = StyleSheet.create({
   },
   sectionLabel: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -839,12 +839,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   linkTextNA: {
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
   attribution: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textAlign: 'center',
     marginTop: space.md,

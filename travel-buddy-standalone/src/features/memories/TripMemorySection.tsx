@@ -140,7 +140,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
         </Pressable>
       ) : (
         <View style={tm.empty}>
-          <BookImage size={22} color={color.faint} />
+          <BookImage size={22} color={color.mute} />
           <Text style={tm.emptyText}>No memory for this trip yet</Text>
         </View>
       )}
@@ -191,7 +191,7 @@ const tm = StyleSheet.create({
     borderColor: color.haze,
     borderStyle: 'dashed',
   },
-  emptyText: { ...t.small, color: color.faint },
+  emptyText: { ...t.small, color: color.mute },
 });
 
 const tmRecap = StyleSheet.create({

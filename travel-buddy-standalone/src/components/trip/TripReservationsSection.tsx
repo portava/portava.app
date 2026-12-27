@@ -71,7 +71,7 @@ function TypeIcon({ type, size = 16, on }: { type: string; size?: number; on?: s
     case 'stay':      return <BedDouble size={size} color={on ?? color.deep}  />;
     case 'activity':  return <Star     size={size} color={on ?? color.warn}   />;
     case 'transport': return <Car      size={size} color={on ?? color.mute}   />;
-    default:          return <Tag      size={size} color={on ?? color.faint}  />;
+    default:          return <Tag      size={size} color={on ?? color.mute}  />;
   }
 }
 
@@ -199,7 +199,7 @@ function ReviewRow({
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
         placeholder="Title" accessibilityLabel="Title" maxLength={300}
-        placeholderTextColor={color.faint}
+        placeholderTextColor={color.mute}
       />
 
       {/* Times, one under the other: beside each other the hour was cut off */}
@@ -211,7 +211,7 @@ function ReviewRow({
           value={row.startsAt}
           onChangeText={(v) => onChange(row.id, { startsAt: v })}
           placeholder="Start (e.g. 2026-08-01 10:00)"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
         />
       </View>
       <View style={s.timeRow}>
@@ -222,7 +222,7 @@ function ReviewRow({
           value={row.endsAt}
           onChangeText={(v) => onChange(row.id, { endsAt: v })}
           placeholder="End"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
         />
       </View>
 
@@ -419,7 +419,7 @@ export function ImportSheet({
                 onChangeText={setText}
                 multiline
                 placeholder="Paste confirmation text here…" accessibilityLabel="Confirmation text"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 textAlignVertical="top"
                 testID="confirmation-text-input"
               />
@@ -671,7 +671,7 @@ const s = StyleSheet.create({
   cardTitle: { ...t.bodyStrong, color: color.ink },
   cardTime: { ...t.small, color: color.mute, marginTop: 2 },
   timesNote: { ...t.small, color: color.mute, marginBottom: space.sm },
-  cardLocation: { ...t.stamp, color: color.faint, marginTop: 2 },
+  cardLocation: { ...t.stamp, color: color.mute, marginTop: 2 },
 
   deadlineChip: {
     flexDirection: 'row',

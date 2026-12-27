@@ -96,7 +96,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
   if (filtered.length === 0 && !own.any) {
     return (
       <View style={mv.empty}>
-        <View style={mv.emptyIcon}><Navigation size={28} color={color.faint} /></View>
+        <View style={mv.emptyIcon}><Navigation size={28} color={color.mute} /></View>
         <Text style={mv.emptyTitle}>No items for this day</Text>
         <Text style={mv.emptyBody}>Add places or activities to see them here.</Text>
       </View>
@@ -167,7 +167,7 @@ const mv = StyleSheet.create({
   empty:       { alignItems: 'center', paddingVertical: 48, gap: 8 },
   emptyIcon:   { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
   emptyTitle:  { ...t.title, fontSize: 16, color: color.mute },
-  emptyBody:   { ...t.body, color: color.faint, textAlign: 'center', maxWidth: 260 },
+  emptyBody:   { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 260 },
   mapSection:  { gap: 8 },
   mapSurface:  { height: 300, borderRadius: radius.lg, overflow: 'hidden' },
   pin:         { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, alignItems: 'center', justifyContent: 'center' },

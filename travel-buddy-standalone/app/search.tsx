@@ -623,7 +623,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           onSubmitEditing={() => submitSearch(query)}
           accessibilityLabel="Search travelers, trips, events and places"
           placeholder="Search travelers, trips, events, places…"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           autoFocus
           returnKeyType="search"
           autoCapitalize="none"
@@ -911,7 +911,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                     accessibilityLabel={`Remove ${item.query} from recent searches`}
                     onPress={() => handleClearOneHistory(item.id)}
                   >
-                    <X size={14} color={color.faint} />
+                    <X size={14} color={color.mute} />
                   </Pressable>
                 </View>
               ))}

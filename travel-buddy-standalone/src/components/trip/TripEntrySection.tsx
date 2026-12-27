@@ -466,11 +466,11 @@ const card = StyleSheet.create({
   },
   verifiedText: {
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
   },
   disclaimer: {
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     lineHeight: 16,
     borderTopWidth: 1,
     borderTopColor: color.haze,

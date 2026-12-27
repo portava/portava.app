@@ -350,7 +350,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           value={title}
           onChangeText={setTitle}
           placeholder="What's this reminder for?" accessibilityLabel="Title"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
         />
 
         {/* Note */}
@@ -360,7 +360,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           value={note}
           onChangeText={setNote}
           placeholder="Any extra detail" accessibilityLabel="Note (optional)"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           multiline
         />
 
@@ -428,7 +428,7 @@ const styles = StyleSheet.create({
   pickChipActive: { backgroundColor: color.signal, borderColor: color.signal },
   pickChipText: { ...t.small, color: color.ink, fontWeight: '600' },
   pickChipTextActive: { color: color.onInk },
-  disclaimer: { ...t.small, color: color.faint, marginTop: space.lg },
+  disclaimer: { ...t.small, color: color.mute, marginTop: space.lg },
   createBtn: {
     marginTop: space.lg, backgroundColor: color.signal, borderRadius: radius.pill,
     paddingVertical: space.md, alignItems: 'center', ...shadow.card,

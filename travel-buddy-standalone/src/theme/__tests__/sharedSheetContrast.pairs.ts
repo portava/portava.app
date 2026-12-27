@@ -161,7 +161,7 @@ add({ id: 'comments.hashtag', fg: color.deep, on: 'sheetPaperRaised', kind: 'tex
 const TX: Needle = [CS, '<TranslationToggle tx={commentTx} />'];
 add({ id: 'comments.translation.label', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', list: true, at: [TX, [SF.translation, /labelText: \{\s*\.\.\.typography\.caption,\s*color: color\.mute,/]] });
 add({ id: 'comments.translation.toggle', fg: color.deep, on: 'sheetPaperRaised', kind: 'text', list: true, at: [TX, [SF.translation, /toggleText: \{\s*\.\.\.typography\.caption,\s*color: color\.deep,/]] });
-add({ id: 'comments.translation.spinner', fg: color.faint, on: 'sheetPaperRaised', kind: 'decor', list: true, at: [TX, [SF.translation, '<ActivityIndicator size="small" color={color.faint} />\n        <Text style={styles.labelText}> Translating…</Text>']] }); // beside its own "Translating…" label
+add({ id: 'comments.translation.spinner', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'decor', list: true, at: [TX, [SF.translation, '<ActivityIndicator size="small" color={color.mute} />\n        <Text style={styles.labelText}> Translating…</Text>']] }); // beside its own "Translating…" label
 add({ id: 'comments.replyButton', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', list: true, at: [CS_SHEET, [CS, "replyBtnText: { fontSize: 12, fontWeight: '600', color: color.mute },"]] });
 add({ id: 'comments.like.idle', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'ui', list: true, at: [[CS, '<StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />'], [CS, '<StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />']] });
 add({ id: 'comments.like.active', fg: color.signal, on: 'sheetPaperRaised', kind: 'ui', list: true, at: [[CS, '<StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />'], [SF.stampIcon, 'const c = colorProp ?? (active ? tokens.signal : tokens.mute);']] });
@@ -242,7 +242,7 @@ add({ id: 'share.newThread.sub', fg: color.mute, on: 'sheetPrSignal07', kind: 't
 add({ id: 'share.newThread.icon', fg: color.signal, on: 'sheetPrSignal07Signal15', kind: 'decor', at: [NEW_THREAD, [SH, "backgroundColor: color.signal + '15',"], [SH, '<PlusCircle size={16} color={color.signal} />']] }); // beside "New Telegraph"
 add({ id: 'share.newThread.outline', fg: hexA(color.signal, '40'), on: 'sheetPrSignal07', kind: 'decor', at: [NEW_THREAD, [SH, "borderColor: color.signal + '40',"]] });
 add({ id: 'share.loading', fg: color.signal, on: 'sheetPaperRaised', kind: 'ui', at: [SH_SHEET, [SH, '<ActivityIndicator size="small" color={color.signal} />']] });
-add({ id: 'share.empty.icon', fg: color.faint, on: 'sheetPaperRaised', kind: 'decor', at: [[SH, '<MessageCircle size={24} color={color.faint} />\n                      <Text style={s.emptyLabel}>No existing chats yet.</Text>']] }); // above its own label
+add({ id: 'share.empty.icon', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'decor', at: [[SH, '<MessageCircle size={24} color={color.mute} />\n                      <Text style={s.emptyLabel}>No existing chats yet.</Text>']] }); // above its own label
 add({ id: 'share.empty.label', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [SH_SHEET, [SH, "emptyLabel: { fontSize: 13, color: color.mute, textAlign: 'center' },"]] });
 // A thread row, idle and selected, with its Avatar.
 const SELECTED_ROW: Needle = [SH, "threadRowSelected: { backgroundColor: color.signal + '0A' },"];
@@ -341,8 +341,8 @@ const DF_FIELD: Needle = [DF, /field: \{[^}]*backgroundColor: color\.paper,/];
 const DF_USED: Needle = [PL, '<DatePickerField']; // resolved to DateTimePickerField.tsx by the consumer scan in sharedSheetContrast.consumers.test.ts
 add({ id: 'planPicker.date.value', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [DF_USED, DF_FIELD, [DF, /fieldText: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
 add({ id: 'planPicker.date.placeholder', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [DF_USED, DF_FIELD, [DF, /placeholder: \{\s*color: color\.mute,/], [DF, '<Text style={[s.fieldText, !value && s.placeholder]}>']] });
-add({ id: 'planPicker.date.icon', fg: color.faint, on: 'sheetPaper', kind: 'decor', at: [DF_FIELD, [DF, '<CalendarClock size={14} color={value ? color.signal : color.faint} />']] }); // beside the placeholder or the value
-add({ id: 'planPicker.date.iconSet', fg: color.signal, on: 'sheetPaper', kind: 'decor', at: [DF_FIELD, [DF, '<CalendarClock size={14} color={value ? color.signal : color.faint} />']] });
+add({ id: 'planPicker.date.icon', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'decor', at: [DF_FIELD, [DF, '<CalendarClock size={14} color={value ? color.signal : color.mute} />']] }); // beside the placeholder or the value
+add({ id: 'planPicker.date.iconSet', fg: color.signal, on: 'sheetPaper', kind: 'decor', at: [DF_FIELD, [DF, '<CalendarClock size={14} color={value ? color.signal : color.mute} />']] });
 add({ id: 'planPicker.date.clear', fg: color.mute, on: 'sheetPaper', kind: 'ui', at: [[DF, '<X size={15} color={color.mute} />']] });
 add({ id: 'planPicker.date.openOutline', fg: color.signal, on: 'sheetPaper', kind: 'ui', at: [[DF, /fieldOpen: \{\s*borderColor: color\.signal,/]] }); // the open state
 add({ id: 'planPicker.date.outline', fg: color.haze, on: 'sheetPaper', kind: 'decor', at: [DF_FIELD, [DF, /field: \{[^}]*borderColor: color\.haze,/]] }); // its placeholder names it
@@ -553,16 +553,16 @@ const MS_CAMERA: Needle = [MS, "<View style={[s.iconCircle, { backgroundColor: c
 const MS_LIBRARY: Needle = [MS, "<View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>"];
 const MS_DENIED: Needle = [MS, 'opacity: 1, // was 0.7'];
 add({ id: 'report.source.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [[PB, '<MediaSourceSheet'], MS_SHEET, [MS, /title: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'report.source.cameraIcon', fg: color.signal, on: 'sheetPrSignal18', kind: 'decor', at: [MS_CAMERA, [MS, '<Camera size={20} color={cameraDenied ? color.faint : color.signal} />']] }); // beside "Camera"
+add({ id: 'report.source.cameraIcon', fg: color.signal, on: 'sheetPrSignal18', kind: 'decor', at: [MS_CAMERA, [MS, '<Camera size={20} color={cameraDenied ? color.mute : color.signal} />']] }); // beside "Camera"
 add({ id: 'report.source.cameraLoading', fg: color.signalStrong, was: color.signal, on: 'sheetPrSignal18', kind: 'ui', at: [MS_CAMERA, [MS, "{busy === 'camera' ? (\n                <ActivityIndicator size=\"small\" color={color.signalStrong} />"]] });
-add({ id: 'report.source.libraryIcon', fg: color.deep, on: 'sheetPrDeep18', kind: 'decor', at: [MS_LIBRARY, [MS, '<ImageIcon size={20} color={libraryDenied ? color.faint : color.deep} />']] }); // beside "Photo Library"
+add({ id: 'report.source.libraryIcon', fg: color.deep, on: 'sheetPrDeep18', kind: 'decor', at: [MS_LIBRARY, [MS, '<ImageIcon size={20} color={libraryDenied ? color.mute : color.deep} />']] }); // beside "Photo Library"
 add({ id: 'report.source.libraryLoading', fg: color.deep, on: 'sheetPrDeep18', kind: 'ui', at: [MS_LIBRARY, [MS, '<ActivityIndicator size="small" color={color.deep} />']] });
 add({ id: 'report.source.label', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [MS_SHEET, [MS, /rowLabel: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.ink,/]] });
 add({ id: 'report.source.sub', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', at: [MS_SHEET, [MS, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
 add({ id: 'report.source.deniedLabel', fg: color.mute, was: atOpacity(color.mute, 0.7, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [MS_DENIED, [MS, /rowLabelDenied: \{\s*color: color\.mute,/]] });
 add({ id: 'report.source.deniedSub', fg: color.mute, was: atOpacity(color.faint, 0.7, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [MS_DENIED, [MS, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
 add({ id: 'report.source.deniedSettings', fg: color.ink, was: atOpacity(color.ink, 0.7, color.paperRaised), on: 'sheetHaze', wasOn: 'sheetDeniedSettingsWas', kind: 'text', at: [MS_DENIED, [MS, /settingsBtn: \{[^}]*backgroundColor: color\.haze,/], [MS, /settingsBtnText: \{[^}]*color: color\.ink,/]] });
-add({ id: 'report.source.deniedIcon', fg: color.faint, on: 'sheetPrSignal18', kind: 'decor', at: [MS_DENIED, [MS, '<Camera size={20} color={cameraDenied ? color.faint : color.signal} />']] }); // beside the denied row's label
+add({ id: 'report.source.deniedIcon', fg: color.mute, was: color.faint, on: 'sheetPrSignal18', kind: 'decor', at: [MS_DENIED, [MS, '<Camera size={20} color={cameraDenied ? color.mute : color.signal} />']] }); // beside the denied row's label
 add({ id: 'report.source.cancel', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [MS_SHEET, [MS, /cancelText: \{\s*\.\.\.t\.body,\s*color: color\.mute,/]] });
 add({ id: 'report.source.cancelIcon', fg: color.mute, on: 'sheetPaperRaised', kind: 'decor', at: [[MS, '<X size={16} color={color.mute} />']] }); // beside "Cancel"
 const TR = SF_NESTED.tray;

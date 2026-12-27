@@ -98,7 +98,7 @@ export default function MeetupInvitesScreen() {
         </View>
       ) : invites.length === 0 ? (
         <View style={styles.center} testID="meetup-invites-empty">
-          <Inbox size={40} color={color.faint} />
+          <Inbox size={40} color={color.mute} />
           <Text style={styles.emptyTitle}>No meetup invites</Text>
           <Text style={styles.emptySub}>When a friend invites you to a meetup, it shows up here.</Text>
         </View>

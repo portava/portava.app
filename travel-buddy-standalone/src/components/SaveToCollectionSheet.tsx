@@ -289,7 +289,7 @@ export function SaveToCollectionSheet({
                   value={newName}
                   onChangeText={setNewName}
                   placeholder="Collection name"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   autoFocus
                   maxLength={120}
                   returnKeyType="done"

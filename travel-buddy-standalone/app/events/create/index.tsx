@@ -840,7 +840,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Sunset hike at Mount Batang" accessibilityLabel="Event title"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={title}
                 onChangeText={(v) => { setTitle(v); scheduleSave(); }}
                 maxLength={200}
@@ -908,7 +908,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={[styles.input, styles.textarea]}
                 placeholder="Tell people what to expect, what to bring, what's included…" accessibilityLabel="Description"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={description}
                 onChangeText={(v) => { setDescription(v); scheduleSave(); }}
                 maxLength={2000}
@@ -922,7 +922,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Hiking, Food, Nightlife, Music…" accessibilityLabel="Category"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={category}
                 onChangeText={(v) => { setCategory(v); scheduleSave(); }}
                 maxLength={60}
@@ -941,7 +941,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   accessibilityRole="button"
                   accessibilityLabel={startDateStr ? `Start date: ${formatDateLabel(startDateStr)}` : 'Pick a start date'}
                 >
-                  <CalendarClock size={14} color={startDateStr ? color.signal : color.faint} />
+                  <CalendarClock size={14} color={startDateStr ? color.signal : color.mute} />
                   <Text style={[styles.locationText, !startDateStr && styles.placeholder]} numberOfLines={1}>
                     {startDateStr ? formatDateLabel(startDateStr) : 'Pick date'}
                   </Text>
@@ -952,7 +952,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   accessibilityRole="button"
                   accessibilityLabel={startTime ? `Start time: ${formatTimeLabel(startTime)}` : 'Pick a start time'}
                 >
-                  <Clock size={14} color={startTime ? color.signal : color.faint} />
+                  <Clock size={14} color={startTime ? color.signal : color.mute} />
                   <Text style={[styles.locationText, !startTime && styles.placeholder]} numberOfLines={1}>
                     {startTime ? formatTimeLabel(startTime) : 'Pick time'}
                   </Text>
@@ -967,7 +967,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   accessibilityRole="button"
                   accessibilityLabel={endDateStr ? `End date: ${formatDateLabel(endDateStr)}` : 'Pick an end date'}
                 >
-                  <CalendarClock size={14} color={endDateStr ? color.signal : color.faint} />
+                  <CalendarClock size={14} color={endDateStr ? color.signal : color.mute} />
                   <Text style={[styles.locationText, !endDateStr && styles.placeholder]} numberOfLines={1}>
                     {endDateStr ? formatDateLabel(endDateStr) : 'Pick date'}
                   </Text>
@@ -978,7 +978,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   accessibilityRole="button"
                   accessibilityLabel={endTime ? `End time: ${formatTimeLabel(endTime)}` : 'Pick an end time'}
                 >
-                  <Clock size={14} color={endTime ? color.signal : color.faint} />
+                  <Clock size={14} color={endTime ? color.signal : color.mute} />
                   <Text style={[styles.locationText, !endTime && styles.placeholder]} numberOfLines={1}>
                     {endTime ? formatTimeLabel(endTime) : 'Pick time'}
                   </Text>
@@ -1152,7 +1152,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Cebu City" accessibilityLabel="City (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={city}
                 onChangeText={(v) => { setCity(v); scheduleSave(); }}
                 maxLength={100}
@@ -1161,7 +1161,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="e.g. Philippines" accessibilityLabel="Country (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={country}
                 onChangeText={(v) => { setCountry(v); scheduleSave(); }}
                 maxLength={100}
@@ -1176,7 +1176,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="Leave blank for unlimited" accessibilityLabel="Max attendees (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={maxAttendees}
                 onChangeText={(v) => { setMaxAttendees(v); scheduleSave(); }}
                 keyboardType="numeric"
@@ -1244,7 +1244,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
                   placeholder="Min age" accessibilityLabel="Min age (optional)"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={ageMin}
                   onChangeText={(v) => { setAgeMin(v); scheduleSave(); }}
                   keyboardType="numeric"
@@ -1254,7 +1254,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
                   placeholder="Max age" accessibilityLabel="Max age (optional)"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={ageMax}
                   onChangeText={(v) => { setAgeMax(v); scheduleSave(); }}
                   keyboardType="numeric"
@@ -1274,7 +1274,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={styles.input}
                 placeholder="e.g. 60 — users below this score cannot join" accessibilityLabel="Minimum trust score (0–100, optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={trustScoreMin}
                 onChangeText={(v) => { setTrustScoreMin(v); scheduleSave(); }}
                 keyboardType="numeric"
@@ -1293,7 +1293,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={[styles.input, styles.textarea]}
                 placeholder="Rules, safety expectations, what to bring, emergency contact…" accessibilityLabel="Safety notes (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={safetyNotes}
                 onChangeText={(v) => { setSafetyNotes(v); scheduleSave(); }}
                 maxLength={1000}
@@ -1450,7 +1450,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <TextInput
                     style={styles.input}
                     placeholder="https://tickets.example.com/…" accessibilityLabel="Ticket / booking link"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     value={priceUrl}
                     onChangeText={(v) => { setPriceUrl(v); scheduleSave(); }}
                     keyboardType="url"
@@ -1480,7 +1480,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <TextInput
                 style={[styles.input, { marginTop: space.sm }]}
                 placeholder="Search travellers…" accessibilityLabel="Search travellers"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={inviteQuery}
                 onChangeText={handleInviteQueryChange}
                 autoCapitalize="none"
@@ -1676,12 +1676,12 @@ const styles = StyleSheet.create({
   headerBtn:         { padding: 4 },
   headerMid:         { flex: 1 },
   headerTitle:       { ...t.title, color: color.ink, fontWeight: '800' },
-  headerSaved:       { ...t.small, color: color.faint },
+  headerSaved:       { ...t.small, color: color.mute },
   stepBar:           { flexDirection: 'row', height: 4, backgroundColor: color.haze, gap: 1 },
   stepSeg:           { flex: 1, backgroundColor: color.haze },
   stepSegActive:     { backgroundColor: color.signal },
   stepLabelRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.sm },
-  stepCounter:       { ...t.small, color: color.faint },
+  stepCounter:       { ...t.small, color: color.mute },
   stepLabel:         { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   body:              { padding: space.lg, gap: space.sm, paddingBottom: space.xxl },
   label:             { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
@@ -1689,7 +1689,7 @@ const styles = StyleSheet.create({
   textarea:          { height: 100 },
   locationRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationText:      { flex: 1, ...t.body, color: color.ink },
-  placeholder:       { color: color.faint },
+  placeholder:       { color: color.mute },
   row:               { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   rangeSep:          { ...t.body, color: color.mute },
   infoBox:           { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md },
@@ -1702,7 +1702,7 @@ const styles = StyleSheet.create({
   optRowActive:      { borderColor: color.signal },
   optLabel:          { ...t.body, color: color.mute, fontWeight: '600' },
   optLabelActive:    { color: color.ink },
-  optDesc:           { ...t.small, color: color.faint },
+  optDesc:           { ...t.small, color: color.mute },
   optDot:            { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: color.signal },
   toggleRow:         { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   toggleLabel:       { ...t.body, color: color.ink, fontWeight: '600' },
@@ -1735,7 +1735,7 @@ const styles = StyleSheet.create({
   coverRemoveBtn:       { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
   coverPickerEmpty:     { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
   coverPickerHint:      { ...t.body, color: color.mute, fontWeight: '600' },
-  coverPickerSub:       { ...t.small, color: color.faint },
+  coverPickerSub:       { ...t.small, color: color.mute },
   coverUploadedRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
   coverUploadedText:    { ...t.small, color: color.success, fontWeight: '600' },
   compassHintsRow:      { gap: space.xs, marginTop: space.xs },

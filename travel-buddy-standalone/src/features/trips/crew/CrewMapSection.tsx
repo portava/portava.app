@@ -297,7 +297,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
             </View>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>
-              <MapPin size={28} color={color.faint} />
+              <MapPin size={28} color={color.mute} />
               <Text style={s.emptyTitle}>No crew members yet</Text>
               <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
             </View>

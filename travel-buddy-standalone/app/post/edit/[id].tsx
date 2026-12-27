@@ -126,7 +126,7 @@ export default function EditPostScreen() {
             multiline
             maxLength={CONTENT_MAX}
             placeholder="Share your travel moment…" accessibilityLabel="Caption"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             textAlignVertical="top"
             autoFocus
           />
@@ -190,7 +190,7 @@ const s = StyleSheet.create({
     minHeight: 140, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised,
   },
-  count: { ...t.small, color: color.faint, alignSelf: 'flex-end', fontSize: 11 },
+  count: { ...t.small, color: color.mute, alignSelf: 'flex-end', fontSize: 11 },
 
   visRow: { flexDirection: 'row', gap: space.sm },
   visChip: {

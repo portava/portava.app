@@ -35,7 +35,7 @@ export function DatePickerField({ value, onChange, style, mode = 'date', disable
   const Icon = mode === 'time' ? Clock : Calendar;
   return (
     <View style={[dp.field, style]}>
-      <Icon size={15} color={value ? color.ink : color.faint} />
+      <Icon size={15} color={value ? color.ink : color.mute} />
       <input
         type={mode}
         disabled={disabled}

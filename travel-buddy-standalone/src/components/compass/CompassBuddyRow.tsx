@@ -113,7 +113,7 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
       {/* City */}
       {item.city ? (
         <View style={s.cityRow}>
-          <MapPin size={8} color={color.faint} />
+          <MapPin size={8} color={color.mute} />
           <Text style={s.cityText} numberOfLines={1}>{item.city}</Text>
         </View>
       ) : null}
@@ -303,7 +303,7 @@ const s = StyleSheet.create({
   cityText: {
     ...t.small,
     fontSize: 9,
-    color: color.faint,
+    color: color.mute,
   },
   availBadge: {
     borderRadius: radius.sm,

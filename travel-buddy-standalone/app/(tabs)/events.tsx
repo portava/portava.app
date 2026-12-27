@@ -640,7 +640,7 @@ function EventsTabScreen() {
             <TextInput
               style={styles.cityInput}
               placeholder="Filter by city (e.g. Paris)" accessibilityLabel="Filter by city"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={cityInput}
               onChangeText={setCityInput}
               onSubmitEditing={handleCitySubmit}
@@ -1114,7 +1114,7 @@ const styles = StyleSheet.create({
   draftDiscardBtn:    { paddingHorizontal: space.sm, paddingVertical: 4 },
   draftDiscardText:   { ...t.small, color: '#DC2626', fontWeight: '600' },
   draftTitle:         { ...t.body, color: color.ink, fontWeight: '600' },
-  draftMeta:          { ...t.small, color: color.faint },
+  draftMeta:          { ...t.small, color: color.mute },
 
   nearMePrompt:       { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, padding: space.lg, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, ...shadow.card },
   nearMeTitle:        { ...t.body, color: color.ink, fontWeight: '700' },

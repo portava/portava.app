@@ -80,7 +80,7 @@ export function PlaceCard({
         {/* Address / area */}
         {subtitle ? (
           <View style={styles.metaRow}>
-            <MapPin size={11} color={color.faint} />
+            <MapPin size={11} color={color.mute} />
             <Text style={styles.meta} numberOfLines={1}>{subtitle}</Text>
           </View>
         ) : null}

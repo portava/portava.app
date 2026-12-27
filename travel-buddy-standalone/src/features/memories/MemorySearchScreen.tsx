@@ -120,7 +120,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
           onChangeText={change}
           onSubmitEditing={() => void run()}
           placeholder="Search your memories"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           style={s.input}
           testID="memory-search-input"
           accessibilityLabel="Search your memories"
@@ -227,10 +227,10 @@ const s = StyleSheet.create({
   retryText: { ...t.bodyStrong, color: color.ink, fontSize: 12 },
   list: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.sm },
   meta: { ...t.small, color: color.mute },
-  metaFaint: { ...t.small, color: color.faint, fontSize: 11, marginBottom: space.xs },
+  metaFaint: { ...t.small, color: color.mute, fontSize: 11, marginBottom: space.xs },
   empty: { ...t.body, color: color.mute, paddingVertical: space.lg },
   row: { paddingVertical: space.sm, gap: 2 },
   rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   rowSub: { ...t.small, color: color.mute, fontSize: 12 },
-  rowWhy: { ...t.small, color: color.faint, fontSize: 11 },
+  rowWhy: { ...t.small, color: color.mute, fontSize: 11 },
 });

@@ -498,7 +498,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 <TextInput
                   style={s.updateInput}
                   placeholder="Search by name or @handle…" accessibilityLabel="Search by name or @handle"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={inviteQuery}
                   onChangeText={handleInviteSearch}
                   autoCapitalize="none"
@@ -620,7 +620,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 <TextInput
                   style={s.updateInput}
                   placeholder="Announce a change, reminder, or note…" accessibilityLabel="Update"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={updateBody}
                   onChangeText={setUpdateBody}
                   multiline
@@ -668,7 +668,7 @@ const s = StyleSheet.create({
   tabTextActive:{ color: color.signal, fontWeight: '700' },
   body:       { padding: space.lg, gap: space.md, paddingBottom: 40 },
   empty:      { alignItems: 'center', paddingVertical: space.xxl },
-  emptyText:  { ...t.body, color: color.faint },
+  emptyText:  { ...t.body, color: color.mute },
   requestRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
   requestName:{ ...t.body, color: color.ink, fontWeight: '700' },
   requestMsg: { ...t.small, color: color.mute, marginTop: 2 },
@@ -679,7 +679,7 @@ const s = StyleSheet.create({
   attendeeName:{ flex: 1, ...t.body, color: color.ink },
   attendeeActions:{ flexDirection: 'row', gap: space.xs },
   iconBtn:    { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  sectionNote:{ ...t.small, color: color.faint, textAlign: 'center', marginTop: space.md },
+  sectionNote:{ ...t.small, color: color.mute, textAlign: 'center', marginTop: space.md },
   waitlistInfo:{ flexDirection: 'row', gap: space.sm, backgroundColor: '#EFF6FF', padding: space.md, borderRadius: radius.md, alignItems: 'flex-start', marginBottom: space.sm },
   waitlistInfoText:{ ...t.small, color: '#2563EB', flex: 1 },
   waitlistRow:{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
@@ -701,5 +701,5 @@ const s = StyleSheet.create({
   inviteBtnSent:  { backgroundColor: '#16A34A' },
   inviteBtnText:  { ...t.small, color: color.onInk, fontWeight: '700' },
   stateBtnAi:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: '#F0F7FF', borderColor: '#BAE0FF' },
-  aiNote:         { ...t.small, color: color.faint, textAlign: 'center' },
+  aiNote:         { ...t.small, color: color.mute, textAlign: 'center' },
 });

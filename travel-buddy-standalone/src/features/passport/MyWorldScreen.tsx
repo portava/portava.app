@@ -117,7 +117,7 @@ function TripBlock({ trip }: { trip: WorldTrip }) {
         <View style={s.memoryList}>
           {trip.memories.slice(0, 5).map((m) => (
             <View key={m.id} style={s.memoryRow}>
-              <Images size={icon.s14} color={color.faint} />
+              <Images size={icon.s14} color={color.mute} />
               <Text style={s.memoryText} numberOfLines={1}>
                 {m.title ?? 'Memory'}
               </Text>
@@ -173,7 +173,7 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
         </View>
       ) : null}
       <View style={s.cityStamps}>
-        <Stamp size={icon.s14} color={color.faint} />
+        <Stamp size={icon.s14} color={color.mute} />
         <Text style={s.cityStampCount}>{city.stampCount}</Text>
       </View>
     </Pressable>
@@ -205,7 +205,7 @@ function CountrySection({ country }: { country: WorldCountry }) {
             {country.stampCount} {country.stampCount === 1 ? 'stamp' : 'stamps'}
           </Text>
         </View>
-        {open ? <ChevronRight size={icon.s18} color={color.faint} /> : null}
+        {open ? <ChevronRight size={icon.s18} color={color.mute} /> : null}
       </Pressable>
 
       <View style={s.cityList}>
@@ -242,7 +242,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <Globe2 size={icon.s26} color={color.faint} />
+      <Globe2 size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load your world</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -255,7 +255,7 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
 function EmptyView() {
   return (
     <View style={s.center}>
-      <Globe2 size={icon.s26} color={color.faint} />
+      <Globe2 size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Your world map is empty</Text>
       <Text style={s.centerText}>
         As you earn stamps and log memories rooted to a place, the countries and
@@ -534,7 +534,7 @@ const s = StyleSheet.create({
   },
   cityNeighborhood: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 12,
   },
   verifiedPill: {
@@ -590,7 +590,7 @@ const s = StyleSheet.create({
   },
   tripMeta: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     marginLeft: 'auto',
   },
   placeWrap: {

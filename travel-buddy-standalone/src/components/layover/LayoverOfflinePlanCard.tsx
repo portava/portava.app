@@ -118,7 +118,7 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {plan.stops.length > 0 ? (
         plan.stops.map((s, i) => (
           <View key={`${s.title}-${i}`} style={styles.stopRow} testID="layover-cached-plan-stop">
-            <MapPin size={13} color={color.faint} />
+            <MapPin size={13} color={color.mute} />
             <Text style={styles.stopText}>
               {s.title} · {fmtDur(s.durationMin)}
               {s.travelMin > 0 ? ` · ${fmtDur(s.travelMin)} to get there` : ''}
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
   stopRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stopText:    { ...t.small, color: color.mute, flexShrink: 1 },
   envelopeBox: { borderTopWidth: 1, borderTopColor: color.haze, marginTop: 4, paddingTop: 4, gap: 2 },
-  envelopeText:{ ...t.small, color: color.faint },
+  envelopeText:{ ...t.small, color: color.mute },
   staleness:   { ...t.small, color: color.warn, fontWeight: '700', marginTop: 4 },
   replan:      { ...t.small, color: color.ink, marginTop: 4 },
   replanRefused:{ ...t.small, color: color.mute, marginTop: 4 },

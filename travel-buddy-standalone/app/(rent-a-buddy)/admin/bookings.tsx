@@ -165,7 +165,7 @@ export default function AdminBookingsScreen() {
         <TextInput
           style={[styles.cityInput, { flex: 1 }]}
           placeholder="City…" accessibilityLabel="City"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={cityFilter}
           onChangeText={setCityFilter}
           returnKeyType="search"
@@ -173,7 +173,7 @@ export default function AdminBookingsScreen() {
         <TextInput
           style={[styles.cityInput, { flex: 1 }]}
           placeholder="Category…" accessibilityLabel="Category"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={categoryFilter}
           onChangeText={setCategoryFilter}
           returnKeyType="search"
@@ -317,7 +317,7 @@ const modal = StyleSheet.create({
 });
 
 const detail = StyleSheet.create({
-  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.faint, letterSpacing: 1.5, marginTop: space.md },
+  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1.5, marginTop: space.md },
   value: { ...t.body, color: color.ink },
   threadBtn: { marginTop: space.lg, padding: space.md, borderRadius: radius.sm, backgroundColor: color.haze, alignItems: 'center' },
   threadBtnText: { ...t.bodyStrong, color: color.ink },

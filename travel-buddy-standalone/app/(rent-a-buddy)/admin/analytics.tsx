@@ -205,9 +205,9 @@ const card = StyleSheet.create({
     flex: 1, minWidth: '45%', backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 2, ...shadow.card,
   },
-  label: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.faint, letterSpacing: 1.5 },
+  label: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.mute, letterSpacing: 1.5 },
   value: { ...t.title, color: color.ink, fontSize: 22 },
-  sub: { ...t.small, color: color.faint },
+  sub: { ...t.small, color: color.mute },
 });
 
 const bar = StyleSheet.create({

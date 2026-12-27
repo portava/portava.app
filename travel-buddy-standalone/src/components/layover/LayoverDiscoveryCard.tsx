@@ -164,12 +164,12 @@ const styles = StyleSheet.create({
   card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   heading:   { ...t.heading, color: color.ink },
-  sub:       { ...t.small, color: color.faint },
+  sub:       { ...t.small, color: color.mute },
 
   row:       { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 2 },
   gemName:   { ...t.bodyStrong, color: color.ink },
   metaRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  meta:      { ...t.stamp, color: color.faint },
+  meta:      { ...t.stamp, color: color.mute },
 
   // A measured empty is not a problem, so it is not coloured like one.
   emptyText: { ...t.small, color: color.mute },

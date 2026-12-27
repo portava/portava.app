@@ -796,7 +796,7 @@ const tpk = StyleSheet.create({
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 6, ...shadow.card },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   user: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  time: { ...t.small, color: color.faint, fontSize: 11 },
+  time: { ...t.small, color: color.mute, fontSize: 11 },
   tag: { backgroundColor: color.haze, paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.sm },
   tagText: { ...t.small, color: color.mute, fontWeight: '700', fontSize: 11 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

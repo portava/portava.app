@@ -1390,7 +1390,7 @@ test('dynamic type (the shipped Media tab): no Text opts out of, or caps, OS fon
 // not govern them, with the spec text. (That was the case §31.13.6 put to the owner, not a ruling; the owner ruled the other way.)
 
 const MV = FT.mediaViewer;
-add({ id: 'gridFeed.emptyState.icon', fg: color.faint, on: 'paper', kind: 'decor', at: [...EMPTY_STATE, [FT.emptyState, '<Icon size={36} color={color.faint} strokeWidth={1.5} />']] });
+add({ id: 'gridFeed.emptyState.icon', fg: color.mute, on: 'paper', kind: 'decor', at: [...EMPTY_STATE, [FT.emptyState, '<Icon size={36} color={color.mute} strokeWidth={1.5} />']] });
 
 // ─ The Grid's full-screen viewer ─
 // Top bar: the back and mute buttons sit on their own 0.55 ink discs (unchanged; they clear).
@@ -1488,7 +1488,7 @@ const ASSIST: Needle = [FT.addGem, 'onPickExisting={pickExistingGem} quietColor=
 const ASSIST_CARD: Needle = [FT.creationAssist, /dupCard: \{[^}]*backgroundColor: color\.paperRaised,/];
 const BANNER: Needle = [FT.correctionBanner, /banner: \{[^}]*backgroundColor: color\.paperRaised,/];
 const BANNER_ACCENT: Needle = [FT.correctionBanner, "const accent = tone === 'error' ? color.signal : color.warn;"];
-add({ id: 'addGem.creationAssist.bannerDismiss', fg: color.mute, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, [FT.creationAssist, '{...(quietColor !== undefined ? { dismissColor: quietColor } : {})}'], [FT.correctionBanner, 'color={dismissColor ?? color.faint}']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
+add({ id: 'addGem.creationAssist.bannerDismiss', fg: color.mute, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, [FT.creationAssist, '{...(quietColor !== undefined ? { dismissColor: quietColor } : {})}'], [FT.correctionBanner, 'color={dismissColor ?? color.mute}']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
 add({ id: 'addGem.creationAssist.duplicateReason', fg: color.mute, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, '{...(quietColor !== undefined ? { reasonColor: quietColor } : {})}'], [FT.entityRow, '[styles.reason, { color: reasonColor }]']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
 add({ id: 'addGem.creationAssist.bannerMessage', fg: color.ink, on: 'paperRaised', kind: 'text', at: [ASSIST, BANNER, [FT.correctionBanner, /message: \{[^}]*color: color\.ink,/]] });
 add({ id: 'addGem.creationAssist.bannerBorder.warning', fg: color.warn, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, BANNER_ACCENT, [FT.correctionBanner, 'style={[styles.banner, { borderColor: accent }]}']] });

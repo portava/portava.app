@@ -173,7 +173,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
         )}
         {place.openingHours && !todayHours && (
           <View style={pc.infoRow}>
-            <Clock size={13} color={color.faint} />
+            <Clock size={13} color={color.mute} />
             <Text style={[pc.infoText, pc.infoTextNA]}>Hours not available</Text>
           </View>
         )}
@@ -194,7 +194,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
         )}
         {!place.neighborhood && !displayAddress && (
           <View style={pc.infoRow}>
-            <MapPin size={13} color={color.faint} />
+            <MapPin size={13} color={color.mute} />
             <Text style={[pc.infoText, pc.infoTextNA]}>Address unavailable</Text>
           </View>
         )}
@@ -431,7 +431,7 @@ const pc = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   infoTextNA: {
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
 
@@ -469,7 +469,7 @@ const pc = StyleSheet.create({
   },
   ratingCount: {
     fontWeight: '400',
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
   },
 
@@ -481,7 +481,7 @@ const pc = StyleSheet.create({
   },
   galleryLabel: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -530,7 +530,7 @@ const pc = StyleSheet.create({
   attributionText: {
     ...t.small,
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
 });

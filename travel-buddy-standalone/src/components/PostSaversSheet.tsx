@@ -120,5 +120,5 @@ const s = StyleSheet.create({
   info: { flex: 1 },
   name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   handle: { ...t.small, color: color.mute, fontSize: 12, marginTop: 1 },
-  time: { ...t.small, color: color.faint, fontSize: 11 },
+  time: { ...t.small, color: color.mute, fontSize: 11 },
 });

@@ -216,12 +216,12 @@ function FindTravelers({ epoch }: { epoch: number }) {
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>
-          <Search size={16} color={color.faint} style={styles.searchIcon} />
+          <Search size={16} color={color.mute} style={styles.searchIcon} />
           <TextInput
             ref={inputRef}
             style={styles.input}
             placeholder="Search by name or @username" accessibilityLabel="Search by name or @username"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={query}
             onChangeText={setQuery}
             autoCapitalize="none"

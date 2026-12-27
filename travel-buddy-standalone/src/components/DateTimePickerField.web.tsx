@@ -48,7 +48,7 @@ export function DatePickerField({
   return (
     <View style={s.row}>
       <View style={s.field}>
-        <CalendarClock size={14} color={value ? color.signal : color.faint} />
+        <CalendarClock size={14} color={value ? color.signal : color.mute} />
         <input
           type={mode}
           value={str}

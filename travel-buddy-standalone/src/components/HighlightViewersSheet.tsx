@@ -133,5 +133,5 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   info: { flex: 1 },
   name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  time: { ...t.small, color: color.faint, fontSize: 11 },
+  time: { ...t.small, color: color.mute, fontSize: 11 },
 });

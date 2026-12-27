@@ -35,7 +35,7 @@ const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function ProvisionalNote() {
   return (
     <View style={pi.provisionalRow}>
-      <AlertCircle size={10} color={color.faint} />
+      <AlertCircle size={10} color={color.mute} />
       <Text style={pi.provisionalText}>Provisional — verify on arrival</Text>
     </View>
   );
@@ -226,7 +226,7 @@ const pi = StyleSheet.create({
   sectionLabel: {
     ...t.stamp,
     fontSize: 10,
-    color: color.faint,
+    color: color.mute,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginBottom: 2,
@@ -266,7 +266,7 @@ const pi = StyleSheet.create({
   provisionalText: {
     ...t.small,
     fontSize: 10,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
 

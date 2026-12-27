@@ -111,7 +111,7 @@ export default function CloseFriendsScreen() {
         <TextInput
           style={s.addInput}
           placeholder="Add by @username" accessibilityLabel="Add by @username"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={addInput}
           onChangeText={setAddInput}
           autoCapitalize="none"

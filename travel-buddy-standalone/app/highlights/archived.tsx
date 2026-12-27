@@ -210,7 +210,7 @@ const s = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: radius.sm, backgroundColor: color.haze },
   body: { flex: 1, gap: 2 },
   rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowNote: { ...t.small, color: color.faint, fontSize: 11 },
+  rowNote: { ...t.small, color: color.mute, fontSize: 11 },
   restore: {
     flexDirection: 'row', alignItems: 'center', gap: space.xs,
     paddingHorizontal: space.md, paddingVertical: space.sm,

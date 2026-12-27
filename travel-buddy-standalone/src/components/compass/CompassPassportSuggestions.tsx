@@ -139,7 +139,7 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
         const subtitle = formatCompassSubtitle(item);
         return subtitle ? (
           <View style={s.cityRow}>
-            <MapPin size={9} color={color.faint} />
+            <MapPin size={9} color={color.mute} />
             <Text style={s.cityText} numberOfLines={1}>{subtitle}</Text>
           </View>
         ) : null;
@@ -340,7 +340,7 @@ const s = StyleSheet.create({
   },
   cityText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     flex: 1,
   },

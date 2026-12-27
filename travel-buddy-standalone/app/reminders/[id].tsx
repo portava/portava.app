@@ -271,14 +271,14 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {editing ? (
           <>
             <Text style={styles.label}>Title</Text>
-            <TextInput accessibilityLabel="Title" style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+            <TextInput accessibilityLabel="Title" style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={color.mute} />
             <Text style={styles.label}>Note</Text>
             <TextInput accessibilityLabel="Note"
               style={[styles.input, styles.noteInput]}
               value={note}
               onChangeText={setNote}
               multiline
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
             />
             <Text style={styles.label}>Date</Text>
             <DatePickerField label="Date" value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
@@ -387,6 +387,6 @@ const styles = StyleSheet.create({
     backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, ...shadow.card,
   },
   primaryBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-  disclaimer: { ...t.small, color: color.faint, marginTop: space.lg, textAlign: 'center' },
+  disclaimer: { ...t.small, color: color.mute, marginTop: space.lg, textAlign: 'center' },
   emptyText: { ...t.body, color: color.mute },
 });

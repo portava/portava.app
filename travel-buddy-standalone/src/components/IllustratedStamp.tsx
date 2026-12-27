@@ -108,7 +108,7 @@ export function IllustratedStamp({
   locked?: boolean;
 }) {
   const art = CITY_ART[slug];
-  const tint = locked ? color.faint : experienceLabel?.tint ?? art?.tint ?? color.deep;
+  const tint = locked ? color.mute : experienceLabel?.tint ?? art?.tint ?? color.deep;
   const title = experienceLabel?.title ?? art?.city ?? slug.toUpperCase();
   const sub = experienceLabel?.sub ?? art?.country ?? '';
   const w = size;

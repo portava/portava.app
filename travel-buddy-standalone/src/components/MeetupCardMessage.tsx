@@ -412,7 +412,7 @@ const makeMeetupStyles = (p: TelegraphPalette) => StyleSheet.create({ // census 
   rsvpBar: { marginTop: 2 },
   meta: { ...t.small, color: p.mute, fontSize: 11 },
   metaConfirmed: { color: p.success, fontWeight: '600' },
-  plannedBy: { ...t.small, color: p.faint, fontSize: 10, fontStyle: 'italic' },
+  plannedBy: { ...t.small, color: p.mute, fontSize: 10, fontStyle: 'italic' },
   creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   creatorText: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },

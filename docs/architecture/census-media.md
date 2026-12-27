@@ -7891,12 +7891,12 @@ draw. Five more had not been measured.
    - **Before.** Two pairs failed, each at 2.88:1 on `paperRaised`:
      - the correction banner's dismiss icon in `faint`;
      - a duplicate row's reason in `faint`
-       (`travel-buddy-standalone/src/platform/input-assistance/components/EntitySuggestionRow.tsx:196#color: color.faint,`).
+       (`travel-buddy-standalone/src/platform/input-assistance/components/EntitySuggestionRow.tsx:196#color: color.mute,`; since then `mute` on every screen).
    - **The fix.** CreationAssist gains an optional `quietColor`
      (`travel-buddy-standalone/src/platform/input-assistance/creation/CreationAssist.tsx:42#quietColor?: string;`).
      - It hands the colour to CorrectionBanner as `dismissColor`
        (`travel-buddy-standalone/src/platform/input-assistance/creation/CreationAssist.tsx:113#{...(quietColor !== undefined ? { dismissColor: quietColor } : {})}`,
-       `travel-buddy-standalone/src/platform/input-assistance/components/CorrectionBanner.tsx:67#color={dismissColor ?? color.faint}`).
+       `travel-buddy-standalone/src/platform/input-assistance/components/CorrectionBanner.tsx:67#color={dismissColor ?? color.mute}`).
      - It hands it to EntitySuggestionRow as `reasonColor`
        (`travel-buddy-standalone/src/platform/input-assistance/creation/CreationAssist.tsx:132#{...(quietColor !== undefined ? { reasonColor: quietColor } : {})}`,
        `travel-buddy-standalone/src/platform/input-assistance/components/EntitySuggestionRow.tsx:134#reasonColor === undefined ? styles.reason : [styles.reason, { color: reasonColor }]`).

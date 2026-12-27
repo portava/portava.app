@@ -519,7 +519,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
               style={ps.reportBtn}
               onPress={() => setReportOpen(true)}
             >
-              <Flag size={14} color={color.faint} />
+              <Flag size={14} color={color.mute} />
               <Text style={ps.reportBtnLabel}>Report a problem with this place</Text>
             </Pressable>
             <PlainBottomFiller />
@@ -620,7 +620,7 @@ const ps = StyleSheet.create({
   },
   reportBtnLabel: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 12,
   },
 });
@@ -691,7 +691,7 @@ const fb = StyleSheet.create({
   },
   lastKnownNote: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
   },
   mapThumb: {
@@ -718,7 +718,7 @@ const fb = StyleSheet.create({
   },
   sectionLabel: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -758,7 +758,7 @@ const fb = StyleSheet.create({
   },
   attribution: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textAlign: 'center',
     marginTop: space.md,

@@ -186,7 +186,7 @@ function AuthorRow({
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="Post options" style={{ paddingLeft: 2 }} hitSlop={{ top: 13, bottom: 13, left: 8, right: 16 }} onPress={openOverflow} testID="overflow-menu-btn">
-        <MoreHorizontal size={18} color={light ? color.onInkMute : color.faint} />
+        <MoreHorizontal size={18} color={light ? color.onInkMute : color.mute} />
       </Pressable>
 
       {ringState?.highlights && (
@@ -1007,7 +1007,7 @@ const s = StyleSheet.create({
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.deep },
   avatarFallbackText: { color: color.onInk, fontSize: 16, fontWeight: '700' },
   author: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  meta: { ...t.small, color: color.faint, fontSize: 12, lineHeight: 16 },
+  meta: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 16 },
   kindBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, marginBottom: 3 },
   kindText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 
@@ -1027,7 +1027,7 @@ const s = StyleSheet.create({
   locationRow: { flexDirection: 'row', alignItems: 'center', marginTop: -2 },
   locationChipRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   wrongPlaceBtn: { paddingVertical: 2 },
-  wrongPlaceBtnText: { ...t.small, color: color.faint, fontSize: 11, textDecorationLine: 'underline' },
+  wrongPlaceBtnText: { ...t.small, color: color.mute, fontSize: 11, textDecorationLine: 'underline' },
 
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -1064,7 +1064,7 @@ const s = StyleSheet.create({
   compassLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E2EDF0', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   reason: { ...t.small, color: color.deep, fontSize: 11 },
-  prov: { ...t.small, color: color.faint, fontStyle: 'italic', fontSize: 11 },
+  prov: { ...t.small, color: color.mute, fontStyle: 'italic', fontSize: 11 },
 
   noteCard: { backgroundColor: color.paper, borderStyle: 'dashed' },
   noteHead: {},
@@ -1103,7 +1103,7 @@ const s = StyleSheet.create({
   postcardDate: { position: 'absolute', top: 16, right: 14, fontFamily: 'Courier', fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
   tripLabelBadge: { position: 'absolute', bottom: 76, left: 14, backgroundColor: color.signal, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 },
   tripLabelBadgeText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
-  editedLabel: { fontSize: 11, color: color.faint, fontStyle: 'italic' },
+  editedLabel: { fontSize: 11, color: color.mute, fontStyle: 'italic' },
   postFooter: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 10, backgroundColor: color.paperRaised },
 });
 

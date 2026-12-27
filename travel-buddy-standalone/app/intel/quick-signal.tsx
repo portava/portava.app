@@ -334,6 +334,6 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised,
   },
   partyPrompt: { ...typography.cardTitle, color: color.ink },
-  partyHint: { ...typography.caption, color: color.faint, lineHeight: 18 },
-  privacyFootnote: { ...typography.caption, color: color.faint, lineHeight: 18 },
+  partyHint: { ...typography.caption, color: color.mute, lineHeight: 18 },
+  privacyFootnote: { ...typography.caption, color: color.mute, lineHeight: 18 },
 });

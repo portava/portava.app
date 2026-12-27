@@ -137,11 +137,11 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
 
       {/* New password field */}
       <View style={styles.field}>
-        <Lock size={16} color={color.faint} />
+        <Lock size={16} color={color.mute} />
         <TextInput
           style={styles.input}
           placeholder="New password"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={password}
           onChangeText={setPassword}
           secureTextEntry={!showPw}
@@ -156,18 +156,18 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
           accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
         >
           {showPw
-            ? <EyeOff size={16} color={color.faint} />
-            : <Eye    size={16} color={color.faint} />}
+            ? <EyeOff size={16} color={color.mute} />
+            : <Eye    size={16} color={color.mute} />}
         </Pressable>
       </View>
 
       {/* Confirm password field */}
       <View style={styles.field}>
-        <Lock size={16} color={color.faint} />
+        <Lock size={16} color={color.mute} />
         <TextInput
           style={styles.input}
           placeholder="Confirm new password"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={confirm}
           onChangeText={setConfirm}
           secureTextEntry={!showConfirm}
@@ -182,8 +182,8 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
           accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
         >
           {showConfirm
-            ? <EyeOff size={16} color={color.faint} />
-            : <Eye    size={16} color={color.faint} />}
+            ? <EyeOff size={16} color={color.mute} />
+            : <Eye    size={16} color={color.mute} />}
         </Pressable>
       </View>
 

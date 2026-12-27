@@ -979,20 +979,20 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 const active = tab.key === activeTab;
                 const count = categoryCounts[tab.key];
                 const isEmpty = !countsLoading && count !== undefined && count === 0;
-                const iconColor = active ? color.signal : (isEmpty ? color.faint : color.mute);
-                const countSuffix = !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : '';
+                const iconColor = active ? color.signal : color.mute;
+                const countSuffix = isEmpty ? (active || tab.key === 'for_you' ? '' : ' · 0') : !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : ''; // an empty tab says so in words
                 const showSortedIndicator = active && activeFilters.sortBy != null;
                 return (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: Boolean(active) }}
                     key={tab.key}
-                    style={[styles.tab, active && styles.tabActive, !active && isEmpty && styles.tabDim]}
+                    style={[styles.tab, active && styles.tabActive]}
                     onPress={() => handleTabChange(tab.key)}
                   >
                     <tab.Icon size={16} color={iconColor} />
                     <View style={styles.tabLabelColumn}>
-                      <Text style={[styles.tabLabel, active && styles.tabLabelActive, !active && isEmpty && styles.tabLabelDim]}>
+                      <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
                         {tab.label}{countSuffix}
                       </Text>
                       {showSortedIndicator && (
@@ -1405,12 +1405,6 @@ const styles = StyleSheet.create({
     color: color.signal,
     fontWeight: '700',
   },
-  tabDim: {
-    opacity: 0.45,
-  },
-  tabLabelDim: {
-    color: color.faint,
-  },
   activeSortRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1680,7 +1674,7 @@ const styles = StyleSheet.create({
   },
   searchEntryText: {
     ...t.body,
-    color: color.faint,
+    color: color.mute,
     flex: 1,
   },
 });

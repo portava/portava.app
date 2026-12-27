@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   },
   title: { ...typography.cardTitle, color: color.ink },
   body: { ...typography.caption, color: color.mute, lineHeight: 20 },
-  muted: { ...typography.caption, color: color.faint, lineHeight: 18 },
+  muted: { ...typography.caption, color: color.mute, lineHeight: 18 },
   error: { ...typography.caption, color: color.signal },
   primary: {
     flexDirection: 'row',

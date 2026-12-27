@@ -159,7 +159,7 @@ export function SearchSuggestionsPanel({
                   </Text>
                 )}
               </View>
-              <TypeIcon type={item.type} size={13} tint={color.faint} />
+              <TypeIcon type={item.type} size={13} tint={color.mute} />
             </ImagePressable></VisibleRecommendation>
           ))}
         </View>

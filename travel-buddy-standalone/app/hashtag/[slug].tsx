@@ -588,7 +588,7 @@ const fr = StyleSheet.create({
   postBody: { flex: 1, gap: 4 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   authorName: { ...t.small, color: color.ink, fontWeight: '600' },
-  meta: { ...t.small, color: color.faint },
+  meta: { ...t.small, color: color.mute },
   postContent: { ...t.body, color: color.ink, lineHeight: 20 },
   statRow: { flexDirection: 'row', gap: space.md, marginTop: 2 },
   stat: { ...t.small, color: color.mute },

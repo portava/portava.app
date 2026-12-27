@@ -40,7 +40,7 @@ function EditItem({ entry }: { entry: EditHistoryEntry }) {
   return (
     <View style={s.entry}>
       <View style={s.entryHeader}>
-        <Clock size={13} color={color.faint} />
+        <Clock size={13} color={color.mute} />
         <Text style={s.entryTime}>{timeLabel(entry.editedAt)}</Text>
       </View>
       {entry.oldContent != null && (
@@ -153,7 +153,7 @@ const s = StyleSheet.create({
   },
   empty: {
     fontSize: 14,
-    color: color.faint,
+    color: color.mute,
   },
   list: {
     paddingHorizontal: space.lg,
@@ -173,7 +173,7 @@ const s = StyleSheet.create({
   },
   entryTime: {
     fontSize: 12,
-    color: color.faint,
+    color: color.mute,
     fontWeight: '500',
   },
   block: {
@@ -189,7 +189,7 @@ const s = StyleSheet.create({
   blockLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: color.faint,
+    color: color.mute,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },

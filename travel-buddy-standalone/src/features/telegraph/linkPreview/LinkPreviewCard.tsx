@@ -50,5 +50,5 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   titleMine: { color: p.sentText },
   description: { ...t.small, fontSize: 12, color: p.mute },
   descriptionMine: { color: p.sentTextMute },
-  host: { ...t.small, fontSize: 10, color: p.faint },
+  host: { ...t.small, fontSize: 10, color: p.mute },
 });

@@ -407,7 +407,7 @@ const s = StyleSheet.create({
   },
   todayText: { ...t.small, color: color.ink, fontWeight: '600' },
   summary: { flex: 1, ...t.body, color: color.ink, textAlign: 'center' },
-  summaryPlaceholder: { flex: 1, ...t.body, color: color.faint, textAlign: 'center' },
+  summaryPlaceholder: { flex: 1, ...t.body, color: color.mute, textAlign: 'center' },
   clearText: { ...t.small, color: color.mute },
   confirmBtn: {
     backgroundColor: color.ink, borderRadius: radius.pill,

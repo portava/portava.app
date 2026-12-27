@@ -110,7 +110,7 @@ const STATE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   started:   { label: 'Happening now',  bg: '#DCFCE7', fg: '#16A34A' },
   completed: { label: 'Completed',      bg: color.haze, fg: color.mute },
   cancelled: { label: 'Cancelled',      bg: '#FEE2E2', fg: '#DC2626' },
-  archived:  { label: 'Archived',       bg: color.haze, fg: color.faint },
+  archived:  { label: 'Archived',       bg: color.haze, fg: color.muteStrong },
 };
 
 const RSVP_OPTIONS: { key: EventRsvpStatus; label: string; emoji: string }[] = [
@@ -757,7 +757,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           <View style={styles.center}>
             <Lock size={36} color={color.mute} style={{ marginBottom: space.md }} />
             <Text style={styles.errorText}>This event is private.</Text>
-            <Text style={[styles.errorText, { color: color.faint, marginTop: space.xs, fontSize: 13 }]}>
+            <Text style={[styles.errorText, { color: color.mute, marginTop: space.xs, fontSize: 13 }]}>
               You need an invitation to view the details.
             </Text>
             <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
@@ -918,7 +918,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     </>
                   ) : (
                     <View style={[StyleSheet.absoluteFill, styles.coverPlaceholder]}>
-                      <CalendarClock size={48} color={color.faint} />
+                      <CalendarClock size={48} color={color.mute} />
                     </View>
                   );
                 })()
@@ -1330,7 +1330,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {/* Report link */}
             {!isHost && (
               <Pressable accessibilityRole="button" style={styles.reportLink} onPress={handleReport}>
-                <Flag size={13} color={color.faint} />
+                <Flag size={13} color={color.mute} />
                 <Text style={styles.reportLinkText}>Report this event</Text>
               </Pressable>
             )}
@@ -1611,7 +1611,7 @@ const styles = StyleSheet.create({
   freeTag:            { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   freeTagText:        { ...t.small, color: '#16A34A', fontWeight: '600' },
   reportLink:         { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm },
-  reportLinkText:     { ...t.small, color: color.faint },
+  reportLinkText:     { ...t.small, color: color.mute },
 
   entryRow:           { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   entryBtn:           { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paperRaised, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },

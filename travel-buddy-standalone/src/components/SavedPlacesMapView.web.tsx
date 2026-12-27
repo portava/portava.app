@@ -13,7 +13,7 @@ export function SavedPlacesMapView({ places }: SavedPlacesMapViewProps) {
   return (
     <View style={s.root}>
       <View style={s.icon}>
-        <MapPin size={28} color={color.faint} />
+        <MapPin size={28} color={color.mute} />
       </View>
       <Text style={s.title}>Map is available on mobile</Text>
       <Text style={s.body}>
@@ -48,7 +48,7 @@ const s = StyleSheet.create({
   },
   body: {
     ...t.body,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     maxWidth: 280,
   },

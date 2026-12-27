@@ -100,7 +100,7 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
   const inconsistent = consistencyProblems(report).length > 0;
   const unknown = report.verdict === 'UNKNOWN';
   const Icon = infeasible ? AlertTriangle : unknown ? HelpCircle : CheckCircle2;
-  const iconColor = infeasible ? color.signal : unknown ? color.faint : color.success;
+  const iconColor = infeasible ? color.signal : unknown ? color.mute : color.success;
 
   return (
     <View style={[s.wrap, (infeasible || inconsistent) && s.wrapAlarm]} testID="trip-feasibility-card">

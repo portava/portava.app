@@ -148,11 +148,11 @@ describe('T123 — LIGHT: the same modules draw what they always drew', () => {
     expect(d.borders).toContain(norm('rgba(0,0,0,0.07)'));
     expect(d.inks).toContain(norm(color.mute));
   });
-  it('L2 a received media bubble: white bubble, faint time', async () => {
+  it('L2 a received media bubble: white bubble, quiet time that can be read', async () => {
     await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine={false} createdAt="2026-10-17T10:00:00Z" />);
     const d = drawn();
     expect(d.fills).toContain(norm('#FFFFFF'));
-    expect(d.inks).toContain(norm(color.faint));
+    expect(d.inks).toContain(norm(color.mute));
   });
   it('L3 a sent media bubble: the dark-green sent fill', async () => {
     await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine createdAt="2026-10-17T10:00:00Z" />);

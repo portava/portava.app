@@ -143,7 +143,7 @@ export function WallHeader({
         </View>
       ) : (
         <View style={s.steerBar}>
-          <Sparkles size={icon.s16} color={color.faint} />
+          <Sparkles size={icon.s16} color={color.mute} />
           {/* Global Input Intelligence typeahead (spec §17): entity selection
               becomes a structured filter, free text is a temporary steer. The
               steer chip replaces this input once an intent is active. The flex

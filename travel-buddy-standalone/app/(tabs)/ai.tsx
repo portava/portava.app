@@ -545,7 +545,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         <TextInput
           style={styles.input}
           placeholder="Ask about a place or a plan…" accessibilityLabel="Ask about a place or a plan"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={input}
           onChangeText={setInput}
           onSubmitEditing={() => send()}
@@ -734,7 +734,7 @@ const styles = StyleSheet.create({
   assistBar:     { paddingHorizontal: space.md, paddingTop: space.sm, gap: space.sm, backgroundColor: color.paper },
   aiZone:        { gap: space.xs },
   assistNote:    { ...t.small, color: color.mute, paddingHorizontal: space.sm },
-  assistToggleOff: { ...t.small, color: color.faint, paddingHorizontal: space.sm },
+  assistToggleOff: { ...t.small, color: color.mute, paddingHorizontal: space.sm },
   aiOptInBtn:    { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   aiOptInText:   { ...t.small, fontWeight: '700', color: color.signal },
   inputBar:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper },

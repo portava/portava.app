@@ -142,7 +142,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
                       value={draft}
                       onChangeText={setDraft}
                       placeholder="What is right?"
-                      placeholderTextColor={color.faint}
+                      placeholderTextColor={color.mute}
                       style={s.input}
                       maxLength={400}
                       accessibilityLabel="Corrected value"

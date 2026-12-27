@@ -163,7 +163,7 @@ function Evidence({ evidence }: { evidence: string[] }) {
   return (
     <View style={s.evidence}>
       <View style={s.evidenceHead}>
-        <Info size={icon.s14} color={color.faint} />
+        <Info size={icon.s14} color={color.mute} />
         <Text style={s.evidenceLabel}>Why we inferred this</Text>
       </View>
       {evidence.length > 0 ? (
@@ -280,7 +280,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <Fingerprint size={icon.s26} color={color.faint} />
+      <Fingerprint size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load your travel identity</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -435,7 +435,7 @@ export default function TravelIdentityScreen({
           <ErrorView message={error} onRetry={hook.reload} />
         ) : !identity ? (
           <View style={s.center}>
-            <Fingerprint size={icon.s26} color={color.faint} />
+            <Fingerprint size={icon.s26} color={color.mute} />
             <Text style={s.centerTitle}>No travel identity yet</Text>
             <Text style={s.centerText}>
               As you travel, earn stamps and set your profile, Rumazi infers your
@@ -603,7 +603,7 @@ const s = StyleSheet.create({
   // Spectrum
   spectrum: { gap: space.xs },
   spectrumLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  spectrumPole: { ...t.small, color: color.faint, fontSize: 11 },
+  spectrumPole: { ...t.small, color: color.mute, fontSize: 11 },
   spectrumTrack: {
     height: 6,
     borderRadius: radius.pill,
@@ -629,7 +629,7 @@ const s = StyleSheet.create({
   evidenceHead: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   evidenceLabel: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
     textTransform: 'uppercase',
     letterSpacing: 0.4,

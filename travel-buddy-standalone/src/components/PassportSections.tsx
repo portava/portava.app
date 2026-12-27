@@ -214,9 +214,9 @@ export function PerksRow({ perks }: { perks: Perk[] }) {
     <View style={{ gap: space.sm }}>
       {perks.map((pk) => (
         <View key={pk.id} style={[styles.perk, !pk.unlocked && styles.perkLocked]}>
-          {pk.unlocked ? <Ticket /> : <Lock size={16} color={color.faint} />}
+          {pk.unlocked ? <Ticket /> : <Lock size={16} color={color.mute} />}
           <View style={{ flex: 1 }}>
-            <Text style={[styles.perkTitle, !pk.unlocked && { color: color.faint }]}>{pk.title}</Text>
+            <Text style={[styles.perkTitle, !pk.unlocked && { color: color.mute }]}>{pk.title}</Text>
             <Text style={styles.perkDetail}>{pk.unlocked ? pk.detail : pk.requirement}</Text>
           </View>
           {pk.unlocked ? <Stamp label="ready" tone="signal" /> : <Stamp label="locked" />}

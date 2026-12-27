@@ -454,7 +454,7 @@ export const SmartInput = forwardRef<TextInput, SmartInputProps>(function SmartI
         value={value}
         onChangeText={onChangeText}
         style={[styles.input, style]}
-        placeholderTextColor={color.faint}
+        placeholderTextColor={color.mute}
         accessibilityLabel={a11yLabel}
         accessibilityHint={mergedSessionAnnounce}
         // Suggestions come from the platform layer; suppress the OS autocomplete

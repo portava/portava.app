@@ -196,7 +196,7 @@ test('every consumer of each changed component is enumerated, from a scan of app
 });
 
 test('every use of a new token is in a component this guard measures', () => {
-  const changed = new Set([...CHANGED.map((c) => c.file), ...tokenAdopters().map((a) => a.file)]); // tokenAdopters(): measured at the tail
+  const changed = new Set([...CHANGED.map((c) => c.file), ...tokenAdopters().map((a) => a.file), ...TEXT_ON_HAZE.map(([file]) => file)]); // tokenAdopters(): measured at the tail
   for (const token of ['signalStrong', 'muteStrong']) {
     const users = CLIENT_FILES.filter((f) => f !== SF.tokens && new RegExp(`\\bcolor\\.${token}\\b`).test(source(f)));
     assert.ok(users.length > 0, `color.${token} is unused`);
@@ -337,7 +337,7 @@ test('the counts: consumers, pairs, improved, unchanged, worse', () => {
   };
   assert.equal(counts.improved + counts.unchanged + counts.worse, counts.pairs);
   // Recorded in census-media §33. A change to any of these is a change to what §33 claims.
-  assert.deepEqual(counts, { changedComponents: 16, consumers: 77, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-27: the full map's city field (MapCityPicker) opens GlobalPlacePicker, which paints its own ground; pairs do not move, and its own test at the tail measures what it shows.2026-12-24: the media viewer and the Watch feed open the ShareSheet, which paints its own ground; pairs do not move. 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
+  assert.deepEqual(counts, { changedComponents: 16, consumers: 77, pairs: 311, asserted: 246, improved: 108, unchanged: 203, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-27: the full map's city field (MapCityPicker) opens GlobalPlacePicker, which paints its own ground; pairs do not move, and its own test at the tail measures what it shows.2026-12-24: the media viewer and the Watch feed open the ShareSheet, which paints its own ground; pairs do not move. 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
 });
 
 test('print the before/after table when SHEET_CONTRAST_TABLE=1', () => {
@@ -795,11 +795,11 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(cmc, /<CrewMemberCard\b/, [cms], [
       // A badge's label and its tint are both `status.color`, so a status that moved took its tint with it.
       pair(cmc, 'crewMember.badge.notSharing', color.mute, color.faint, 'tripsBadgeMute11', 'text',
-        [...badge, [cmc, "return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.faint} /> };"]], { consumer: cms, wasOn: 'tripsBadgeFaint11' }),
+        [...badge, [cmc, "return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };"]], { consumer: cms, wasOn: 'tripsBadgeFaint11' }),
       pair(cmc, 'crewMember.badge.live', color.signalStrong, color.signal, 'tripsBadgeSignalStrong11', 'text',
         [...badge, [cmc, 'color: color.signalStrong,'], [cmc, "label: expiry ? `Live · ${expiry}` : 'Live sharing',\n        color: color.signalStrong,"]], { consumer: cms, wasOn: 'tripsBadgeSignal11' }),
       pair(cmc, 'crewMember.badge.unknown', color.mute, color.faint, 'tripsBadgeMute11', 'text',
-        [...badge, [cmc, "return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.faint} /> };"]], { consumer: cms, wasOn: 'tripsBadgeFaint11' }),
+        [...badge, [cmc, "return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.mute} /> };"]], { consumer: cms, wasOn: 'tripsBadgeFaint11' }),
       pair(cmc, 'crewMember.presence.live', color.signalStrong, color.signal, 'sheetPaperRaised', 'text', [...inList,
         [cmc, "const lineColor = !positionIsCurrent ? color.mute : member.freshnessClass === 'LIVE' ? color.signalStrong : color.deep;"],
         [cmc, '<Text style={[s.areaLabel, { color: lineColor }]} testID="crew-member-presence-line">{line}</Text>']], { consumer: cms }),
@@ -941,4 +941,25 @@ test('the city field of the full map: every pair it shows is the sheet\'s own, a
   assert.deepEqual(shown.filter((m) => m.threshold !== null && m.after < m.threshold).map((m) => `${m.pair.id}: ${m.after.toFixed(2)}`), []);
   // The clock of an earlier city is drawn like the pin of the other rows, which is measured above (placePicker.row.icon).
   assert.ok(sheet.includes("{icon === 'clock' && <Clock size={15} color={color.mute} />}") && sheet.includes("{icon === 'pin' && <MapPin size={15} color={color.mute} />}"));
+});
+
+/** Quiet words and hints on a haze fill, where `mute` stops at 4.41:1: the file, every line that uses the token, the fill. */
+const TEXT_ON_HAZE: [file: string, lines: string[], ground: RegExp][] = [
+  ['app/destinations/[city].tsx', ['heroPlaceholderText: { ...t.heading, color: color.muteStrong },'], /heroPlaceholder: \{[^}]*backgroundColor: color\.haze,/],
+  ['app/event/[id].tsx', ["archived:  { label: 'Archived',       bg: color.haze, fg: color.muteStrong },"], /archived: [^}]*bg: color\.haze/],
+  ['app/events/list.tsx', ['placeholderTextColor={color.muteStrong}'], /searchBox: [^}]*backgroundColor: color\.haze/],
+  ['app/memory/[id].tsx', ['emptyMediaText: { ...(t.body as object), color: color.muteStrong },'], /emptyMedia: \{[^}]*backgroundColor: color\.haze,/],
+  ['src/components/itinerary/PlanItemSheet.tsx', ['<TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />',
+    'placeholder="Any extra details…" placeholderTextColor={color.muteStrong}', 'locationPlaceholder:  { ...t.body, color: color.muteStrong, flex: 1 },'], /input: +\{ backgroundColor: color\.haze/],
+  ['src/components/passport/DestinationsTab.tsx', ['color: color.muteStrong,'], /chip: \{[^}]*backgroundColor: color\.haze,/],
+  ['src/components/passport/DestinationsTab.web.tsx', ['color: color.muteStrong,'], /chip: \{[^}]*backgroundColor: color\.haze,/],
+  ['src/components/ui/AppHeader.tsx', ['placeholderTextColor={color.muteStrong}'], /searchInput: \{[^}]*backgroundColor: color\.haze,/],
+  ['src/features/passport/TrustScreen.tsx', ['color: color.muteStrong,'], /standingPillOff: \{\s*backgroundColor: color\.haze,/],
+];
+test('quiet words on a haze fill take the stronger tone and clear AA there', () => {
+  assert.ok(measureRatio(color.muteStrong, adopterGround('sheetHaze')) >= 4.5 && measureRatio(color.mute, adopterGround('sheetHaze')) < 4.5);
+  for (const [file, lines, ground] of TEXT_ON_HAZE) {
+    assert.match(source(file), ground, file);
+    assert.deepEqual(source(file).split('\n').map((l) => l.trim()).filter((l) => /\bcolor\.muteStrong\b/.test(l)), lines, `${file}: a use on a ground nobody measured`);
+  }
 });

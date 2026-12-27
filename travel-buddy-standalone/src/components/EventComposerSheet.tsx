@@ -480,7 +480,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="Title" placeholder="e.g. Sunset hike at Mount Batang"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={title}
                   onChangeText={setTitle}
                   maxLength={200}
@@ -491,7 +491,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={[s.input, s.textarea]}
                   accessibilityLabel="Description" placeholder="Tell people what to expect…"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={description}
                   onChangeText={setDescription}
                   maxLength={2000}
@@ -504,7 +504,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="Category" placeholder="e.g. Hiking, Food, Nightlife…"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={category}
                   onChangeText={setCategory}
                   maxLength={60}
@@ -613,7 +613,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {/* Start date */}
                 <Text style={s.label}>Start date</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={startDateStr ? `Start date: ${formatDateDisplay(startDateStr)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
-                  <CalendarClock size={14} color={startDateStr ? color.ink : color.faint} />
+                  <CalendarClock size={14} color={startDateStr ? color.ink : color.mute} />
                   <Text style={[s.pickerTriggerText, !startDateStr && s.placeholder]}>
                     {startDateStr ? formatDateDisplay(startDateStr) : 'Pick a start date'}
                   </Text>
@@ -623,7 +623,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {/* Start time (optional) */}
                 <Text style={s.label}>Start time (optional)</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={startTime ? `Start time: ${formatTimeDisplay(startTime)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
-                  <Clock size={14} color={startTime ? color.ink : color.faint} />
+                  <Clock size={14} color={startTime ? color.ink : color.mute} />
                   <Text style={[s.pickerTriggerText, !startTime && s.placeholder]}>
                     {startTime ? formatTimeDisplay(startTime) : 'Pick a start time'}
                   </Text>
@@ -637,7 +637,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {/* End date (optional) */}
                 <Text style={s.label}>End date (optional)</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={endDateStr ? `End date: ${formatDateDisplay(endDateStr)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
-                  <CalendarClock size={14} color={endDateStr ? color.ink : color.faint} />
+                  <CalendarClock size={14} color={endDateStr ? color.ink : color.mute} />
                   <Text style={[s.pickerTriggerText, !endDateStr && s.placeholder]}>
                     {endDateStr ? formatDateDisplay(endDateStr) : 'Pick an end date'}
                   </Text>
@@ -647,7 +647,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {/* End time (optional) */}
                 <Text style={s.label}>End time (optional)</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={endTime ? `End time: ${formatTimeDisplay(endTime)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
-                  <Clock size={14} color={endTime ? color.ink : color.faint} />
+                  <Clock size={14} color={endTime ? color.ink : color.mute} />
                   <Text style={[s.pickerTriggerText, !endTime && s.placeholder]}>
                     {endTime ? formatTimeDisplay(endTime) : 'Pick an end time'}
                   </Text>
@@ -712,7 +712,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="City (optional)" placeholder="e.g. Cebu City"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={city}
                   onChangeText={setCity}
                   maxLength={100}
@@ -722,7 +722,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="Country (optional)" placeholder="e.g. Philippines"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={country}
                   onChangeText={setCountry}
                   maxLength={100}
@@ -737,7 +737,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="Max attendees (optional)" placeholder="Leave blank for unlimited"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={maxAttendees}
                   onChangeText={setMaxAttendees}
                   keyboardType="numeric"
@@ -749,7 +749,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <TextInput
                     style={[s.input, { flex: 1 }]}
                     accessibilityLabel="Min age (optional)" placeholder="Min age"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     value={ageMin}
                     onChangeText={setAgeMin}
                     keyboardType="numeric"
@@ -759,7 +759,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <TextInput
                     style={[s.input, { flex: 1 }]}
                     accessibilityLabel="Max age (optional)" placeholder="Max age"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     value={ageMax}
                     onChangeText={setAgeMax}
                     keyboardType="numeric"
@@ -771,7 +771,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <TextInput
                   style={s.input}
                   accessibilityLabel="Minimum trust score, 0 to 100 (optional)" placeholder="e.g. 60"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   value={trustScoreMin}
                   onChangeText={setTrustScoreMin}
                   keyboardType="numeric"
@@ -842,7 +842,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <TextInput
                     style={s.input}
                     accessibilityLabel="Ticket link" placeholder="https://tickets.example.com/…"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     value={priceUrl}
                     onChangeText={(v) => { setPriceUrl(v); if (isTicketLinkRefusal(error)) setError(null); }}
                     keyboardType="url"
@@ -1033,7 +1033,7 @@ const s = StyleSheet.create({
   textarea:   { height: 90 },
   pickerTrigger:     { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pickerTriggerText: { flex: 1, ...t.body, color: color.ink },
-  placeholder:{ color: color.faint },
+  placeholder:{ color: color.mute },
   locationRow:{ flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationText:{ flex: 1, ...t.body, color: color.ink },
   row:        { flexDirection: 'row', gap: space.sm, alignItems: 'center' },

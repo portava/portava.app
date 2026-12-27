@@ -273,7 +273,7 @@ const s = StyleSheet.create({
 
   summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: space.md },
   summary: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  blockLegend: { ...t.small, color: color.faint, fontSize: 10, marginTop: 4 },
+  blockLegend: { ...t.small, color: color.mute, fontSize: 10, marginTop: 4 },
 
   tripHead: { flexDirection: 'row', alignItems: 'center' },
   addTrip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },

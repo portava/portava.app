@@ -208,7 +208,7 @@ function DirectoryRow({
           <Text style={dr.soonText}>SOON</Text>
         </View>
       ) : (
-        <ChevronRight size={16} color={color.faint} strokeWidth={1.5} />
+        <ChevronRight size={16} color={color.mute} strokeWidth={1.5} />
       )}
     </Pressable>
   );
@@ -280,7 +280,7 @@ const sh = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.2,
-    color: color.faint,
+    color: color.mute,
   },
 });
 

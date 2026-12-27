@@ -432,7 +432,7 @@ export function MeetupCreationSheet({
             <TextInput
               style={s.input}
               placeholder="e.g. Sunset drinks at a rooftop bar" accessibilityLabel="Title"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={title}
               onChangeText={setTitle}
               maxLength={200}
@@ -472,7 +472,7 @@ export function MeetupCreationSheet({
             <TextInput
               style={[s.input, { minHeight: 60, textAlignVertical: 'top' }]}
               placeholder="What's the plan?" accessibilityLabel="Description (optional)"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={description}
               onChangeText={setDescription}
               maxLength={1000}
@@ -567,7 +567,7 @@ export function MeetupCreationSheet({
                       <TextInput
                         style={s.searchInput}
                         placeholder="Search…" accessibilityLabel="Search people"
-                        placeholderTextColor={color.faint}
+                        placeholderTextColor={color.mute}
                         value={friendSearch}
                         onChangeText={setFriendSearch}
                         autoCapitalize="none"
@@ -680,7 +680,7 @@ export function MeetupCreationSheet({
                         value={minAgeStr}
                         onChangeText={setMinAgeStr}
                         placeholder="e.g. 18" accessibilityLabel="Min age"
-                        placeholderTextColor={color.faint}
+                        placeholderTextColor={color.mute}
                         keyboardType="number-pad"
                         maxLength={3}
                       />
@@ -693,7 +693,7 @@ export function MeetupCreationSheet({
                         value={maxAgeStr}
                         onChangeText={setMaxAgeStr}
                         placeholder="e.g. 35" accessibilityLabel="Max age"
-                        placeholderTextColor={color.faint}
+                        placeholderTextColor={color.mute}
                         keyboardType="number-pad"
                         maxLength={3}
                       />
@@ -853,7 +853,7 @@ const s = StyleSheet.create({
   input:            { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm + 2, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   locationRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locationText:     { ...t.body, color: color.ink, flex: 1 },
-  locationPlaceholder: { ...t.body, color: color.faint, flex: 1 },
+  locationPlaceholder: { ...t.body, color: color.mute, flex: 1 },
   divider:          { height: 1, backgroundColor: color.haze, marginVertical: space.xs },
   sectionToggle:    { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
   sectionToggleText:{ ...t.bodyStrong, color: color.ink, fontWeight: '700' },
@@ -875,7 +875,7 @@ const s = StyleSheet.create({
   sectionHeaderText:{ ...t.small, fontWeight: '700', color: color.signal, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5 },
   sectionHeaderHint:{ ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' },
   fieldWarning:     { ...t.small, color: '#DC2626', fontSize: 11, marginTop: -space.xs },
-  emptyNote:        { ...t.small, color: color.faint, textAlign: 'center', paddingVertical: space.md },
+  emptyNote:        { ...t.small, color: color.mute, textAlign: 'center', paddingVertical: space.md },
   proposeHeader:    { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
   proposeHint:      { ...t.small, color: color.mute, fontSize: 11, marginTop: -space.sm },
   toggle:           { width: 44, height: 26, borderRadius: 13, backgroundColor: color.haze, justifyContent: 'center', paddingHorizontal: 2 },

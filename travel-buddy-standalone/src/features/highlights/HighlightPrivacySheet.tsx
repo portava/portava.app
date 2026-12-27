@@ -493,11 +493,11 @@ const s = StyleSheet.create({
   retryText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   list: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.sm },
   section: { ...t.bodyStrong, color: color.ink, marginTop: space.md },
-  sectionNote: { ...t.small, color: color.faint, marginBottom: space.xs },
+  sectionNote: { ...t.small, color: color.mute, marginBottom: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   info: { flex: 1, gap: 2 },
   rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowNote: { ...t.small, color: color.faint, fontSize: 11 },
+  rowNote: { ...t.small, color: color.mute, fontSize: 11 },
   consentRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   consentChoices: { flexDirection: 'row', gap: space.xs },
   consentBtn: {

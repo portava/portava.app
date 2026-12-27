@@ -559,7 +559,7 @@ function WebPlaceholder() {
   return (
     <View style={p.root}>
       <View style={p.iconCircle}>
-        <MapPin size={28} color={color.faint} />
+        <MapPin size={28} color={color.mute} />
       </View>
       <Text style={p.title}>Full-screen map is not available in the browser</Text>
       <Text style={p.body}>

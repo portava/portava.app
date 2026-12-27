@@ -96,7 +96,7 @@ export function AboutTab({
         <View style={ab.section}>
           <Text style={ab.sectionLabel}>MEMBER SINCE</Text>
           <View style={ab.row}>
-            <Calendar size={14} color={color.faint} />
+            <Calendar size={14} color={color.mute} />
             <Text style={ab.value}>{joined}</Text>
           </View>
         </View>

@@ -129,7 +129,7 @@ function DestinationCard({ group }: CardProps) {
         <CachedImage source={{ uri: group.heroImageUrl }} style={s.hero} resizeMode="cover" />
       ) : (
         <View style={[s.hero, s.heroPlaceholder]}>
-          <MapPin size={28} color={color.faint} />
+          <MapPin size={28} color={color.mute} />
         </View>
       )}
 
@@ -239,7 +239,7 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
 function EmptyState() {
   return (
     <View style={s.empty}>
-      <MapPin size={32} color={color.faint} />
+      <MapPin size={32} color={color.mute} />
       <Text style={s.emptyTitle}>No destinations yet</Text>
       <Text style={s.emptySub}>
         Add memories, postcards, or trips to see your destinations here.
@@ -492,7 +492,7 @@ const f = StyleSheet.create({
   },
   chipCount: {
     fontWeight: '500',
-    color: color.faint,
+    color: color.muteStrong,
     fontSize: 12,
   },
   chipCountActive: {
@@ -583,7 +583,7 @@ const s = StyleSheet.create({
   },
   calloutOpenText: { ...t.bodyStrong, color: '#fff', fontSize: 13 },
   calloutClose: { padding: 4 },
-  calloutCloseText: { fontSize: 14, color: color.faint },
+  calloutCloseText: { fontSize: 14, color: color.mute },
 
   // ── Native-map note ─────────────────────────────────────────────────────────
   unmappedNote: {
@@ -611,7 +611,7 @@ const s = StyleSheet.create({
   },
   filterEmptyText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
   },
 
@@ -670,7 +670,7 @@ const s = StyleSheet.create({
   },
   date: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontFamily: 'Courier',
     marginTop: 2,
   },

@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
   },
   emptyIcon: {
     fontSize: 18,
-    color: color.faint,
+    color: color.mute,
   },
   emptyText: {
     ...t.bodyStrong,
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   },
   emptyHint: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 12,
   },
 });

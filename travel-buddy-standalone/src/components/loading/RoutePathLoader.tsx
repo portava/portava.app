@@ -248,7 +248,7 @@ const styles = StyleSheet.create({
     fontFamily: font.stamp,
     fontSize: 11,
     letterSpacing: 1.5,
-    color: color.faint,
+    color: color.mute,
   },
   stopCount: {
     fontFamily: font.stamp,
@@ -294,7 +294,7 @@ const styles = StyleSheet.create({
   stopDetail: {
     fontFamily: font.stamp,
     fontSize: 10,
-    color: color.faint,
+    color: color.mute,
     marginTop: 1,
   },
   textRow: {

@@ -271,11 +271,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           {/* Airport */}
           <Text style={styles.sectionLabel}>Where's your layover?</Text>
           <View style={styles.searchWrap}>
-            <Plane size={16} color={color.faint} />
+            <Plane size={16} color={color.mute} />
             <TextInput
               style={styles.searchInput}
               placeholder="Airport, city or IATA code (TPE, Tokyo…)" accessibilityLabel="Airport, city or IATA code"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               value={query}
               onChangeText={(v) => { setQuery(v); if (airport) setAirport(null); }}
               autoCapitalize="characters"
@@ -284,7 +284,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             {searching
               ? <ActivityIndicator accessible accessibilityLabel="Searching airports" size="small" color={color.deep} />
               : airport
-                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}><X size={16} color={color.faint} /></Pressable>
+                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}><X size={16} color={color.mute} /></Pressable>
                 : null}
           </View>
 
@@ -328,11 +328,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           <Text style={styles.sectionLabel}>You land</Text>
           <View style={styles.row}>
             <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('arrDate')}>
-              <CalendarDays size={14} color={arrDate ? color.ink : color.faint} />
+              <CalendarDays size={14} color={arrDate ? color.ink : color.mute} />
               <Text style={[styles.pickerText, !arrDate && styles.pickerPlaceholder]}>{fmtDateLabel(arrDate)}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('arrTime')}>
-              <Clock size={14} color={arrTime ? color.ink : color.faint} />
+              <Clock size={14} color={arrTime ? color.ink : color.mute} />
               <Text style={[styles.pickerText, !arrTime && styles.pickerPlaceholder]}>{fmtTimeLabel(arrTime)}</Text>
             </Pressable>
           </View>
@@ -340,11 +340,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           <Text style={styles.sectionLabel}>Your next flight leaves</Text>
           <View style={styles.row}>
             <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('depDate')}>
-              <CalendarDays size={14} color={depDate ? color.ink : color.faint} />
+              <CalendarDays size={14} color={depDate ? color.ink : color.mute} />
               <Text style={[styles.pickerText, !depDate && styles.pickerPlaceholder]}>{fmtDateLabel(depDate)}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('depTime')}>
-              <Clock size={14} color={depTime ? color.ink : color.faint} />
+              <Clock size={14} color={depTime ? color.ink : color.mute} />
               <Text style={[styles.pickerText, !depTime && styles.pickerPlaceholder]}>{fmtTimeLabel(depTime)}</Text>
             </Pressable>
           </View>
@@ -542,8 +542,8 @@ const styles = StyleSheet.create({
   row:          { flexDirection: 'row', gap: space.sm },
   pickerBtn:    { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md },
   pickerText:   { ...t.body, color: color.ink, flexShrink: 1 },
-  pickerPlaceholder: { color: color.faint },
-  tzNote:       { ...t.small, color: color.faint, marginTop: space.sm },
+  pickerPlaceholder: { color: color.mute },
+  tzNote:       { ...t.small, color: color.mute, marginTop: space.sm },
 
   previewChip:  { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: color.deep, borderRadius: radius.pill ?? 999, paddingHorizontal: space.md, paddingVertical: 6, marginTop: space.md },
   previewChipBad: { backgroundColor: '#FDECEA' },

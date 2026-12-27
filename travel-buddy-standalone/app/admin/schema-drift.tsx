@@ -252,7 +252,7 @@ const s = StyleSheet.create({
   statusText:  { flex: 1, gap: 2 },
   statusTitle: { ...t.body, fontWeight: '800' },
   statusSub:   { ...t.body, color: color.mute },
-  statusMeta:  { ...t.small, color: color.faint, marginTop: space.xs },
+  statusMeta:  { ...t.small, color: color.mute, marginTop: space.xs },
 
   reprobeBtn: {
     flexDirection: 'row',

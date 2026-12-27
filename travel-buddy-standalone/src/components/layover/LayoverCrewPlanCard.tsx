@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
   branchTitle: { ...t.small, color: color.ink, fontWeight: '600' },
   ok: { ...t.small, color: color.deep, fontSize: 12 },
   warnText: { ...t.small, color: color.warn, fontSize: 12, lineHeight: 17 },
-  footnote: { ...t.small, color: color.faint, fontSize: 11 },
+  footnote: { ...t.small, color: color.mute, fontSize: 11 },
   notice: { ...t.small, color: color.warn },
   composer: { gap: space.sm },
   choice: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, minHeight: 36, justifyContent: 'center' },

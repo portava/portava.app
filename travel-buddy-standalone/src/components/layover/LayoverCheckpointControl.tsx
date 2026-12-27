@@ -149,7 +149,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone, onRep
 const styles = StyleSheet.create({
   box:     { marginTop: space.sm, gap: space.xs, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md },
   body:    { ...t.small, color: color.ink },
-  hint:    { ...t.stamp, color: color.faint },
+  hint:    { ...t.stamp, color: color.mute },
   link:    { ...t.small, color: color.signal },
   notice:  { ...t.small, color: color.warn },
   btn:     { alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: color.deep },

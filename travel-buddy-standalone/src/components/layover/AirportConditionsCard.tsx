@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
   reading: { ...t.title, color: color.deep },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   meta: { ...t.small, color: color.mute, fontSize: 12 },
-  noReading: { ...t.body, color: color.faint },
+  noReading: { ...t.body, color: color.mute },
   pending: { ...t.small, color: color.mute, lineHeight: 18 },
   conflictRow: {
     flexDirection: 'row',
@@ -404,7 +404,7 @@ const styles = StyleSheet.create({
   chipDim: { opacity: 0.45 },
   chipText: { ...t.small, color: color.ink, fontWeight: '600' },
   notice: { ...t.small, color: color.success, marginTop: space.xs },
-  footnote: { ...t.small, color: color.faint, fontSize: 11, marginTop: space.xs },
+  footnote: { ...t.small, color: color.mute, fontSize: 11, marginTop: space.xs },
   retry: {
     flexDirection: 'row',
     alignItems: 'center',

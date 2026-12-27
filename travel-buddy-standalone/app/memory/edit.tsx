@@ -388,7 +388,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
           <TextInput
             style={s.input}
             placeholder="Give this memory a name…" accessibilityLabel="Title"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={title}
             editable={!saving}
             onChangeText={setTitle}
@@ -403,7 +403,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
           <TextInput
             style={[s.input, s.inputMultiline]}
             placeholder="What made this moment special?" accessibilityLabel="Caption"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={caption}
             editable={!saving}
             onChangeText={setCaption}
@@ -558,7 +558,7 @@ const s = StyleSheet.create({
   },
   locationValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
   locationText: { ...(t.body as object), color: color.ink, flex: 1 },
-  locationPlaceholder: { color: color.faint },
+  locationPlaceholder: { color: color.mute },
 
   visGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   visOption: {

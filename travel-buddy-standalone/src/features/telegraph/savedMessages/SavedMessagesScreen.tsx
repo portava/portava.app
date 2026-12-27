@@ -167,7 +167,7 @@ const s = StyleSheet.create({
   },
   info: { flex: 1, gap: 4 },
   body: { ...t.body, color: color.ink },
-  meta: { fontSize: 11, color: color.faint },
+  meta: { fontSize: 11, color: color.mute },
   removeBtn: {
     paddingHorizontal: space.md, paddingVertical: 7,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,

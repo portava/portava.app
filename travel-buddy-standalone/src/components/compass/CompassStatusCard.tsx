@@ -88,7 +88,7 @@ export function CompassStatusCard() {
           <Text style={styles.tierLabel}>{reward.tierLabel}</Text>
           <Text style={styles.sectionTitle}>Visibility Status</Text>
         </View>
-        <ChevronRight size={16} color={color.faint} />
+        <ChevronRight size={16} color={color.mute} />
       </View>
 
       {/* Badges */}

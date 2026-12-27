@@ -90,7 +90,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
         </Text>
         {(post.locationCity || post.locationCountry) && (
           <View style={styles.winnerLocation}>
-            <MapPin size={9} color={color.faint} />
+            <MapPin size={9} color={color.mute} />
             <Text style={styles.winnerLocationText} numberOfLines={1}>
               {[post.locationCity, post.locationCountry].filter(Boolean).join(', ')}
             </Text>
@@ -261,7 +261,7 @@ export default function FeaturedHubScreen() {
         </View>
       ) : error ? (
         <View style={styles.errorWrap}>
-          <RefreshCw size={32} color={color.faint} />
+          <RefreshCw size={32} color={color.mute} />
           <Text style={styles.errorText}>{error}</Text>
           <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => load()}>
             <Text style={styles.retryBtnText}>Retry</Text>
@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
   winnerMeta: { padding: space.sm, gap: 3 },
   winnerAuthor: { ...t.small, color: color.ink, fontWeight: '600' },
   winnerLocation: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  winnerLocationText: { ...t.small, color: color.faint, fontSize: 11 },
+  winnerLocationText: { ...t.small, color: color.mute, fontSize: 11 },
 
   // ── Category sections ───────────────────────────────────────────────────────
   categorySection: { marginBottom: space.xl },
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   categoryImageFallback: { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
   categoryMeta: { padding: space.sm, gap: 2 },
   categoryAuthor: { ...t.small, color: color.ink, fontWeight: '600' },
-  categoryLocation: { ...t.small, color: color.faint, fontSize: 11 },
+  categoryLocation: { ...t.small, color: color.mute, fontSize: 11 },
 
   videoIndicator: {
     position: 'absolute', bottom: 6, right: 6,

@@ -99,7 +99,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
           {read.degraded ? <Text style={styles.sub} testID="layover-mutual-discovery-degraded">Some of this could not be loaded, so it may be incomplete.</Text> : null}
 
           <View style={styles.row}>
-            <TextInput value={handle} onChangeText={setHandle} placeholder="@handle" placeholderTextColor={color.faint} autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel="Traveller's handle" style={styles.input} />
+            <TextInput value={handle} onChangeText={setHandle} placeholder="@handle" placeholderTextColor={color.mute} autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel="Traveller's handle" style={styles.input} />
             <Pressable
               onPress={() => {
                 const h = handle.trim();

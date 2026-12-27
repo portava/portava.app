@@ -327,7 +327,7 @@ export function CompassFeedbackMenu({
         style={styles.trigger}
         accessibilityRole="button" accessibilityLabel="More options"
       >
-        <MoreHorizontal size={MORE_ICON_SIZE} color={color.faint} />
+        <MoreHorizontal size={MORE_ICON_SIZE} color={color.mute} />
       </Pressable>
 
       <Modal

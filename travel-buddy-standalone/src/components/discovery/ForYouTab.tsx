@@ -486,9 +486,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           );
         })}</MenuFocusScope>
 
-        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
+        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.mute} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
           <View style={styles.empty}>
-            <Sparkles size={28} color={color.faint} />
+            <Sparkles size={28} color={color.mute} />
             <Text style={styles.emptyTitle}>{placesError ? "Recommendations aren't loading right now" : 'No recommendations yet'}</Text>
             <Text style={styles.emptyDesc}>
               {placesError ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
@@ -505,7 +505,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             "error", no blame, and a concrete next step. */}
         {source === 'refused' && (
           <View style={styles.empty} testID="for-you-refused">
-            <Sparkles size={28} color={color.faint} />
+            <Sparkles size={28} color={color.mute} />
             <Text style={styles.emptyTitle}>Places aren't loading right now</Text>
             <Text style={styles.emptyDesc}>
               {`We couldn't load places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
@@ -550,7 +550,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {community.refused && (
           <View style={styles.communitySection}>
             <View style={styles.empty} testID="for-you-community-refused">
-              <Sparkles size={28} color={color.faint} />
+              <Sparkles size={28} color={color.mute} />
               <Text style={styles.emptyTitle}>Traveler places aren't loading right now</Text>
               <Text style={styles.emptyDesc}>
                 {`We couldn't load traveler places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
@@ -622,7 +622,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 value={citySwitcherInput}
                 onChangeText={setCitySwitcherInput}
                 placeholder="Enter a city name…" accessibilityLabel="City"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 autoFocus
                 autoCapitalize="words"
                 autoCorrect={false}

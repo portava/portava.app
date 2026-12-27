@@ -131,7 +131,7 @@ function PlanItemCard({
       <View style={[ic.row, isDragging && ic.rowDragging]}>
         {canEdit && dragHandlers && (
           <View testID="plan-item-drag-handle" style={ic.handle} {...dragHandlers}>
-            <GripVertical size={18} color={isDragging ? color.deep : color.faint} />
+            <GripVertical size={18} color={isDragging ? color.deep : color.mute} />
           </View>
         )}
 
@@ -779,8 +779,8 @@ const dg = StyleSheet.create({
   label:            { ...t.small, color: color.ink, fontWeight: '700', fontSize: 13 },
   labelUnscheduled: { color: color.mute, fontStyle: 'italic' },
   line:             { flex: 1, height: 1, backgroundColor: color.haze },
-  count:            { ...t.small, color: color.faint },
-  emptyDay:         { ...t.small, color: color.faint, paddingLeft: 18, paddingBottom: 4 },
+  count:            { ...t.small, color: color.mute },
+  emptyDay:         { ...t.small, color: color.mute, paddingLeft: 18, paddingBottom: 4 },
 });
 
 const dl = StyleSheet.create({
@@ -797,6 +797,6 @@ const dl = StyleSheet.create({
 const tv = StyleSheet.create({
   wrap:       { gap: 0, paddingHorizontal: space.lg },
   empty:      { paddingVertical: 24, alignItems: 'center' },
-  emptyTitle: { ...t.small, color: color.faint },
+  emptyTitle: { ...t.small, color: color.mute },
   filterHint: { ...t.small, color: '#8B6914', backgroundColor: '#FFF3CD', borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8 },
 });

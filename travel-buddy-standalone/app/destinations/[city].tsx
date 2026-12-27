@@ -248,7 +248,7 @@ export default function DestinationDetailScreen() {
         />
       ) : (
         <View style={s.heroPlaceholder}>
-          <MapPin size={36} color={color.faint} />
+          <MapPin size={36} color={color.mute} />
           <Text style={s.heroPlaceholderText}>{group.city}</Text>
         </View>
       )}
@@ -360,7 +360,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: space.sm,
   },
-  heroPlaceholderText: { ...t.heading, color: color.faint },
+  heroPlaceholderText: { ...t.heading, color: color.muteStrong },
 
   section: {
     marginHorizontal: space.lg,
@@ -392,7 +392,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
     alignItems: 'center',
   },
-  emptySectionText: { ...t.small, color: color.faint },
+  emptySectionText: { ...t.small, color: color.mute },
   emptySectionRetry: { ...t.small, color: color.ink, fontWeight: '700', marginTop: space.xs },
 
   // Memory
@@ -410,7 +410,7 @@ const s = StyleSheet.create({
   memoryBody: { flex: 1, padding: space.sm, gap: 3 },
   memoryTitle: { ...t.bodyStrong, color: color.ink },
   memoryDesc: { ...t.small, color: color.mute },
-  memoryDate: { ...t.small, color: color.faint, fontFamily: 'Courier' },
+  memoryDate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
 
   // Postcard
   postcardRow: {
@@ -428,7 +428,7 @@ const s = StyleSheet.create({
   postcardCaption: { ...t.body, color: color.ink },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   locationText: { ...t.small, color: color.mute },
-  postcardDate: { ...t.small, color: color.faint, fontFamily: 'Courier' },
+  postcardDate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
 
   // Trip
   tripRow: {

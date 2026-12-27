@@ -88,7 +88,7 @@ export default function EventInvitesScreen() {
         </View>
       ) : pending.length === 0 ? (
         <View style={styles.center}>
-          <Inbox size={40} color={color.faint} />
+          <Inbox size={40} color={color.mute} />
           <Text style={styles.emptyTitle}>No pending invites</Text>
           <Text style={styles.emptySub}>Event invites from your friends will appear here.</Text>
         </View>

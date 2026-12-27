@@ -143,7 +143,7 @@ export function ContextThreadView({
           </Text>
         ) : null}
       </View>
-      {actionable ? <ChevronRight size={icon.s16} color={color.faint} /> : null}
+      {actionable ? <ChevronRight size={icon.s16} color={color.mute} /> : null}
     </View>
   );
 

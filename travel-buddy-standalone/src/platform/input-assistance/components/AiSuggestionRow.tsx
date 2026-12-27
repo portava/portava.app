@@ -75,7 +75,7 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
           hitSlop={8}
           testID={`ia-ai-dismiss-${suggestion.id}`}
         >
-          <X size={iconToken.s16} color={color.faint} />
+          <X size={iconToken.s16} color={color.mute} />
         </Pressable>
       ) : null}
     </View>

@@ -111,7 +111,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       ) : reminders.length === 0 ? (
         <View style={styles.emptyState}>
-          <BellOff size={40} color={color.faint} />
+          <BellOff size={40} color={color.mute} />
           <Text style={styles.emptyTitle}>No reminders yet</Text>
           <Text style={styles.emptySub}>
             Create a reminder for a trip, a plan item, a saved place, or anything else you don't want to forget.

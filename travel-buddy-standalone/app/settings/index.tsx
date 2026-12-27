@@ -550,7 +550,7 @@ function ViewerSettings() {
                     value={avoidInput}
                     onChangeText={setAvoidInput}
                     placeholder="e.g. gambling, crowded places…" accessibilityLabel="Avoid list"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                     onSubmitEditing={addAvoid}
                     returnKeyType="done"
                     maxLength={50}

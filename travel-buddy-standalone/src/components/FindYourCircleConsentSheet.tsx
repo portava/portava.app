@@ -193,7 +193,7 @@ const s = StyleSheet.create({
   },
   privacyText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     lineHeight: 17,
   },

@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
   verdictText:{ ...t.bodyStrong },
   reason:     { ...t.small, color: color.mute },
   reasonCodes:     { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.xs, marginTop: space.xs },
-  reasonCodesTitle:{ ...t.stamp, color: color.faint, textTransform: 'uppercase' },
+  reasonCodesTitle:{ ...t.stamp, color: color.mute, textTransform: 'uppercase' },
   reasonCodeRow:   { gap: 2 },
   reasonCodeTitle: { ...t.small, fontWeight: '700' },
   reasonCodeDetail:{ ...t.small, color: color.mute },
@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
   numbersRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   numBox:     { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, paddingVertical: space.md, paddingHorizontal: space.sm, alignItems: 'center', gap: 4 },
   numValue:   { ...t.heading, color: color.ink, fontVariant: ['tabular-nums'] },
-  numLabel:   { ...t.stamp, color: color.faint, textAlign: 'center' },
+  numLabel:   { ...t.stamp, color: color.mute, textAlign: 'center' },
 
   expandRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
   expandText: { ...t.small, color: color.mute, fontWeight: '600' },
@@ -245,5 +245,5 @@ const styles = StyleSheet.create({
   provenanceBox:{ borderTopWidth: 1, borderTopColor: 'rgba(200,133,26,0.25)', marginTop: space.xs, paddingTop: space.xs, gap: 2 },
   provenanceTitle:{ ...t.bodyStrong },
 
-  disclaimer: { ...t.small, color: color.faint, fontStyle: 'italic' },
+  disclaimer: { ...t.small, color: color.mute, fontStyle: 'italic' },
 });

@@ -1082,7 +1082,7 @@ const styles = StyleSheet.create({
   mapPickerHint: {
     ...t.small,
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
   },
   mapExpandBtn: {
@@ -1181,7 +1181,7 @@ const styles = StyleSheet.create({
   },
   savedPlacesDividerText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
   },
   selectedPlacePill: {

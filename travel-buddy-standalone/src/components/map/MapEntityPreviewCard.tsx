@@ -856,7 +856,7 @@ const s = StyleSheet.create({
   },
   placeAttributionText: {
     fontSize: 10,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     lineHeight: 14,
   },

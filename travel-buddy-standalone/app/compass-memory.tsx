@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   feedbackPill:  { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   feedbackLabel: { ...t.small, color: color.mute },
   controls:      { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.md, gap: space.sm, marginTop: space.sm },
-  controlsTitle: { ...t.stamp, fontFamily: 'Courier', color: color.faint },
+  controlsTitle: { ...t.stamp, fontFamily: 'Courier', color: color.mute },
   controlRow:    { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
   controlLabel:  { ...t.body, color: color.ink, fontWeight: '600' },
   controlSub:    { ...t.small, color: color.mute, fontSize: 11 },

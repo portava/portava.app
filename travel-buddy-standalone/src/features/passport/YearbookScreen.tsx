@@ -86,7 +86,7 @@ function Evidence({ line }: { line: YearbookLine }) {
   return (
     <View style={s.evidence}>
       <View style={s.evidenceHead}>
-        <Info size={icon.s14} color={color.faint} />
+        <Info size={icon.s14} color={color.mute} />
         <Text style={s.evidenceLabel}>
           {inferred ? 'Inferred from' : 'From your records'}
         </Text>
@@ -185,7 +185,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <BookOpen size={icon.s26} color={color.faint} />
+      <BookOpen size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load your yearbook</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -281,7 +281,7 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
           <ErrorView message={error} onRetry={hook.reload} />
         ) : restricted ? (
           <View style={s.center}>
-            <BookOpen size={icon.s26} color={color.faint} />
+            <BookOpen size={icon.s26} color={color.mute} />
             <Text style={s.centerTitle}>Yearbooks are private</Text>
             <Text style={s.centerText}>
               A yearbook is only ever shown to the traveller it belongs to.
@@ -289,7 +289,7 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
           </View>
         ) : !yearbook || yearbook.years.length === 0 ? (
           <View style={s.center} testID="yearbook-empty">
-            <BookOpen size={icon.s26} color={color.faint} />
+            <BookOpen size={icon.s26} color={color.mute} />
             <Text style={s.centerTitle}>No yearbook yet</Text>
             <Text style={s.centerText}>
               {yearbook?.emptyMessage ??
@@ -389,7 +389,7 @@ const s = StyleSheet.create({
   },
   yearHead: { gap: 2 },
   yearNumber: { ...t.title, color: color.ink, fontSize: 26, letterSpacing: -1 },
-  yearCounts: { ...t.small, color: color.faint, fontSize: 12, fontFamily: 'Courier' },
+  yearCounts: { ...t.small, color: color.mute, fontSize: 12, fontFamily: 'Courier' },
   yearEmpty: { ...t.small, color: color.mute, fontSize: 13, fontStyle: 'italic' },
 
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
@@ -423,7 +423,7 @@ const s = StyleSheet.create({
   lineTitleWrap: { flex: 1, gap: 2 },
   lineKind: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -442,7 +442,7 @@ const s = StyleSheet.create({
   evidenceHead: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   evidenceLabel: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
     textTransform: 'uppercase',
     letterSpacing: 0.4,

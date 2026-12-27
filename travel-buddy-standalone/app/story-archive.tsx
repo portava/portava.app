@@ -360,7 +360,7 @@ const s = StyleSheet.create({
   thumb: { width: THUMB, height: THUMB, borderRadius: radius.sm, backgroundColor: color.haze },
   rowTitle: { ...t.bodyStrong, color: color.ink },
   rowMeta: { ...t.small, color: color.mute },
-  rowRetention: { ...t.small, color: color.faint, fontSize: 11, marginTop: 1 },
+  rowRetention: { ...t.small, color: color.mute, fontSize: 11, marginTop: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   iconBtn: { padding: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   primaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.pill, minWidth: 92, justifyContent: 'center' },

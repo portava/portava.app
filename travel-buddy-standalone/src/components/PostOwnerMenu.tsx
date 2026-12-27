@@ -314,7 +314,7 @@ function MenuRow({
       {value != null && (
         <Text style={s.rowValue} numberOfLines={1}>{value}</Text>
       )}
-      {showChevron && <ChevronRight size={16} color={color.faint} />}
+      {showChevron && <ChevronRight size={16} color={color.mute} />}
     </Pressable>
   );
 }
@@ -385,7 +385,7 @@ const s = StyleSheet.create({
   },
   rowValue: {
     fontSize: 13,
-    color: color.faint,
+    color: color.mute,
     maxWidth: 120,
     textAlign: 'right',
   },

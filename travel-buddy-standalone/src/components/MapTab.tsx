@@ -434,7 +434,7 @@ const mp = StyleSheet.create({
   },
   emptyIcon: { fontSize: 40 },
   emptyTitle: { ...t.bodyStrong, color: color.mute },
-  emptySub: { ...t.small, color: color.faint, textAlign: 'center' },
+  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
 
   // Selected country callout
   callout: {
@@ -453,7 +453,7 @@ const mp = StyleSheet.create({
   calloutCountry: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   calloutDetail: { ...t.small, color: color.mute, marginTop: 1 },
   calloutClose: { padding: 4 },
-  calloutCloseText: { fontSize: 14, color: color.faint },
+  calloutCloseText: { fontSize: 14, color: color.mute },
 
   // Stats row
   statsRow: {

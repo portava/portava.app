@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   checkbox:     { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
   checkboxOn:   { backgroundColor: color.deep, borderColor: color.deep },
   electionText: { ...t.small, color: color.ink, flex: 1 },
-  electionHint: { ...t.stamp, color: color.faint },
+  electionHint: { ...t.stamp, color: color.mute },
 
   btn:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, borderRadius: radius.md },
   btnDisabled:{ opacity: 0.5 },

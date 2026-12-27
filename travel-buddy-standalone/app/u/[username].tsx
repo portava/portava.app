@@ -184,8 +184,8 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
   if (verdict === 'denied') {
     return (
       <View style={[st.actionBtn, st.disabledBtnStyle]}>
-        <MessageCircle size={15} color={color.faint} />
-        <Text style={[st.btnText, { color: color.faint }]}>Not accepting messages</Text>
+        <MessageCircle size={15} color={color.mute} />
+        <Text style={[st.btnText, { color: color.mute }]}>Not accepting messages</Text>
       </View>
     );
   }
@@ -246,7 +246,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
               <TextInput
                 style={st.composerInput}
                 placeholder="Introduce yourself… (optional)" accessibilityLabel="Message request (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 value={previewText}
                 onChangeText={setPreviewText}
                 maxLength={280}

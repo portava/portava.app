@@ -208,7 +208,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                 onChangeText={setExtraDays}
                 keyboardType={WITH_MINUS}
                 placeholder="e.g. 2"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 accessibilityLabel="Extra days"
               />
             </View>
@@ -221,7 +221,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                 onChangeText={setDailyOverride}
                 keyboardType="numeric"
                 placeholder="e.g. 150"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 accessibilityLabel="Daily spend override"
               />
             </View>
@@ -234,7 +234,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                 onChangeText={setBudgetDelta}
                 keyboardType={WITH_MINUS}
                 placeholder="e.g. -200"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 accessibilityLabel="Budget delta"
               />
             </View>
@@ -415,7 +415,7 @@ function BreakdownEditSheet({
                   onChangeText={(v) => handleChange(cat, v)}
                   keyboardType="numeric"
                   placeholder="e.g. 500"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   accessibilityLabel={`${cat} budget`}
                 />
               </View>
@@ -519,7 +519,7 @@ function ManualBudgetRow({
               keyboardType="numeric"
               onBlur={handleBlur}
               placeholder="Enter amount"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               accessibilityLabel="Trip budget amount"
             />
           ) : (
@@ -1067,12 +1067,12 @@ const styles = StyleSheet.create({
   // Meta
   lastVerified: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     marginTop: space.xs,
   },
   disclaimer: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     marginTop: space.xs,
   },
@@ -1216,7 +1216,7 @@ const styles = StyleSheet.create({
   },
   sandboxResultNote: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     marginTop: space.xs,
   },
   sandboxError: {
@@ -1247,12 +1247,12 @@ const styles = StyleSheet.create({
   },
   fxDisclaimer: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     marginTop: space.xs,
   },
   fxRateDate: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
   },
 });

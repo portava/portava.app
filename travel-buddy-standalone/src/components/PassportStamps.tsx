@@ -35,7 +35,7 @@ export function StampBadge({
   const motif = motifFor(stamp);
   const Icon = iconFor(motif.iconKey);
   const locked = stamp.locked;
-  const tint = locked ? color.faint : motif.accent;
+  const tint = locked ? color.mute : motif.accent;
   const isOval = motif.frame === 'oval';
 
   const inner = (
@@ -159,7 +159,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
           })}
           {/* "More stamps" locked tile */}
           <Pressable accessibilityRole="button" style={fs.more} onPress={() => router.push('/stamps')}>
-            <Lock size={20} color={color.faint} />
+            <Lock size={20} color={color.mute} />
             <Text style={fs.moreText}>More{'\n'}Stamps</Text>
           </Pressable>
         </ScrollView>
@@ -177,5 +177,5 @@ const fs = StyleSheet.create({
   empty: { marginHorizontal: space.lg, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze },
   emptyText: { ...t.small, color: color.mute },
   more: { width: 92, height: 120, borderRadius: radius.md, borderWidth: 2, borderStyle: 'dashed', borderColor: color.haze, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  moreText: { ...t.small, color: color.faint, fontWeight: '600', textAlign: 'center', fontFamily: 'Courier' },
+  moreText: { ...t.small, color: color.mute, fontWeight: '600', textAlign: 'center', fontFamily: 'Courier' },
 });

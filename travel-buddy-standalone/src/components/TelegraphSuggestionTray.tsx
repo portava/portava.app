@@ -336,7 +336,7 @@ function CurrentTray({
       {issue ? <Text accessibilityRole="alert" style={styles.chipTextIdle}>{issue}</Text> : null}
       {stale && suggestions.length > 0 && (
         <View style={styles.staleRow}>
-          <Clock size={icon.s14} color={palette.faint} />
+          <Clock size={icon.s14} color={palette.mute} />
           <Text style={styles.staleLabel}>From earlier</Text>
         </View>
       )}
@@ -427,7 +427,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   },
   staleLabel: {
     ...t.stamp,
-    color: p.faint,
+    color: p.mute,
     textTransform: 'uppercase',
   },
   filterSection: {
@@ -478,6 +478,6 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   },
   countBadge: {
     ...t.stamp,
-    color: p.faint,
+    color: p.mute,
   },
 });

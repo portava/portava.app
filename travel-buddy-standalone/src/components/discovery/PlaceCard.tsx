@@ -345,7 +345,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {/* Top row: name + chevron */}
             <View style={styles.titleRow}>
               <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
-              <ChevronRight size={16} color={color.faint} />
+              <ChevronRight size={16} color={color.mute} />
             </View>
 
             {/* Type + distance + hours */}
@@ -376,7 +376,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {/* Neighborhood + address line */}
             {(place.neighborhood || place.address) && (
               <View style={styles.addressRow}>
-                <MapPin size={10} color={color.faint} />
+                <MapPin size={10} color={color.mute} />
                 <Text style={styles.addressText} numberOfLines={1}>
                   {[place.neighborhood, place.address].filter(Boolean).join(' · ')}
                 </Text>
@@ -523,7 +523,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               accessibilityState={{ selected: saved, busy: savePending }}
               testID={`place-card-save-${place.id}`}
             >
-              <Bookmark size={14} color={saved ? color.signal : color.faint} fill={saved ? color.signal : 'none'} />
+              <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
             </Pressable>}
 
             {/* It writes to a trip, whose list takes places only. */}
@@ -575,7 +575,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 accessibilityState={{ disabled: dismissing, busy: dismissing }}
                 testID={`place-card-dismiss-${place.id}`}
               >
-                <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
+                <ThumbsDown size={14} color={dismissFailed ? color.signal : color.mute} />
               </Pressable>
             ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}
             </View>
@@ -796,7 +796,7 @@ const styles = StyleSheet.create({
   },
   addressText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
     flex: 1,
   },
@@ -875,13 +875,13 @@ const styles = StyleSheet.create({
   },
   attribution: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 9,
     marginTop: 2,
   },
   fsqCredit: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 9,
     textAlign: 'right',
     paddingHorizontal: space.sm,

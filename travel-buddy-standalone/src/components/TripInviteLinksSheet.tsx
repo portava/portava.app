@@ -61,8 +61,8 @@ const STATUS_LABEL: Record<StatusKind, string> = {
 
 const STATUS_COLOR: Record<StatusKind, string> = {
   active:    color.success,
-  revoked:   color.faint,
-  expired:   color.faint,
+  revoked:   color.mute,
+  expired:   color.mute,
   exhausted: color.warn,
 };
 
@@ -129,7 +129,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
 
       {link.joiners.length > 0 ? (
         <View style={s.joinersRow}>
-          <Users size={13} color={color.faint} />
+          <Users size={13} color={color.mute} />
           <View style={s.avatarStack}>
             {visible.map((j, i) => (
               <View key={j.id} style={[s.avatarStackItem, { zIndex: visible.length - i, marginLeft: i === 0 ? 0 : -8 }]}>
@@ -346,7 +346,7 @@ const s = StyleSheet.create({
   },
   subtitle: {
     ...(t.small as object),
-    color: color.faint,
+    color: color.mute,
     marginBottom: space.sm,
   },
   list: {
@@ -395,7 +395,7 @@ const s = StyleSheet.create({
   },
   metaDot: {
     ...(t.small as object),
-    color: color.faint,
+    color: color.mute,
   },
   joinersRow: {
     flexDirection: 'row',
@@ -427,7 +427,7 @@ const s = StyleSheet.create({
     textDecorationLine: 'underline' as const,
   },
   joinersLabelRemoved: {
-    color: color.faint,
+    color: color.mute,
     textDecorationLine: 'line-through' as const,
   },
   removedBadge: {
@@ -443,7 +443,7 @@ const s = StyleSheet.create({
   },
   noJoinersText: {
     ...(t.small as object),
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     marginTop: space.xs,
   },

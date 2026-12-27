@@ -484,7 +484,7 @@ function StampCollection({
                 {new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
               </Text>
             </View>
-            <ChevronRight size={18} color={color.faint} />
+            <ChevronRight size={18} color={color.mute} />
           </Pressable>
         );
       })() : null}
@@ -671,5 +671,5 @@ const styles = StyleSheet.create({
   },
   featuredName: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   featuredMeta: { ...t.small, color: color.mute, fontSize: 12 },
-  featuredDate: { ...t.small, color: color.faint, fontSize: 11 },
+  featuredDate: { ...t.small, color: color.mute, fontSize: 11 },
 });

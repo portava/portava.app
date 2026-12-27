@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
   },
   disclaimer: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     marginTop: space.xs,
     paddingLeft: 21,

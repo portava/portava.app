@@ -45,7 +45,7 @@ function ActionSuggestionRowBase({ suggestion, onAction, active, testID }: Actio
           </Text>
         ) : null}
       </View>
-      <ChevronRight size={iconToken.s16} color={color.faint} />
+      <ChevronRight size={iconToken.s16} color={color.mute} />
     </Pressable>
   );
 }

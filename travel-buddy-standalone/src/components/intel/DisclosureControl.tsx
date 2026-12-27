@@ -57,5 +57,5 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised,
   },
   prompt: { ...typography.cardTitle, color: color.ink },
-  hint: { ...typography.caption, color: color.faint, lineHeight: 18 },
+  hint: { ...typography.caption, color: color.mute, lineHeight: 18 },
 });

@@ -309,7 +309,7 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
               value={title}
               onChangeText={setTitle}
               placeholder="What are you doing? e.g. Ramen in the old town"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               maxLength={120}
               accessibilityLabel="Crew title"
               style={styles.input}
@@ -318,7 +318,7 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
               value={meetingPoint}
               onChangeText={setMeetingPoint}
               placeholder="Where to meet (optional) — e.g. Terminal 2 food court"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               maxLength={200}
               accessibilityLabel="Meeting point"
               style={styles.input}
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase', letterSpacing: 0.5,
   },
   deadline: { ...t.title, color: color.deep },
-  deadlineAbsent: { ...t.heading, color: color.faint },
+  deadlineAbsent: { ...t.heading, color: color.mute },
   deadlineNote: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 17 },
   warnBlock: {
     flexDirection: 'row',
@@ -448,7 +448,7 @@ const styles = StyleSheet.create({
   memberHeading: { ...t.bodyStrong, color: color.ink, marginTop: space.xs },
   memberList: { gap: 2 },
   memberName: { ...t.small, color: color.ink },
-  hiddenNote: { ...t.small, color: color.faint, fontSize: 12 },
+  hiddenNote: { ...t.small, color: color.mute, fontSize: 12 },
   openings: { gap: space.sm, marginTop: space.xs },
   opening: {
     flexDirection: 'row',
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
   secondaryBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
   notice: { ...t.small, color: color.warn, marginTop: space.xs },
   placeOn: { borderColor: color.deep, borderWidth: 1.5 },
-  footnote: { ...t.small, color: color.faint, fontSize: 11 },
+  footnote: { ...t.small, color: color.mute, fontSize: 11 },
   retry: {
     flexDirection: 'row',
     alignItems: 'center',

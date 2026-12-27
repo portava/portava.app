@@ -151,7 +151,7 @@ export function TelegraphSearchScreen({
           value={query}
           onChangeText={onChange}
           placeholder={conversationId ? 'Search this conversation' : 'Search your conversations'}
-          placeholderTextColor={palette.faint}
+          placeholderTextColor={palette.mute}
           style={s.input}
           autoCorrect={false}
           returnKeyType="search"
@@ -248,13 +248,13 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   busy: { marginTop: space.xl },
   empty: { ...(typography.caption as object), color: p.mute, marginTop: space.xl, textAlign: 'center' },
   degraded: { ...(typography.caption as object), color: color.warn, marginTop: space.md },
-  note: { ...(typography.caption as object), color: p.faint, marginTop: space.sm },
+  note: { ...(typography.caption as object), color: p.mute, marginTop: space.sm },
   hit: {
     paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: p.haze, gap: 2,
   },
   hitHeader: { flexDirection: 'row', justifyContent: 'space-between' },
   hitBucket: { ...(typography.label as object), color: p.mute },
-  hitDate: { ...(typography.caption as object), color: p.faint },
+  hitDate: { ...(typography.caption as object), color: p.mute },
   hitTitle: { ...(typography.label as object), color: p.recvText },
   hitSnippet: { ...(typography.caption as object), color: p.mute },
 });

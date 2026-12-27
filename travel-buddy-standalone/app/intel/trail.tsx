@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   prompt: { ...typography.cardTitle, color: color.ink },
   shareNote: { ...typography.caption, color: color.mute },
   divider: { height: 1, backgroundColor: color.haze },
-  footnote: { ...typography.caption, color: color.faint, lineHeight: 18 },
+  footnote: { ...typography.caption, color: color.mute, lineHeight: 18 },
   sentRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sentText: { ...typography.caption, color: color.success, flexShrink: 1 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -22,7 +22,7 @@ export function EmptyState({ icon: Icon, title, description, primaryAction }: Em
   return (
     <View style={styles.container} accessibilityRole="none" accessibilityLabel={`${title}${description ? `. ${description}` : ''}`}>
       <View style={styles.iconWrap}>
-        <Icon size={36} color={color.faint} strokeWidth={1.5} />
+        <Icon size={36} color={color.mute} strokeWidth={1.5} />
       </View>
       <Text style={styles.title}>{title}</Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}

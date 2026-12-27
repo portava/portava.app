@@ -45,7 +45,7 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
     return (
       <View style={s.empty} testID="memories-map-empty">
         <View style={s.emptyIcon}>
-          <MapPin size={26} color={color.faint} />
+          <MapPin size={26} color={color.mute} />
         </View>
         <Text style={s.emptyTitle}>Nothing to map yet</Text>
         <Text style={s.emptyBody}>
@@ -189,12 +189,12 @@ const s = StyleSheet.create({
   },
   detailTitle: { ...t.title, fontSize: 15, color: color.ink },
   detailRow: { ...t.body, color: color.mute },
-  detailMore: { ...t.small, color: color.faint },
+  detailMore: { ...t.small, color: color.mute },
   empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },
   emptyIcon: {
     width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
     backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center',
   },
   emptyTitle: { ...t.title, fontSize: 16, color: color.mute },
-  emptyBody: { ...t.body, color: color.faint, textAlign: 'center', paddingHorizontal: space.xl },
+  emptyBody: { ...t.body, color: color.mute, textAlign: 'center', paddingHorizontal: space.xl },
 });

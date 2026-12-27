@@ -54,7 +54,7 @@ const STATE_COLOR: Record<string, string> = {
   started:   '#16A34A',
   completed: color.mute,
   cancelled: '#DC2626',
-  draft:     color.faint,
+  draft:     color.mute,
 };
 
 const STATE_LABEL: Record<string, string> = {

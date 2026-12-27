@@ -143,7 +143,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <Users size={icon.s26} color={color.faint} />
+      <Users size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load shared context</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -156,7 +156,7 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
 function EmptyView() {
   return (
     <View style={s.center}>
-      <Users size={icon.s26} color={color.faint} />
+      <Users size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>No shared context yet</Text>
       <Text style={s.centerText}>
         As you follow the same people, visit the same cities, or plan
@@ -271,7 +271,7 @@ function SharedContextView({
           <ErrorView message={error} onRetry={hook.reload} />
         ) : reason === 'self' ? (
           <View style={s.center}>
-            <Users size={icon.s26} color={color.faint} />
+            <Users size={icon.s26} color={color.mute} />
             <Text style={s.centerTitle}>This is your own passport</Text>
             <Text style={s.centerText}>
               Shared context is calculated between you and another traveler.

@@ -286,7 +286,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             value={title}
             onChangeText={setTitle}
             placeholder="A memorable moment…" accessibilityLabel="Title"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             maxLength={200}
             editable={!isBusy}
           />
@@ -297,7 +297,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             value={description}
             onChangeText={setDescription}
             placeholder="Tell the story…" accessibilityLabel="Description"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             multiline
             maxLength={1000}
             textAlignVertical="top"
@@ -314,7 +314,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                 value={city}
                 onChangeText={setCity}
                 placeholder="City" accessibilityLabel="City"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={100}
                 editable={!isBusy}
               />
@@ -327,7 +327,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                 value={country}
                 onChangeText={setCountry}
                 placeholder="Country" accessibilityLabel="Country"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={100}
                 editable={!isBusy}
               />
@@ -674,22 +674,22 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
         </View>
         <View style={cm.body}>
           <Text style={cm.label}>Title *</Text>
-          <TextInput style={cm.input} value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
+          <TextInput style={cm.input} value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="A memorable moment…" placeholderTextColor={color.mute} maxLength={200} editable={!isBusy} />
 
           <Text style={cm.label}>Description</Text>
-          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} accessibilityLabel="Description" placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
+          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} accessibilityLabel="Description" placeholder="Tell the story…" placeholderTextColor={color.mute} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
 
           <PickPlaceRow testID="memory-create-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>City</Text>
-              <TextInput style={cm.input} accessibilityLabel="City" value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <TextInput style={cm.input} accessibilityLabel="City" value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.mute} maxLength={100} editable={!isBusy} />
             </View>
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>Country</Text>
-              <TextInput style={cm.input} value={country} onChangeText={setCountry} accessibilityLabel="Country" placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <TextInput style={cm.input} value={country} onChangeText={setCountry} accessibilityLabel="Country" placeholder="Country" placeholderTextColor={color.mute} maxLength={100} editable={!isBusy} />
             </View>
           </View>
 
@@ -1314,7 +1314,7 @@ const mt = StyleSheet.create({
     textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: space.sm,
   },
   /** Secondary section line — a trip's destination, a place's country. */
-  sectionSub: { ...t.small, color: color.faint, marginTop: -space.xs, marginBottom: space.sm },
+  sectionSub: { ...t.small, color: color.mute, marginTop: -space.xs, marginBottom: space.sm },
   collapsedWrap: {
     marginHorizontal: space.lg, marginTop: space.md,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,

@@ -125,8 +125,8 @@ const s = StyleSheet.create({
   chipObservation: { backgroundColor: color.haze,  color: color.mute },
   chipPrediction:  { backgroundColor: '#FDF3E0',   color: color.warn },
   whyNow:      { ...t.small, color: color.mute },
-  whyNowStale: { ...t.small, color: color.faint },
+  whyNowStale: { ...t.small, color: color.mute },
   staleMark:   { ...t.stamp, color: color.warn },
   reasons:     { gap: 2 },
-  reasonText:  { ...t.small, color: color.faint },
+  reasonText:  { ...t.small, color: color.mute },
 });

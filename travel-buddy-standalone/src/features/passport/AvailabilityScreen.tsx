@@ -200,7 +200,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <CalendarClock size={icon.s26} color={color.faint} />
+      <CalendarClock size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load your availability</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -769,7 +769,7 @@ const s = StyleSheet.create({
   // Notes + CTA
   flagNote: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 12,
     textAlign: 'center',
     marginHorizontal: space.lg,

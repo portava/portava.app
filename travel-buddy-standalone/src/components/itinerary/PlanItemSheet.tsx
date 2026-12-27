@@ -176,7 +176,7 @@ function EditForm({
       )}
       {follows ? <Text style={ef.follows}>This follows your layover. Change it there.</Text> : <>
       <Text style={ef.label}>Title</Text>
-      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />
 
       <Text style={ef.label}>Category</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
@@ -253,7 +253,7 @@ function EditForm({
       <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
       <TextInput
         accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
-        placeholder="Any extra details…" placeholderTextColor={color.faint}
+        placeholder="Any extra details…" placeholderTextColor={color.muteStrong}
         multiline numberOfLines={3} textAlignVertical="top"
       />
 
@@ -558,7 +558,7 @@ const sh = StyleSheet.create({
   notesBox:      { gap: 4 },
   notesLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
   notesText:     { ...t.body, color: color.ink, lineHeight: 22 },
-  sourceHint:    { ...t.small, color: color.faint },
+  sourceHint:    { ...t.small, color: color.mute },
   follows:       { ...t.small, color: color.mute },
   statusSection: { gap: 8, marginTop: 4 },
   statusLabel:   { ...t.small, color: color.mute, fontWeight: '600' },
@@ -579,7 +579,7 @@ const ef = StyleSheet.create({
   row:                  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   sectionLabel:         { ...t.title, fontSize: 16, color: color.ink },
   label:                { ...t.small, color: color.mute, fontWeight: '600', marginTop: 2 },
-  opt:                  { fontWeight: '400', color: color.faint },
+  opt:                  { fontWeight: '400', color: color.mute },
   follows:              { ...t.small, color: color.mute },
   input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   inputMulti:           { minHeight: 72 },
@@ -599,7 +599,7 @@ const ef = StyleSheet.create({
   error:                { ...t.small, color: color.signal },
   locationRow:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locationText:         { ...t.body, color: color.ink, flex: 1 },
-  locationPlaceholder:  { ...t.body, color: color.faint, flex: 1 },
+  locationPlaceholder:  { ...t.body, color: color.muteStrong, flex: 1 },
   saveBtn:              { backgroundColor: color.deep, borderRadius: radius.md, padding: 13, alignItems: 'center', marginTop: 4 },
   saveBtnDim:           { opacity: 0.55 },
   saveText:             { ...t.body, color: '#fff', fontWeight: '700' },

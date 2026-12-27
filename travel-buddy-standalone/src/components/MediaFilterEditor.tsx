@@ -315,7 +315,7 @@ export function MediaFilterEditor({
             accessibilityHint={isOriginal ? 'Already showing the unfiltered original' : undefined}
             accessibilityState={{ disabled: isOriginal }}
           >
-            <RotateCcw size={14} color={isOriginal ? color.faint : color.ink} />
+            <RotateCcw size={14} color={isOriginal ? color.faint : color.onInk} />
             <Text
               style={[s.resetText, isOriginal && s.resetTextDisabled]}
               maxFontSizeMultiplier={1.8}

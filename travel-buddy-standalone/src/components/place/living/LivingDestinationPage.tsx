@@ -1052,7 +1052,7 @@ interface PlaceBeFirstCardProps {
 function PlaceBeFirstCard({ placeName, bucketLabel, onPress }: PlaceBeFirstCardProps) {
   return (
     <View style={bef.card}>
-      <Camera size={32} color={color.faint} />
+      <Camera size={32} color={color.mute} />
       <Text style={bef.title}>Be the first</Text>
       <Text style={bef.body}>
         No one has shared {bucketLabel.toLowerCase()} shots of {placeName} yet.
@@ -1755,7 +1755,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         {/* ── Sparse mode: Be-first CTA ── */}
         {sparseMode ? (
           <View style={ld.beFirstWrap}>
-            <Camera size={32} color={color.faint} />
+            <Camera size={32} color={color.mute} />
             <Text style={ld.beFirstTitle}>Be the first to share {place.name}</Text>
             <Text style={ld.beFirstBody}>
               Help future travelers by sharing photos, tips, or a quick review.

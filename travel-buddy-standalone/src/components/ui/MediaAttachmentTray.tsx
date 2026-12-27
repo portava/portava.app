@@ -200,7 +200,7 @@ function MediaCardContent({
         <TextInput
           style={s.altTextInput}
           placeholder="Alt text…" accessibilityLabel="Alt text"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={item.altText}
           onChangeText={onAltTextChange}
           maxLength={200}

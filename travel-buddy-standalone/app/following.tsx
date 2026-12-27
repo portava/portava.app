@@ -139,7 +139,7 @@ function FollowingList({userId,title}: {userId?: string;title?: string}) {
 const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
   empty: { ...t.body, color: color.mute, fontWeight: '600' },
-  emptySub: { ...t.small, color: color.faint },
+  emptySub: { ...t.small, color: color.mute },
   retry: { ...t.bodyStrong, color: color.signal, marginTop: space.sm },
   row: {
     flexDirection: 'row',

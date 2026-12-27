@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   location: { ...t.small, color: color.mute, fontSize: 10, textAlign: 'center' },
-  date:     { ...t.small, color: color.faint, fontSize: 10, textAlign: 'center' },
+  date:     { ...t.small, color: color.mute, fontSize: 10, textAlign: 'center' },
   visPill: {
     paddingHorizontal: 8,
     paddingVertical: 2,

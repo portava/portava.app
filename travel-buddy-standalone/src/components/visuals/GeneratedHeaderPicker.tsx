@@ -533,7 +533,7 @@ const s = StyleSheet.create({
   },
   emptySubtext: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
   },
 

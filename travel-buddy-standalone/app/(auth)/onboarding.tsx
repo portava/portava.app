@@ -256,7 +256,7 @@ function SignedInOnboarding() {
                   value={displayName}
                   onChangeText={(text) => setDisplayName(text.slice(0, DISPLAY_NAME_MAX))}
                   placeholder="e.g. Drae Torres" accessibilityLabel="Display name"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   autoCapitalize="words"
                   autoFocus
                   maxLength={DISPLAY_NAME_MAX}
@@ -272,7 +272,7 @@ function SignedInOnboarding() {
                   value={handle}
                   onChangeText={(v) => setHandle(sanitizeUsername(v))}
                   placeholder="@yourhandle" accessibilityLabel="Username"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   autoCapitalize="none"
                   autoCorrect={false}
                   maxLength={USERNAME_MAX_LENGTH}
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
     color: color.ink,
     backgroundColor: color.paperRaised,
   },
-  hint: { ...t.small, color: color.faint, marginTop: 4 },
+  hint: { ...t.small, color: color.mute, marginTop: 4 },
   hintSuccess: { color: color.success },
   hintError: { color: color.signal },
   usernameStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
@@ -496,7 +496,7 @@ const styles = StyleSheet.create({
   usernameAltChipText: { fontSize: 13, fontWeight: '600' },
   dobErrorText: { ...t.small, color: color.signal, marginTop: 4 },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  charCount: { ...t.small, color: color.faint, fontWeight: '600' as const },
+  charCount: { ...t.small, color: color.mute, fontWeight: '600' as const },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   navRow: {
     flexDirection: 'row',
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
   backBtnText: { ...t.heading, color: color.deep },
   locationDisplay: { justifyContent: 'center', minHeight: 44 },
   locationText: { ...t.body, color: color.ink },
-  locationPlaceholder: { ...t.body, color: color.faint },
+  locationPlaceholder: { ...t.body, color: color.mute },
   locationActions: { flexDirection: 'row', gap: space.sm, marginTop: 6 },
   locationBtn: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.pill,

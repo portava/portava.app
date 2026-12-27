@@ -693,7 +693,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   value={caption}
                   onChangeText={setCaption}
                   placeholder="Where did you go? What did you do?"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={color.mute}
                   multiline
                   maxLength={2000}
                   surface="post"
@@ -1020,7 +1020,7 @@ const s = StyleSheet.create({
   cityClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginRight: space.sm },
   cityValueText: { flexShrink: 1 },
-  cityPlaceholder: { color: color.faint },
+  cityPlaceholder: { color: color.mute },
   visDropdown: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     overflow: 'hidden', ...shadow.card,
@@ -1079,7 +1079,7 @@ const s = StyleSheet.create({
     position: 'absolute', width: 7, height: 7, borderRadius: 2,
     backgroundColor: color.signal,
   },
-  stampHint: { ...t.small, color: color.faint },
+  stampHint: { ...t.small, color: color.mute },
   draftLine: { paddingHorizontal: space.lg, paddingVertical: space.md },
   discardText: { ...t.small, fontWeight: '600', color: color.mute },
 });

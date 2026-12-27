@@ -191,11 +191,11 @@ export default function AdminBuddiesScreen() {
       </View>
 
       <View style={styles.searchWrap}>
-        <Search size={16} color={color.faint} />
+        <Search size={16} color={color.mute} />
         <TextInput
           style={styles.searchInput}
           placeholder="Filter by city…" accessibilityLabel="Filter by city"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={search}
           onChangeText={setSearch}
           returnKeyType="search"
@@ -205,7 +205,7 @@ export default function AdminBuddiesScreen() {
         <TextInput
           style={styles.searchInput}
           placeholder="Filter by category…" accessibilityLabel="Filter by category"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={categoryFilter}
           onChangeText={setCategoryFilter}
           returnKeyType="search"
@@ -385,7 +385,7 @@ const modal = StyleSheet.create({
 });
 
 const detail = StyleSheet.create({
-  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.faint, letterSpacing: 1.5, marginTop: space.md },
+  label: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1.5, marginTop: space.md },
   value: { ...t.body, color: color.ink },
   profileLink: { marginTop: space.lg, padding: space.md, borderRadius: radius.sm, backgroundColor: color.haze, alignItems: 'center' },
   profileLinkText: { ...t.bodyStrong, color: color.ink },

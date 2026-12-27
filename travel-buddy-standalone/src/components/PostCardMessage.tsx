@@ -328,7 +328,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   metaMine: { color: p.sentText + 'BB' },
   count: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 4 },
 
-  caption: { ...t.small, color: p.faint, fontSize: 11, fontStyle: 'italic', lineHeight: 15 },
+  caption: { ...t.small, color: p.mute, fontSize: 11, fontStyle: 'italic', lineHeight: 15 },
   captionMine: { color: p.sentText + '99' },
 
   actions: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze, marginTop: 2, paddingTop: 6 },

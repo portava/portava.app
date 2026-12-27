@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   nameMuted: {
-    color: color.faint,
+    color: color.mute,
   },
   unreadableRow: {
     flexDirection: 'row',

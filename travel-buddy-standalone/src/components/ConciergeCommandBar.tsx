@@ -184,7 +184,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false, o
             value={text}
             onChangeText={setText}
             placeholder="Plan tonight, find food, fill free time…" accessibilityLabel="Ask Telegraph"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             onSubmitEditing={() => submit(text)}
             returnKeyType="send"
             maxLength={500}
@@ -327,10 +327,10 @@ const rc = StyleSheet.create({
   sugAdd: { alignSelf: 'center' },
   sugTitle: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
   sugReason: { ...t.small, color: color.mute, fontSize: 11, lineHeight: 16 },
-  sugMeta: { ...t.stamp, fontFamily: 'Courier', color: color.faint, fontSize: 10 },
+  sugMeta: { ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 10 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   actionBtn: { paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.signal, backgroundColor: '#FFF0EE', flexDirection: 'row', alignItems: 'center', gap: 4 },
   actionText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
   dismiss: { alignSelf: 'flex-end', marginTop: space.sm },
-  dismissText: { ...t.small, color: color.faint, fontSize: 11 },
+  dismissText: { ...t.small, color: color.mute, fontSize: 11 },
 });

@@ -32,7 +32,7 @@ export interface EntitySuggestionRowProps {
   active?: boolean;
   /** Optional custom leading element (e.g. a sanctioned avatar wrapper). */
   leading?: React.ReactNode;
-  testID?: string; /** Optional colour for the reason line (census-media §31.13), e.g. `mute` where `faint` is below 4.5:1 on the row's ground. Absent: renders exactly as before. */ reasonColor?: string;
+  testID?: string; /** Optional colour for the reason line (census-media §31.13), for a ground where `mute` is below 4.5:1. Absent: `mute`. */ reasonColor?: string;
 }
 
 function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID, reasonColor }: EntitySuggestionRowProps) {
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
   },
   reason: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     marginTop: 1,
   },
   badgeLine: {

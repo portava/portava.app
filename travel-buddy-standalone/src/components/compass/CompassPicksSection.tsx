@@ -415,7 +415,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Real metadata line (date/time + status + city + category) */}
       {subtitle ? (
         <View style={s.cityRow}>
-          <Navigation size={9} color={color.faint} />
+          <Navigation size={9} color={color.mute} />
           <Text style={s.cityText} numberOfLines={1}>{subtitle}</Text>
         </View>
       ) : null}
@@ -423,7 +423,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Address / neighborhood for place picks */}
       {placeAddress ? (
         <View style={s.cityRow}>
-          <MapPin size={9} color={color.faint} />
+          <MapPin size={9} color={color.mute} />
           <Text style={s.cityText} numberOfLines={1} testID="compass-pick-address">{placeAddress}</Text>
         </View>
       ) : null}
@@ -774,7 +774,7 @@ const s = StyleSheet.create({
   },
   cityText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
   },
   reasonPill: {

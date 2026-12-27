@@ -197,7 +197,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
             value={note}
             onChangeText={setNote}
             placeholder="Add a note (optional)" accessibilityLabel="Note (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             style={s.input}
             maxLength={500}
           />

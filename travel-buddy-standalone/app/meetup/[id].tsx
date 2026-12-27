@@ -177,7 +177,7 @@ const vb = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   num: { ...t.small, fontWeight: '700', fontSize: 11 },
-  none: { ...t.small, color: color.faint, fontSize: 11 },
+  none: { ...t.small, color: color.mute, fontSize: 11 },
 });
 
 export default function MeetupScreen() {
@@ -608,7 +608,7 @@ export default function MeetupScreen() {
                 value={editTitle}
                 onChangeText={setEditTitle}
                 placeholder="Meetup title" accessibilityLabel="Title"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={200}
                 autoFocus={editFocusField === 'title'}
               />
@@ -619,7 +619,7 @@ export default function MeetupScreen() {
                 value={editLocation}
                 onChangeText={setEditLocation}
                 placeholder="Where?" accessibilityLabel="Location (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={300}
               />
               <View style={s.editLabelRow}>
@@ -672,7 +672,7 @@ export default function MeetupScreen() {
                 value={editDesc}
                 onChangeText={setEditDesc}
                 placeholder="Add details…" accessibilityLabel="Description (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 maxLength={1000}
                 multiline
                 numberOfLines={3}
@@ -696,7 +696,7 @@ export default function MeetupScreen() {
                       onChangeText={setEditMinAge}
                       keyboardType="number-pad"
                       placeholder="e.g. 18" accessibilityLabel="Min age"
-                      placeholderTextColor={color.faint}
+                      placeholderTextColor={color.mute}
                       maxLength={3}
                     />
                   </View>
@@ -708,7 +708,7 @@ export default function MeetupScreen() {
                       onChangeText={setEditMaxAge}
                       keyboardType="number-pad"
                       placeholder="no limit" accessibilityLabel="Max age (optional)"
-                      placeholderTextColor={color.faint}
+                      placeholderTextColor={color.mute}
                       maxLength={3}
                     />
                   </View>
@@ -763,7 +763,7 @@ export default function MeetupScreen() {
               </View>
             ) : canManageMeetup(meetup) && meetup.status === 'confirmed' && !isCancelled ? (
               <View style={s.noDateRow}>
-                <MapPin size={14} color={color.faint} />
+                <MapPin size={14} color={color.mute} />
                 <Text style={s.noDateText}>No location set</Text>
                 <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit('location')}>
                   <Text style={s.noDateChipText}>Add one?</Text>
@@ -771,7 +771,7 @@ export default function MeetupScreen() {
               </View>
             ) : !canManageMeetup(meetup) ? (
               <View style={s.metaRow}>
-                <MapPin size={14} color={color.faint} />
+                <MapPin size={14} color={color.mute} />
                 <Text style={s.locTbdText}>Location TBD</Text>
               </View>
             ) : null}
@@ -792,7 +792,7 @@ export default function MeetupScreen() {
               </View>
             ) : canManageMeetup(meetup) && !isCancelled ? (
               <View style={s.noDateRow}>
-                <CalendarClock size={14} color={color.faint} />
+                <CalendarClock size={14} color={color.mute} />
                 <Text style={s.noDateText}>No date set</Text>
                 <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit()}>
                   <Text style={s.noDateChipText}>Add</Text>
@@ -810,7 +810,7 @@ export default function MeetupScreen() {
               { label: 'Going', count: meetup.counts.going, color: '#16A34A' },
               { label: 'Maybe', count: meetup.counts.maybe, color: color.mute },
               { label: "Can't go", count: meetup.counts.declined, color: '#DC2626' },
-              { label: 'Pending', count: meetup.counts.pending, color: color.faint },
+              { label: 'Pending', count: meetup.counts.pending, color: color.mute },
             ].map((c) => (
               <View key={c.label} style={s.countItem}>
                 <Text style={[s.countNum, { color: c.color }]}>{c.count}</Text>
@@ -1090,15 +1090,15 @@ const s = StyleSheet.create({
   desc: { ...t.body, color: color.mute, lineHeight: 20 },
   creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   creatorName: { ...t.small, color: color.mute, fontSize: 12, flex: 1 },
-  creatorFallback: { ...t.small, color: color.faint, fontSize: 12, marginTop: 6 },
+  creatorFallback: { ...t.small, color: color.mute, fontSize: 12, marginTop: 6 },
   sectionTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginBottom: 4 },
   metaRow:        { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metaText:       { ...t.body, color: color.mute },
   noDateRow:      { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  noDateText:     { ...t.body, color: color.faint, flex: 1 },
+  noDateText:     { ...t.body, color: color.mute, flex: 1 },
   noDateChip:     { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   noDateChipText: { ...t.small, color: color.signal, fontWeight: '700' },
-  locTbdText:     { ...t.body, color: color.faint, fontStyle: 'italic' },
+  locTbdText:     { ...t.body, color: color.mute, fontStyle: 'italic' },
 
   countsRow: { flexDirection: 'row', gap: space.lg },
   countItem: { alignItems: 'center', gap: 2 },
@@ -1121,7 +1121,7 @@ const s = StyleSheet.create({
   voteBtn: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, alignItems: 'center', justifyContent: 'center' },
   confirmBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: '#16A34A', marginLeft: 'auto' },
   confirmBtnText: { ...t.small, color: '#16A34A', fontWeight: '700', fontSize: 11 },
-  voteHint: { ...t.small, color: color.faint, fontSize: 11, marginTop: 4 },
+  voteHint: { ...t.small, color: color.mute, fontSize: 11, marginTop: 4 },
 
   addPlanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
   addPlanBtnAdded: { backgroundColor: color.deep, opacity: 0.75 },

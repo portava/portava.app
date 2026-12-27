@@ -225,5 +225,5 @@ const styles = StyleSheet.create({
   noAct:       { ...t.small, color: color.mute, fontWeight: '600' },
   line:        { ...t.body, color: color.ink },
   expired:     { ...t.small, color: color.warn, fontWeight: '600' },
-  cert:        { ...t.stamp, color: color.faint, marginTop: 4 },
+  cert:        { ...t.stamp, color: color.mute, marginTop: 4 },
 });

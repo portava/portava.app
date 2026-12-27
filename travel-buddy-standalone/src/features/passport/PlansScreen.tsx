@@ -187,7 +187,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <CalendarClock size={icon.s26} color={color.faint} />
+      <CalendarClock size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load plans</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Tap to retry">
@@ -200,7 +200,7 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
 function EmptyView({ isSelf }: { isSelf: boolean }) {
   return (
     <View style={s.center}>
-      <Plane size={icon.s26} color={color.faint} />
+      <Plane size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>{isSelf ? 'No upcoming plans yet' : 'No shared plans'}</Text>
       <Text style={s.centerText}>
         {isSelf
@@ -409,7 +409,7 @@ const s = StyleSheet.create({
   planDates: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   planDatesText: { ...t.small, color: color.mute, fontFamily: 'Courier' },
 
-  visLabel: { ...t.small, color: color.faint, fontSize: 12, marginTop: space.xs },
+  visLabel: { ...t.small, color: color.mute, fontSize: 12, marginTop: space.xs },
   visRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   visPill: {
     flexDirection: 'row',

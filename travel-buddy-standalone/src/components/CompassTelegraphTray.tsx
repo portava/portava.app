@@ -132,7 +132,7 @@ export function CompassTelegraphTray({
               <Text style={s.title}>Ask Compass</Text>
               {city ? (
                 <View style={s.cityRow}>
-                  <MapPin size={11} color={color.faint} />
+                  <MapPin size={11} color={color.mute} />
                   <Text style={s.cityLabel}>{city}</Text>
                 </View>
               ) : null}
@@ -156,7 +156,7 @@ export function CompassTelegraphTray({
         ) : cards.length === 0 ? (
           <View style={s.emptyWrap}>
             <View style={s.emptyIcon}>
-              <Zap size={22} color={color.faint} />
+              <Zap size={22} color={color.mute} />
             </View>
             <Text style={s.emptyTitle}>No suggestions right now</Text>
             <Text style={s.emptyBody}>
@@ -229,7 +229,7 @@ function CardRow({
             </View>
             {card.city ? (
               <View style={cr.cityChip}>
-                <MapPin size={9} color={color.faint} />
+                <MapPin size={9} color={color.mute} />
                 <Text style={cr.cityText} numberOfLines={1}>{card.city}</Text>
               </View>
             ) : null}
@@ -315,7 +315,7 @@ const s = StyleSheet.create({
   },
   cityLabel: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
   },
   closeBtn: {
@@ -430,7 +430,7 @@ const cr = StyleSheet.create({
   cityText: {
     ...t.stamp,
     fontSize: 10,
-    color: color.faint,
+    color: color.mute,
   },
   title: {
     ...t.bodyStrong,

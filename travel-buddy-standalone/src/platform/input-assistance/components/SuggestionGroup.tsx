@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   },
   header: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     paddingHorizontal: space.md,
     paddingTop: space.sm,
     paddingBottom: space.xs,

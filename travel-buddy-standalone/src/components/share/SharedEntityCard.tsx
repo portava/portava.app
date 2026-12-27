@@ -60,7 +60,7 @@ export interface SharedEntityCardProps {
   meta?: string | null;
   /**
    * Telegraph renders the sender's own messages inverted. Other surfaces leave
-   * this false. It only swaps the card's own chrome; the preview is unchanged.
+   * this false. It swaps the card's own chrome, and the words on it.
    */
   mine?: boolean;
   /** Overrides navigation. Given one, the card calls this instead of routing. */
@@ -95,6 +95,7 @@ export function SharedEntityCard({
         entity={entity}
         meta={meta}
         style={s.preview}
+        onDark={mine}
         testID={testID ? `${testID}-preview` : undefined}
       />
       {footer ? <View style={s.footer}>{footer}</View> : null}

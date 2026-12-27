@@ -23,7 +23,7 @@ export function TranslationToggle({ tx }: Props) {
   if (loading) {
     return (
       <View style={styles.row}>
-        <ActivityIndicator size="small" color={color.faint} />
+        <ActivityIndicator size="small" color={color.mute} />
         <Text style={styles.labelText}> Translating…</Text>
       </View>
     );

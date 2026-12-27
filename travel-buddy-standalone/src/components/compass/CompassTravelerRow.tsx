@@ -285,7 +285,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       {/* City — hidden for unfollowed private profiles */}
       {d.homeCity && !d.isPrivate ? (
         <View style={s.cityRow}>
-          <MapPin size={8} color={color.faint} />
+          <MapPin size={8} color={color.mute} />
           <Text style={s.cityText} numberOfLines={1}>{d.homeCity}</Text>
         </View>
       ) : null}
@@ -334,7 +334,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         accessibilityRole="button"
         accessibilityLabel={`More options for ${displayName}`}
       >
-        <MoreHorizontal size={14} color={color.faint} />
+        <MoreHorizontal size={14} color={color.mute} />
       </Pressable>
     </Pressable>
   );
@@ -481,7 +481,7 @@ const s = StyleSheet.create({
   cityText: {
     ...t.small,
     fontSize: 9,
-    color: color.faint,
+    color: color.mute,
   },
   interestRow: {
     flexDirection: 'row',

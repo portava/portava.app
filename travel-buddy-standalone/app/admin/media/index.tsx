@@ -639,7 +639,7 @@ const sc = StyleSheet.create({
   cardBody:  { flex: 1, gap: 2 },
   cardTitle: { ...t.bodyStrong, color: color.ink },
   cardMeta:  { ...t.small, color: color.mute },
-  cardDate:  { ...t.small, color: color.faint },
+  cardDate:  { ...t.small, color: color.mute },
 
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   chip:     { backgroundColor: '#6B7280', borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 },

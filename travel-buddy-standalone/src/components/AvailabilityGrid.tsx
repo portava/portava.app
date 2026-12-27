@@ -361,7 +361,7 @@ const g = StyleSheet.create({
   cellUnknown: { backgroundColor: color.haze },
   cellNoData:  { backgroundColor: '#F0EDE8' },
   cellMine:    { borderWidth: 1.5, borderColor: color.signal + '80' },
-  cellQ: { fontSize: 9, fontWeight: '700', color: color.faint },
+  cellQ: { fontSize: 9, fontWeight: '700', color: color.mute },
 
   legend: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.sm, flexWrap: 'wrap' },
   legendDot: { width: 10, height: 10, borderRadius: 3 },

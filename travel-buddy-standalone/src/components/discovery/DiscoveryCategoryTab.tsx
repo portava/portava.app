@@ -250,7 +250,7 @@ const fs = StyleSheet.create({
   },
   ratingLabel: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 10,
   },
   chip: {
@@ -286,14 +286,13 @@ const fs = StyleSheet.create({
   },
   chipLocked: {
     borderColor: color.faint,
-    opacity: 0.6,
   },
   chipTextLocked: {
-    color: color.faint,
+    color: color.mute,
   },
   chipLockIcon: {
     fontSize: 9,
-    color: color.faint,
+    color: color.mute,
   },
   locationDeniedHint: {
     ...t.stamp,
@@ -339,7 +338,7 @@ export function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }
   const chips = places.length > 0 ? places : POPULAR.slice(0, 10);
   return (
     <InPlaceOfList top={top} bottom={bottom} testID="discovery-no-destination">
-      <Search size={32} color={color.faint} />
+      <Search size={32} color={color.mute} />
       <Text style={nd.title}>Pick a destination</Text>
       <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
       <View style={nd.chips}>
@@ -837,7 +836,7 @@ const styles = StyleSheet.create({
   },
   endText: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
     textAlign: 'center',
     marginVertical: space.xl,

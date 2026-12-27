@@ -95,7 +95,7 @@ export default function ChangePassword() {
               value={newPassword}
               onChangeText={setNewPassword}
               placeholder="At least 8 characters"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               secureTextEntry={!showNew}
               autoCapitalize="none"
               autoCorrect={false}
@@ -126,7 +126,7 @@ export default function ChangePassword() {
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               placeholder="Repeat your new password"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               secureTextEntry={!showConfirm}
               autoCapitalize="none"
               autoCorrect={false}

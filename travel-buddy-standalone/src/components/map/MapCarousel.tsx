@@ -1686,7 +1686,7 @@ const cs = StyleSheet.create({
   },
   attributionText: {
     fontSize: 9,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     lineHeight: 13,
   },

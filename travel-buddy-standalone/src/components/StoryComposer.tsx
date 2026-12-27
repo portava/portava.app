@@ -560,7 +560,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           <TextInput
             style={s.captionInput}
             placeholder="Add a caption... (optional)" accessibilityLabel="Caption (optional)"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={caption}
             editable={!locked}
             onChangeText={setCaption}
@@ -696,7 +696,7 @@ const s = StyleSheet.create({
   preview: { flex: 1, backgroundColor: color.haze },
   clearMedia: { position: 'absolute', top: 8, left: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   captionInput: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, color: color.ink, minHeight: 80, textAlignVertical: 'top' },
-  charCount: { ...t.small, color: color.faint, textAlign: 'right' },
+  charCount: { ...t.small, color: color.mute, textAlign: 'right' },
   visRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md },
   visLabel: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   visSub: { ...t.small, color: color.mute, fontSize: 12, marginTop: 1 },

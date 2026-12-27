@@ -207,7 +207,7 @@ function InviteContent({ token, userId, configured, loading }: {
 
               {Boolean(screen.tombstone.destinationCity) && (
                 <View style={styles.metaRow}>
-                  <MapPin size={14} color={color.faint} />
+                  <MapPin size={14} color={color.mute} />
                   <Text style={styles.metaText}>
                     {[screen.tombstone.destinationCity, screen.tombstone.destinationCountry]
                       .filter(Boolean)
@@ -218,7 +218,7 @@ function InviteContent({ token, userId, configured, loading }: {
 
               {Boolean(screen.tombstone.startDate) && (
                 <View style={styles.metaRow}>
-                  <Calendar size={14} color={color.faint} />
+                  <Calendar size={14} color={color.mute} />
                   <Text style={styles.metaText}>
                     {formatDateRange(screen.tombstone.startDate, screen.tombstone.endDate)}
                   </Text>
@@ -288,7 +288,7 @@ function InviteContent({ token, userId, configured, loading }: {
 
             {Boolean(screen.preview.destinationCity) && (
               <View style={styles.metaRow}>
-                <MapPin size={14} color={color.faint} />
+                <MapPin size={14} color={color.mute} />
                 <Text style={styles.metaText}>
                   {[screen.preview.destinationCity, screen.preview.destinationCountry]
                     .filter(Boolean)
@@ -299,7 +299,7 @@ function InviteContent({ token, userId, configured, loading }: {
 
             {Boolean(screen.preview.startDate) && (
               <View style={styles.metaRow}>
-                <Calendar size={14} color={color.faint} />
+                <Calendar size={14} color={color.mute} />
                 <Text style={styles.metaText}>
                   {formatDateRange(screen.preview.startDate, screen.preview.endDate)}
                 </Text>
@@ -441,7 +441,7 @@ const styles = StyleSheet.create({
   },
   label: {
     ...(t.stamp as object),
-    color: color.faint,
+    color: color.mute,
     letterSpacing: 1,
   },
   tripTitle: {

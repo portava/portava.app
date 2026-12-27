@@ -333,7 +333,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                 ref={mentionRef}
                 style={[s.input, s.multiline]}
                 placeholder="Add a caption…"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 multiline
                 value={caption}
                 onChangeText={setCaption}
@@ -492,7 +492,7 @@ const s = StyleSheet.create({
   mediaBtns: { flexDirection: 'row', gap: space.md },
   mediaBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
   mediaBtnText: { ...t.small, fontWeight: '700', color: color.ink },
-  mediaHint: { ...t.small, color: color.faint, fontSize: 11 },
+  mediaHint: { ...t.small, color: color.mute, fontSize: 11 },
   mediaPreviewWrap: { position: 'relative' },
   mediaPreview: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: color.haze },
   videoPlayOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
@@ -511,7 +511,7 @@ const s = StyleSheet.create({
   locClear: { justifyContent: 'center', paddingRight: space.md },
   locPickerBtnActive: { borderColor: color.signal },
   locPickerText: { flex: 1, ...t.body, color: color.ink },
-  locPickerPlaceholder: { color: color.faint },
+  locPickerPlaceholder: { color: color.mute },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   chipOn: { backgroundColor: color.signal, borderColor: color.signal },

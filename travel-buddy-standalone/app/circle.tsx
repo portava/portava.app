@@ -403,7 +403,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                         value={minAgeStr}
                         onChangeText={setMinAgeStr}
                         placeholder="e.g. 18" accessibilityLabel="Min age"
-                        placeholderTextColor={color.faint}
+                        placeholderTextColor={color.mute}
                         keyboardType="number-pad"
                         maxLength={3}
                       />
@@ -416,7 +416,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                         value={maxAgeStr}
                         onChangeText={setMaxAgeStr}
                         placeholder="e.g. 35" accessibilityLabel="Max age"
-                        placeholderTextColor={color.faint}
+                        placeholderTextColor={color.mute}
                         keyboardType="number-pad"
                         maxLength={3}
                       />

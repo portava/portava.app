@@ -234,7 +234,7 @@ export function GeofenceSettingsSheet({
                     value={locationName}
                     onChangeText={setLocationName}
                     placeholder="e.g. Le Labo Rooftop" accessibilityLabel="Name (shown to accepted members)"
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={color.mute}
                   />
                 </View>
 
@@ -245,11 +245,11 @@ export function GeofenceSettingsSheet({
                     <Text style={s.sectionTitle}>What others see before they are accepted</Text>
                   </View>
                   <Text style={s.fieldLabel}>City</Text>
-                  <TextInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.mute} />
                   <Text style={s.fieldLabel}>Neighborhood <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.mute} />
                   <Text style={s.fieldLabel}>Venue name <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.mute} />
 
                   <Text style={[s.fieldLabel, { marginTop: space.md }]}>How much they see</Text>
                   {PREVIEW_OPTIONS.map((opt) => (
@@ -412,7 +412,7 @@ const s = StyleSheet.create({
   row:           { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   label:         { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
   fieldLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
-  opt:           { fontWeight: '400', color: color.faint },
+  opt:           { fontWeight: '400', color: color.mute },
   input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   optionRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: radius.sm, backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze },
   optionRowActive:{ borderColor: color.deep, backgroundColor: '#EFF5F7' },

@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   },
   followers: {
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     marginTop: 1,
   },
   reasonMulti: {

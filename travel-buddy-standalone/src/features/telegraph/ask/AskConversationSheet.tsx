@@ -98,7 +98,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           onChangeText={setQuestion}
           onSubmitEditing={() => { void ask(); }}
           placeholder="When did we agree to meet?"
-          placeholderTextColor={palette.faint}
+          placeholderTextColor={palette.mute}
           returnKeyType="search"
           editable={!busy}
           style={sheet.input}

@@ -150,7 +150,7 @@ export function LiveForYouStrip({
             </Text>
             {item.subject ? (
               <View style={s.cardPlace} importantForAccessibility="no-hide-descendants">
-                <MapPin size={icon.s14} color={color.faint} />
+                <MapPin size={icon.s14} color={color.mute} />
                 <Text style={s.cardPlaceText} numberOfLines={1}>
                   {item.subject.name}
                 </Text>

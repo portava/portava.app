@@ -374,7 +374,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
               testID={`compass-block-place-open-${place.id}`}
             >
               <Text style={s.cardTitle} numberOfLines={canHide(fromFeedback(place.feedback)) ? 2 : 1}>{place.name}</Text>
-              <ChevronRight size={14} color={color.faint} />
+              <ChevronRight size={14} color={color.mute} />
             </View>
           </CardHead>
           <View style={s.metaRow}>
@@ -494,7 +494,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
               testID={`compass-block-event-open-${event.id}`}
             >
               <Text style={s.cardTitle} numberOfLines={canHide(fromFeedback(event.feedback)) ? 2 : 1}>{event.title}</Text>
-              <ChevronRight size={14} color={color.faint} />
+              <ChevronRight size={14} color={color.mute} />
             </View>
           </CardHead>
           <View style={s.metaRow}>
@@ -621,7 +621,7 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
       <View style={s.cardBody}>
         <View style={s.titleRow}>
           <Text style={s.cardTitle} numberOfLines={1}>@{person.handle}</Text>
-          <ChevronRight size={14} color={color.faint} />
+          <ChevronRight size={14} color={color.mute} />
         </View>
         {person.circleName ? (
           <View style={s.inlineMeta}>
@@ -676,7 +676,7 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
                 <Text style={[s.mapRowText, !menu && s.mapRowFill]} numberOfLines={menu ? 2 : 1}>{p.name}</Text>
                 {p.city ? <Text style={s.metaText}>{p.city}</Text> : null}
               </View>
-              {menu ? null : <ChevronRight size={13} color={color.faint} />}
+              {menu ? null : <ChevronRight size={13} color={color.mute} />}
             </Pressable>
             <HideCardMenu card={card} label={`Hide or mute from ${p.name}`} />
           </View>

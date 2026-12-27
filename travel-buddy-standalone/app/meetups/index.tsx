@@ -249,7 +249,7 @@ function MeetupsScreenInner() {
         </View>
       ) : meetups.length === 0 ? (
         <View style={styles.emptyState}>
-          <CalendarX size={40} color={color.faint} />
+          <CalendarX size={40} color={color.mute} />
           <Text style={styles.emptyTitle}>No meetups yet</Text>
           <Text style={styles.emptySub}>
             Create a meetup to plan a get-together with friends or trip members.
@@ -491,7 +491,7 @@ const styles = StyleSheet.create({
   },
   metaDot: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
   },
   rsvpBar: {
     flex: 1,

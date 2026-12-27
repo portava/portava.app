@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
   typeLabel: {
     fontSize: 9,
     fontWeight: '700',
-    color: color.faint,
+    color: color.mute,
     letterSpacing: 1.2,
   },
   badge: {

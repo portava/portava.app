@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
   chipTextActive: { color: color.onInk },
   saveError: { ...t.small, color: color.signalDim, marginTop: space.xs },
   notice: { ...t.small, color: color.warn, marginTop: space.xs },
-  footnote: { ...t.small, color: color.faint, fontSize: 11, marginTop: space.xs },
+  footnote: { ...t.small, color: color.mute, fontSize: 11, marginTop: space.xs },
   retry: {
     flexDirection: 'row',
     alignItems: 'center',

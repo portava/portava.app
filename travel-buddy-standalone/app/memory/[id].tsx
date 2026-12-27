@@ -542,7 +542,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: color.haze,
   },
-  emptyMediaText: { ...(t.body as object), color: color.faint },
+  emptyMediaText: { ...(t.body as object), color: color.muteStrong },
 
   addMoreBtn: {
     flexDirection: 'row',
@@ -571,7 +571,7 @@ const s = StyleSheet.create({
 
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
   metaChip: { ...(t.small as object), color: color.mute },
-  metaDot: { ...(t.small as object), color: color.faint },
+  metaDot: { ...(t.small as object), color: color.mute },
 
   likeRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
   likeCount: { ...(t.small as object), color: color.mute },

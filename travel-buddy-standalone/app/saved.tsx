@@ -127,7 +127,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
             {deleting ? <ActivityIndicator size="small" color={color.mute} /> : <Trash2 size={14} color={color.mute} />}
           </Pressable>
         )}
-        <ChevronRight size={16} color={color.faint} />
+        <ChevronRight size={16} color={color.mute} />
       </View>
     </View>
   );
@@ -181,7 +181,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
         </Text>
         <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
       </View>
-      {dest ? <NavArrow size={14} color={color.faint} /> : null}
+      {dest ? <NavArrow size={14} color={color.mute} /> : null}
     </View>
   );
 
@@ -372,7 +372,7 @@ function CreateCollectionModal({
           editable={!loading}
           onChangeText={setName}
           placeholder="Collection name" accessibilityLabel="Collection name"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           autoFocus
           maxLength={120}
           returnKeyType="done"
@@ -462,7 +462,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
           editable={!loading}
           onChangeText={setName}
           placeholder="Collection name" accessibilityLabel="Collection name"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           autoFocus
           maxLength={120}
           returnKeyType="done"
@@ -765,7 +765,7 @@ const s = StyleSheet.create({
   createFirstText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
 
   suggestLabel: {
-    ...t.stamp, color: color.faint, fontSize: 11,
+    ...t.stamp, color: color.mute, fontSize: 11,
     textTransform: 'uppercase', letterSpacing: 0.8,
   },
   suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },

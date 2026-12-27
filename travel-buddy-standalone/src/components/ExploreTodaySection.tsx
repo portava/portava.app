@@ -310,7 +310,7 @@ const s = StyleSheet.create({
   bandTabActive: { borderColor: color.signal, backgroundColor: color.signal + '12' },
   bandTabLabel: { ...t.bodyStrong, color: color.mute, fontSize: 13 },
   bandTabLabelActive: { color: color.signal },
-  bandTabSub: { ...t.small, color: color.faint, fontSize: 10 },
+  bandTabSub: { ...t.small, color: color.mute, fontSize: 10 },
   bandTabSubActive: { color: color.signal + 'bb' },
   bandCards: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },
   bandEmpty: {

@@ -231,7 +231,7 @@ function LayoverPlanEditor({
           <TextInput
             style={styles.input}
             placeholder="e.g. Ramen at the old market" accessibilityLabel="New stop"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={title}
             onChangeText={(value) => updateDraft(() => setTitle(value))}
           />
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
   card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   heading:   { ...t.heading, color: color.ink, flex: 1 },
-  empty:     { ...t.small, color: color.faint },
+  empty:     { ...t.small, color: color.mute },
 
   fitBox:    { gap: 6 },
   fitTrack:  { height: 6, borderRadius: 3, backgroundColor: color.haze, overflow: 'hidden' },
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
   orderNum:  { ...t.stamp, color: color.mute },
   stopTitle: { ...t.bodyStrong, color: color.ink },
   stopMeta:  { flexDirection: 'row', gap: space.sm, marginTop: 2, flexWrap: 'wrap' },
-  metaStamp: { ...t.stamp, color: color.faint },
+  metaStamp: { ...t.stamp, color: color.mute },
   stopActions: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
 
   terminalRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: 'rgba(255,77,46,0.08)', borderRadius: radius.md, padding: space.md },

@@ -235,7 +235,7 @@ function ActivityCard({
         onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
         hitSlop={{ top: 8, right: 8, bottom: 14, left: 14 }}
       >
-        <X size={14} color={color.faint} />
+        <X size={14} color={color.mute} />
       </Pressable>
     </View>
   );

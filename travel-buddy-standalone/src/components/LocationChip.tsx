@@ -71,39 +71,39 @@ function resolveAppearance(
   sublabel?: string,
   muted?: boolean,
 ) {
-  const muteColor = muted ? color.faint : color.mute;
+  const muteColor = color.mute;
 
   switch (variant) {
     case 'current_city':
       return {
         Icon: MapPin,
         text: label ?? 'Unknown city',
-        iconColor: muted ? color.faint : color.signal,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? color.mute : color.signal,
+        textColor: color.mute,
       };
 
     case 'neighborhood':
       return {
         Icon: MapPin,
         text: sublabel && label ? `${sublabel}, ${label}` : (label ?? sublabel ?? 'Neighborhood'),
-        iconColor: muted ? color.faint : color.deep,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? color.mute : color.deep,
+        textColor: color.mute,
       };
 
     case 'near_me':
       return {
         Icon: Navigation,
         text: 'Near me',
-        iconColor: muted ? color.faint : color.signal,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? color.mute : color.signal,
+        textColor: color.mute,
       };
 
     case 'trip_city':
       return {
         Icon: MapPin,
         text: label ? `Going to ${label}` : 'Trip destination',
-        iconColor: muted ? color.faint : color.deep,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? color.mute : color.deep,
+        textColor: color.mute,
       };
 
     case 'approx_distance':
@@ -118,16 +118,16 @@ function resolveAppearance(
       return {
         Icon: EyeOff,
         text: 'Location hidden',
-        iconColor: color.faint,
-        textColor: color.faint,
+        iconColor: color.mute,
+        textColor: color.mute,
       };
 
     case 'exact_private':
       return {
         Icon: Lock,
         text: 'Exact location private',
-        iconColor: color.faint,
-        textColor: color.faint,
+        iconColor: color.mute,
+        textColor: color.mute,
       };
 
     default:

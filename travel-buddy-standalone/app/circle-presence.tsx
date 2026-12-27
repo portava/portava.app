@@ -268,7 +268,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <AlertCircle size={40} color={color.faint} />
+          <AlertCircle size={40} color={color.mute} />
           <Text style={g.stateTitle}>Couldn't load Circle.</Text>
           <Text style={g.stateBody}>Check your connection and try again.</Text>
           <Pressable accessibilityRole="button" style={g.actionBtn} onPress={() => load()}>
@@ -284,7 +284,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Radio size={40} color={color.faint} />
+          <Radio size={40} color={color.mute} />
           <Text style={g.stateTitle}>Find Your Circle disabled.</Text>
           <Text style={g.stateBody}>
             This feature isn't available yet. Check back later.
@@ -307,7 +307,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Users size={40} color={color.faint} />
+          <Users size={40} color={color.mute} />
           <Text style={g.stateTitle}>{msg}</Text>
           <Text style={g.stateBody}>{body}</Text>
         </View>
@@ -322,7 +322,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Radio size={40} color={color.faint} />
+          <Radio size={40} color={color.mute} />
           <Text style={g.stateTitle}>{msg}</Text>
           <Text style={g.stateBody}>Circle sharing is no longer active.</Text>
         </View>
@@ -335,7 +335,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <WifiOff size={40} color={color.faint} />
+          <WifiOff size={40} color={color.mute} />
           <Text style={g.stateTitle}>Find Your Circle is off.</Text>
           <Text style={g.stateBody}>
             Turn on Circle sharing in settings to see who's around.
@@ -497,7 +497,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
           <View style={g.emptySection}>
-            <Users size={32} color={color.faint} />
+            <Users size={32} color={color.mute} />
             <Text style={g.emptyTitle}>No one is sharing right now.</Text>
             <Text style={g.emptyBody}>
               Circle members who have sharing on will appear here.
@@ -621,7 +621,7 @@ function NotOpen({ title, onSafeReturn, goToSettings }: {
     <View style={g.screen}>
       <AppHeader variant="detail" title={title} onBack={() => returnToPreviousScreen('/')} />
       <View style={g.center}>
-        <Users size={40} color={color.faint} />
+        <Users size={40} color={color.mute} />
         <Text style={g.stateTitle}>This Circle isn't open to you.</Text>
         <Text style={g.stateBody}>You can still set up a Safe Return and change your own sharing settings.</Text>
         <Pressable style={g.actionBtn} accessibilityRole="button" onPress={onSafeReturn}>

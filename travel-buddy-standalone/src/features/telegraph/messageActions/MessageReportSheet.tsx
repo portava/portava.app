@@ -114,7 +114,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
                 value={detail}
                 onChangeText={setDetail}
                 placeholder="Anything else we should know? (optional)" accessibilityLabel="Anything else we should know? (optional)"
-                placeholderTextColor={palette.faint}
+                placeholderTextColor={palette.mute}
                 multiline
                 maxLength={160}
                 editable={!sending}

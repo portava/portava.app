@@ -247,7 +247,7 @@ export function StampShowcaseCurationSheet({
                       if (nativeEvent.actionName === 'increment') moveStamp(id, 1);
                     }}
                   >
-                    <GripVertical size={20} color={color.faint} />
+                    <GripVertical size={20} color={color.mute} />
                   </View>
                 </Animated.View>
               );

@@ -29,7 +29,7 @@ export function DiscoveryMapView(_props: DiscoveryMapViewProps) {
   return (
     <View style={s.root}>
       <View style={s.iconCircle}>
-        <MapPin size={26} color={color.faint} />
+        <MapPin size={26} color={color.mute} />
       </View>
       <Text style={s.title}>Map is available on mobile</Text>
       <Text style={s.body}>
@@ -59,7 +59,7 @@ const s = StyleSheet.create({
     marginBottom: space.xs,
   },
   title: { ...t.title, fontSize: 16, color: color.mute, textAlign: 'center' },
-  body: { ...t.body, color: color.faint, textAlign: 'center', maxWidth: 280 },
+  body: { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
 });
 
 export default DiscoveryMapView;

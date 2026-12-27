@@ -48,7 +48,7 @@ interface Props {
 function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void }) {
   const inner = (
     <View style={styles.placeRow}>
-      <MapPin size={12} color={color.faint} style={{ marginTop: 2 }} />
+      <MapPin size={12} color={color.mute} style={{ marginTop: 2 }} />
       <View style={styles.placeText}>
         <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
         {(place.label || place.locality) && (
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   },
   attribution: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
     marginTop: space.xs,
     textAlign: 'center',

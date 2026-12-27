@@ -96,7 +96,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
           <TextInput
             style={s.addInput}
             placeholder="Enter user ID to add..." accessibilityLabel="User ID to add"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={addInput}
             onChangeText={setAddInput}
             autoCapitalize="none"

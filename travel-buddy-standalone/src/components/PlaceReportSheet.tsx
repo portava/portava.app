@@ -277,7 +277,7 @@ const rs = StyleSheet.create({
     minHeight: 96,
     marginBottom: 4,
   },
-  charCount: { ...t.small, color: color.faint, textAlign: 'right', marginBottom: space.sm },
+  charCount: { ...t.small, color: color.mute, textAlign: 'right', marginBottom: space.sm },
 
   primaryBtn: {
     marginTop: space.md,

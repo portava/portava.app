@@ -171,6 +171,6 @@ export function useBubbleText() {
 const makeBubbleText = (p: TelegraphPalette) => StyleSheet.create({
   body: { ...t.body, color: p.recvText, lineHeight: 21, flexShrink: 1, flexWrap: 'wrap' },
   bodyMine: { color: p.sentText },
-  time: { fontSize: 10, fontFamily: 'Courier', color: p.faint, marginTop: 2, textAlign: 'right' },
+  time: { fontSize: 10, fontFamily: 'Courier', color: p.mute, marginTop: 2, textAlign: 'right' },
   timeMine: { color: p.sentTextMute },
 });

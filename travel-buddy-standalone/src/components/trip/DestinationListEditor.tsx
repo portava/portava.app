@@ -288,7 +288,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             >
               {isBusy
                 ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
-                : <MapPin size={14} color={hasCity ? color.signal : color.faint} />}
+                : <MapPin size={14} color={hasCity ? color.signal : color.mute} />}
               <Text style={[styles.pickerText, !hasCity && styles.pickerPlaceholder]} numberOfLines={1}>
                 {hasCity ? (entry.country ? `${entry.city}, ${entry.country}` : entry.city) : 'Add city…'}
               </Text>
@@ -300,7 +300,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
                 onPress={() => setCalPickerKey(entry.key)}
                 accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={spokenValue(startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined)}
               >
-                <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
+                <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.mute} />
                 <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>
                   {startD && endD
                     ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   pickerText: { flex: 1, ...t.body, color: color.ink },
-  pickerPlaceholder: { color: color.faint },
+  pickerPlaceholder: { color: color.mute },
   dateText: { flex: 1, ...t.small, color: color.ink },
   removeBtn: { paddingTop: 2 },
   addBtn: {

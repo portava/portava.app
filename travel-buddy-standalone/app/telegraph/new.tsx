@@ -106,11 +106,11 @@ export default function NewTelegraphScreen() {
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>
-          <Search size={16} color={color.faint} style={styles.searchIcon} />
+          <Search size={16} color={color.mute} style={styles.searchIcon} />
           <TextInput
             style={styles.input}
             placeholder="Search people to message" accessibilityLabel="Search people to message"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={query}
             onChangeText={setQuery}
             autoCapitalize="none"

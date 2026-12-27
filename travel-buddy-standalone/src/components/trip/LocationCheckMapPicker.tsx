@@ -94,7 +94,7 @@ export function LocationCheckMapPicker({
   if (mappable.length === 0) {
     return (
       <View style={s.empty}>
-        <MapPin size={22} color={color.faint} />
+        <MapPin size={22} color={color.mute} />
         <Text style={s.emptyText}>No geo-tagged places to show.</Text>
       </View>
     );
@@ -169,7 +169,7 @@ const s = StyleSheet.create({
   },
   emptyText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
   },
   callout: {

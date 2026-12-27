@@ -208,7 +208,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   time: {
     ...t.stamp,
     fontFamily: 'Courier',
-    color: p.faint,
+    color: p.mute,
     fontSize: 10,
     textAlign: 'right',
     paddingHorizontal: 10,

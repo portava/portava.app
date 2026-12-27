@@ -33,7 +33,7 @@ interface Props {
 function KindIcon({ kind }: { kind: Recommendation['kind'] }) {
   if (kind === 'RECOMMEND') return <CheckCircle2 size={15} color={color.success} />;
   if (kind === 'DO_NOT_RECOMMEND') return <XCircle size={15} color={color.signal} />;
-  return <HelpCircle size={15} color={color.faint} />;
+  return <HelpCircle size={15} color={color.mute} />;
 }
 
 function RecommendationRow({ rec, board }: { rec: Recommendation; board: DecisionBoard }) {

@@ -15,7 +15,7 @@ export default function FullScreenMapScreenWeb() {
   return (
     <View style={s.root}>
       <View style={s.iconCircle}>
-        <MapPin size={28} color={color.faint} />
+        <MapPin size={28} color={color.mute} />
       </View>
       <Text style={s.title}>Full-screen map is not available in the browser</Text>
       <Text style={s.body}>

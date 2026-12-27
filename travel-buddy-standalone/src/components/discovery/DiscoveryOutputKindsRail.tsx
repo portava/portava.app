@@ -96,7 +96,7 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
     return (
       <View style={styles.section} testID={`discovery-output-kind-${kind}-unavailable`}>
         <View style={styles.header}>
-          <Sparkles size={14} color={color.faint} />
+          <Sparkles size={14} color={color.mute} />
           <Text style={styles.title}>{TITLE[kind]}</Text>
         </View>
         <Text style={styles.noticeText}>{listPartialEmptyTitle(NOUN[kind])}</Text>

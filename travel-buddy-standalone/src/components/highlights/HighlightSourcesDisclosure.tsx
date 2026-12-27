@@ -170,10 +170,10 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
   headerText: { ...t.small, color: color.mute, fontSize: 11 },
   body: { paddingLeft: space.lg, gap: space.xs },
-  note: { ...t.small, color: color.faint, fontSize: 11 },
+  note: { ...t.small, color: color.mute, fontSize: 11 },
   sourceRow: { gap: 1 },
   sourceTitle: { ...t.bodyStrong, color: color.ink, fontSize: 12 },
-  sourceNote: { ...t.small, color: color.faint, fontSize: 11 },
+  sourceNote: { ...t.small, color: color.mute, fontSize: 11 },
   retry: {
     alignSelf: 'flex-start',
     paddingHorizontal: space.md,

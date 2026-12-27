@@ -113,7 +113,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-refused">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={14} color={color.mute} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -129,7 +129,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-unavailable">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={14} color={color.mute} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -145,7 +145,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-partial-empty">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={14} color={color.mute} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{listPartialEmptyTitle('event posts')}</Text>

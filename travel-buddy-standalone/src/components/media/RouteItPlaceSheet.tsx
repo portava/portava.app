@@ -130,7 +130,7 @@ export function RouteItPlaceSheet({
         ) : (
           /* No location state */
           <View style={s.emptyWrap}>
-            <MapPin size={32} color={color.faint} />
+            <MapPin size={32} color={color.mute} />
             <Text style={s.emptyTitle}>No location on this video</Text>
             <Text style={s.emptyBody}>
               The creator hasn't added a place to this video yet.

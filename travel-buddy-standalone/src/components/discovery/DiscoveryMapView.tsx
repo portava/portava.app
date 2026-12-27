@@ -576,7 +576,7 @@ export function DiscoveryMapView({
   if (!initialView) {
     return (
       <View style={s.empty}>
-        <View style={s.emptyIcon}><MapPin size={28} color={color.faint} /></View>
+        <View style={s.emptyIcon}><MapPin size={28} color={color.mute} /></View>
         <Text style={s.emptyTitle}>No location set</Text>
         <Text style={s.emptyBody}>Pick a city to see it on the map.</Text>
       </View>
@@ -826,7 +826,7 @@ export function DiscoveryMapView({
         hitSlop={8}
         accessibilityLabel={travelersOn ? 'Hide travelers on map' : 'Show travelers on map'}
       >
-        <Users size={18} color={travelersOn ? color.signal : color.faint} />
+        <Users size={18} color={travelersOn ? color.signal : color.mute} />
       </Pressable>
 
       {/* ── Legend dismiss overlay + panel ──────────────────────────────────── */}
@@ -958,7 +958,7 @@ const s = StyleSheet.create({
     elevation: 5,
   },
   empty: {
-    flex: 1,
+    flex: 1, backgroundColor: color.paper,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -979,7 +979,7 @@ const s = StyleSheet.create({
   },
   emptyBody: {
     ...t.body,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     maxWidth: 260,
   },

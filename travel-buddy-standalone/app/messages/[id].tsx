@@ -268,7 +268,7 @@ function LongPressActionSheet({
               leaves a redacted slot. */}
           {mine && threadId && !canOfferUnsend(receipt) && receipt ? (
             <View style={las.row}>
-              <RefreshCw size={18} color={palette.faint} />
+              <RefreshCw size={18} color={palette.mute} />
               <Text style={[las.rowLabel, { color: palette.mute }]}>
                 {receiptLabel(receipt)} — too late to unsend
               </Text>
@@ -2183,7 +2183,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           ref={mentionRef}
           style={[styles.inputField, isWaitingForReply && { opacity: 0.45 }]}
           placeholder={checkingRequest ? 'Request status unavailable' : isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
-          placeholderTextColor={palette.faint}
+          placeholderTextColor={palette.mute}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
           onBlur={() => notifyTyping(false)}
@@ -2425,7 +2425,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   bubbleTime: {
     ...t.stamp,
     fontFamily: 'Courier',
-    color: p.faint,
+    color: p.mute,
     fontSize: 10,
     marginTop: 2,
     textAlign: 'right',

@@ -71,7 +71,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     paddingHorizontal: space.md,
     paddingBottom: space.xs,
   },

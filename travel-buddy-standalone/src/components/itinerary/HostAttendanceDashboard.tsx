@@ -285,7 +285,7 @@ const ar = StyleSheet.create({
   right:             { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name:              { ...t.body, color: color.ink, fontWeight: '600' },
   handle:            { ...t.small, color: color.mute },
-  time:              { ...t.small, color: color.faint },
+  time:              { ...t.small, color: color.mute },
   statusChip:        { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   statusText:        { ...t.small, fontWeight: '700', fontSize: 11 },
   overrideBtn:       { padding: 4, backgroundColor: color.haze, borderRadius: 6 },

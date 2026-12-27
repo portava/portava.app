@@ -62,7 +62,7 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
             <Text style={s.title} numberOfLines={1}>{firstLine || 'Post'}</Text>
             <Text style={s.meta} numberOfLines={1}>{handle ? `@${handle}` : 'Post'}</Text>
           </View>
-          <ChevronRight size={14} color={color.faint} />
+          <ChevronRight size={14} color={color.mute} />
         </Pressable>
         {onOrganize ? (
           <Pressable onPress={() => onOrganize(postId)} style={{ padding: space.sm }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${firstLine || 'post'} to collection`}>

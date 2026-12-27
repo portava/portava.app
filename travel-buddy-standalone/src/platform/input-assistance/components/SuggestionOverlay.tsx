@@ -389,7 +389,7 @@ const styles = StyleSheet.create({
   },
   degradedTitle: {
     ...t.stamp,
-    color: color.faint,
+    color: color.mute,
     paddingBottom: space.xs,
   },
   degradedDetail: {

@@ -169,7 +169,7 @@ export function CompassRemembers({
             testID="teach-input"
             accessibilityLabel="Preference to remember"
             placeholder={'e.g. "I\u2019m vegetarian" or "I prefer quiet places"'}
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={teachText}
             onChangeText={setTeachText}
             onSubmitEditing={submitTeach}
@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
   confirmRow:   { flexDirection: 'row', alignItems: 'center', gap: 5 },
   confirmText:  { ...t.small, color: color.signal, fontWeight: '700' },
   targetRow:    { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
-  targetLabel:  { ...t.stamp, color: color.faint },
+  targetLabel:  { ...t.stamp, color: color.mute },
   targetChip:   { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   targetChipActive:     { backgroundColor: color.signal, borderColor: color.signal },
   targetChipText:       { ...t.small, color: color.mute },
@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
   memMeta:      { ...t.stamp, fontFamily: 'Courier', color: color.signal },
   memContent:   { ...t.body, color: color.ink },
   memFoot:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  memSource:    { ...t.stamp, color: color.faint },
+  memSource:    { ...t.stamp, color: color.mute },
   editRow:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   editInput:    { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   iconBtn:      { padding: 6 },

@@ -46,7 +46,7 @@ function getStatusConfig(status: CrewStatusLabel, liveShareExpiresAt?: string | 
     case 'location_hidden':
       return { label: 'Location hidden', color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };
     case 'not_shared':
-      return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.faint} /> };
+      return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };
     case 'city_only':
       return { label: 'City only', color: color.mute, icon: <MapPin size={12} color={color.mute} /> };
     case 'neighborhood':
@@ -75,7 +75,7 @@ function getStatusConfig(status: CrewStatusLabel, liveShareExpiresAt?: string | 
       };
     }
     default:
-      return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.faint} /> };
+      return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.mute} /> };
   }
 }
 

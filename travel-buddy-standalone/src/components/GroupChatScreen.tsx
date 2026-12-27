@@ -1013,7 +1013,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               ref={mentionRef}
               style={styles.inputField}
               placeholder="Write a Telegraph…"
-              placeholderTextColor={palette.faint}
+              placeholderTextColor={palette.mute}
               value={input}
               onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
               onBlur={() => notifyTyping(false)}
@@ -1204,7 +1204,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   bubbleText: { ...t.body, color: p.recvText, lineHeight: 21, flexShrink: 1, flexWrap: 'wrap' },
   bubbleTextMine: { color: p.sentText },
 
-  bubbleTime: { ...t.stamp, fontFamily: 'Courier', color: p.faint, fontSize: 10, marginTop: 2, textAlign: 'right' },
+  bubbleTime: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, marginTop: 2, textAlign: 'right' },
   bubbleTimeMine: { color: p.sentTextMute },
 
   receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },

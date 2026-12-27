@@ -62,7 +62,7 @@ function HistoryEntry({ entry }: { entry: FlagHistoryEntry }) {
   return (
     <View style={sh.entry}>
       <View style={sh.entryHeader}>
-        <Clock size={13} color={color.faint} />
+        <Clock size={13} color={color.mute} />
         <Text style={sh.entryTime}>{formatDateTime(entry.changed_at)}</Text>
         {!!entry.changed_by_name && (
           <Text style={sh.entryActor} numberOfLines={1}>· {entry.changed_by_name}</Text>
@@ -222,7 +222,7 @@ function FlagRow({
           trackColor={{ false: color.haze, true: color.signal }}
           thumbColor="#fff"
         />
-        <ChevronRight size={16} color={color.faint} />
+        <ChevronRight size={16} color={color.mute} />
       </View>
     </View>
   );
@@ -404,11 +404,11 @@ function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
 
       {/* Search bar */}
       <View style={s.searchRow}>
-        <Search size={16} color={color.faint} style={s.searchIcon} />
+        <Search size={16} color={color.mute} style={s.searchIcon} />
         <TextInput
           style={s.searchInput}
           placeholder="Search flags…"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={color.mute}
           value={query}
           onChangeText={setQuery}
           autoCapitalize="none"
@@ -419,7 +419,7 @@ function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
         />
         {query.length > 0 && (
           <Pressable accessibilityRole="button" onPress={() => setQuery('')} style={{ padding: 4 }} hitSlop={{ top: 10, bottom: 10, left: 4, right: 16 }} accessibilityLabel="Clear search">
-            <X size={16} color={color.faint} />
+            <X size={16} color={color.mute} />
           </Pressable>
         )}
       </View>
@@ -544,7 +544,7 @@ const s = StyleSheet.create({
   },
   flagDate: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     marginTop: 2,
   },
   separator: {
@@ -662,7 +662,7 @@ const sh = StyleSheet.create({
   },
   subtitle: {
     fontSize: 12,
-    color: color.faint,
+    color: color.mute,
     fontFamily: 'monospace',
   },
   closeBtn: {
@@ -678,12 +678,12 @@ const sh = StyleSheet.create({
   },
   empty: {
     fontSize: 14,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
   },
   emptyHint: {
     fontSize: 12,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     opacity: 0.7,
   },
@@ -722,7 +722,7 @@ const sh = StyleSheet.create({
   },
   entryTime: {
     fontSize: 12,
-    color: color.faint,
+    color: color.mute,
     fontWeight: '500',
   },
   entryActor: {
@@ -738,7 +738,7 @@ const sh = StyleSheet.create({
   },
   arrow: {
     fontSize: 14,
-    color: color.faint,
+    color: color.mute,
   },
   pill: {
     paddingHorizontal: 8,
@@ -760,6 +760,6 @@ const sh = StyleSheet.create({
     color: color.success,
   },
   pillTextOff: {
-    color: color.faint,
+    color: color.mute,
   },
 });

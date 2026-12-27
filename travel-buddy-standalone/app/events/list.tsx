@@ -157,7 +157,7 @@ export default function EventsScreen() {
           <TextInput
             style={styles.searchInput}
             placeholder="City…" accessibilityLabel="City"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.muteStrong}
             value={cityInput}
             onChangeText={setCityInput}
             onSubmitEditing={() => setCityFilter(cityInput.trim())}
@@ -230,7 +230,7 @@ export default function EventsScreen() {
         </View>
       ) : events.length === 0 ? (
         <View style={styles.emptyState}>
-          <CalendarX size={40} color={color.faint} />
+          <CalendarX size={40} color={color.mute} />
           <Text style={styles.emptyTitle}>No events found</Text>
           <Text style={styles.emptySub}>
             Try a different city or filter, or create your own event.

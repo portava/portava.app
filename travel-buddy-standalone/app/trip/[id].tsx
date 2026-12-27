@@ -1149,7 +1149,7 @@ function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; 
   if (failed) {
     return (
       <View style={[style, emptyStyle]}>
-        <CalendarClock size={18} color={color.faint} />
+        <CalendarClock size={18} color={color.mute} />
       </View>
     );
   }
@@ -1205,7 +1205,7 @@ function TripEventCard({e,tripId}:{e:EventSummary;tripId:string}) {
               <EventCoverImage uri={e.coverUrl} style={ev.cover} emptyStyle={ev.coverEmpty} />
             ) : (
               <View style={[ev.cover, ev.coverEmpty]}>
-                <CalendarClock size={18} color={color.faint} />
+                <CalendarClock size={18} color={color.mute} />
               </View>
             )}
             <View style={ev.cardBody}>

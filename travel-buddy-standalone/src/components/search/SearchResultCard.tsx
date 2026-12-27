@@ -411,7 +411,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
 
         {!!result.locationPreview && (
           <View style={styles.locationRow}>
-            <MapPin size={10} color={color.faint} />
+            <MapPin size={10} color={color.mute} />
             <Text style={styles.locationText} numberOfLines={1}>{result.locationPreview}</Text>
           </View>
         )}
@@ -670,7 +670,7 @@ const styles = StyleSheet.create({
   },
   locationText: {
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     flexShrink: 1,
   },
   reason: {
@@ -763,7 +763,7 @@ const styles = StyleSheet.create({
   },
   unavailableHint: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 11,
     marginTop: 2,
   },

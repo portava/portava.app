@@ -255,7 +255,7 @@ export function MeetingPointCard({
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
                 placeholder="e.g. Makati CBD, near the fountain" accessibilityLabel="Area or landmark (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
               />
             </View>
             <View style={m.field}>
@@ -265,7 +265,7 @@ export function MeetingPointCard({
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}
                 placeholder="Extra directions or context…" accessibilityLabel="Notes (optional)"
-                placeholderTextColor={color.faint}
+                placeholderTextColor={color.mute}
                 multiline
                 numberOfLines={3}
               />
@@ -321,7 +321,7 @@ const s = StyleSheet.create({
   venueName: { ...t.body, fontWeight: '600', color: color.ink },
   areaLabel: { ...t.small, color: color.mute },
   description: { ...t.small, color: color.mute },
-  noMeeting: { ...t.small, color: color.faint, fontStyle: 'italic' },
+  noMeeting: { ...t.small, color: color.mute, fontStyle: 'italic' },
   actions: { flexDirection: 'row', gap: 4, paddingTop: 4 },
   actionBtn: { padding: 4 },
 });
@@ -351,7 +351,7 @@ const m = StyleSheet.create({
     backgroundColor: '#fff',
   },
   searchText: { ...t.body, color: color.ink, flex: 1 },
-  searchPlaceholder: { color: color.faint },
+  searchPlaceholder: { color: color.mute },
   coordHint: { ...t.small, color: '#2E7D32', marginTop: 2 },
   input: {
     borderWidth: 1,

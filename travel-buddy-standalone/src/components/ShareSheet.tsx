@@ -664,7 +664,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   if (threadsFailed || someMissing) return null;
                   return (
                     <View style={s.loadingRow}>
-                      <MessageCircle size={24} color={color.faint} />
+                      <MessageCircle size={24} color={color.mute} />
                       <Text style={s.emptyLabel}>No existing chats yet.</Text>
                     </View>
                   );
@@ -693,7 +693,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               if (noneFound) {
                 return (
                   <View style={s.loadingRow}>
-                    <MessageCircle size={24} color={color.faint} />
+                    <MessageCircle size={24} color={color.mute} />
                     <Text style={s.emptyLabel}>{someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}</Text>
                     <Text style={s.emptyLabel}>Try another name or @username. Your own account is not included.</Text>
                   </View>
@@ -733,7 +733,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                     ))
                   ) : (
                     <View style={s.loadingRow}>
-                      <MessageCircle size={20} color={color.faint} />
+                      <MessageCircle size={20} color={color.mute} />
                       <Text style={s.emptyLabel}>No people found.</Text>
                     </View>
                   )}

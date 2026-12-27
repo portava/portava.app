@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   },
   timestamp: {
     ...typography.metadata,
-    color: color.faint,
+    color: color.mute,
     marginTop: 2,
   },
   actionBtn: {

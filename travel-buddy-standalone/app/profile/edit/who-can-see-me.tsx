@@ -214,7 +214,7 @@ export default function WhoCanSeeMeScreen() {
         </View>
       ) : globalOff ? (
         <View style={s.center}>
-          <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
+          <View style={s.emptyIcon}><Users size={32} color={color.mute} /></View>
           <Text style={s.emptyTitle}>Find Your Circle is off</Text>
           <Text style={s.emptyBody}>
             No one can see you right now. Turn on Find Your Circle in settings to start sharing.
@@ -231,7 +231,7 @@ export default function WhoCanSeeMeScreen() {
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {groups.length === 0 ? (
             <View style={[s.center, { marginTop: space.xxxl }]}>
-              <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
+              <View style={s.emptyIcon}><Users size={32} color={color.mute} /></View>
               <Text style={s.emptyTitle}>No one can see you right now</Text>
               <Text style={s.emptyBody}>
                 You're not actively sharing in any trip or event circle, or no co-travelers have Circle enabled.
@@ -354,7 +354,7 @@ const s = StyleSheet.create({
   summaryText: { ...t.small, color: color.deep, textAlign: 'center', fontWeight: '600' },
   group: { marginTop: space.xl, marginHorizontal: space.lg },
   groupHeader: { marginBottom: space.sm },
-  groupType: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, color: color.faint, marginBottom: 2 },
+  groupType: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, color: color.mute, marginBottom: 2 },
   groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   groupLabel: { ...t.bodyStrong, color: color.ink, flex: 1 },
   turnOffBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingVertical: 2, paddingHorizontal: space.sm },

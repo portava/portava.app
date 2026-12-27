@@ -220,7 +220,7 @@ export default function NewMemoryScreen() {
             testID="memory-create-title"
             style={s.input}
             placeholder="Give this memory a name…" accessibilityLabel="Title"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={title}
             onChangeText={(v) => { setTitle(v); if (error) setError(''); }}
             maxLength={300}
@@ -272,7 +272,7 @@ export default function NewMemoryScreen() {
           <TextInput
             style={[s.input, s.inputMultiline]}
             placeholder="What made this moment special?" accessibilityLabel="Caption"
-            placeholderTextColor={color.faint}
+            placeholderTextColor={color.mute}
             value={caption}
             onChangeText={setCaption}
             maxLength={2000}
@@ -466,7 +466,7 @@ const s = StyleSheet.create({
   },
   locationValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
   locationText: { ...(t.body as object), color: color.ink, flex: 1 },
-  locationPlaceholder: { color: color.faint },
+  locationPlaceholder: { color: color.mute },
 
   precisionBlock: { gap: space.sm, marginTop: space.xs },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

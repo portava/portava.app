@@ -217,5 +217,5 @@ const styles = StyleSheet.create({
   cardLabel: { ...t.bodyStrong, color: color.ink },
   cardSub: { ...t.small, color: color.mute },
   footer: { marginTop: space.xl, alignItems: 'center' },
-  footerText: { ...t.small, color: color.faint, textAlign: 'center' },
+  footerText: { ...t.small, color: color.mute, textAlign: 'center' },
 });

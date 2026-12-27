@@ -198,15 +198,15 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
       {/* Counts */}
       <View style={s.countsRow}>
         <View style={s.countItem}>
-          <MapPin size={icon.s14} color={color.faint} />
+          <MapPin size={icon.s14} color={color.mute} />
           <Text style={s.countText}>{places.length} {places.length === 1 ? 'place' : 'places'}</Text>
         </View>
         <View style={s.countItem}>
-          <Images size={icon.s14} color={color.faint} />
+          <Images size={icon.s14} color={color.mute} />
           <Text style={s.countText}>{journey.memoryCount} {journey.memoryCount === 1 ? 'memory' : 'memories'}</Text>
         </View>
         <View style={s.countItem}>
-          <Stamp size={icon.s14} color={color.faint} />
+          <Stamp size={icon.s14} color={color.mute} />
           <Text style={s.countText}>{journey.stampCount} {journey.stampCount === 1 ? 'stamp' : 'stamps'}</Text>
         </View>
       </View>
@@ -346,11 +346,11 @@ function TripRow({ journey, own }: { journey: JourneyProjection; own: boolean })
       </View>
       <View style={s.tripCounts}>
         <View style={s.countItem}>
-          <Images size={icon.s14} color={color.faint} />
+          <Images size={icon.s14} color={color.mute} />
           <Text style={s.countText}>{journey.memoryCount}</Text>
         </View>
         <View style={s.countItem}>
-          <Stamp size={icon.s14} color={color.faint} />
+          <Stamp size={icon.s14} color={color.mute} />
           <Text style={s.countText}>{journey.stampCount}</Text>
         </View>
       </View>
@@ -407,7 +407,7 @@ function LoadingView() {
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={s.center}>
-      <RouteIcon size={icon.s26} color={color.faint} />
+      <RouteIcon size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>Couldn&apos;t load your journeys</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
@@ -420,7 +420,7 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
 function EmptyView() {
   return (
     <View style={s.center}>
-      <RouteIcon size={icon.s26} color={color.faint} />
+      <RouteIcon size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>No journeys yet</Text>
       <Text style={s.centerText}>
         As you complete Trips and root memories and stamps to them, your travel
@@ -520,7 +520,7 @@ function JourneyContent({
           <ErrorView message={error} onRetry={hook.reload} />
         ) : restricted ? (
           <View style={s.center}>
-            <RouteIcon size={icon.s26} color={color.faint} />
+            <RouteIcon size={icon.s26} color={color.mute} />
             <Text style={s.centerTitle}>Journeys are not available</Text>
             <Text style={s.centerText}>These journeys aren&apos;t viewable right now.</Text>
           </View>
@@ -649,7 +649,7 @@ const s = StyleSheet.create({
   routeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   routeStep: { flexDirection: 'row', alignItems: 'center' },
   routeCity: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  routeArrow: { ...t.body, color: color.faint, marginHorizontal: space.xs },
+  routeArrow: { ...t.body, color: color.mute, marginHorizontal: space.xs },
 
   countsRow: {
     flexDirection: 'row',
@@ -691,8 +691,8 @@ const s = StyleSheet.create({
     paddingVertical: 3,
   },
   lineTitle: { ...t.body, color: color.ink, fontSize: 14, flexShrink: 1 },
-  lineMeta: { ...t.small, color: color.faint, fontSize: 12 },
-  peopleEmpty: { ...t.small, color: color.faint, fontSize: 12 },
+  lineMeta: { ...t.small, color: color.mute, fontSize: 12 },
+  peopleEmpty: { ...t.small, color: color.mute, fontSize: 12 },
 
   // Hierarchy
   hierarchy: { marginTop: space.lg, paddingHorizontal: space.lg, gap: space.lg },

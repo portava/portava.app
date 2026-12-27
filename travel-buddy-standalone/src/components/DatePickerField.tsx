@@ -71,7 +71,7 @@ export function DatePickerField({ value, label, onChange, placeholder = 'Select 
           accessibilityRole="button"
           accessibilityLabel={!value && placeholder === label ? label : `${label}: ${value ? fmtDate(value) : placeholder}`}
         >
-          <Calendar size={15} color={value ? color.ink : color.faint} />
+          <Calendar size={15} color={value ? color.ink : color.mute} />
           <Text style={[dp.fieldText, !value && dp.placeholder]} numberOfLines={1}>
             {value ? fmtDate(value) : placeholder}
           </Text>

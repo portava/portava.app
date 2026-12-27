@@ -142,7 +142,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
               value={title}
               onChangeText={setTitle}
               placeholder="What would you call this moment?" accessibilityLabel="Memory title"
-              placeholderTextColor={color.faint}
+              placeholderTextColor={color.mute}
               maxLength={200}
               autoFocus
             />
@@ -274,5 +274,5 @@ const s = StyleSheet.create({
   },
   skipBtnText: { ...t.body, color: color.mute },
   btnDisabled: { opacity: 0.5 },
-  note: { ...t.small, color: color.faint, textAlign: 'center', marginTop: space.md },
+  note: { ...t.small, color: color.mute, textAlign: 'center', marginTop: space.md },
 });

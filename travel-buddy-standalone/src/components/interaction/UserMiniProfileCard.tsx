@@ -74,5 +74,5 @@ const s = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { flex: 1 },
   handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
-  bio: { fontSize: 13, color: color.faint, lineHeight: 18 },
+  bio: { fontSize: 13, color: color.mute, lineHeight: 18 },
 });

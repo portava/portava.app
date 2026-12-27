@@ -269,7 +269,7 @@ const s = StyleSheet.create({
 
   meta: { gap: 2 },
   metaLine: { ...t.small, color: color.mute, fontWeight: '700' },
-  metaSub: { ...t.small, color: color.faint },
+  metaSub: { ...t.small, color: color.mute },
   metaWarn: { color: color.warn, fontWeight: '700' },
 
   absentBanner: {
@@ -295,16 +295,16 @@ const s = StyleSheet.create({
   metricHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
   metricLabel: { ...t.small, color: color.mute, fontWeight: '700', flex: 1 },
   metricValue: { ...t.title, color: color.ink },
-  metricValueAbsent: { ...t.body, color: color.faint, fontWeight: '700' },
+  metricValueAbsent: { ...t.body, color: color.mute, fontWeight: '700' },
   metricShare: { ...t.small, color: color.mute },
-  metricNote: { ...t.small, color: color.faint },
+  metricNote: { ...t.small, color: color.mute },
 
   badge: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1 },
   badgeMeasured: { borderColor: color.success },
   badgeBound: { borderColor: color.warn },
   badgeAbsent: { borderColor: color.haze, backgroundColor: color.paper },
   badgeText: { ...t.small, fontSize: 11, color: color.mute, fontWeight: '700' },
-  badgeTextAbsent: { color: color.faint },
+  badgeTextAbsent: { color: color.mute },
 
   dist: {
     backgroundColor: color.paperRaised,

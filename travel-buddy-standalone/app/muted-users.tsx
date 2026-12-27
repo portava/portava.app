@@ -147,7 +147,7 @@ const s = StyleSheet.create({
   info: { flex: 1, gap: 2 },
   name: { ...t.bodyStrong, fontSize: 14, color: color.ink },
   handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
-  muteType: { fontSize: 11, color: color.faint, marginTop: 1 },
+  muteType: { fontSize: 11, color: color.mute, marginTop: 1 },
   unmuteBtn: {
     paddingHorizontal: space.md, paddingVertical: 7,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,

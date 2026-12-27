@@ -110,6 +110,6 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: color.signal, borderColor: color.signal },
   chipText: { ...t.small, color: color.ink, fontSize: 12 },
   chipTextOn: { color: color.paper },
-  note: { ...t.small, color: color.faint, fontSize: 11 },
+  note: { ...t.small, color: color.mute, fontSize: 11 },
   warn: { ...t.small, color: color.mute, fontSize: 11 },
 });

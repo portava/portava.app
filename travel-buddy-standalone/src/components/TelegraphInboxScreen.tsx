@@ -210,7 +210,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
                 style={{ marginLeft: 4 }}
                 testID="telegraph-row-muted"
               >
-                <BellOff size={12} color={palette.faint} />
+                <BellOff size={12} color={palette.mute} />
               </View>
             )}
             <TypeBadge threadType={item.threadType} />
@@ -483,11 +483,11 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             <Text style={{ color: palette.operational, fontSize: 16, fontWeight: '600' }}>Nearby & availability</Text>
           </Pressable>
           <View style={s.searchWrap}>
-            <Search size={16} color={palette.faint} style={s.searchIcon} />
+            <Search size={16} color={palette.mute} style={s.searchIcon} />
             <TextInput
               style={s.searchInput}
               placeholder="Search Telegraph…" accessibilityLabel="Search Telegraph"
-              placeholderTextColor={palette.faint}
+              placeholderTextColor={palette.mute}
               value={search}
               onChangeText={setSearch}
               clearButtonMode="while-editing"
@@ -903,12 +903,12 @@ function RequestCard({
       {/* Secondary actions: Block + Report */}
       <View style={rc.secondaryRow}>
         <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleBlock} disabled={busy}>
-          <ShieldOff size={13} color={palette.faint} />
+          <ShieldOff size={13} color={palette.mute} />
           <Text style={rc.secondaryBtnText}>Block</Text>
         </Pressable>
         <Text style={rc.secondarySep}>·</Text>
         <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleReport} disabled={busy}>
-          <Flag size={13} color={palette.faint} />
+          <Flag size={13} color={palette.mute} />
           <Text style={rc.secondaryBtnText}>Report</Text>
         </Pressable>
       </View>
@@ -1000,7 +1000,7 @@ const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
   safetyText: { ...t.small, color: p.mute, fontSize: 11, flex: 1, lineHeight: 15 },
   name: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
   handle: { ...t.small, color: p.mute, fontSize: 12, marginTop: 1 },
-  time: { ...t.small, color: p.faint, fontSize: 11 },
+  time: { ...t.small, color: p.mute, fontSize: 11 },
   metaRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   // §22: two different claims, two different weights. The verified one is
   // solid because it is a fact the server checked; the claimed one is outlined
@@ -1036,7 +1036,7 @@ const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
     overflow: 'hidden',
   },
   preview: { ...t.body, color: p.mute, lineHeight: 19, fontSize: 13 },
-  previewEmpty: { ...t.small, color: p.faint, fontStyle: 'italic', fontSize: 12 },
+  previewEmpty: { ...t.small, color: p.mute, fontStyle: 'italic', fontSize: 12 },
   primaryRow: { flexDirection: 'row', gap: space.sm, marginTop: 2 },
   btn: {
     flex: 1,
@@ -1053,9 +1053,9 @@ const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
   btnDecline: { backgroundColor: p.surface, borderColor: p.haze },
   btnDeclineText: { ...t.body, color: p.mute, fontWeight: '600', fontSize: 13 },
   secondaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  secondarySep: { color: p.faint, fontSize: 13 },
+  secondarySep: { color: p.mute, fontSize: 13 },
   secondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 6 },
-  secondaryBtnText: { ...t.small, color: p.faint, fontSize: 12 },
+  secondaryBtnText: { ...t.small, color: p.mute, fontSize: 12 },
 });
 
 // ── Requests pane ─────────────────────────────────────────────────────────────
@@ -1267,7 +1267,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   nameMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   name: { ...t.bodyStrong, color: p.recvText, flexShrink: 1, fontWeight: '600' },
   nameBold: { fontWeight: '700' },
-  time: { ...t.small, color: p.faint, fontSize: 11 },
+  time: { ...t.small, color: p.mute, fontSize: 11 },
 
   typeBadge: {
     paddingHorizontal: 6,
@@ -1341,7 +1341,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: p.faint,
+    color: p.mute,
   },
   sectionDividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: p.hairline },
 

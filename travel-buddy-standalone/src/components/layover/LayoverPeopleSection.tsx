@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
 
   shareRow:  { flexDirection: 'row', alignItems: 'center', gap: space.md },
   shareTitle:{ ...t.bodyStrong, color: color.ink },
-  shareDesc: { ...t.small, color: color.faint, marginTop: 2 },
+  shareDesc: { ...t.small, color: color.mute, marginTop: 2 },
 
   presenceBox: { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
   avatarRow: { flexDirection: 'row' },
@@ -328,10 +328,10 @@ const styles = StyleSheet.create({
   presenceText: { ...t.small, color: color.mute },
   // Deliberately NOT the warning colour: neither state is an error the
   // traveller caused, and neither is a safety signal.
-  presenceUnknown: { ...t.small, color: color.faint },
+  presenceUnknown: { ...t.small, color: color.mute },
 
   buddyHead: { ...t.bodyStrong, color: color.ink, marginTop: space.sm },
-  buddySub:  { ...t.small, color: color.faint, marginTop: -4 },
+  buddySub:  { ...t.small, color: color.mute, marginTop: -4 },
   buddyRow:  { gap: space.md, paddingVertical: space.xs },
   buddyCard: { width: 150, backgroundColor: color.paper, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: color.haze },
   buddyPhoto:{ width: '100%', height: 84 },
@@ -344,5 +344,5 @@ const styles = StyleSheet.create({
   buddyName: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   buddyMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  metaStamp: { ...t.stamp, color: color.faint },
+  metaStamp: { ...t.stamp, color: color.mute },
 });

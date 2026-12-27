@@ -86,7 +86,7 @@ const row = StyleSheet.create({
   body: { flex: 1, gap: 3, justifyContent: 'center' },
   title: { ...t.bodyStrong, color: color.ink },
   owner: { ...t.small, color: color.mute },
-  date: { ...t.small, color: color.faint },
+  date: { ...t.small, color: color.mute },
   likes: { ...t.small, color: color.signal, fontWeight: '600' },
 });
 

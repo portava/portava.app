@@ -91,7 +91,7 @@ const s = StyleSheet.create({
   placeholder: {
     ...t.small,
     fontSize: 13,
-    color: color.faint,
+    color: color.mute,
     fontStyle: 'italic',
   },
 });

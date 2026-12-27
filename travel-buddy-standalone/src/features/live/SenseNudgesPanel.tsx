@@ -193,7 +193,7 @@ const s = StyleSheet.create({
   checkText: { ...t.stamp, color: color.signal, fontWeight: '600' },
   detail: { ...t.small, color: color.ink },
   sub: { ...t.small, color: color.mute },
-  meta: { ...t.stamp, color: color.faint },
+  meta: { ...t.stamp, color: color.mute },
   error: { ...t.small, color: color.warn },
   title: { ...t.bodyStrong, color: color.ink },
   nudge: { flexDirection: 'row', gap: space.sm, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },

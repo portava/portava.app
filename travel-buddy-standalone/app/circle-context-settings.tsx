@@ -362,7 +362,7 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,
-    color: color.faint,
+    color: color.mute,
   },
   sectionSub: {
     ...t.small,
@@ -458,7 +458,7 @@ const s = StyleSheet.create({
   },
   footerText: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     lineHeight: 17,
     textAlign: 'center',
   },

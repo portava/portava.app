@@ -94,7 +94,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
           {/* search */}
           {targets.length > 4 ? (
             <View style={s.search}>
-              <Search size={16} color={color.faint} />
+              <Search size={16} color={color.mute} />
               <Text style={s.searchPlaceholder}>{query || `Search ${kind === 'trip' ? 'trips' : 'plans'}…`}</Text>
             </View>
           ) : null}
@@ -161,7 +161,7 @@ const s = StyleSheet.create({
   previewTitle: { ...t.bodyStrong, color: color.ink },
   previewMeta: { ...t.small, color: color.mute, fontSize: 11 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: color.paperRaised },
-  searchPlaceholder: { ...t.small, color: color.faint },
+  searchPlaceholder: { ...t.small, color: color.mute },
   error: { ...t.small, color: color.signal, fontWeight: '600' },
   groupLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1, marginTop: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md },
