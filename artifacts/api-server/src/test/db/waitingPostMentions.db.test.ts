@@ -27,6 +27,8 @@ describe("an event named like a person, in a post that is not out yet", { skip: 
   let event: string, name: string, content: string;
   /** Writes to these tables are refused. */
   const refused = new Set<string>();
+  /** The server stops as soon as the post is stored: nothing that it asks for afterwards reaches the database. */
+  let stopAfterPost = false, stopped = false;
 
   before(async () => {
     db = await openPressedLayoverDb();
@@ -47,6 +49,12 @@ describe("an event named like a person, in a post that is not out yet", { skip: 
     quiet = watchRequests(engine as any);
     rest.fetch = async (input: any, init: any = {}) => {
       const table = /\/rest\/v1\/(\w+)/.exec(String(input?.url ?? input))?.[1] ?? "";
+      if (stopped) throw new Error("the server has stopped");
+      if (stopAfterPost && table === "posts" && String(init.method).toUpperCase() === "POST") {
+        const stored = await (engine.request as any)(input, init);
+        stopped = true;
+        return stored;
+      }
       if (String(init.method).toUpperCase() === "POST" && refused.has(table)) {
         return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure" }), { status: 500, headers: { "content-type": "application/json" } });
       }
@@ -152,6 +160,95 @@ describe("an event named like a person, in a post that is not out yet", { skip: 
     const again = await send({ composerPublicationOperationId });
     assert.deepEqual([again.status, again.body.id, again.body.entityMentionsSaved], [201, id, false]);
     assert.equal(await toldWhenOut(id), 0);
+  });
+
+  /** A post that names a second person beside the event, stored by a request that stopped right after it (or, `noted`, after its links failed). */
+  async function cutShort(over: Record<string, unknown>, noted = false) {
+    const beside = await db.seedUser("named-beside"), composerPublicationOperationId = randomUUID();
+    const request = { ...over, composerPublicationOperationId, content: `${content} with @${beside.handle}` };
+    const id = await posted(request);
+    await db.exec(`DELETE FROM public.post_entity_mentions; DELETE FROM public.tags; DELETE FROM public.notifications WHERE source_id = ${lit(id)}`);
+    if (noted) await db.exec(`INSERT INTO public.delayed_post_location_events(post_id, user_id, event_type, metadata)
+      VALUES (${lit(id)}, ${lit(author.id)}, 'privacy_changed', jsonb_build_object('entity_names', jsonb_build_array(${lit(name)}::text)))`);
+    const toldBeside = () => count(`public.notifications WHERE user_id = ${lit(beside.id)} AND source_id = ${lit(id)} AND event_type = 'pulse.user_tagged'`);
+    return { id, request, both: async () => [await told(id), await toldBeside()] };
+  }
+  const OUT = { locationPrivacyMode: "none", publishAfterTime: undefined, showPlaceNow: true };
+
+  it("sent again after it stopped, a post that is out tells the person beside the event once, and nobody called like the event", async () => {
+    for (const noted of [false, true]) {
+      const cut = await cutShort(OUT, noted);
+      assert.deepEqual(await cut.both(), [0, 0], "fixture check: nobody was told");
+      for (const attempt of [1, 2, 3]) {
+        const again = await send(cut.request);
+        assert.deepEqual([again.status, again.body.id, again.body.entityMentionsSaved], [201, cut.id, false]);
+        assert.deepEqual(await cut.both(), [0, 1], `noted ${noted}, attempt ${attempt}`);
+      }
+    }
+  });
+
+  it("sent again with a link that is not the noted one, or that does not cover a name, it tells nobody", async () => {
+    const cut = await cutShort(OUT, true);
+    for (const [startChar, endChar] of [[content.length + 6, content.length + 9], [4, content.length]] as const) {
+      const again = await send({ ...cut.request, entityMentions: [{ type: "event", id: event, startChar, endChar }] });
+      assert.equal(again.status, 201);
+      assert.deepEqual(await cut.both(), [0, 0]);
+    }
+  });
+
+  it("sent again while it waits or is private, nobody is told before it is out; then the person beside the event is, once", async () => {
+    const waits = await cutShort({}), closed = await cutShort({ ...OUT, visibility: "private" });
+    for (const cut of [waits, closed]) {
+      assert.equal((await send(cut.request)).status, 201);
+      assert.deepEqual(await cut.both(), [0, 0]);
+    }
+    await toldWhenOut(waits.id);
+    assert.equal((await ask("PATCH", `/posts/${closed.id}`, { visibility: "public" })).status, 200);
+    for (const cut of [waits, closed]) {
+      await send(cut.request);
+      assert.deepEqual(await cut.both(), [0, 1]);
+    }
+  });
+
+  /** The post of a request that ends right after it is stored, and that is never sent again. */
+  async function storedThenStopped(over: Record<string, unknown> = {}): Promise<string> {
+    stopAfterPost = true;
+    await send(over).finally(() => { stopAfterPost = stopped = false; });
+    const [post] = await db.query<{ id: string }>(`SELECT id FROM public.posts WHERE author_id = ${lit(author.id)} ORDER BY created_at DESC LIMIT 1`);
+    assert.equal(await count(`public.post_entity_mentions WHERE post_id = ${lit(post!.id)}`), 0, "fixture check: no link was stored");
+    assert.equal(await count(`public.delayed_post_location_events WHERE post_id = ${lit(post!.id)}`), 0, "fixture check: nothing was noted");
+    return post!.id;
+  }
+
+  it("nobody is told when the server stops between the post and its links, and the post is never sent again", async () => {
+    const id = await storedThenStopped({ content: `${content} #harborlight` });
+    assert.equal(await toldWhenOut(id), 0);
+    assert.equal(await count(`public.tags WHERE source_id = ${lit(id)}`), 0);
+    assert.equal(await count(`public.hashtag_usage WHERE source_id = ${lit(id)}`), 1, "its hashtag counts");
+  });
+
+  it("nor when it is a private post that is opened, one whose caption is edited meanwhile, or one that is sent again without its links", async () => {
+    const closed = await storedThenStopped({ ...OUT, visibility: "private" });
+    assert.equal((await ask("PATCH", `/posts/${closed}`, { visibility: "public" })).status, 200);
+    const edited = await storedThenStopped();
+    assert.equal((await edits(edited, `${content} soon`)).status, 200);
+    const composerPublicationOperationId = randomUUID(), out = await storedThenStopped({ ...OUT, composerPublicationOperationId });
+    assert.equal((await send({ ...OUT, composerPublicationOperationId, entityMentions: undefined })).status, 201);
+    assert.deepEqual([await told(closed), await toldWhenOut(edited), await told(out)], [0, 0, 0]);
+  });
+
+  it("nor when the linked event is deleted while the post waits, which deletes the link", async () => {
+    const other = randomUUID();
+    await db.exec(`INSERT INTO public.events(id, host_id, title, city, state, visibility, starts_at, ends_at)
+      SELECT ${lit(other)}, host_id, title, city, state, visibility, starts_at, ends_at FROM public.events WHERE id = ${lit(event)}`);
+    const id = await posted({ entityMentions: [{ type: "event", id: other, startChar: 3, endChar: content.length }] });
+    await db.exec(`DELETE FROM public.events WHERE id = ${lit(other)}`);
+    assert.equal(await count(`public.post_entity_mentions WHERE post_id = ${lit(id)}`), 0, "fixture check: the link went with the event");
+    assert.equal(await toldWhenOut(id), 0);
+  });
+
+  it("CONTROL: a post without links that stops in the same place still tells the person whom it mentions", async () => {
+    assert.equal(await toldWhenOut(await storedThenStopped({ content: `With @${person.handle}`, entityMentions: undefined })), 1);
   });
 
   it("a caption does not change if what it has linked cannot be noted", async () => {

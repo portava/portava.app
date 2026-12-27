@@ -132,6 +132,19 @@ async function notedNames(sc: SupabaseClient, postId: string): Promise<string[]>
   return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
 }
 
+/**
+ * `posts.source` of a post that was sent with links. It is written with the post itself, so
+ * it is there when nothing else is: the server stopped before the links were stored, or the
+ * linked event or place was deleted, which deletes the link (4375).
+ */
+export const LINKED_POST_SOURCE = 'api_server_linked';
+
+async function sentWithLinks(sc: SupabaseClient, postId: string): Promise<boolean> {
+  const { data, error } = await sc.from('posts').select('source').eq('id', postId).maybeSingle();
+  if (error) throw error;
+  return (data as { source?: string | null } | null)?.source === LINKED_POST_SOURCE;
+}
+
 /** After links could not be saved. False: neither they nor their names are known to be stored. */
 export async function noteUnsavedNames(sc: SupabaseClient, post: NotedPost, refs: Mention[]): Promise<boolean> {
   try {
@@ -155,8 +168,11 @@ export async function noteRetiringNames(sc: SupabaseClient, post: NotedPost): Pr
 export async function handleText(sc: SupabaseClient, postId: string, content: string, refs?: Mention[]): Promise<string> {
   if (refs?.length || !content.includes('@')) return userTagText(content, refs);
   let text = content;
+  const noted = await notedNames(sc, postId);
+  // It was sent with links, and what they covered is not known: nobody is taken for a part of one. Its hashtags still count.
+  if (!noted.length && await sentWithLinks(sc, postId)) return content.replace(/@/g, ' ');
   // Each name as often as it was linked, the longest first. One that is a single word is not the start of a longer handle.
-  for (const name of (await notedNames(sc, postId)).sort((a, b) => b.length - a.length)) {
+  for (const name of noted.sort((a, b) => b.length - a.length)) {
     const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(/^@\w+$/.test(name) ? literal + '(?!\\w)' : literal, 'i'), found => ' '.repeat(found.length));
   }

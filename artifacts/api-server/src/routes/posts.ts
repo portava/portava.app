@@ -737,7 +737,7 @@ router.post("/posts", async (req, res) => {
       add_to_passport: addToPassport ?? true,
       created_by: user.id,
       updated_by: user.id,
-      source: "api_server",
+      source: parsed.data.entityMentions?.length ? LINKED_POST_SOURCE : "api_server", // the links are stored after the post: if the server stops in between, the row still says that there were some
       // editorial category
       category: category ?? null, perspective_vantage: vantageDecision.write, // undefined unless a vantage was chosen with the flag on — supabase-js drops an undefined key, so every other insert is byte-identical (census-media §36)
       // media filters
@@ -3847,7 +3847,7 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   return false;
 }
 
-import { checkPostMentions, enrichPostSpans, noteRetiringNames, noteUnsavedNames, savePostMentions, savedMentionReceipt } from './postEntityMentions.js';
+import { LINKED_POST_SOURCE, checkPostMentions, enrichPostSpans, noteRetiringNames, noteUnsavedNames, savePostMentions, savedMentionReceipt } from './postEntityMentions.js';
 
 const LINKS_UNFINISHED_MESSAGE = 'Your post is saved, but its event and place links are not finished. Send it again.';
 const CAPTION_NOT_CHANGED_MESSAGE = 'We could not check the event and place links of this post. Nothing was changed. Please try again.';
