@@ -142,7 +142,7 @@ describe("A. the host's cancel push reads every going / maybe attendee, past the
     installModerationDouble(s, { tokens: TOKENS });
     const r = await CANCEL_POST.call();
     assert.equal(r.status, 200, r.raw);
-    assert.deepEqual(r.body, { ok: true });
+    assert.deepEqual(r.body, { ok: true, eventId: EVENT, state: "cancelled" });
     await until(() => pushes.length > 0);
     assert.deepEqual(told(), tokensOf([1, 2, 3]), "going 1-2 and maybe 3; the can't-go 4 is not told");
   });
