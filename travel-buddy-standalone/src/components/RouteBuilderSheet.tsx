@@ -327,7 +327,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
               {STYLE_OPTIONS.map((opt) => (
                 <Pressable
-                  key={opt.value} accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{ checked: routeStyle === opt.value }}
+                  key={opt.value} accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc} accessibilityState={{ checked: routeStyle === opt.value }}
                   style={[styles.styleChip, routeStyle === opt.value && styles.styleChipActive]}
                   onPress={() => setRouteStyle(opt.value)}
                 >

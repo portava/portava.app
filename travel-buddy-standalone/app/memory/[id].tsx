@@ -432,7 +432,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction, onRepo
                 onPress={() => router.push({ pathname: '/memory/location' as any, params: placeRouteParams(placeTarget) })}
                 hitSlop={6}
                 accessibilityRole="link"
-                accessibilityLabel={`Memories from ${placeTarget.label}`}
+                accessibilityLabel={`Memories from ${placeTarget.label}`} accessibilityValue={{ text: memoryPlaceLine(memory) }}
               >
                 <MapPin size={13} color={color.signal} />
                 <Text style={[s.locationText, s.locationTextTappable]} testID="memory-detail-place-line">

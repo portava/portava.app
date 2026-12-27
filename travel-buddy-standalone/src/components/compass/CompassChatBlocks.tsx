@@ -197,7 +197,7 @@ function ConfidencePill({ confidence, testID }: {
         onPress={() => setOpen(true)}
         hitSlop={6}
         accessibilityRole="button"
-        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`}
+        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`} accessibilityValue={{ text: c.text === confidence.label ? undefined : c.text }}
         testID={testID}
       >
         <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>

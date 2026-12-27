@@ -405,7 +405,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
           <Pressable
             testID="intel-conflict-reask-entry"
             accessibilityRole="button"
-            accessibilityLabel="Reports differ here. Share what it's like now"
+            accessibilityLabel="Reports differ here. Share what it's like now" accessibilityHint="5 seconds, private"
             onPress={openConflictReask}
             style={({ pressed }) => [strip.shareBtn, strip.reaskBtn, pressed && { opacity: 0.85 }]}
           >
@@ -422,7 +422,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
           <Pressable
             testID="intel-share-signal"
             accessibilityRole="button"
-            accessibilityLabel="Share a live signal about this place"
+            accessibilityLabel="Share a live signal about this place" accessibilityHint="5 seconds, private"
             onPress={() =>
               router.push({
                 pathname: '/intel/quick-signal' as any,
@@ -1545,7 +1545,7 @@ function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) 
               <Pressable
                 style={({ pressed }) => [shelf.card, pressed && { opacity: 0.85 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Open featured place post"
+                accessibilityLabel="Open featured place post" accessibilityValue={{ text: item.title || undefined }}
                 disabled={!onItemPress && !item.postId && !item.id}
                 onPress={() => onItemPress ? onItemPress(item) : router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
               >

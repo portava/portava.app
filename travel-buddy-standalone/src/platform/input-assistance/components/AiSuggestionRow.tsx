@@ -39,7 +39,7 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
         onPress={() => onInsert(suggestion)}
         style={styles.main}
         accessibilityRole="button"
-        accessibilityLabel={`AI suggestion: ${text}`}
+        accessibilityLabel={`AI suggestion: ${text}`} accessibilityValue={{ text: reason }}
         accessibilityHint="Inserts this editable text into the field. You can change it before sending; nothing is sent automatically."
         accessibilityState={{ selected: !!active }}
         testID={testID ?? `ia-ai-row-${suggestion.id}`}

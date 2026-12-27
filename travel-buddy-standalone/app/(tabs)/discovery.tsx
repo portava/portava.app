@@ -1121,7 +1121,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             style={styles.featuredBanner}
             onPress={() => router.push('/featured' as any)}
             accessibilityRole="button"
-            accessibilityLabel="Featured by Rumazi — see this week's top picks"
+            accessibilityLabel="Featured by Rumazi — see this week's top picks" accessibilityValue={{ text: featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week` : undefined }}
           >
             <View style={styles.featuredBannerLeft}>
               <Trophy size={16} color="#D97706" strokeWidth={2.5} />

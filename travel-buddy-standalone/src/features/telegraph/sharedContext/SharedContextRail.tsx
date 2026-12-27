@@ -314,7 +314,7 @@ function RailCard({
     <Pressable
       accessibilityState={{ expanded: Boolean(expanded) }}
       accessibilityRole="button"
-      accessibilityLabel={`${bandWord}: ${item.title}${attendance ? `. ${attendance}` : ''}`}
+      accessibilityLabel={`${bandWord}: ${item.title}${attendance ? `. ${attendance}` : ''}`} accessibilityValue={{ text: item.availableActions.slice(0, expanded ? 3 : 1).map(prettyAction).join(', ') || undefined }}
       onPress={onPress}
       style={[styles.card, expanded ? styles.cardExpanded : null]}
       testID={`telegraph-rail-card-${item.objectId}`}

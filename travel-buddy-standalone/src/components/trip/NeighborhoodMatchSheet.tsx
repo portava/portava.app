@@ -466,7 +466,7 @@ export function LocationCheckSheet({
                     style={[styles.savedPlaceRow, isSelected && styles.savedPlaceRowSelected]}
                     onPress={() => handleSelectPlace(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Select ${place.name}`}
+                    accessibilityLabel={`Select ${place.name}`} accessibilityValue={{ text: place.category ? codeWords(place.category) : undefined }}
                   >
                     <View style={styles.savedPlaceIconWrap}>
                       <MapPin size={14} color={isSelected ? color.onInk : color.signal} />

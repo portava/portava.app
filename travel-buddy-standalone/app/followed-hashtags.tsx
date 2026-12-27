@@ -68,7 +68,7 @@ function FollowedHashtags() {
                 style={s.open}
                 onPress={() => router.push(`/hashtag/${encodeURIComponent(item.slug)}` as never)}
                 accessibilityRole="button"
-                accessibilityLabel={`Open #${item.name}`}
+                accessibilityLabel={`Open #${item.name}`} accessibilityValue={{ text: item.usageCount === 1 ? 'Used once' : `Used ${item.usageCount} times` }}
               >
                 <Text style={s.name} numberOfLines={1}>#{item.name}</Text>
                 <Text style={s.uses}>{item.usageCount === 1 ? 'Used once' : `Used ${item.usageCount} times`}</Text>

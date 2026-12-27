@@ -60,7 +60,7 @@ export function DiscoveryEventPostCard({ post, onOpen }: Props) {
       style={s.card}
       onPress={() => { onOpen?.(); router.push(`/post/${post.id}` as any); }}
       accessibilityRole="button"
-      accessibilityLabel={`Post from ${label ?? 'event'}: ${post.content.slice(0, 60)}`}
+      accessibilityLabel={`Post from ${label ?? 'event'}: ${truncate(post.content)}`} accessibilityValue={{ text: [post.locationCity, recencyLabel(post.createdAt), post.likeCount > 0 && `${post.likeCount} ${post.likeCount === 1 ? 'stamp' : 'stamps'}`].filter(Boolean).join(', ') }}
     >
       {/* Media thumbnail — shown only when media is present */}
       <DisplayMediaImage

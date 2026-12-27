@@ -163,7 +163,7 @@ export function ContextThreadView({
       accessibilityLabel={`${thread.label}${promotion ? `, ${promotion}` : ''}${
         qualifier ? `, ${qualifier}` : ''
       }${actionLabel ? `, ${actionLabel}` : ''}`}
-      testID={`wall-context-${thread.kind}`}
+      testID={`wall-context-${thread.kind}`} accessibilityValue={{ text: [fresh, thread.reason].filter(Boolean).join(', ') || undefined }}
     >
       {body}
     </Pressable>

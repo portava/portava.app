@@ -265,7 +265,7 @@ export function TripStructureComposer({
                   <Chip key={v} label={STAGE_LABEL[v]} on={stageType === v} onPress={() => setStageType(v)} testID={`stage-type-${v}`} />
                 ))}
               </View>
-              <Pressable onPress={() => setPickerOpen(true)} style={s.button} testID="stage-city-pick" accessibilityRole="button" accessibilityLabel="Choose the stage's city">
+              <Pressable onPress={() => setPickerOpen(true)} style={s.button} testID="stage-city-pick" accessibilityRole="button" accessibilityLabel={city ? "Change the stage's city" : "Choose the stage's city"}>
                 <Text style={s.buttonText}>{city ? 'Change city' : 'Choose city'}</Text>
               </Pressable>
               {city ? (

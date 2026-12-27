@@ -124,7 +124,7 @@ function usePanelRequest(key: unknown) {
 
 function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   return (
-    <Pressable onPress={onBack} style={s.back} accessibilityRole="button" accessibilityLabel="Back to actions">
+    <Pressable onPress={onBack} style={s.back} accessibilityRole="button" accessibilityLabel="Back to actions" accessibilityValue={{ text: label }}>
       <ChevronLeft size={iconToken.s18} color={color.mute} strokeWidth={1.8} />
       <Text style={s.backLabel}>{label}</Text>
     </Pressable>
@@ -326,7 +326,7 @@ function InviteForMoment({
             onPress={() => void invite(u.id)}
             disabled={st === 'sending' || st === 'sent'}
             accessibilityRole="button"
-            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${u.displayName ?? u.username ?? 'traveller'}`}
+            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${u.displayName ?? u.username ?? 'traveller'}`} accessibilityValue={{ text: st === 'failed' ? 'Couldn’t invite' : undefined }}
             accessibilityState={{ disabled: st === 'sending' || st === 'sent', busy: st === 'sending' }}
           >
             <Text style={s.rowLabel} numberOfLines={1}>

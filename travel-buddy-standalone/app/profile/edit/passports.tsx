@@ -340,7 +340,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                   onPress={() => setShowCountrySelector(true)}
                   testID="country-picker-btn"
                   accessibilityRole="button"
-                  accessibilityLabel={form.country ? form.country.name : 'Select country'}
+                  accessibilityLabel={`Issuing country: ${form.country ? form.country.name : 'Select country'}`}
                 >
                   {form.country ? (
                     <>

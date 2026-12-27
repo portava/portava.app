@@ -60,7 +60,7 @@ export default function AdminConsoleScreen() {
             key={s.path}
             onPress={() => router.push(s.path as any)}
             accessibilityRole="button"
-            accessibilityLabel={s.title}
+            accessibilityLabel={s.title} accessibilityValue={{ text: `${s.detail}, ${s.flow}` }}
             testID={`console-${s.path.replace('/admin/', '')}`}
             style={({ pressed }) => [a.card, { flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.7 }]}
           >

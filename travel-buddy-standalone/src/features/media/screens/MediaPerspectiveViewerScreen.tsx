@@ -213,7 +213,7 @@ export function MediaPerspectiveViewerScreen({
                   onPress={() => jumpToIndex(firstIndexOfGroup(collection, r.key))}
                   accessibilityRole="button"
                   accessibilityState={{ selected: r.active }}
-                  accessibilityLabel={`${r.label} perspectives`}
+                  accessibilityLabel={`${r.label} perspectives`} accessibilityValue={{ text: r.count > 0 ? String(r.count) : undefined }}
                 >
                   <Text style={[styles.chipText, r.active && styles.chipTextActive]}>{r.label}</Text>
                   {r.count > 0 ? (

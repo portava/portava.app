@@ -45,7 +45,7 @@ export function CallHistoryMessage({
           style={s.callBackBtn}
           onPress={() => onCallBack(isVideo ? 'video' : 'voice')}
           accessibilityRole="button"
-          accessibilityLabel="Call back"
+          accessibilityLabel="Call back" accessibilityValue={{ text: isVideo ? 'Video call' : 'Voice call' }}
           hitSlop={6}
         >
           {isVideo ? <Video size={12} color={color.signal} /> : <Phone size={12} color={color.signal} />}

@@ -610,7 +610,7 @@ function PassportContent({
             key={key}
             style={s.tabItem}
             onPress={() => setTab(key)}
-            accessibilityLabel={TAB_LABELS[key]}
+            accessibilityLabel={TAB_LABELS[key]} accessibilityValue={{ text: key === 'destinations' && destinationCount > 0 ? String(destinationCount) : key === 'plans' && trips.length > 0 ? String(trips.length) : undefined }}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
           >
@@ -834,7 +834,7 @@ function PassportContent({
               buddyProfile.status === 'active' ? 'Your Buddy Profile'
               : buddyProfile.status === 'paused' ? 'Buddy Profile (Paused)'
               : 'Buddy Application'
-            } accessibilityValue={{ text: buddyProfile.status === 'active' ? `Active, ${buddyProfile.city}, ${buddyProfile.reviewCount} review${buddyProfile.reviewCount !== 1 ? 's' : ''}` : buddyProfile.status === 'paused' ? 'Your profile is currently hidden from search' : 'In Review' }}
+            } accessibilityValue={{ text: buddyProfile.status === 'active' ? `Active, ${buddyProfile.city}, ${buddyProfile.reviewCount} review${buddyProfile.reviewCount !== 1 ? 's' : ''}` : buddyProfile.status === 'paused' ? 'Your profile is currently hidden from search' : "In Review, we'll notify you soon" }}
             accessibilityRole="button"
           >
             <View style={s.bpIcon}><Text style={{ fontSize: 20 }}>🤝</Text></View>

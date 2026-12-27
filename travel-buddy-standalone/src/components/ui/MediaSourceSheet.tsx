@@ -275,7 +275,7 @@ export function MediaSourceSheet({
             onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
             disabled={!!busy}
             accessibilityRole="button"
-            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityState={{ busy: busy === 'camera' }}
+            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityValue={{ text: cameraDenied ? 'Camera access denied' : undefined }} accessibilityState={{ busy: busy === 'camera' }}
           >
             <View style={[s.iconCircle, { backgroundColor: color.signal + '18' }]}>
               {busy === 'camera' ? (
@@ -311,7 +311,7 @@ export function MediaSourceSheet({
           onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityState={{ busy: busy === 'library' }}
+          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityValue={{ text: libraryDenied ? 'Library access denied' : undefined }} accessibilityState={{ busy: busy === 'library' }}
         >
           <View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>
             {busy === 'library' ? (

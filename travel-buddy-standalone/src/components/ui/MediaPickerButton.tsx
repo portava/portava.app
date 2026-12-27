@@ -75,7 +75,7 @@ export function MediaPickerButton({
           disabled={isDisabled}
           testID={testID ?? 'media-picker-button'}
           accessibilityRole="button"
-          accessibilityLabel={label ?? 'Add media'}
+          accessibilityLabel={label ?? (allowsVideo ? 'Add photos or videos' : 'Add photos')}
         >
           <View style={s.areaIconRow}>
             <ImageIcon size={20} color={isDisabled ? color.faint : color.signal} />

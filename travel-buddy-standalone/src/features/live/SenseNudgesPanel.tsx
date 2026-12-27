@@ -170,7 +170,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
               style={s.nudge}
               testID={`sense-nudge-${n.id}`}
               accessibilityRole="button"
-              accessibilityLabel={`${n.title}. ${n.body}`}
+              accessibilityLabel={`${n.title}. ${n.body}`} accessibilityValue={{ text: `${n.category.replace(/_/g, ' ')}, ${when(n.createdAt)}` }}
               onPress={() => {
                 if (!active.current || !isCurrentDiscoveryScope(list.scope)) return;
                 router.push(route as never);

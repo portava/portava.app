@@ -865,7 +865,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
         <Pressable onPress={() => Keyboard.dismiss()} accessible={false}>
           <View style={sec.wrap}>
             {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice"><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice" accessibilityValue={{ text: `${newCount} new ${newCount === 1 ? 'comment' : 'comments'}` }}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
             {loading ? (
               <View style={sec.center}>
                 <ActivityIndicator color={color.signal} />
@@ -1373,7 +1373,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           </View>
 
           {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice"><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice" accessibilityValue={{ text: `${newCount} new ${newCount === 1 ? 'comment' : 'comments'}` }}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
 
           {/* Comment list */}
           {loading ? (

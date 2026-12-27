@@ -63,7 +63,7 @@ const CATEGORIES: Array<{ key: string; label: string }> = [
   { key: 'reservations',  label: 'Reservations' },
 ];
 
-type ItemStatus = ReadinessItem['status'];
+type ItemStatus = ReadinessItem['status']; const STATUS_WORD: Record<ItemStatus, string> = { action_needed: 'Needs attention', incomplete: 'Not complete', unknown: 'Not checked', ready: 'Ready' }; // what the icon shows
 
 // Severity order for worst-status computation
 const STATUS_RANK: Record<ItemStatus, number> = {
@@ -135,7 +135,7 @@ function CategoryRow({ label, status, because, onFix, note }: { label: string; s
         {because ? <Text style={s.catBecause} testID={`readiness-because-${label.toLowerCase()}`}>{because}</Text> : null}{note ? <Text style={s.catBecause} testID={`readiness-note-${label.toLowerCase()}`}>{note}</Text> : null}
       </View>{onFix ? <Text style={s.criticalCta}>Add →</Text> : null}
     </View>);
-  return onFix ? <Pressable onPress={onFix} accessibilityRole="button" accessibilityLabel={`${label}: add it`} testID={`readiness-row-${label.toLowerCase()}`}>{row}</Pressable> : row;
+  return onFix ? <Pressable onPress={onFix} accessibilityRole="button" accessibilityLabel={`${label}: add it`} accessibilityValue={{ text: [STATUS_WORD[status ?? 'unknown'], because, note].filter(Boolean).join(', ') }} testID={`readiness-row-${label.toLowerCase()}`}>{row}</Pressable> : row;
 }
 
 /**

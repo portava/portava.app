@@ -107,7 +107,7 @@ export function PrivatePlacesCard({
             style={s.row}
             onPress={() => setOpen((o) => (o === place.id ? null : place.id))}
             accessibilityRole="button"
-            accessibilityLabel={`${placeLabel(place)}. ${OWN_PLACE_DETAIL} Opens who can see it.`}
+            accessibilityLabel={`${placeLabel(place)}. ${OWN_PLACE_DETAIL} Opens who can see it.`} accessibilityState={{ expanded: open === place.id }}
             testID={`private-place-${place.id}`}
           >
             <Lock size={16} color={color.mute} />

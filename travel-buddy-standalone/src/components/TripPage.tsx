@@ -930,7 +930,7 @@ export function TripMapPreview({ tripId }: { tripId?: string } = {}) {
         style={({ pressed }) => [mp.card, pressed && { opacity: layout.pressedOpacity }]}
         onPress={openMap}
         accessibilityRole="button"
-        accessibilityLabel="Open this trip on the map"
+        accessibilityLabel="Open this trip on the map" accessibilityHint="Your stops, saved places, and hidden gems nearby. Approximate areas only — exact locations stay private."
       >
         <View style={mp.prompt}>
           <View style={mp.iconWrap}><MapIcon size={22} color={color.deep} /></View>

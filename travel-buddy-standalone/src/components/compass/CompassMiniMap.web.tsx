@@ -28,7 +28,7 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel="Open the full map"
+      accessibilityLabel={['Open the full map', ...points.map((p, i) => `${i + 1} ${p.label}`)].join(', ')} // on the web a value is not passed on
       testID={testID}
     >
       <View style={s.banner}>

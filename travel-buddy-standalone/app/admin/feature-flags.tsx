@@ -194,7 +194,7 @@ function FlagRow({
       <Pressable
         style={({ pressed }) => [s.rowText, pressed && { opacity: 0.85 }]}
         onPress={() => onViewHistory(item.flag)}
-        accessibilityLabel={`View history for ${item.flag}`}
+        accessibilityLabel={`View history for ${item.flag}`} accessibilityValue={{ text: [item.description, lc ? `Changed ${lc.changed_by_name ? `by ${lc.changed_by_name}, ` : ''}${formatDateTime(lc.changed_at)}` : item.updated_at && `Updated ${new Date(item.updated_at).toLocaleDateString()}`].filter(Boolean).join(', ') || undefined }}
         accessibilityRole="button"
       >
         <Text style={s.flagName} numberOfLines={1}>{item.flag}</Text>

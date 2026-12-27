@@ -528,7 +528,7 @@ export default function ApplyToBeBuddy() {
           )}
 
           {profileChecklistItems.map((item) => (
-            <Pressable accessibilityRole="button" accessibilityLabel={item.done ? `${item.label}, done` : item.label}
+            <Pressable accessibilityRole="button" accessibilityLabel={`${item.label}, ${item.done ? 'done' : 'not done yet'}`}
               key={item.key}
               onPress={() => {
                 // Navigate to the relevant management screen for this item

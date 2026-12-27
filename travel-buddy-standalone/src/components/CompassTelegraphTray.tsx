@@ -221,7 +221,7 @@ function CardRow({
           style={{ gap: 4 }}
           onPress={onSelect}
           accessibilityRole="button"
-          accessibilityLabel={`Preview ${card.title ?? typeLabel(card.type)}`}
+          accessibilityLabel={`Preview ${card.title ?? card.category ?? typeLabel(card.type)}`} accessibilityValue={{ text: [typeLabel(card.type), card.city, card.description].filter(Boolean).join(', ') }}
         >
           <View style={cr.topRow}>
             <View style={[cr.typeBadge, { backgroundColor: bg }]}>

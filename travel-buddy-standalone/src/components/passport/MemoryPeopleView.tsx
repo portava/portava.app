@@ -53,7 +53,7 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
     {rows.map(row=><View key={row.id} style={s.section}>
       <Text style={s.heading}>{row.title??'Untitled memory'}</Text>
       <Text>{row.people.state==='unlinked'?'No album linked.':row.people.state==='unavailable'?'People are unavailable for this memory.':row.people.anonymousCount>0?`${row.people.anonymousCount} additional people are private.`:'Linked album'}</Text>
-      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={`Choose album for ${row.title??'memory'}`} onPress={()=>{if(hasCurrentPage())setEditing(row);}}><Text style={s.link}>{row.people.state==='unlinked'?'Link an album':'Change linked album'}</Text></Pressable>}
+      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={`Choose album for ${row.title??'memory'}`} accessibilityValue={{text:row.people.state==='unlinked'?undefined:'Change linked album'}} onPress={()=>{if(hasCurrentPage())setEditing(row);}}><Text style={s.link}>{row.people.state==='unlinked'?'Link an album':'Change linked album'}</Text></Pressable>}
     </View>)}
     {editing&&owner.current?.isCurrent()&&<SourcePicker key={editing.id} row={editing} owner={owner.current} onClose={()=>void refresh()} onChanged={()=>void refresh()}/>}
   </View>;

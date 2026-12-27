@@ -476,7 +476,7 @@ export default function BuddySafetyTools() {
           onPress={handleEmergency}
           accessibilityState={{ busy: sending }}
           accessibilityRole="button"
-          accessibilityLabel="Emergency button"
+          accessibilityLabel="Emergency button" accessibilityHint="Tap if you are in immediate danger"
         >
           <PhoneCall size={24} color={color.onInk} />
           <View>

@@ -65,7 +65,7 @@ export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLe
       {legs?.length ? (
         <Pressable
           onPress={() => setOpen((v) => !v)} style={s.quiet} testID={`trip-layover-leg-choose-${key}`}
-          accessibilityRole="button" accessibilityLabel={`Choose the leg for ${what}`} accessibilityState={{ expanded: open }}
+          accessibilityRole="button" accessibilityLabel={`${placement.status === 'no_leg' ? 'Choose' : 'Change'} the leg for ${what}`} accessibilityState={{ expanded: open }}
         >
           <Text style={s.quietText}>{placement.status === 'no_leg' ? 'Choose a leg' : 'Change leg'}</Text>
         </Pressable>

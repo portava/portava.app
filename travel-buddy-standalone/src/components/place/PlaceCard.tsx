@@ -209,7 +209,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
             style={pc.infoRow}
             onPress={() => openInMap(place)}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`}
+            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`} accessibilityValue={{ text: displayAddress && place.neighborhood ? place.neighborhood : undefined }}
           >
             <MapPin size={13} color={color.deep} />
             <Text style={[pc.infoText, pc.infoTextLink]} numberOfLines={3}>

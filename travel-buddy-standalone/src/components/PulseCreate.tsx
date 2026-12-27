@@ -883,7 +883,7 @@ function PostDraft({
                     <Pressable
                       style={uc.mediaPreviewWrap}
                       accessibilityRole="button"
-                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'}
+                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'} accessibilityValue={{ text: media?.type === 'video' && media.duration ? `${Math.round(media.duration)} seconds` : !media && selectedType === 'share_highlight' ? 'Up to 10 seconds' : undefined }}
                       onPress={openPickerSheet}
                       disabled={choicesLocked}
                     >

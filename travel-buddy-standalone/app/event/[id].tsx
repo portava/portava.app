@@ -989,7 +989,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.mapTile}
                 onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
                 accessibilityRole="button"
-                accessibilityLabel="Open location in maps" accessibilityValue={{ text: [event.locationName, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', ') || undefined }}
+                accessibilityLabel="Open location in maps" accessibilityValue={{ text: [event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', ') || undefined }}
               >
                 <View style={styles.mapTileInner}>
                   <Map size={22} color={color.signal} />

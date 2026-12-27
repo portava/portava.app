@@ -188,7 +188,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {dest ? (
-        <Pressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
+        <Pressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} accessibilityValue={{ text: isPlace ? 'Place' : item.entityType }} onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
           {inner}
         </Pressable>
       ) : <View style={{ flex: 1 }}>{inner}</View>}

@@ -249,7 +249,7 @@ export function SaveToCollectionSheet({
               <Text style={s.errorText}>Your collections loaded, but we could not check where this item is saved. Tap to try again.</Text>
             </Pressable> : null}
             {!savedAnywhere && !loadFailed && !statusFailed ? (
-              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later" accessibilityState={{ busy: saving === 'unfiled' }}>
+              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later" accessibilityHint="Choose a collection anytime" accessibilityState={{ busy: saving === 'unfiled' }}>
                 <View style={s.rowIcon}><Bookmark size={16} color={color.signal} /></View>
                 <View style={s.rowBody}>
                   <Text style={s.rowName}>Save for later</Text>
@@ -265,7 +265,7 @@ export function SaveToCollectionSheet({
                 onPress={() => handlePick(col)}
                 disabled={pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`${savedCollectionIds.includes(col.id) ? 'Saved to' : 'Save to'} ${col.name}`}
+                accessibilityLabel={`${savedCollectionIds.includes(col.id) ? 'Saved to' : 'Save to'} ${col.name}`} accessibilityValue={{ text: `${col.itemCount} ${col.itemCount === 1 ? 'item' : 'items'}` }}
                 accessibilityState={{ busy: saving === col.id, selected: savedCollectionIds.includes(col.id), disabled: pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id) }}
               >
                 <View style={s.rowIcon}>

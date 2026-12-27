@@ -258,7 +258,7 @@ function WhySheet({
               <Pressable
                 testID="intel-conflict-reask"
                 accessibilityRole="button"
-                accessibilityLabel="Help settle it — what's it like now?"
+                accessibilityLabel="Help settle it — what's it like now?" accessibilityHint="5 seconds, private"
                 onPress={() => {
                   onClose();
                   onResolveConflict(claim);

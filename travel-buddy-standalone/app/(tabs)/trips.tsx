@@ -49,7 +49,7 @@ function MeetupsShortcut({ count }: { count: number }) {
     <Pressable
       style={styles.meetupsCard}
       onPress={() => router.push('/meetups' as any)}
-      accessibilityLabel={count > 0 ? `Meetups — ${count} upcoming` : 'Meetups'}
+      accessibilityLabel={count > 0 ? `Meetups — ${count} upcoming` : 'Meetups'} accessibilityHint="View and plan get-togethers"
       accessibilityRole="button"
     >
       <View>

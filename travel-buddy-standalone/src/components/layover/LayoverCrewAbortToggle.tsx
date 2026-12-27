@@ -45,7 +45,7 @@ export function LayoverCrewAbortToggle({ overview, controller }: Props) {
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on, disabled: controller.busy }}
       accessibilityLabel="Tell my crew I'm heading back to the airport"
-      accessibilityHint="Your crewmates will see only that you are heading back to the airport."
+      accessibilityHint="Your crewmates will see only that you are heading back to the airport — no place, time or reason."
       testID="abort-tell-crew-toggle"
       style={styles.row}
       disabled={controller.busy}

@@ -512,7 +512,7 @@ function ViewerPreferences() {
           <Pressable
             style={s.expandRow}
             accessibilityRole="button"
-            accessibilityLabel="Where you can be shown"
+            accessibilityLabel="Where you can be shown" accessibilityHint="These count whether the boost is on or off."
             accessibilityState={{ expanded: subsOpen }}
             onPress={() => setSubsOpen((open) => !open)}
           >

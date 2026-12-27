@@ -230,7 +230,7 @@ function CarouselInner({
           style={styles.card}
           onPress={() => router.push(`/event/${ev.id}` as any)}
           accessibilityRole="button"
-          accessibilityLabel={accessLabel}
+          accessibilityLabel={accessLabel} accessibilityValue={{ text: [codeWords(ev.category), ev.attendeeCount != null && `${ev.attendeeCount} going`].filter(Boolean).join(', ') || undefined }}
         >
           {/* Left: badge + title + category */}
           <View style={styles.cardLeft}>

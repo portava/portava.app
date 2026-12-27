@@ -122,7 +122,7 @@ export function MemoryParticipantsSection({
             disabled={!(isOwner && p.status === 'approved')}
             onPress={() => router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId, name: displayName(p) } } as never)}
             accessibilityRole={isOwner && p.status === 'approved' ? 'button' : undefined}
-            accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined}
+            accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined} accessibilityValue={isOwner && p.status === 'approved' ? { text: statusLabel(p.status) } : undefined}
           >
             <Text style={[s.bodyStrong, isOwner && p.status === 'approved' && s.link]} numberOfLines={1}>{displayName(p)}</Text>
             <Text style={s.caption}>{statusLabel(p.status)}</Text>

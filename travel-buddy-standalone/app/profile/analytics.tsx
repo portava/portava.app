@@ -180,7 +180,7 @@ function PrivateAnalytics() {
           {/* ── Reach ── */}
           <SectionLabel label="Reach" />
 
-          <Pressable onPress={() => setViewersSheetVisible(true)} accessibilityRole="button" accessibilityLabel="Open profile viewers list">
+          <Pressable onPress={() => setViewersSheetVisible(true)} accessibilityRole="button" accessibilityLabel="Open profile viewers list" accessibilityValue={{ text: `Profile Views, ${fmtN(data.profileViews.sevenDay)} in 7 days, ${fmtN(data.profileViews.thirtyDay)} in 30 days` }}>
             <StatCard
               icon={<Eye size={16} color="#3B7DED" strokeWidth={1.8} />}
               label="Profile Views"

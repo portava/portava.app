@@ -231,7 +231,7 @@ export function ContentDrawerSheet({
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Open message: ${item.snippet}`}
+                  accessibilityLabel={`Open message: ${item.snippet}`} accessibilityValue={{ text: item.tab ?? 'TEXT' }}
                   onPress={() => onOpenMessage?.(item.id)}
                   style={styles.row}
                 >
@@ -255,7 +255,7 @@ export function ContentDrawerSheet({
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`}
+                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`} accessibilityValue={{ text: item.links[0] ?? (item.title ? undefined : item.msgType) }}
                   onPress={() => onOpenMessage?.(item.id)}
                   style={styles.row}
                 >

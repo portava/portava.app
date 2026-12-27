@@ -183,7 +183,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
               const top = topDimension(h, page.capabilities?.rankingWeights);
               const place = hitPlace(h);
               return (
-                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || "Open memory"} disabled={!onOpenMemory}
+                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || "Open memory"} accessibilityValue={{ text: top ? DIMENSION_LABELS[top.name] ?? top.name : undefined }} disabled={!onOpenMemory}
                   key={h.memoryId}
                   onPress={() => access.isCurrent() && onOpenMemory?.(h.memoryId)}
                   style={s.row}

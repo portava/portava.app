@@ -194,7 +194,7 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
           style={pi.infoRow}
           onPress={() => Linking.openURL(website).catch(() => {})}
           accessibilityRole="button"
-          accessibilityLabel="Open website"
+          accessibilityLabel="Open website" accessibilityValue={{ text: website.replace(/^https?:\/\/(www\.)?/, '') }}
         >
           <Globe size={13} color={color.deep} />
           <Text style={[pi.infoText, pi.infoLink]} numberOfLines={1}>

@@ -803,7 +803,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   onPress={coverUploading ? undefined : handlePickCoverPhoto}
                   disabled={coverUploading}
                   accessibilityRole="button"
-                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'}
+                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'} accessibilityHint={coverUri ? undefined : '16:9 ratio looks best'}
                   accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
                 >
                   {coverUri ? (
