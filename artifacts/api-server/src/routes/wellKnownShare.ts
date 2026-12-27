@@ -218,10 +218,11 @@ ${robots}
 <body>
 <div class="card">
   <div class="kicker">${escapeHtml(d.kicker ?? `${APP_NAME.toUpperCase()} · PASSPORT`)}</div>
+  ${!d.noindex && !d.ogType ? '<img style="width:100%;height:auto;margin-top:18px" width="1200" height="630" src="' + safeImage + '" alt="Shared Passport artwork"/>' : ""}
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
   <a class="btn" href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
-  <p class="store">Don&#39;t have the app yet? Get ${escapeHtml(APP_NAME)} from the App Store or Google Play, then open this link again.</p>
+  <p class="store">Open this link on a device with ${escapeHtml(APP_NAME)} installed.</p>
 </div>
 </body>
 </html>`;

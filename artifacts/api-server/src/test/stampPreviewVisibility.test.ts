@@ -93,6 +93,12 @@ function makeClient(state: FakeState) {
           if (opts?.head) _head = true;
           return builder;
         },
+        not(col: string, op: string, val: unknown) {
+          assert.equal(op, "is"); assert.equal(val, null);
+          filters.push(r => r[col] != null);
+          return builder;
+        },
+        neq(col: string, val: any) { filters.push((r) => r[col] !== val); return builder; },
         eq(col: string, val: any) { filters.push((r) => r[col] === val); return builder; },
         in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return builder; },
         or() { return builder; },
@@ -464,4 +470,29 @@ it("shares only three public city illustrations in owner order without leaking p
   assert.deepEqual(await shareableShowcase(sc,ALICE,'other',order,records), []);
   records.set('0',{...card,user_id:BOB});
   assert.deepEqual(await shareableShowcase(sc,BOB,baseState.profiles.find(p=>p.id===BOB).username,order,records), []);
+});
+
+it("prints the same featured award on a public web card and removes it when hidden", async () => {
+  const state: FakeState = JSON.parse(JSON.stringify(baseState));
+  state.feature_flags = [{ flag: "stamp_showcase_enabled", enabled: true }];
+  state.user_stamp_showcase = [{user_id:ALICE,user_stamp_id:STAMP_PUBLIC,rank:0}];
+  const award = state.user_stamps.find(r=>r.id===STAMP_PUBLIC);
+  award.display_on_passport = false;
+  const client = makeClient(state);
+  _setTestServiceClient(client as any);
+  try {
+    const cover = async () => (await getRaw(server, "/users/alice_public/og-image.png")).body;
+    const blank = await cover();
+    award.display_on_passport = true;
+    const illustrated = await cover();
+    assert.ok(!blank.equals(illustrated));
+    state.passport_stamp_styles = [{user_stamp_id:STAMP_PUBLIC, revision:1,
+      style:{light:"sunset",district:"Asakusa",activity:"garden",inscription:"Our trip"}}];
+    assert.ok(!illustrated.equals(await cover()));
+    award.visibility = "private";
+    assert.ok(blank.equals(await cover()));
+    award.visibility = "public";
+    state.passport_postcards = [];
+    assert.ok(blank.equals(await cover()));
+  } finally { _setTestServiceClient(makeClient(baseState) as any); }
 });

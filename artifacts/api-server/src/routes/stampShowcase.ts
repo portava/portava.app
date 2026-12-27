@@ -216,4 +216,15 @@ router.get("/users/:username/stamp-showcase", asyncHandler(async (req, res) => {
   res.json({ items, enabled: true });
 }));
 
+// Anonymous web cards use the same reduced projection as the mobile export.
+export async function publicPassportSheet(sc: any, ownerId: string, username: string) {
+  try {
+    if (!(await isFlagEnabled(sc, FLAG))) return [];
+    const rows = await loadShowcaseRows(sc, ownerId);
+    if (!rows.length) return [];
+    const stamps = await loadStamps(sc, ownerId, rows.map(r => r.user_stamp_id), true);
+    return await shareableShowcase(sc, ownerId, username, rows, stamps);
+  } catch { return []; }
+}
+
 export default router;
