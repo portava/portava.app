@@ -67,10 +67,10 @@ function makeFakeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let _op: "select" | "update" | "delete" = "select";
-    let _updatePayload: any = null;
+    let _updatePayload: any = null, _returning = false;
 
     const b: any = {
-      select(_sel?: string) { return b; },
+      select(_sel?: string) { _returning = true; return b; }, // after update(): the rows it changed, as PostgREST answers
       update(changes: any) { _op = "update"; _updatePayload = changes; return b; },
       delete() { _op = "delete"; return b; },
       upsert(row: any) {
@@ -110,10 +110,9 @@ function makeFakeClient(state: State) {
       if (state.failUpdateTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
-      for (const row of getSource()) {
-        if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      }
-      return { data: null, error: null };
+      const rows = matchedRows();
+      for (const row of rows) Object.assign(row, _updatePayload);
+      return { data: _returning ? rows : null, error: null };
     }
     async function resolveDelete() {
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));

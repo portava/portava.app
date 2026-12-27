@@ -69,6 +69,7 @@ function makeClient(o: { failCooldownWrite?: boolean }) {
           error: null,
         };
       }
+      if (table === "friend_requests" && op === "update") return { data: [{ id: REQUEST_ID }], error: null }; // the pending row it matched, as .select() answers
       if (table === "profiles") return { data: { id: RECIPIENT, account_status: "active" }, error: null };
       return { data: op === "select" ? null : null, error: null };
     };

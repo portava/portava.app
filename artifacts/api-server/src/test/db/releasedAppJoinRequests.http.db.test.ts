@@ -24,6 +24,7 @@ import express from "express";
 import { migrationContracts } from "../../lib/capability/v2MigrationContracts.js";
 import { _clearTestClient, _setTestClient } from "../../lib/http.js";
 import events from "../../routes/events.js";
+import friends from "../../routes/friends.js";
 import requests from "../../routes/requests.js";
 import tripsExpansion from "../../routes/trips-expansion.js";
 import { HAVE_DB } from "./localDb.ts";
@@ -60,7 +61,7 @@ describe("the released app's join requests and invitations, answered by today's 
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
-    app.use("/api", requests, tripsExpansion, events);
+    app.use("/api", requests, friends, tripsExpansion, events);
     server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -97,6 +98,8 @@ describe("the released app's join requests and invitations, answered by today's 
       accept: (type: string, id: string) => social(type, id, "accept"),
       decline: (type: string, id: string) => social(type, id, "decline"),
       cancel: (type: string, id: string, inviteeId?: string) => social(type, id, "cancel", type === "trip_invite" ? { inviteeId } : undefined),
+      // src/services/friends.ts, behind the buttons on a profile (useFriends.ts): the same answers by another address, read the same way.
+      friend: (id: string, action: "accept" | "decline" | "cancel") => send(who, "POST", `/api/friend-requests/${id}/${action}`, undefined, json).then(inbox),
       queue: async () => { const r = await send(who, "GET", "/api/trips/join-requests"); assert.equal(r.status, 200, JSON.stringify(r)); return r.body.requests as Json[]; },
       ask: (id: string) => write(`/api/trips/${id}/join-request`, {}),
       // intentKey("join-approve:<request>") as that app makes it; the same key again after a reply that never came.
@@ -119,6 +122,14 @@ describe("the released app's join requests and invitations, answered by today's 
       if (seen.length > 0 || n === 200) return seen.map((r) => r.event_type);
       await new Promise((r) => setTimeout(r, 25));
     }
+  }
+  /** Until this many answers wait for a held row: each of them has read the request, and none has answered it. */
+  async function waiting(n: number) {
+    for (let i = 0; i < 400; i++) {
+      if (await w.root.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") === n) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.fail(`${n} answers never waited for the held row`);
   }
   const kernel = (on: boolean) => w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('trip_kernel_enabled',$1) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled", [on]);
 
@@ -193,13 +204,6 @@ describe("the released app's join requests and invitations, answered by today's 
 
     for (const late of ["refuse", "withdraw"] as const) it(`an approval that is stored first is not undone by a ${late === "refuse" ? "decline" : "withdrawal"} that read the request before it`, async () => {
       const p = await pending();
-      const waiting = async (n: number) => {
-        for (let i = 0; i < 400; i++) {
-          if (await w.root.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") === n) return;
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        assert.fail(`${n} answers never waited for the request`);
-      };
       const lock = await w.hold("SELECT 1 FROM public.trip_join_requests WHERE id=$1 FOR UPDATE", [p.request]);
       const first = released(p.owner).approve(p.id, p.request);
       let then: ReturnType<ReturnType<typeof released>["refuse"]>;
@@ -275,6 +279,54 @@ describe("the released app's join requests and invitations, answered by today's 
         assert.deepEqual([await status(id), await w.root.one(k.joined, [from, to])], left, `after ${what}`);
       }
     }
+  });
+
+  for (const door of ["inbox", "profile"] as const) for (const [first, then] of [["accept", "cancel"], ["accept", "decline"], ["cancel", "accept"], ["decline", "accept"], ["cancel", "decline"], ["decline", "cancel"]] as const) {
+    it(`a friend request on the ${door}: ${first} is stored first, and ${then}, which had read it as open, changes nothing`, async () => {
+      const stored = { accept: "accepted", decline: "declined", cancel: "cancelled" } as const;
+      const from = await person("from"), to = await person("to");
+      const id = await w.root.one<string>("INSERT INTO public.friend_requests(requester_id,recipient_id,status) VALUES ($1,$2,'pending') RETURNING id", [from, to]);
+      const answer = (action: keyof typeof stored) => {
+        const app = released(action === "cancel" ? from : to);
+        return door === "inbox" ? app[action]("friend_request", id) : app.friend(id, action);
+      };
+      const lock = await w.hold("SELECT 1 FROM public.friend_requests WHERE id=$1 FOR UPDATE", [id]);
+      let one: ReturnType<typeof answer>, two: ReturnType<typeof answer>;
+      try {
+        one = answer(first);
+        await waiting(1);
+        two = answer(then);
+        await waiting(2);
+      } finally { await lock.release(); }
+      const confirmed = await one;
+      assert.deepEqual([confirmed.ok, confirmed.ok ? confirmed.data.status : confirmed], [true, first === "accept" ? "friends" : stored[first]]);
+      assert.deepEqual(await two, { ok: false, errorKind: "invalid_payload", message: `Request is already ${stored[first]}` });
+      assert.deepEqual([
+        await w.root.one("SELECT status FROM public.friend_requests WHERE id=$1", [id]),
+        await w.root.one("SELECT count(*)::int FROM public.user_friendships WHERE $1 IN (user_a,user_b) AND $2 IN (user_a,user_b)", [from, to]),
+        await w.root.one("SELECT count(*)::int FROM public.user_interaction_cooldowns WHERE user_id=$1 AND target_user_id=$2 AND cooldown_type='friend_request'", [from, to]),
+      ], [stored[first], first === "accept" ? 1 : 0, first === "decline" ? 1 : 0]);
+    });
+  }
+
+  it("two people who ask each other: a request that is withdrawn meanwhile makes nobody friends, and the new one waits for its answer", async () => {
+    const from = await person("from"), to = await person("to");
+    const id = await w.root.one<string>("INSERT INTO public.friend_requests(requester_id,recipient_id,status) VALUES ($1,$2,'pending') RETURNING id", [from, to]);
+    const lock = await w.hold("SELECT 1 FROM public.friend_requests WHERE id=$1 FOR UPDATE", [id]);
+    let cancelled: ReturnType<ReturnType<typeof released>["friend"]>, asked: Promise<Answer>;
+    try {
+      cancelled = released(from).friend(id, "cancel");
+      await waiting(1);
+      asked = send(to, "POST", `/api/users/${from}/friend-request`, undefined, { "Content-Type": "application/json" });
+      await waiting(2);
+    } finally { await lock.release(); }
+    assert.equal((await cancelled).ok, true);
+    const answer = await asked;
+    assert.deepEqual([answer.status, answer.body.status], [201, "outgoing_pending"], JSON.stringify(answer));
+    assert.deepEqual([
+      await w.root.all("SELECT requester_id, status FROM public.friend_requests WHERE $1 IN (requester_id,recipient_id) ORDER BY status", [from]),
+      await w.root.one("SELECT count(*)::int FROM public.user_friendships WHERE $1 IN (user_a,user_b)", [from]),
+    ], [[{ requester_id: from, status: "cancelled" }, { requester_id: to, status: "pending" }], 0]);
   });
 
   it("a host of the released app approves and denies who asked to come to an event", async () => {

@@ -22,7 +22,7 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
-import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions";
+import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions"; import { refuseAnsweredFriendRequest } from "../lib/friendRequestAnswer.js";
 import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
   // One function for both accept routes and one for the cancel and both declines
@@ -320,12 +320,12 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  const { error: acceptErr } = await sc.from("friend_requests").update({ status: "accepted", responded_at: now, updated_at: now }).eq("id", id);
+  const { data: acceptRows, error: acceptErr } = await sc.from("friend_requests").update({ status: "accepted", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
   if (acceptErr) {
     req.log.error({ err: acceptErr }, "friend request accept update failed");
     sendError(res, "db_error", acceptErr.message);
     return;
-  }
+  } if (!acceptRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
   const [ua, ub] = normalizedFriendshipPair(fr.requester_id, fr.recipient_id);
   // If this upsert fails, the request row is already flipped to accepted but no
   // friendship row exists. Recovery: report db_error so the client retries; the
@@ -378,12 +378,12 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
 
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
-  const { error: declineErr } = await sc.from("friend_requests").update({ status: "declined", responded_at: now, updated_at: now }).eq("id", id);
+  const { data: declineRows, error: declineErr } = await sc.from("friend_requests").update({ status: "declined", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
   if (declineErr) {
     req.log.error({ err: declineErr }, "friend request decline update failed");
     sendError(res, "db_error", declineErr.message);
     return;
-  }
+  } if (!declineRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
 
   // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline
   const cooldownExpiry = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
@@ -431,12 +431,12 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  const { error: cancelErr } = await sc.from("friend_requests").update({ status: "cancelled", responded_at: now, updated_at: now }).eq("id", id);
+  const { data: cancelRows, error: cancelErr } = await sc.from("friend_requests").update({ status: "cancelled", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
   if (cancelErr) {
     req.log.error({ err: cancelErr }, "friend request cancel update failed");
     sendError(res, "db_error", cancelErr.message);
     return;
-  }
+  } if (!cancelRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
   res.status(200).json({ status: "cancelled", requestId: id });
 });
 
