@@ -264,7 +264,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** The current place of the person, one entry that is always overwritten.
 - **Why:** It says where you are. It goes with the account.
-- **Shown by:** measured: user_id gone; written at src/routes/location.ts:366, :369, :374 and :376, only for the signed-in person. LOC-1.
+- **Shown by:** measured: user_id gone; written at src/routes/location.ts:372, :369, :374 and :376, only for the signed-in person. LOC-1.
 
 ## `user_locations`
 

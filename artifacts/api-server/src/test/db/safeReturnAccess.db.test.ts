@@ -284,6 +284,46 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     assert.equal(new Date(row.last_known_at).getTime(), now + 2000);
   });
 
+  /** The city picked on another phone, and what a save by this phone's GPS says: how long ago it was asked for. */
+  const pick = (city: string) => ({ source: "manual_city", manualCity: city, manualCountry: "Fixtureland", place: { city, country: "Fixtureland" } });
+  const asked = (town: string, at: number, askedAgoMs?: number) => {
+    const save = fix(town, at) as { coords: object };
+    return { ...save, manualCity: null, manualCountry: null, coords: { ...save.coords, ...(askedAgoMs == null ? {} : { askedAgoMs }) } };
+  };
+  const place = async (owner: string) => (await sql(`SELECT manual_city, manual_country, city, source, last_known_at FROM public.user_location_state WHERE user_id='${owner}'`))[0];
+
+  it("a position that was asked for before a city was picked on another phone does not take that city away", async () => {
+    const s = await shared(); const now = Date.now();
+    assert.equal((await call("POST", "/me/location-state", s.owner, pick("Picktown"))).status, 200);
+    const late = await call("POST", "/me/location-state", s.owner, asked("Fixtown", now, 60_000));
+    assert.deepEqual([late.status, late.body.observation, late.body.manualCityKept], [200, "written", true], late.raw);
+    const row = await place(s.owner);
+    assert.deepEqual([row.manual_city, row.manual_country, row.city, row.source], ["Picktown", "Fixtureland", "Picktown", "manual_city"]);
+    assert.equal(new Date(row.last_known_at).getTime(), now, "the position itself is the newest one");
+    assert.equal((await s.view()).body.share.approximateArea, "Picktown, Fixtureland");
+  });
+
+  it("a position that was asked for after the city was picked replaces it, also when the phone gives an older measurement", async () => {
+    const s = await shared(); const now = Date.now();
+    for (const save of [asked("Fixtown", now, 0), asked("Fixtown", now + 1, undefined)]) { // without the time: an app from before it
+      assert.equal((await call("POST", "/me/location-state", s.owner, pick("Picktown"))).status, 200);
+      const later = await call("POST", "/me/location-state", s.owner, save);
+      assert.deepEqual([later.body.observation, later.body.manualCityKept], ["written", undefined], later.raw);
+      assert.deepEqual([(await place(s.owner)).manual_city, (await place(s.owner)).city], [null, "Fixtown"]);
+    }
+  });
+
+  it("a city that is picked while a position is on its way into the database stands", async () => {
+    const s = await shared(); const now = Date.now();
+    const gate = hold(/(INSERT INTO|UPDATE) public\."?user_location_state/);
+    const late = call("POST", "/me/location-state", s.owner, asked("Fixtown", now, 5_000));
+    await gate.reached;
+    assert.equal((await call("POST", "/me/location-state", s.owner, pick("Picktown"))).status, 200);
+    gate.release();
+    assert.equal((await late).body.manualCityKept, true);
+    assert.deepEqual([(await place(s.owner)).manual_city, (await place(s.owner)).city], ["Picktown", "Picktown"]);
+  });
+
   it("first fixes sent together, in any order, leave the newest one", async () => {
     for (let round = 0; round < 5; round++) {
       const id = await user("srfirst"); const now = Date.now();

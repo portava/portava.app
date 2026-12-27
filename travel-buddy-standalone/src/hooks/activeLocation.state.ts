@@ -307,18 +307,20 @@ export function savedPlaceFromApi(
  * wrote null into manual_city on EVERY save because its sanitiser never returned undefined. With the server now writing
  * only the fields a request sends (2026-10-22), a GPS fix that left the manual city in place would restore the old city
  * over the GPS one on the next launch.
+ *
+ * `askedAgoMs` is how long ago this phone asked for the position. A city that was picked on another phone since then stands.
  */
 export function buildGpsSavePayload(
   next: { source: string; place: unknown },
   gps: { lat: number | null; lng: number | null; accuracyMeters: number | null },
-  observedAt?: string,
-): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null; observedAt?: string }; place: unknown; manualCity: null; manualCountry: null } {
+  observedAt?: string, askedAgoMs?: number,
+): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null; observedAt?: string; askedAgoMs?: number }; place: unknown; manualCity: null; manualCountry: null } {
   return {
     source: next.source,
     permissionStatus: 'granted',
     coords: {
       lat: gps.lat, lng: gps.lng, accuracyMeters: gps.accuracyMeters,
-      ...(observedAt ? { observedAt } : {}),
+      ...(observedAt ? { observedAt } : {}), ...(askedAgoMs != null && askedAgoMs >= 0 ? { askedAgoMs } : {}),
     },
     place: next.place,
     manualCity: null,

@@ -301,6 +301,15 @@ it('preserves the actual observation time on a cached reading and on restore aft
   expect(writes[0]).toMatchObject({ coords: { observedAt: at } });
 });
 
+it('tells how long ago it asked for the position, also when finding it took a while and the measurement is older', async () => {
+  const hook = await mount();
+  const clock = jest.spyOn(Date, 'now'); const start = Date.now();
+  gps.mockImplementationOnce(async () => { clock.mockReturnValue(start + 7_000); return { ...fix, granted: true, cached: true, observedAtMs: start - 60_000 }; });
+  clock.mockReturnValue(start);
+  try { await act(async () => { await hook.result.current.refreshLocation(); }); } finally { clock.mockRestore(); }
+  expect(writes[0]).toMatchObject({ manualCity: null, coords: { askedAgoMs: 7_000, observedAt: new Date(start - 60_000).toISOString() } });
+});
+
 describe('what the server did not hear', () => {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map(key => AsyncStorage.getItem(key)))).join();

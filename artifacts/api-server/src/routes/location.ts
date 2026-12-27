@@ -258,7 +258,12 @@ router.post("/me/location-state", async (req, res) => {
     if (manualCity) patch.manual_selected_at = now;
   } else if (lat != null && !staleObservation && source?.startsWith("gps")) { patch.manual_city = null; patch.manual_country = null; } // a written GPS fix replaces a manual city as the client's own state does, even from a client that does not say so: the published web bundle and the installed iPhone build send no manualCity key on a GPS save, and a surviving manual_city is restored first on every relaunch
 
-  const { error, overtakenBy } = await saveLocationPatch(sc, observedFix, staleObservation !== null);
+  // The phone asked for this position before a city was picked on another phone, and the position came later: the city
+  // stands. The phone says how long ago it asked, and not when, because its clock can be wrong. The measurement cannot
+  // tell: a phone that asks after the pick can be given an older one. An app that does not say it replaces the city.
+  const askedAgoMs = lat != null && patch.manual_city === null ? body.coords?.askedAgoMs : null;
+  const askedAt = typeof askedAgoMs === "number" && askedAgoMs >= 0 && askedAgoMs <= nowMs ? new Date(nowMs - askedAgoMs).toISOString() : null;
+  const { error, overtakenBy, cityKept } = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt);
   if (overtakenBy) staleObservation = { observedAt: observedFix!, storedLastKnownAt: overtakenBy };
 
   if (error) {
@@ -341,6 +346,7 @@ router.post("/me/location-state", async (req, res) => {
   res.status(200).json({
     ok: true,
     observation: lat != null ? "written" : "no_fix",
+    ...(cityKept ? { manualCityKept: true } : {}),
     preciseShare: { deviceBound: preciseDeviceBound, reason: preciseDeviceReason },
   });
 
@@ -354,8 +360,8 @@ router.post("/me/location-state", async (req, res) => {
    * contact sees), unless the request also carries a city the traveller picked.
    */
   async function saveLocationPatch(
-    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean,
-  ): Promise<{ error: { message: string } | null; overtakenBy?: string }> {
+    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean, askedAt: string | null,
+  ): Promise<{ error: { message: string } | null; overtakenBy?: string; cityKept?: boolean }> {
     const withoutFix = async () => {
       const rest = { ...patch };
       for (const c of FIX_COLUMNS) {
@@ -366,16 +372,25 @@ router.post("/me/location-state", async (req, res) => {
       return (await sc.from("user_location_state").upsert(rest, { onConflict: "user_id" })).error;
     };
     if (alreadyStale) return { error: await withoutFix() };
-    if (observedAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
+    if (observedAt === null && askedAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
 
-    // Update, else insert, else update again: the insert loses only to a row that now exists.
-    for (const step of ["update", "insert", "update"] as const) {
-      const { data, error } = step === "update"
-        ? await sc.from("user_location_state").update(patch).eq("user_id", patch.user_id as string)
-            .or(`last_known_at.is.null,last_known_at.lte.${observedAt}`).select("user_id")
-        : await sc.from("user_location_state").upsert(patch, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id");
+    const besideCity = { ...patch };
+    for (const c of ["manual_city", "manual_country", "source", ...PLACE_COLUMNS]) delete besideCity[c];
+    const update = (columns: Record<string, unknown>, city: string | null) => {
+      let row = sc.from("user_location_state").update(columns).eq("user_id", patch.user_id as string);
+      if (observedAt !== null) row = row.or(`last_known_at.is.null,last_known_at.lte.${observedAt}`);
+      if (city) row = row.or(city);
+      return row.select("user_id");
+    };
+    // Update, else beside a city that was picked since, else insert, and all once more: the insert loses only to a row that now exists.
+    for (const step of ["update", "beside", "insert", "update", "beside"] as const) {
+      if (step === "beside" && !askedAt) continue;
+      const { data, error } = step === "insert"
+        ? await sc.from("user_location_state").upsert(patch, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id")
+        : step === "beside" ? await update(besideCity, "manual_city.not.is.null")
+          : await update(patch, askedAt ? `manual_city.is.null,manual_selected_at.is.null,manual_selected_at.lte.${askedAt}` : null);
       if (error) return { error };
-      if (Array.isArray(data) && data.length > 0) return { error: null };
+      if (Array.isArray(data) && data.length > 0) return { error: null, cityKept: step === "beside" };
     }
     const { data: held, error: heldErr } = await sc.from("user_location_state").select("last_known_at").eq("user_id", patch.user_id as string).maybeSingle();
     if (heldErr || typeof held?.last_known_at !== "string") return { error: heldErr ?? { message: "the location row could not be read back" } };
@@ -737,4 +752,4 @@ function hasBodyKey(body: unknown, key: string): boolean {
 }
 
 /** What an overtaken fix may not write: its coordinates, and the place that was named from them. */
-const FIX_COLUMNS = ["lat", "lng", "accuracy_meters", "last_known_at", "city", "district", "country", "country_code", "formatted_location"] as const;
+const PLACE_COLUMNS = ["city", "district", "country", "country_code", "formatted_location"] as const; const FIX_COLUMNS = ["lat", "lng", "accuracy_meters", "last_known_at", ...PLACE_COLUMNS] as const;

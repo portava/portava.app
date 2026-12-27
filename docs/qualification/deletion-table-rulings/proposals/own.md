@@ -328,7 +328,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** When and where a post was held back until the person had left the place.
 - **Why:** It shows your movements around a post. It goes with the account.
-- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :235, src/routes/location.ts:680 (with the exact point) and src/routes/posts.ts:1189, always with the author. POS-4.
+- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :235, src/routes/location.ts:695 (with the exact point) and src/routes/posts.ts:1189, always with the author. POS-4.
 
 ## `discovery_place_saves`
 
@@ -514,7 +514,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Good marks for the passport: a checked visit, a finished trip, a safe return.
 - **Why:** They count only for your own passport and go with it.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:550, src/routes/geofence.ts:845, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:565, src/routes/geofence.ts:845, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
 
 ## `passport_memories`
 
