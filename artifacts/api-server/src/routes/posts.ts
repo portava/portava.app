@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -2128,7 +2128,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status")
+    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status, category, content")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2144,7 +2144,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
     .from("posts")
     .update({
       post_status: "published", ...datePostedAgain((existing as any).post_status, nowMs),
-      published_at: now,
+      published_at: now, ...wordsWithoutGem(existing as any),
       location_privacy_mode: "hidden",
       // Strip public coordinates and the place — this post publishes without location
       canonical_place_id: null, public_lat: null,

@@ -152,6 +152,26 @@ it("the post that Rumazi writes at a hidden gem waits as well", async () => {
   }
 });
 
+// The page promises that the place and its town are not shown. The columns were emptied, the sentence stayed.
+describe("the post that Rumazi writes at a hidden gem, released without its place", () => {
+  const release = async (name: string, own?: string) => {
+    fresh();
+    await setting(true);
+    const GEM = "e0000000-0000-4000-8000-000000000001";
+    world.tables.hidden_gems = [{ id: GEM, name, city: "Lisbon", country: "Portugal", latitude: 38.71, longitude: -9.14, status: "active", visibility: "public", submitted_by: BEN, sensitivity_level: "public" }];
+    await as("ana", "POST", `/hidden-gems/${GEM}/verify-visit`, { latitude: 38.71, longitude: -9.14, accuracyM: 5 });
+    for (let i = 0; i < 50 && world.tables.posts!.length === 0; i++) await new Promise((done) => setTimeout(done, 10));
+    const { id } = world.tables.posts![0]!;
+    if (own) row(id).content = own;
+    const answer = await as("ana", "POST", `/posts/${id}/publish-now-without-location`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return (await as("ben", "GET", `/posts/${id}`)).body.content as string;
+  };
+  for (const name of ["Quiet cove", 'The "old" cove in Belem'])
+    it(`${name}: names neither the gem nor its town`, async () => assert.equal(await release(name), "Just verified a hidden gem 📍"));
+  it("control: words that its author wrote instead stay", async () => assert.equal(await release("Quiet cove", "What a day in Lisbon"), "What a day in Lisbon"));
+});
+
 describe("a postcard", () => {
   const draft = async () => {
     const id = `d0000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`;

@@ -130,3 +130,15 @@ export async function withoutPlaceWhileThere<T extends PlaceFields & { placeId?:
   if (post.showPlaceNow === true || !(carriesPlace(post) || post.placeId) || !(await holdsNewPosts(db, userId))) return post;
   return { ...post, placeId: null, locationName: null, locationCity: null, locationCountry: null };
 }
+
+/** The words of the post that Rumazi writes when somebody visits a hidden gem. */
+export const gemVisitWords = (name: string, city: string): string => `Just verified a hidden gem: "${name}" in ${city} 📍`;
+
+/**
+ * Released without its place, that post does not say the place in its words either: its author
+ * wrote none of them, and is promised that neither place nor town is shown. Words of their own stay.
+ */
+export function wordsWithoutGem(post: { category?: string | null; content?: string | null }): { content?: string } {
+  const ours = post.category === "hidden_gem_checkin" && /^Just verified a hidden gem: ".*" in .* 📍$/su.test(post.content ?? "");
+  return ours ? { content: "Just verified a hidden gem 📍" } : {};
+}
