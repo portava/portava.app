@@ -117,6 +117,14 @@ describe('the location choices say what the server does', () => {
     await waitFor(() => expect(view.getByText(/We can't tell when you leave this place, so your post waits 24 hours/)).toBeTruthy());
   });
 
+  it('says that the location settings can show less than the choice made here', async () => {
+    const view = await openWithPlace();
+    const words = 'If "Pulse posts" in your location settings shows less, that applies.';
+    await waitFor(() => expect(view.getByText(words)).toBeTruthy());
+    await act(async () => { fireEvent.press(view.getByText('Hidden')); });
+    expect(view.queryByText(words)).toBeNull(); // nothing shows less than nothing
+  });
+
   it('"Hidden" says that nothing of the place is shared, and that it earns no stamp', async () => {
     const view = await openWithPlace();
     await act(async () => { fireEvent.press(view.getByText('Hidden')); });

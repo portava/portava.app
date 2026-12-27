@@ -996,7 +996,7 @@ function PostDraft({
                     </View>
                     <Text style={uc.privacyHint}>
                       {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime, watched: selectedPlace.lat != null && selectedPlace.lng != null && !['region', 'country'].includes(selectedPlace.type) })}
-                    </Text>
+                    </Text>{locationPrivacyMode !== 'hidden' ? <Text style={uc.privacyHint}>If &quot;Pulse posts&quot; in your location settings shows less, that applies.</Text> : null}
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
                         {/* The field, not the bare wheel: on Android the wheel is a dialog, and it came up again
