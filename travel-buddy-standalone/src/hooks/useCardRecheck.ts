@@ -74,7 +74,8 @@ function keysInView(cards: readonly CardInView[]): Promise<Set<string>> {
 }
 
 export interface CardRecheck {
-  cards: CardsInView | null | undefined;
+  /** 'open': there are no cards to measure; what can be asked about fills the screen. */
+  cards: CardsInView | 'open' | null | undefined;
   /** The cards that can be withdrawn: from the key of the card to the name the server knows it by. */
   askable: ReadonlyMap<string, string>;
   /** Whose cards these are. Null: nobody is signed in, and nothing is asked. */
@@ -109,7 +110,8 @@ export function useCardRecheck({ cards, askable, viewer, ask, withdraw }: CardRe
       if (now.busy || !isCurrent()) { again(); return; }
       now.busy = true;
       try {
-        const inView = await keysInView([...cards].filter((one) => latest.current.askable.has(one.key)));
+        const { askable: open } = latest.current;
+        const inView = cards === 'open' ? open.keys() : await keysInView([...cards].filter((one) => open.has(one.key)));
         const names = [...new Set([...inView].flatMap((key) => latest.current.askable.get(key) ?? []))].slice(0, MOST_CARDS);
         if (names.length === 0 || ended.signal.aborted || !isCurrent()) return;
         const still = await latest.current.ask(names, ended.signal).catch(() => null);

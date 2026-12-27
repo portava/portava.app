@@ -31,7 +31,7 @@ import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
   type OutputKind, type OutputKindItem,
 } from '../../services/discoveryRecommendations.ts';
-import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts';
+import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts'; import { CardsInViewContext } from '../../hooks/useCardRecheck.ts'; import { useServedItemsRecheck } from '../../hooks/useServedItemsRecheck.ts'; import { outputKindsStillShown } from '../../services/cardRecheck.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 /** The server's flag, read by name (api-server migration 3483). */
@@ -65,6 +65,12 @@ export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKe
     kind={kind} destination={destination} />;
 }
 
+/** The name of the item in its impression row. */
+function servedItem(kind: OutputKind, item: OutputKindItem): string {
+  const id = outputKindItemId(kind, item);
+  return kind === 'trails' ? `trail/${id}` : kind === 'shared_moments' ? `moment/${id}` : id;
+}
+
 function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destination'>) {
   const [items, setItems] = useState<OutputKindItem[]>([]);
   const [failed, setFailed] = useState(false);
@@ -81,6 +87,10 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
       .catch(() => { if (!cancelled) { setItems([]); setFailed(false); } });
     return () => { cancelled = true; };
   }, [kind, destination, returns]);
+
+  const idOf = (item: OutputKindItem) => outputKindItemId(kind, item).replace(/^db\//, '');
+  const cards = useServedItemsRecheck(items.map((item) => [servedItem(kind, item), idOf(item)]),
+    (ids, signal) => outputKindsStillShown(kind, destination, ids, signal), (gone) => setItems((now) => now.filter((item) => !gone.has(idOf(item)))));
 
   if (failed) {
     return (
@@ -103,16 +113,16 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
         <Sparkles size={14} color={color.signal} />
         <Text style={styles.title}>{TITLE[kind]}</Text>
       </View>
-      <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      <CardsInViewContext.Provider value={cards}><EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
         {items.map((item) => {
           const id = outputKindItemId(kind, item);
           return (
-            <VisibleRecommendation key={id} item={kind==='trails'?'trail/'+id:kind==='shared_moments'?'moment/'+id:id} token={item.recommendationId} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
+            <VisibleRecommendation key={id} item={servedItem(kind, item)} token={item.recommendationId} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
               <Text style={styles.cardTitle} numberOfLines={2}>{outputKindItemLabel(kind, item) ?? ''}</Text>
             </VisibleRecommendation>
           );
         })}
-      </EventMenuScrollView>
+      </EventMenuScrollView></CardsInViewContext.Provider>
     </View>
   );
 }

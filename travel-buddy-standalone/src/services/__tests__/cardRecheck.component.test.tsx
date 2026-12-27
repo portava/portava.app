@@ -5,12 +5,12 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useCommunityDiscovery, withdrawCommunityCards } from '../../hooks/useCommunityDiscovery.ts';
-import { compassCardName, compassCardsStillShown, communityCardsStillShown, givenPlaceId } from '../cardRecheck.ts';
+import { compassCardName, compassCardsStillShown, communityCardsStillShown, eventPostsStillShown, givenPlaceId, outputKindsStillShown } from '../cardRecheck.ts';
 import { _setDiscoveryTokenSourceForTests, forgetWithdrawnPlaces, getCachedDiscoveryPlaces, getDiscoveryPlaces } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 
 const mockFetchOwned = jest.fn();
-// NOTE: the transport of the two questions.
+// NOTE: the transport of the questions.
 jest.mock('../ownedApiRequest.ts', () => ({ fetchOwnedApi: (...args: unknown[]) => mockFetchOwned(...args) }));
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -58,6 +58,17 @@ it('asks for the ids of the cards and reads the names that may stay', async () =
   expect(mockFetchOwned.mock.calls[1][0]).toBe(`/api/compass/feed/section/for_you?check=${encodeURIComponent(`event/${A}`)}`);
 });
 
+it('asks each strip at its own list, and sends the town only where the server reads by town', async () => {
+  reply(200, { still: [A] });
+  await expect(eventPostsStillShown([A, B], signal)).resolves.toEqual(new Set([A]));
+  await expect(outputKindsStillShown('trails', 'X', [A], signal)).resolves.toEqual(new Set([A]));
+  await expect(outputKindsStillShown('emerging_discoveries', 'X', [A], signal)).resolves.toEqual(new Set([A]));
+  expect(mockFetchOwned.mock.calls.map(([url]) => decodeURIComponent(url))).toEqual([
+    `/api/discovery/feed?ids=${A},${B}`, `/api/v1/discovery/recommendations/trails?ids=${A}`,
+    `/api/v1/discovery/recommendations/emerging_discoveries?destination=X&ids=${A}`,
+  ]);
+});
+
 it.each([
   ['a failure of the server', 503, { error: 'degraded_unavailable' }],
   ['the whole list, from a server that does not know the question', 200, { items: [], sections: [], compassEnabled: true, city: 'X', total: 0 }],
@@ -65,6 +76,8 @@ it.each([
 ])('takes %s for no answer', async (_what, status, body) => {
   reply(status, body);
   await expect(communityCardsStillShown('X', [A], signal)).resolves.toBeNull();
+  await expect(eventPostsStillShown([A], signal)).resolves.toBeNull();
+  await expect(outputKindsStillShown('trails', null, [A], signal)).resolves.toBeNull();
   await expect(compassCardsStillShown('for_you', [`event/${A}`], owner, signal)).resolves.toBeNull();
 });
 

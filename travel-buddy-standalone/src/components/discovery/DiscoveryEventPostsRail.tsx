@@ -41,7 +41,7 @@ import { Radio } from 'lucide-react-native';
 import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts';  // census-discovery §94 (DV-83): D-W10-S1-2's wording, one home
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
-import { useRankOutcome } from '../../hooks/useRankOutcome.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts';
+import { useRankOutcome } from '../../hooks/useRankOutcome.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts'; import { CardsInViewContext } from '../../hooks/useCardRecheck.ts'; import { useServedItemsRecheck } from '../../hooks/useServedItemsRecheck.ts'; import { eventPostsStillShown } from '../../services/cardRecheck.ts';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 
 interface Props {
@@ -69,7 +69,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
 
   // Monotonic guard so a slow response for a previous destination can't clobber
   // a newer one.
-  const loadIdRef = useRef(0);
+  const loadIdRef = useRef(0); const cards = useServedItemsRecheck(posts.map((post) => [post.id, post.id]), eventPostsStillShown, (gone) => setPosts((now) => now.filter((post) => !gone.has(post.id))));
   const returns = useReturns(lat != null || lng != null);  // each one asks again: the posts stay until the answer is here, and go when there is none
   useEffect(() => {
     if (!destination && (lat == null || lng == null)) {
@@ -166,7 +166,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
         // §94 (DV-83; D-W10-S1-2): rows kept, one line says the list may be incomplete.
         <Text style={styles.partialText} testID="discovery-event-posts-rail-partial">{listPartialNotice('event posts')}</Text>
       )}
-      <EventMenuScrollView
+      <CardsInViewContext.Provider value={cards}><EventMenuScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.rail}
@@ -178,7 +178,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
             onOpen={() => reportTap(post.id)}
           /><HideCardMenu card={fromFeedback(post.feedback)} label="Mute a topic of this post" style={styles.menu} tint={color.ink} /></VisibleRecommendation>
         ))}
-      </EventMenuScrollView>
+      </EventMenuScrollView></CardsInViewContext.Provider>
     </View>
   );
 }

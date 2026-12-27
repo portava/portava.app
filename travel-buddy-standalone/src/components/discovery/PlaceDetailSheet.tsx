@@ -22,7 +22,7 @@ import { categoryColor } from './PlaceCard.tsx';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
-import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts'; import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts'; import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts'; import { useOpenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { useResolvedLocation } from '../../context/locationContextValue.ts'; // read-only: no location hook behind it (census-layover L164, §70)
@@ -44,15 +44,15 @@ interface PlaceDetailSheetProps {
   onClose: () => void;
   onAddToPlan?: (place: DiscoveryPlace) => void; /* without it, "Plan" is not offered */
   /**
-   * @deprecated Explore's city context. It no longer disambiguates the live
-   * open-now lookup: the place's own coordinates do (lead ruling D-67).
-   * Accepted so callers need not change.
+   * Explore's city context, for the question whether the place may stay
+   * (useOpenPlaceRecheck). The live open-now lookup takes the place's own
+   * coordinates and never this (lead ruling D-67).
    */
   city?: string | null; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** For a place that Rumazi suggested: the ⋯ menu to hide its category or mute a topic. */ hideable?: HideableCard;
 }
 
-export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null, hideable }: PlaceDetailSheetProps) { const hidden = useHiddenChoices(); const gone = visible && !!hideable && isHiddenCard(hidden, hideable); useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
-  const plainInset = usePlainBottomInset();
+export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, city, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null, hideable }: PlaceDetailSheetProps) { const hidden = useHiddenChoices(); const gone = visible && !!hideable && isHiddenCard(hidden, hideable); useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plainInset = usePlainBottomInset(); useOpenPlaceRecheck(visible && rankSurface === 'discovery' && place?.recommendationId ? place : null, city ?? null, onClose); // only what a list of Discovery served: its rules are asked
   // Outcome reporting for the ranking loop — same rules as PlaceCard: tap for
   // Directions / opening the full place page, save for a confirmed bookmark or
   // a trip-wishlist add; Plan is intent (opens a picker) and is not emitted.

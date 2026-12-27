@@ -1,16 +1,18 @@
 /**
- * The two small questions behind useCardRecheck: which of these cards may stay on the screen?
+ * The small questions behind useCardRecheck: which of these cards may stay on the screen?
  *
  * The server answers with names only. It ranks nothing, sends no new receipt and counts no view, so these can be asked
  * every few seconds. An answer in any other form, also that of an older server which returns its whole list, is no answer.
  */
 import type { CompassFeedItem } from './compass.ts';
 import type { DiscoveryPlace } from './discovery.ts';
+import type { OutputKind } from './discoveryRecommendations.ts';
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 
 const TIMEOUT_MS = 8_000;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+export const isServerId = (id: string): boolean => UUID.test(id);
 
 function namesIn(body: unknown): ReadonlySet<string> | null {
   const still = (body as { still?: unknown } | null)?.still;
@@ -24,11 +26,20 @@ export function givenPlaceId(place: Pick<DiscoveryPlace, 'id' | 'canonicalPlaceI
 }
 
 /** Null: the server did not say. */
-export async function communityCardsStillShown(city: string, ids: string[], signal: AbortSignal): Promise<ReadonlySet<string> | null> {
-  const query = new URLSearchParams({ city, ids: ids.join(',') });
-  const answer = await fetchOwnedApi(`/api/discovery/community?${query}`, { signal, timeoutMs: TIMEOUT_MS });
+async function stillShown(list: string, asked: Record<string, string>, ids: string[], signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+  const query = new URLSearchParams({ ...asked, ids: ids.join(',') });
+  const answer = await fetchOwnedApi(`/api/${list}?${query}`, { signal, timeoutMs: TIMEOUT_MS });
   return answer.ok ? namesIn(await answer.json()) : null;
 }
+
+export const communityCardsStillShown = (city: string, ids: string[], signal: AbortSignal) => stillShown('discovery/community', { city }, ids, signal);
+
+/** The posts of "Live from events". Neither the position nor the town is sent: they withdraw no post. */
+export const eventPostsStillShown = (ids: string[], signal: AbortSignal) => stillShown('discovery/feed', {}, ids, signal);
+
+/** The trails, shared moments or emerging places of a strip. The server reads the last kind for one town only. */
+export const outputKindsStillShown = (kind: OutputKind, destination: string | null, ids: string[], signal: AbortSignal) =>
+  stillShown(`v1/discovery/recommendations/${kind}`, kind === 'emerging_discoveries' && destination ? { destination } : {}, ids, signal);
 
 /** What stands before the id in a pick of each kind that can be asked about. */
 const PREFIX = new Map([['post', ''], ['event', ''], ['buddy', ''], ['place', 'place:'], ['hidden_gem', 'gem:']]);
