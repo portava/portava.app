@@ -81,10 +81,9 @@ The kit's `compare_runs.py` was not used for a verdict; the estimator is in [ana
 
 ## Checks at the integrated commit
 
-- Full API suite: 53,420 tests, 53,418 passed, **2 failed**. Both were caused by this program and neither is in product code:
-  - `guardReachability`: a check saw the working tree change under it, because the scorecard and a README were being edited while the suite ran. It passes on a still tree.
-  - `testTimerLoggerReady`: `wallRankAnalyticsBatch.test.ts` (PERF-004) mocked timers without waiting for the logger, which this repository requires. Fixed. This was missed when PERF-004 was accepted on related suites alone.
-  - Both files and the fixed one were rerun: 64 of 64. The full suite has not been rerun as a whole since the fix.
+- Full API suite at `4e9c47b5f6`: **53,420 of 53,420 passed**. (The kit's `pretest` step is not included: one of its files fails in any nested worktree, with or without these changes; see PERF-000, section 6.)
+- An earlier full run had 2 failures, both caused by this program, neither in product code. `testTimerLoggerReady`: a PERF-004 test mocked timers without waiting for the logger, now fixed; it was missed because PERF-004 had been accepted on related suites alone. `guardReachability`: documents were being edited while the suite ran.
+- Trial branch with the three held changes, at `d1cefb516f`: 53,457 of 53,457 passed; type check and the six repository checks exit 0.
 - Type check, and the doc-citation, citation-target, citation-symbol, test-registration, runner-flag and census checks: exit 0.
 - Structural benchmark: 9 of 9, twice, ledgers identical to the reviewed PERF-004 ledger.
 
