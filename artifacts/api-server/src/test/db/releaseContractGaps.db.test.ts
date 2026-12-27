@@ -176,7 +176,11 @@ describe("A return invitation follows the trip's end (4328)", { skip }, () => {
   });
   it("keeps the 4328 rollback from running while the return is pending", () => {
     assert.equal(reopen(), "t");
-    const run = rehearse(statementsOf("../../../../../db/rollback/2026-12-16-4328-trip-return-invitations-rollback.sql"));
+    const undo4328 = statementsOf("../../../../../db/rollback/2026-12-16-4328-trip-return-invitations-rollback.sql");
+    const early = rehearse(undo4328);
+    assert.notEqual(early.status, 0);
+    assert.match(early.stderr, /Roll back 4427 before 4328/);
+    const run = rehearse(`${statementsOf("../../../../../db/rollback/2026-12-26-4427-trip-record-invited-again-rollback.sql")}; ${undo4328}`);
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /4328: resolve pending return invitations before rollback/);
     assert.equal(member(), "invited/invited");
