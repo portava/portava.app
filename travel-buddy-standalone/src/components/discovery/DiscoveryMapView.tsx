@@ -13,7 +13,7 @@
  * session. Unrecognised stored values fall back to 'all' gracefully.
  */
 import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import { VisibleProjectedRecommendation } from './VisibleRecommendation.tsx';
+import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -628,8 +628,8 @@ export function DiscoveryMapView({
               key={place.id}
               lngLat={[place.lng!, place.lat!]}
             >
-              <VisibleProjectedRecommendation recommendation={place.recommendationId
-                ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
+              <VisibleRecommendation item={place.recommendationItemId ?? place.id.replace(/^comm\//, '')}
+                token={place.recommendationId}>
               <Pressable
                 accessibilityRole="button" accessibilityLabel={name} accessibilityValue={spokenValue(kind)} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!); }}
                 onPress={() => {
@@ -662,7 +662,7 @@ export function DiscoveryMapView({
                   }
                 </View>
               </Pressable>
-              </VisibleProjectedRecommendation>
+              </VisibleRecommendation>
             </SpokenMarker>
           );
         })}

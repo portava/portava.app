@@ -716,7 +716,7 @@ export function DiscoveryCategoryTab({
       )}
 
       {viewMode === 'map' ? (
-        <DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
+        <CardsInViewContext.Provider value={cards}><DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} /></CardsInViewContext.Provider>
       ) : loading && places.length === 0 ? (
         <PlaceSkeletonList count={6} top={listTopInset} />
       ) : error && places.length === 0 ? (

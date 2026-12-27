@@ -112,13 +112,18 @@ export function useCardRecheck({ cards, askable, viewer, ask, withdraw }: CardRe
       try {
         const { askable: open } = latest.current;
         const inView = cards === 'open' ? open.keys() : await keysInView([...cards].filter((one) => open.has(one.key)));
-        const names = [...new Set([...inView].flatMap((key) => latest.current.askable.get(key) ?? []))].slice(0, MOST_CARDS);
-        if (names.length === 0 || ended.signal.aborted || !isCurrent()) return;
-        const still = await latest.current.ask(names, ended.signal).catch(() => null);
-        if (ended.signal.aborted) return;
-        now.wait = still ? RECHECK_MS : Math.min(now.wait * 2, RECHECK_MAX_MS);
-        const gone = still ? names.filter((name) => !still.has(name)) : [];
-        if (gone.length > 0) latest.current.withdraw(new Set(gone));
+        const names = [...new Set([...inView].flatMap((key) => latest.current.askable.get(key) ?? []))];
+        if (ended.signal.aborted || !isCurrent()) return;
+        // A map can show more pins than fit into one question: the rest follows at once, in the next one.
+        for (let from = 0; from < names.length; from += MOST_CARDS) {
+          const some = names.slice(from, from + MOST_CARDS);
+          const still = await latest.current.ask(some, ended.signal).catch(() => null);
+          if (ended.signal.aborted) return;
+          now.wait = still ? RECHECK_MS : Math.min(now.wait * 2, RECHECK_MAX_MS);
+          if (!still) return;
+          const gone = some.filter((name) => !still.has(name));
+          if (gone.length > 0) latest.current.withdraw(new Set(gone));
+        }
       } finally {
         now.busy = false;
         // A server that answers slowly is not asked again at once.

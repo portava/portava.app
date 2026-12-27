@@ -10,8 +10,8 @@ import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollVie
 import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, RefreshControl, Pressable,
-  TextInput, Modal, Platform,
-} from 'react-native';
+  TextInput, Platform,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Sparkles, Info, Navigation, X } from 'lucide-react-native';
@@ -331,7 +331,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   if (viewMode === 'map') {
     return (
       <>
-        <DiscoveryMapView
+        <CardsInViewContext.Provider value={cards}><DiscoveryMapView
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
@@ -352,7 +352,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           userLng={userLng}
           bottomInset={mapBottomInset ?? bottomInset ?? 0}
           fallbackZoom={fallbackZoom} topInset={listTopInset ?? 0} /* the map's filter row, legend and travelers buttons start below Discover's floating tab row instead of under it */
-        />
+        /></CardsInViewContext.Provider>
         <PlaceDetailSheet
           place={detail}
           city={destination}
