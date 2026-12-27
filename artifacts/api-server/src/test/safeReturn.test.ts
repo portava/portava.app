@@ -21,7 +21,7 @@ import {
 } from "../services/safeReturn/SafeReturnTriggerService.js";
 import { stripGPS, toPublicSession } from "../services/safeReturn/SafeReturnPrivacyGuard.js";
 import { closeLayoverSafeReturnAtAirport } from "../services/airport/LayoverSafeReturnService.js";
-import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js";
+import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { confirmSafe } from "../services/safeReturn/SafeReturnService.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -1280,5 +1280,41 @@ describe("a timer that belongs to a layover", () => {
     const contact = await req("GET", `/api/safe-return/live-share/${SHARE_ID}`, undefined, "other-tok");
     assert.equal(contact.status, 200, JSON.stringify(contact.body));
     assert.ok(!JSON.stringify(contact.body).toLowerCase().includes("layover"));
+  });
+});
+
+// ── I'm safe at the deadline: one clock reading decides and is stored ─────────
+describe("I'm safe confirmed as the timer runs out", () => {
+  /** confirmSafe under a clock whose first reading is `first` and every later one `later`. */
+  async function confirmWithClock(first: number, later: number, endsAt: string) {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", timer_end_at: endsAt };
+    const client = makeFakeClient({ sessions: [row] });
+    const RealDate = globalThis.Date;
+    let readings = 0;
+    class MovingDate extends RealDate {
+      constructor(...args: any[]) { if (args.length) super(...(args as [any])); else super(MovingDate.now()); }
+      static now() { return readings++ === 0 ? first : later; }
+    }
+    globalThis.Date = MovingDate as DateConstructor;
+    try {
+      const result = await confirmSafe(client, SESSION_ID, USER_ID, { status: "active", endsAt });
+      return { result, written: (client.__updated.safe_return_sessions ?? []) as Record<string, any>[] };
+    } finally { globalThis.Date = RealDate; }
+  }
+  const end = Date.parse("2030-01-01T00:00:00.000Z"), endsAt = new Date(end).toISOString();
+
+  it("a clock that passes the deadline between two readings: the reading that found the timer running is the stored time", async () => {
+    const { result, written } = await confirmWithClock(end - 1, end + 5_000, endsAt);
+    assert.equal(result.outcome, "ok", "the timer was running when the confirmation was decided");
+    assert.equal(written.length, 1);
+    const decided = new Date(end - 1).toISOString();
+    assert.deepEqual([written[0]!.status, written[0]!.last_safe_confirmation_at, written[0]!.closed_at, written[0]!.updated_at], ["safe", decided, decided, decided],
+      "no stored time is later than the deadline the confirmation was accepted under");
+  });
+
+  it("a first reading at the deadline refuses, and nothing is written", async () => {
+    const { result, written } = await confirmWithClock(end, end - 60_000, endsAt);
+    assert.equal(result.outcome, "no_match");
+    assert.deepEqual(written, []);
   });
 });
