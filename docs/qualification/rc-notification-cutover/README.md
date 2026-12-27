@@ -1065,6 +1065,11 @@ Open, and said plainly:
   lapse alone uses the neutral wording. These cases and rollback still need
   GitHub database evidence.
 - A job that ends as `fenced` tells nobody (review N76).
+- `roam-unsent-notices-proposal.sql` is the part of the draft that needs only
+  4434: the booker is told why a queued handover ended unsent and the other
+  members that it stopped. It has its own rollback and
+  `src/test/db/roamUnsentNotices.db.test.ts` (six cases). Not numbered. Remove
+  it before the draft goes on, and before the rollback of 4434.
 - The [N77 inverse](roam-notices-rollback-fixture.sql) is restricted to the isolated test clone. It removes the six draft topics and restores only the two edits to the reader. Restoring the old 4257 definition directly would undo the 4343 membership check. Hosted replay and a deployment rollback remain pending.
 - A member's own withdrawal that puts the group on hold is not driven by a
   test; the rule that keeps the hosts notice away then is the one tested with a
