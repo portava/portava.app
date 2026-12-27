@@ -11861,7 +11861,7 @@
         "id": "telegraph_recipient:user:c1000000-0000-4000-a000-000000000001",
         "type": "entity",
         "context": "telegraph_recipient",
-        "label": "Zork alice",
+        "label": "@zork_alice",
         "entityType": "user",
         "entityId": "c1000000-0000-4000-a000-000000000001",
         "action": {
@@ -11890,6 +11890,7 @@
         "message_thread_members",
         "trip_members",
         "profiles",
+        "profile_privacy_settings",
         "blocks",
         "user_message_settings",
         "user_friendships",
@@ -11931,6 +11932,10 @@
         {
           "table": "profiles",
           "cols": "id, handle, username, name, account_status"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "blocks",

@@ -126,7 +126,7 @@ beforeEach(() => {
   unreadable = new Set(); silent = new Set(); refuse = new Set(); hollow = new Set(); before4202 = null; bookingReads = []; longest = 0; reads = 0; letters = 0;
   db = {
     feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
-    profiles: [[BUDDY, "Bo"], [TRAVELER, "Tess"], [NOBODY, "Nils"]].map(([id, name]) => ({ id, display_name: name, role: "user", account_status: "active" })),
+    profiles: [[BUDDY, "Bo"], [TRAVELER, "Tess"], [NOBODY, "Nils"]].map(([id, name]) => ({ id, display_name: name, role: "user", account_status: "active" })), profile_privacy_settings: [BUDDY, TRAVELER, NOBODY].map((user_id) => ({ user_id, show_real_name: true })),
     rent_buddy_profiles: [{ id: PROFILE, user_id: BUDDY }], rent_buddy_bookings: [], rent_buddy_safety_events: [],
   };
   _setTestClient(client, true); _setTestServiceClient(client);
@@ -245,6 +245,25 @@ describe("C the choice of the app over the answers of the real router", () => {
       const at = Date.now(), r = await buddySafetyBookings(client, undefined, PROFILE);
       assert.deepEqual([r.data.map((b) => b.id), r.error, r.names.size], [["running", "asked"], null, 0]);
       assert.ok(Date.now() - at < 1_300);
+      how.clear();
+    }
+  });
+  it("the two of a session are told each other's stored name only by the choice of the other one", async () => {
+    const rows = [booking("running", "in_progress", 0, started(MIN))], set = db.profile_privacy_settings!;
+    for (const p of db.profiles!) p.handle = `${p.display_name.toLowerCase()}_h`;
+    const people = async () => {
+      const [listed] = await list(rows);
+      return [listed!.travelerName, (await call(BUDDY, "POST", "/safety/alert", BUTTON)).body.about.person, (await call(TRAVELER, "POST", "/safety/alert", BUTTON)).body.about.person];
+    };
+    assert.deepEqual(await people(), ["Tess", "Tess", "Bo"]);
+    set.find((r) => r.user_id === TRAVELER)!.show_real_name = false;
+    assert.deepEqual(await people(), ["@tess_h", "@tess_h", "Bo"]);
+    set.length = 0; // nobody chose anything: the name stays hidden
+    assert.deepEqual(await people(), ["@tess_h", "@tess_h", "@bo_h"]);
+    db.profile_privacy_settings = [BUDDY, TRAVELER].map((user_id) => ({ user_id, show_real_name: true }));
+    for (const how of [unreadable, silent]) { // a choice that cannot be read shows no name, and the handle still comes
+      how.add("profile_privacy_settings");
+      assert.deepEqual(await people(), ["@tess_h", "@tess_h", "@bo_h"]);
       how.clear();
     }
   });

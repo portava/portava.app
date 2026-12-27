@@ -212,6 +212,38 @@ describe("telegraph_recipient — eligible recipient search (§54)", () => {
   });
 });
 
+// ── 1b. The name is said only of somebody who chose to show it (291) ────────────
+
+describe("telegraph_recipient — a stored name is said only when its person shows it", () => {
+  const shown = (user_id: string, show_real_name = true) => ({ user_id, show_real_name, allow_profile_discovery: true });
+  const bobIn = async (extra: FakeState, text = "", errors?: Set<string>) =>
+    (await gen(makeFakeClient(recipientState(extra), errors), "telegraph_recipient", text)).find((s) => s.entityId === BOB);
+
+  it("somebody who did not choose it is '@handle', and their name is nowhere in the answer", async () => {
+    for (const extra of [{}, { profile_privacy_settings: [shown(BOB, false)] }]) {
+      const bob = await bobIn(extra);
+      assert.deepEqual([bob?.label, bob?.subtitle], ["@bob_traveler", "@bob_traveler"]);
+      assert.doesNotMatch(JSON.stringify(bob), /Bob/);
+    }
+  });
+  it("somebody who chose it is shown by name", async () => {
+    const bob = await bobIn({ profile_privacy_settings: [shown(BOB)] });
+    assert.deepEqual([bob?.label, bob?.subtitle], ["Bob", "@bob_traveler"]);
+  });
+  it("a hidden name does not find its person either: that would say the name", async () => {
+    const profiles = [profile(BOB, "wanderer", "Robert Quill")];
+    assert.equal(await bobIn({ profiles }, "quill"), undefined);
+    assert.ok(await bobIn({ profiles }, "wander"));
+    assert.ok(await bobIn({ profiles, profile_privacy_settings: [shown(BOB)] }, "quill"));
+  });
+  it("choices that cannot be read hide every name, and are never told as 'nobody'", async () => {
+    const failed = new Set(["profile_privacy_settings"]), chosen = { profile_privacy_settings: [shown(BOB)] };
+    assert.equal((await bobIn(chosen, "", failed))?.label, "@bob_traveler");
+    const out = await gen(makeFakeClient(recipientState({ ...chosen, profiles: [profile(BOB, "wanderer", "Robert Quill")] }), failed), "telegraph_recipient", "quill");
+    assert.deepEqual(out.map((s) => [s.type, s.entityId]), [["validation", undefined]]);
+  });
+});
+
 // ── 2. Block gate — mutation-proof A ─────────────────────────────────────────────
 
 describe("telegraph_recipient — blocked contact suppressed (block gate)", () => {

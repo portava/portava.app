@@ -169,7 +169,7 @@ describe("the Buddy's list of bookings with the safety buttons", () => {
   const now = (n: number, traveler_id: string | null): Row => booking(n, traveler_id, { status: "in_progress", started_at: at(-n), booking_date: at(0).slice(0, 10) });
   const names = async (rows: Row[]) => {
     const w = buddies({ rent_buddy_bookings: rows });
-    w.tables.profiles = [ANA, CAM].map((id) => ({ id, name: id === ANA ? "First" : "Second" }));
+    w.tables.profiles = [ANA, CAM].map((id) => ({ id, name: id === ANA ? "First" : "Second" })); w.tables.profile_privacy_settings = [ANA, CAM].map((user_id) => ({ user_id, show_real_name: true }));
     const said: unknown[] = [], r = await buddySafetyBookings(strict(w.sc as Db), { error: (e: unknown) => { said.push(e); }, warn() {}, info() {} } as never, PAGE);
     assert.equal(r.error, null);
     return { rows: r.data.length, names: rows.map((b) => r.names.get(b.id) ?? null), failed: said.length };

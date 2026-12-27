@@ -31,7 +31,7 @@ import {
   type SearchResult,
 } from './searchCandidates';
 import type { SearchQueryContext } from './searchQueryHelpers';
-import { canMessage } from '../messagingPermissions'; import { retainedAccessOf } from '../tripRetainedRecordGuard.js';
+import { canMessage } from '../messagingPermissions'; import { presentedName, readNameVisibilitySet } from '../publicIdentity.js'; import { retainedAccessOf } from '../tripRetainedRecordGuard.js';
 import { validateUsername } from '../usernameRules';
 import type { InputContext, InputSuggestion } from './types'; import { applyPrivacyRisk, privacyRisk } from './rankingSignals';
 
@@ -213,9 +213,9 @@ export async function resolveRecipientSuggestions(
     .in('account_status', ['active']);
   if (error) return [buildRecipientsUnreadable(context, policyVersion)]; // D11: fail-closed AND said out loud
 
-  const needle = q.toLowerCase();
-  const matched = ((data ?? []) as RecipientProfile[]).filter((p) => matchesNeedle(p, needle));
-  if (matched.length === 0) return [];
+  const needle = q.toLowerCase(), people = (data ?? []) as RecipientProfile[], shown = await readNameVisibilitySet(sc, people.map((p) => p.id)); // null: not readable, every name stays hidden
+  const matched = people.map((p) => ({ ...p, name: presentedName(p, shown?.has(p.id) ?? false) })).filter((p) => matchesNeedle(p, needle)); // a hidden name finds nobody
+  if (matched.length === 0) return shown ? [] : [buildRecipientsUnreadable(context, policyVersion)];
 
   // Bound the per-request eligibility fan-out.
   const capped = matched.slice(0, Math.max(1, Math.min(25, max * 3)));
@@ -238,8 +238,8 @@ export async function resolveRecipientSuggestions(
 function displayLabel(p: RecipientProfile): string {
   const handle = p.handle ?? p.username ?? '';
   const name = (p.name ?? '').trim();
-  // Recipients are the viewer's own contacts; still, prefer the handle as the
-  // stable identifier and only show the name when present.
+  // The name is there only for somebody who chose to show it, also among one's own
+  // contacts (resolveRecipientSuggestions takes it away); everybody else is "@handle".
   return name.length > 0 ? name : (handle ? `@${handle}` : 'Unknown');
 }
 
