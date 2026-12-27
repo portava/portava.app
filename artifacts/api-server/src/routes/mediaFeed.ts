@@ -1002,7 +1002,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
         if (!current.length) return [];
         const {data,error}=await sc.from("hidden_gems").select(GEM_FEED_COLUMNS).in("id",current);
         if (error || !Array.isArray(data)) throw Error("Gem catalog unavailable.");
-        return currentGemRows(sc,await keepRecommendations<(typeof data)[number]>(sc,user.id,data.filter(row=>mayDiscloseGemIdentity(row,user.id)),recommendedGem));
+        const open=await gemsOfOpenSubmitters(sc,user.id,data,req.log); if (!open) throw Error("Gem submitters unavailable."); return currentGemRows(sc,await keepRecommendations<(typeof data)[number]>(sc,user.id,open.filter(row=>mayDiscloseGemIdentity(row,user.id)),recommendedGem));
       }));
     } catch (err) {req.log.warn({err},"Gems catalog unavailable");sendError(res,"degraded_unavailable","Could not load this view.");return;}
   } else {
@@ -1116,7 +1116,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       allRows = [];
     }
   }
-  allRows = await keepRecommendations(sc, user.id, allRows.filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
+  const openGems = await gemsOfOpenSubmitters(sc, user.id, allRows, req.log); if (!openGems) gemsFailed.note("profiles", new Error("the accounts of the submitters could not be read")); allRows = await keepRecommendations(sc, user.id, (openGems ?? []).filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
   try {
     allRows = await currentGemRows(sc, allRows);
   } catch (err) {
@@ -2860,3 +2860,16 @@ async function takeBackOwnSave(sc: any, userId: string, id: string, log: Paramet
   await recountPostCounter(sc, id, "save", log); // the stored count follows; it is not answered
   return true;
 }
+
+/**
+ * The gems of a page whose submitter is not suspended, banned or otherwise closed.
+ * The catalog function asks only the account status, where neither of the two stands.
+ * One's own stay, and so do gems nobody is named on. `null`: the accounts could not be read.
+ */
+async function gemsOfOpenSubmitters<T extends { submitted_by?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, viewerId: string, rows: T[], log: Parameters<typeof askOwners>[3],
+): Promise<T[] | null> {
+  const accounts = await askOwners(sc, viewerId, rows.flatMap((g) => typeof g.submitted_by === "string" ? [g.submitted_by] : []), log, "gems feed");
+  return accounts.unreadable ? null : rows.filter((g) => typeof g.submitted_by !== "string" || accounts.isOpen(g.submitted_by));
+}
+import { askOwners } from "../lib/contentOwnerAccounts.js";

@@ -39,7 +39,7 @@ const AUTHORS: Record<string, Row> = {
   "suspended until yesterday": state("suspended", ago(1440)),
 };
 const NAMES = Object.keys(AUTHORS), SHOWN = ["open", "suspended until yesterday"];
-const author = (who: string) => id("a000", NAMES.indexOf(who)), post = (who: string) => id("b000", NAMES.indexOf(who)), place = (who: string) => id("d000", NAMES.indexOf(who));
+const author = (who: string) => id("a000", NAMES.indexOf(who)), post = (who: string) => id("b000", NAMES.indexOf(who)), place = (who: string) => id("d000", NAMES.indexOf(who)), NOBODYS_GEM = id("b000", 8);
 
 let w: OwnedFilesWorld, server: http.Server, base = "";
 const reads: string[] = [];
@@ -66,8 +66,13 @@ function world(flags: string[] = []): void {
     location_privacy_mode: "none", has_video: true, media_urls: [], media_count: 1, created_at: ago(10 + n), deleted_at: null, tombstoned_at: null, post_reference_id: null, profiles: t.profiles!.find((p) => p.id === author(who)),
     post_media: [{ id: id("e000", n), post_id: post(who), media_type: "video", public_url: `https://x.test/${n}.mp4`, thumbnail_url: null, processing_status: "ready", moderation_status: "approved", sort_order: 0, deleted_at: null, created_at: ago(10 + n) }],
   }));
-  // The catalog functions name candidates only; none of them asks about the author's account.
-  const all = NAMES.map(post), answers: Record<string, unknown> = { roam_discovery_ids: all, roam_world_ids: all, roam_media_parents: all, roam_viewer_trips: [TRIP], roam_people_peers: { trips: [], moments: [] }, roam_watch_slate: { id: id("f000", 1), ids: all, key: "k" } };
+  // A gem has the number of its submitter's post here, so the one page the catalog froze serves both. Nobody added the last one.
+  t.hidden_gems = [...NAMES.map((who) => [post(who), author(who)] as const), [NOBODYS_GEM, null] as const].map(([gem, submitted_by], n) => ({
+    id: gem, name: `Gem ${n}`, category: "nature", city: "Lisbon", country: "Portugal", latitude: 38.7, longitude: -9.1, approx_latitude: 38.7, approx_longitude: -9.1, vibe_tags: [], visibility: "public", sensitivity_level: "public",
+    status: "active", moderation_status: "approved", submitted_by, image_url: null, canonical_place_id: place("open"), source_type: null, created_at: ago(10 + n),
+  }));
+  // The catalog functions name candidates only; none of them asks whether somebody is suspended or banned.
+  const all = [...NAMES.map(post), NOBODYS_GEM], answers: Record<string, unknown> = { roam_gem_ids: all, roam_discovery_ids: all, roam_world_ids: all, roam_media_parents: all, roam_viewer_trips: [TRIP], roam_people_peers: { trips: [], moments: [] }, roam_watch_slate: { id: id("f000", 1), ids: all, key: "k" } };
   const rpc = w.client.rpc.bind(w.client);
   (w.client as any).rpc = (name: string, ...rest: any[]) => name in answers ? Promise.resolve({ data: answers[name], error: null }) : (rpc as any)(name, ...rest);
   const from = w.client.from.bind(w.client);
@@ -122,6 +127,43 @@ for (const [what, flags, lists] of [
         assert.deepEqual(await go(), SHOWN);
       });
     }
+  });
+}
+
+/** The hidden gems do not go through the gate below: they are asked by who submitted them. */
+for (const [what, flags] of [["the gems of Media", []], ["the gems of Media, from the catalog", ["roam_v2_for_you_enabled"]]] as Array<[string, string[]]>) {
+  describe(what, () => {
+    const gems = async () => { const r = await fetch(`${base}/media/gems-feed`, { headers: { authorization: "Bearer viewer" } }); return { status: r.status, body: await r.json() as any }; };
+    const on = [...flags, "MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED"];
+
+    it("nothing of an account that is suspended, banned or deactivated; one that nobody is named on stays", async () => {
+      world(on);
+      const { status, body } = await gems();
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.deepEqual(body.items.map((g: Row) => g.id), [...SHOWN.map(post), NOBODYS_GEM]);
+      assert.equal(body.failedSources, undefined);
+    });
+    it("one's own stays, as everywhere", async () => {
+      world(on);
+      w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
+      assert.ok((await gems()).body.items.some((g: Row) => g.id === NOBODYS_GEM));
+    });
+    it("shows nothing, and says so, when the accounts cannot be read", async () => {
+      world(on);
+      const from = w.client.from.bind(w.client);
+      (w.client as any).from = (table: string) => {
+        const read: any = from(table), select = read.select?.bind(read);
+        if (table === "profiles") read.select = (columns: string, ...rest: any[]) => {
+          const asked = select(columns, ...rest), among = asked.in.bind(asked);
+          asked.in = (...args: any[]) => columns.includes("user_account_states") ? Promise.resolve({ data: null, error: { code: "57014", message: "statement timeout" } }) : among(...args);
+          return asked;
+        };
+        return read;
+      };
+      const { status, body } = await gems();
+      if (flags.length) assert.deepEqual([status, body.error], [503, "degraded_unavailable"]);
+      else assert.deepEqual([status, body.items, body.failedSources], [200, [], ["profiles"]]);
+    });
   });
 }
 
