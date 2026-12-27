@@ -4785,7 +4785,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
     // Revalidate the selected sources in one batch per kind before any
     // exposure is recorded. Static trip tips have no backing source row.
-    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }] })) {
+    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }] }, [], new Set(), safetyAttentionFrom(profile.safeReturnActive))) {
       sendError(res, "degraded_unavailable", "Suggested items changed. Please try again.");
       return;
     }
@@ -5404,7 +5404,7 @@ async function answerCardRecheck(
   if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
   res.json({ section, still });
 }
-import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js";
+import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { safetyAttentionFrom } from "../compass/CompassSafetyAttention.js";
 
 /** Answers with an error, and says so, when a page is empty and something could not be read: that is not "there is nothing". */
 function saidNothingUnread(res: Response, page: { sections: ReadonlyArray<{ items: readonly unknown[] }> }, unread: ReadonlySet<string>): boolean {

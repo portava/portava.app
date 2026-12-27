@@ -11,7 +11,8 @@
  * (CompassItemHydrator), the choices on the viewer's Compass Preferences page
  * (CompassPipeline) and the kinds, countries and cities an operator switched
  * off (CompassLaunchRegions), whose account is still open and what a moderator
- * holds (CompassItemStanding). A card is judged by the place the feed knows of
+ * holds (CompassItemStanding), and an active Safe Return session, which leaves
+ * safety and logistics only (CompassSafetyAttention). A card is judged by the place the feed knows of
  * it: a Buddy's card names none. What only moves a card, such as its score, an
  * event that filled up or a live queue, takes none away here. Content that was edited but not withdrawn keeps its card.
  */
@@ -19,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { inGoodStanding } from "./CompassItemStanding.js";
 import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
+import { isGovernedBySafeReturn, offeredDuring, readSafetyAttention } from "./CompassSafetyAttention.js";
 import { isLiveOffer, OFFER_STATE_COLUMNS } from "../lib/buddyOfferAudience.js";
 import { maySuggest } from "../lib/chosenVisibility.js";
 import { readManyCompassChoices, type CompassChoices } from "../lib/compassChoices.js";
@@ -65,8 +67,8 @@ export interface CardViewer {
   flags: Readonly<Record<string, boolean>>;
 }
 
-/** `place`: what the feed's item of this row says of its place (CompassItemHydrator). */
-interface CurrentRow { id: string; author: string | null; item: Recommended; place?: NamedPlace; linkedPlaceId?: string | null }
+/** `place`: what the feed's item of this row says of its place (CompassItemHydrator). `category`: what it says of its kind, for Safe Return; a Buddy's says nothing. */
+interface CurrentRow { id: string; author: string | null; item: Recommended; place?: NamedPlace; linkedPlaceId?: string | null; category?: string | null }
 
 /** The rows of one kind that may still be shown. Throws when that could not be read. */
 async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: string[]): Promise<CurrentRow[]> {
@@ -90,7 +92,7 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
         .filter((r) => r.host_id && r.visibility === "public" && ["open", "full", "waitlist"].includes(r.state) && Date.parse(r.starts_at) > Date.now());
       const open = await eventsStillOpenTo(db, rows as (Row & { id: string; host_id: string })[], viewer);
       if (!open) throw new Error("who may open the events could not be read");
-      return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r), place: { city: r.city } }));
+      return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r), place: { city: r.city }, category: r.category }));
     }
     case "buddy":
       return (await rowsOf(db.from("rent_buddy_profiles").select(`user_id, categories, ${OFFER_STATE_COLUMNS}`).in("user_id", ids)))
@@ -98,11 +100,11 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
     case "place":
       return (await rowsOf(db.from("discovery_places").select("id, submitted_by, status, name, category, place_type, city").in("id", ids)))
         .filter((r) => r.status === "active")
-        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: { kind: "place", authorId: r.submitted_by, title: r.name, labels: [r.category, r.place_type] }, place: { city: r.city } }));
+        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: { kind: "place", authorId: r.submitted_by, title: r.name, labels: [r.category, r.place_type] }, place: { city: r.city }, category: r.category }));
     case "hidden_gem":
       return (await rowsOf(db.from("hidden_gems").select("id, submitted_by, status, sensitivity_level, visibility, moderation_status, name, category, vibe_tags, price_range, country, city, canonical_place_id").in("id", ids)))
         .filter((r) => r.status === "active" && r.sensitivity_level === "public" && mayDiscloseGemIdentity(r as any, viewer))
-        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r), place: { country: r.country, city: r.city }, linkedPlaceId: r.canonical_place_id }));
+        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r), place: { country: r.country, city: r.city }, linkedPlaceId: r.canonical_place_id, category: r.category }));
   }
 }
 
@@ -122,13 +124,17 @@ export async function cardsStillShown(db: SupabaseClient, viewer: CardViewer, ca
       const row = current.get(card.kind)?.get(card.rowId);
       if (!row || viewer.hidden.has(card.itemId) || (row.author && viewer.excluded.has(row.author))) return [];
       if (heldBackByOperator(viewer.flags, { type: card.kind, ...row.place })) return [];
-      return [{ key: card.key, type: card.kind, personId: row.author, item: row.item, linkedPlaceId: row.linkedPlaceId, rowId: card.rowId }];
+      return [{ key: card.key, type: card.kind, personId: row.author, item: row.item, linkedPlaceId: row.linkedPlaceId, rowId: card.rowId, category: row.category, title: row.item.title }];
     });
-    const standing = await inGoodStanding(db, viewer.id, offered, (card) => ({
-      type: card.type, ownerId: card.personId, linkedPlaceId: card.linkedPlaceId, communityPlaceId: card.type === "place" ? card.rowId : undefined,
-    }));
-    if (standing.unread.length > 0) return null;
-    const here = await keepRecommendations(db, viewer.id, standing.rows, (card) => card.item, { choices: viewer.choices, mustRead: true });
+    const [standing, safeReturn] = await Promise.all([
+      inGoodStanding(db, viewer.id, offered, (card) => ({
+        type: card.type, ownerId: card.personId, linkedPlaceId: card.linkedPlaceId, communityPlaceId: card.type === "place" ? card.rowId : undefined,
+      })),
+      offered.some(isGovernedBySafeReturn) ? readSafetyAttention(db, viewer.id) : null,
+    ]);
+    if (standing.unread.length > 0 || safeReturn?.consulted === false) return null;
+    const attended = safeReturn ? offeredDuring(safeReturn, standing.rows, (card) => card) : standing.rows;
+    const here = await keepRecommendations(db, viewer.id, attended, (card) => card.item, { choices: viewer.choices, mustRead: true });
     // Elsewhere choices that cannot be read suggest nobody. For a card in view that is "cannot tell".
     const choices = await readManyCompassChoices(db, here.flatMap((card) => card.personId && card.personId !== viewer.id ? [card.personId] : []));
     return choices && here.filter((card) => {

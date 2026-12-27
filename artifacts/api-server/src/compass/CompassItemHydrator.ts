@@ -476,6 +476,7 @@ import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithhel
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js"; import { inGoodStanding, type Standing } from "./CompassItemStanding.js";
+import { isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
@@ -484,12 +485,14 @@ import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, typ
  * So does a Buddy, a host or an author who switched the recommendation, or the
  * lift this page gave them, off since, and an operator who switched off a kind,
  * a country or a city (CompassLaunchRegions), and an account that was closed or a
- * place that a moderator withheld since (CompassItemStanding).
+ * place that a moderator withheld since (CompassItemStanding), and a Safe Return
+ * session that began since and withholds a row (CompassSafetyAttention). `safeReturn`
+ * is that state for a caller who has just built the page under it.
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
   previews: ReadonlyArray<{type: string; data: unknown}> = [],
-  excluded: ReadonlySet<string> = new Set(),
+  excluded: ReadonlySet<string> = new Set(), safeReturn?: SafetyAttentionReading,
 ): Promise<boolean> {
   type Row = Record<string, any>;
   type Check = (row: Row) => boolean;
@@ -514,7 +517,7 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
-  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & { type: string }> = [], standing: Standing[] = [];
+  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & Attended> = [], standing: Standing[] = [];
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
       ranked.push(item);
@@ -585,6 +588,10 @@ export async function currentCompassSources(
     if (ranked.length > 0) {
       const { flags, ok } = await fetchCompassFlags(db);
       if (!ok || ranked.some((item) => heldBackByOperator(flags, item))) return false;
+    }
+    if (ranked.some(isGovernedBySafeReturn)) {
+      const now = safeReturn ?? await readSafetyAttention(db, viewer);
+      if (!now.consulted || offeredDuring(now, ranked, (item) => item).length !== ranked.length) return false;
     }
     const valid = await Promise.all([...checks].map(async ([table, batch]) => {
       if (batch.size > 100) return false;

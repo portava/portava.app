@@ -22,8 +22,8 @@
  * This module is the safety leg, and it is UNGATED: no feature flag, no
  * projection, no migration. Its input is `safe_return_sessions.status =
  * 'active'`, the same row `CompassProfileService` already reads into
- * `CompassProfile.safeReturnActive`, which is why the feed path needs no extra
- * query at all.
+ * `CompassProfile.safeReturnActive`. The feed path reads it once more only for a
+ * profile that was kept.
  *
  * WHAT IT REUSES, DELIBERATELY
  * ============================
@@ -195,3 +195,25 @@ export function safetyAttentionOnTheWire(reading: SafetyAttentionReading, withhe
     info: reading.info,
   };
 }
+
+// A list that was kept and a card on a screen.
+//
+// A session may start on another device while a list is kept or shown. The same
+// switch is then asked again (CompassItemHydrator.currentCompassSources,
+// CompassCardRecheck), with the same words for an item as the list used. Unlike
+// a list that is being built, these can wait: a state that could not be read
+// means "cannot tell", so a kept list is built afresh and a card stays.
+
+/** What an item says of itself when the switch is asked. */
+export interface Attended { type: string; interestTags?: readonly string[] | null; category?: unknown; title?: unknown }
+
+export const attentionTermsOf = (it: Attended): Array<string | null> => [
+  String(it.type), ...(it.interestTags ?? []),
+  typeof it.category === "string" ? it.category : null, typeof it.title === "string" ? it.title : null,
+];
+
+export const isGovernedBySafeReturn = (it: Attended): boolean => SUPPRESSIBLE_ITEM_TYPES.has(it.type as CompassItemType);
+
+/** The rows that a list built under this reading would still offer. */
+export const offeredDuring = <T>(reading: SafetyAttentionReading, rows: readonly T[], of: (row: T) => Attended): T[] =>
+  applySafetyAttention(rows, reading, (row) => attentionTermsOf(of(row)), { suppressible: (row) => isGovernedBySafeReturn(of(row)) }).kept;

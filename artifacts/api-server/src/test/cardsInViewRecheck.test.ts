@@ -443,6 +443,70 @@ describe("the Compass list and its cards in view, by whose they are and what a m
   });
 });
 
+describe("Compass cards while the person has an active Safe Return session", () => {
+  const [post, event, buddy, place, gem] = cards as [string, string, string, string, string];
+  const listed = async () => cardsOf((await compassList()).body).sort();
+  const session = (of: string, status: string) => ({ id: randomUUID(), user_id: of, status });
+  /** Started on another device by way of another server: nobody tells what is kept here. */
+  const start = () => { tables.safe_return_sessions = [session(viewer, "active")]; };
+
+  it("takes the offers off the screen and out of the kept list, and a list built afresh has none either", async () => {
+    assert.deepEqual(await listed(), [...cards].sort());
+    start();
+    const { status, body } = await compass(cards.join(","));
+    assert.equal(status, 200);
+    assert.deepEqual(body.still, [post], "the cards in view");
+    assert.deepEqual(await listed(), [post], "the list that was kept, with the profile that was kept");
+    clearL1Cache(); clearCompassProfileCache();
+    assert.deepEqual(await listed(), [post], "a list built afresh");
+    tables.safe_return_sessions = [session(viewer, "completed")];
+    clearL1Cache();
+    assert.deepEqual(await listed(), [...cards].sort(), "and all of it again when the session has ended");
+  });
+
+  it("keeps what is there for safety, by its category or its title, as the list does", async () => {
+    tables.discovery_places![0]!.category = "pharmacy";
+    tables.hidden_gems![0]!.name = "Hospital";
+    tables.events![0]!.title = "Embassy visit";
+    start();
+    assert.deepEqual(await listed(), [post, event, place, gem].sort());
+    assert.deepEqual((await compass(cards.join(","))).body.still, [post, event, place, gem]);
+    assert.deepEqual(await listed(), [post, event, place, gem].sort(), "the kept list");
+  });
+
+  it("changes nothing for a session that ended or is somebody else's", async () => {
+    tables.safe_return_sessions = [session(viewer, "completed"), session(author, "active")];
+    assert.deepEqual((await compass(cards.join(","))).body.still, cards);
+    assert.deepEqual(await listed(), [...cards].sort());
+  });
+
+  it("cannot tell while the sessions are not readable, but only for a card that they decide about", async () => {
+    faults.add("safe_return_sessions");
+    const { status, body } = await compass([post, buddy].join(","));
+    assert.equal(status, 503);
+    assert.equal(body.still, undefined);
+    assert.deepEqual((await compass(post)).body.still, [post]);
+  });
+
+  it("does not send a kept list while the sessions are not readable", async () => {
+    await compassList();
+    tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Evening walk" });
+    assert.equal((await listed()).length, cards.length, "the kept list, while the sessions are readable");
+    faults.add("safe_return_sessions");
+    assert.equal((await listed()).length, cards.length + 1, "a list built afresh, which that read never refuses");
+  });
+
+  it("holds for the short lists too, which are not refused either when the sessions are not readable", async () => {
+    const passport = async () => (await get(compassRouter, "/compass/recommendations", {}, { surface: "passport" })).body.recommendations?.length;
+    assert.equal(await passport(), 2);
+    start();
+    assert.equal(await passport(), 0);
+    tables.safe_return_sessions = [];
+    faults.add("safe_return_sessions");
+    assert.equal(await passport(), 2);
+  });
+});
+
 /** GET /compass/recommendations: such a page shows only some kinds, and the trip page adds tips of its own. */
 describe("the shorter Compass lists of the trip page and the Passport", () => {
   const suggestions = async (surface: string) => {

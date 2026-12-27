@@ -161,6 +161,8 @@ Picks: every 3 s the phone asks for the cards in view whether they may stay
 - In Compass's own list these leave by themselves as well: a place somebody gave that a moderator
   withholds, a gem linked to such a place, and the post, event, place, gem or Buddy offer of somebody
   who is banned, suspended, deactivated or being deleted.
+- Phone B must have no active Safe Return session. When one begins, on any device, every event, place, gem
+  and Buddy card of Compass's own list leaves by itself, except what is there for safety or logistics.
 - Do not measure a switch of an operator (a kind, a country or a city that Compass stops offering). The
   cards leave by themselves too, but a server keeps the switches for up to 30 s
   (`artifacts/api-server/src/compass/flags.ts`).

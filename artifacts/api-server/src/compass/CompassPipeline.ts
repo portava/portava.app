@@ -54,7 +54,7 @@ import {
   type PlanBEntry,
 } from "./CompassLiveConstraints.js";
 import {
-  applySafetyAttention,
+  applySafetyAttention, attentionTermsOf,
   safetyAttentionFrom,
   safetyAttentionOnTheWire,
   SUPPRESSIBLE_ITEM_TYPES,
@@ -296,12 +296,12 @@ export async function runPipeline(
     // The descriptive fields a candidate adapter fills in. `type` is included
     // deliberately: a `hidden_gem` names no category of its own, and the type
     // word is the only term some adapters supply.
-    (it) => [
-      String(it.type),
-      ...(it.interestTags ?? []),
-      typeof it["category"] === "string" ? it["category"] : null,
-      typeof it["title"] === "string" ? it["title"] : null,
-    ],
+    //
+    // The same words judge a list that was kept and a card on a screen
+    // (`offeredDuring` in CompassSafetyAttention.ts), so that a card which this
+    // gate withholds leaves those as well.
+    //
+    attentionTermsOf,
     { suppressible: (it) => SUPPRESSIBLE_ITEM_TYPES.has(it.type) },
   );
   const attended = safetyHeld.kept;
