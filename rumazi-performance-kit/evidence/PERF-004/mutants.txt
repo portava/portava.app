@@ -15,3 +15,17 @@ M0 unmutated candidate: ℹ pass 21 ℹ fail 0
 ℹ pass 8
 ℹ fail 1
   AssertionError [ERR_ASSERTION]: one first page issued 150 write statements, over the recorded ratchet of 4 ({"rank_events":150}). The ranking analytics are going out one row to a statement again.
+
+# Reviewer-found survivors, rerun against the extended test (30 or 31 cases; "none" = unmodified)
+D1 ℹ pass 29 ℹ fail 1 
+D12 ℹ pass 29 ℹ fail 1 
+D5 ℹ pass 26 ℹ fail 4 
+W2 ℹ pass 28 ℹ fail 2 
+W3 ℹ pass 28 ℹ fail 2 
+W4 ℹ pass 29 ℹ fail 1 
+W6 ℹ pass 29 ℹ fail 1 
+W8 ℹ pass 29 ℹ fail 1 
+W9 ℹ pass 29 ℹ fail 1 
+W1 ℹ pass 30 ℹ fail 1 
+D6-250ms-wait ℹ pass 30 ℹ fail 1 
+none ℹ pass 31 ℹ fail 0 

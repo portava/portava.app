@@ -39,7 +39,7 @@ Smaller groups (under 100 rows each) are left out except the Wall's.
    batches exactly those rows, so in production today it changes almost
    nothing. The catalogue there is small (15 posts; the other content
    families the pool draws on were not counted), so a page has few candidates
-   to record, and they now travel in one statement where each had its own.
+   to record, and once deployed they would travel in one statement where each had its own.
 2. **The 150 → 2 figure is for a full candidate window.** The route fetches up
    to 150 candidates; the benchmark corpus and the local real-database fixture
    both fill that window. The saving is `pool − ceil(pool / 128)` statements a
@@ -48,8 +48,8 @@ Smaller groups (under 100 rows each) are left out except the Wall's.
    On this code line the ranker has three callers. Discovery turns the
    per-candidate rows off (`lib/discoveryPde.ts:711`). The Wall now batches
    them. The Compass feed builder (`compass/CompassFeedBuilder.ts:537`) asks
-   for neither, and production holds 11,380 Compass scored rows. That is the
-   measured next candidate for this class of work; it is outside this
+   for neither, and production holds 11,380 Compass scored rows. That is a
+   possible next candidate; its cost per page is unmeasured; it is outside this
    experiment's scope and was not changed.
 4. **Pulse's rows are history, not a current target.** Pulse accounts for the
    largest groups above, but nothing on this code line ranks the `pulse`

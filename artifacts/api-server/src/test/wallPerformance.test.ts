@@ -668,7 +668,7 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
   const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
   /** WRITE statements for one 20-item first page. Recorded 2 (150 before PERF-004: one per scored candidate). */
-  const FIRST_PAGE_WRITE_STATEMENTS_RATCHET = 4;
+  const FIRST_PAGE_WRITE_STATEMENTS_RATCHET = 2;
 
   const ledger: Record<string, unknown> = {};
   const tally = (xs: readonly string[]): Record<string, number> => {
@@ -754,12 +754,32 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       await new Promise<void>((r) => setTimeout(r, 0));
     }
   }
+  /**
+   * What the ledger leaves out because it is fresh per request is checked here
+   * instead: the page's cursor, its items and the rows it wrote name ONE session,
+   * and the instants are instants. Without this a wrong session leaves an
+   * identical ledger (independent review of PERF-004, T4).
+   */
+  function assertOneSession(json: any): void {
+    if (typeof json?.nextCursor !== "string" || json?.mode !== "for_you") return;
+    const c = JSON.parse(Buffer.from(json.nextCursor, "base64url").toString("utf8"));
+    assert.ok(typeof c.session === "string" && c.session.length > 0, "the cursor names no session");
+    assert.ok(Math.abs(Date.now() - Date.parse(c.snapshotAt)) < 120_000, `the cursor's snapshot ${c.snapshotAt} is not this request's`);
+    for (const it of json.items) assert.equal(it.ranking?.session, c.session, "an item carries another session than the cursor");
+    const rows = writtenRows.filter((w) => w.table === "rank_events").flatMap((w) => (Array.isArray(w.rows) ? w.rows : [w.rows]) as any[]);
+    assert.ok(rows.length > 0, "the page recorded no ranking rows");
+    for (const r of rows) {
+      assert.equal(r.session_id, c.session, "a ranking row carries another session than the page");
+      assert.equal(new Date(r.served_at).toISOString(), r.served_at, "served_at is not an instant");
+    }
+  }
   /** One zero-latency page: its calls, split, and whatever was still issued after the response. */
   async function countCalls(path: string) {
     readCount = 0; readTables.length = 0; writeTables.length = 0; writtenRows.length = 0;
     const res = await get(path);
     const atResponse = readCount;
     await drain();
+    assertOneSession(res.json);
     const calls = readCount;
     const writes = writeTables.length;
     return {
