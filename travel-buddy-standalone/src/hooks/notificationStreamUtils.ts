@@ -35,7 +35,7 @@ export function _connectOnce(
 /** First reconnect delay; also the delay after a stream that delivered data. */
 export const STREAM_RECONNECT_BASE_MS = 5_000;
 /** Longest wait between reconnect attempts while the stream keeps failing. */
-export const STREAM_RECONNECT_MAX_MS = 300_000;
+export const STREAM_RECONNECT_MAX_MS = 300_000; /** Three of the server's signs of life, which it sends every 30 seconds. */ export const STREAM_SILENCE_MS = 90_000;
 
 /**
  * When to reconnect after the stream ended with `httpStatus` (0 = network error), or null for "not until the app

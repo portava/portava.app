@@ -26,7 +26,7 @@ import { ownedApiEndpoint } from '../services/ownedApiRequest.ts';
 import { showNotificationToast } from '../components/NotificationToast.tsx';
 import { mayShowInApp } from '../lib/foregroundAlerts.ts';
 import { soundNotice } from '../lib/ring.ts';
-import { _connectOnce, STREAM_RECONNECT_BASE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts';
+import { _connectOnce, STREAM_RECONNECT_BASE_MS, STREAM_SILENCE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts'; import { READ_ANSWER_MS } from '../lib/answerWithin.ts';
 import { denyNotifications, emitNotificationEvent, subscribeNotificationEvents, notifyInboxChange, subscribeNotificationChanges } from '../services/notificationEvents.ts';
 
 // Poll intervals are relaxed because the SSE-fed notification event bus
@@ -250,7 +250,7 @@ export function useNotificationStream() {
   useEffect(() => {
     if (!scope.enabled) return;
     let xhr: XMLHttpRequest | null = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined; let limit: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let delay = STREAM_RECONNECT_BASE_MS;
     const seen = new Set<string>();
@@ -277,16 +277,16 @@ export function useNotificationStream() {
       // Retire BEFORE abort. RN reports both readyState 4 and onerror on a failure.
       const finish = (status: number) => {
         if (!current()) return;
-        xhr = null;
+        xhr = null; clearTimeout(limit);
         const wait = nextStreamReconnectDelay(delay, status);
         if (wait == null) { denyNotifications(owner); return; }
         // Each further failure waits twice as long; what was missed
         // meanwhile is read once the stream is back.
         again(wait);
-      };
-      // A failed stream can miss an entire burst. Reconcile once after
-      // successful reconnection, without duplicating the initial inbox fetch.
-      const recover = () => {
+      }; // Without a word from the server within `ms`, the connection counts as lost. This effect runs in front only.
+      const expectWithin = (ms: number) => { clearTimeout(limit); limit = setTimeout(() => { finish(0); socket.abort(); }, ms); };
+      // Any word counts. What a failed stream missed is read once after the reconnect, not after the first connection.
+      const recover = () => { if (current() && socket.status === 200) expectWithin(STREAM_SILENCE_MS);
         if (!missed || !current() || socket.status !== 200) return;
         missed = false;
         notifyInboxChange({kind: 'refresh'});
@@ -329,10 +329,10 @@ export function useNotificationStream() {
         else if (socket.readyState >= 2) recover();
       };
       socket.onerror = () => finish(socket.status || 0);
-      try { socket.send(); } catch { finish(0); }
+      expectWithin(READ_ANSWER_MS); try { socket.send(); } catch { finish(0); }
     };
     void connect();
-    return () => { stopped = true; clearTimeout(timer); xhr?.abort(); };
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(limit); xhr?.abort(); };
   }, [scope]);
 }
 
