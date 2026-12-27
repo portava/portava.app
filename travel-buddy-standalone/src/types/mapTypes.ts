@@ -198,6 +198,14 @@ export const isApproximate = (privacyClass: PrivacyClass): boolean => precisionR
 export const offeredActions = (obj: Pick<MapObject, 'interaction' | 'privacyClass'>): MapAction[] =>
   (obj.interaction?.actions ?? []).filter((a) => !(PRECISION_REQUIRING_ACTIONS.includes(a) && isApproximate(obj.privacyClass)));
 
+/** The question "Ask Compass" starts with on a public place or gem, as on a post or a search result. The field on the
+ *  map only finds pins: it does not know what was chosen. Null for an area, an event or something of the viewer's own. */
+export function compassQuestionAbout(obj: MapObject): string | null {
+  const title = obj.title.trim(), city = (obj.payload as { city?: unknown } | undefined)?.city;
+  if (!title || (obj.kind !== 'place' && obj.kind !== 'hidden_gem')) return null;
+  return `What can you tell me about ${title}${typeof city === 'string' && city.trim() ? ` in ${city.trim()}` : ''}, and is it a good fit for me?`;
+}
+
 /** The legacy action slugs, keyed by contract action. Unmapped actions drop. */
 const ACTION_TO_CAPABILITY: Partial<Record<MapAction, MapActionCapability>> = {
   save: 'save',

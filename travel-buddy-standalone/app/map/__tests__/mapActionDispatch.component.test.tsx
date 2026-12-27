@@ -479,6 +479,13 @@ describe('§25 rail — ask Compass', () => {
     expect(askNow()).toBe(before + 1);
     expect(push()).not.toHaveBeenCalledWith('/(tabs)/ai');
   });
+  it.each([false, true])('asks about the gem that was chosen; the bar of the map (switched on: %s) only finds pins', async (bar) => {
+    mockBarOn = bar;
+    const onAction = await selectAndGetAction('event:e1');
+    push().mockClear();
+    await act(async () => { onAction('ask_compass', { ...GEM, title: 'Lab Secret Spring', payload: { city: 'Da Nang' } }); });
+    expect(push().mock.calls).toEqual([[{ pathname: '/(tabs)/ai', params: { prefillMessage: 'What can you tell me about Lab Secret Spring in Da Nang, and is it a good fit for me?' } }]]);
+  });
 });
 
 describe('FullScreenMapScreen — §25 save', () => {

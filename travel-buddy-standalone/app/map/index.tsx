@@ -48,7 +48,7 @@ import {
 } from '../../src/components/map/MapFilterSheet.tsx';
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
-import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
+import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities, compassQuestionAbout } from '../../src/types/mapTypes.ts';
 import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { isProjectedPlaceEntity } from '../../src/components/map/EntityMarkers.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
@@ -2432,7 +2432,7 @@ function FullScreenMapScreenInner() {
    * Routes to the SAME flows MapEntityActionRow already uses, rather than
    * reimplementing them — two navigate paths would drift.
    */
-  const askCompassHere = useCallback(() => { dispatchMapEvent({ type: 'ENTER_MODE', mode: 'COMPASS' }); if (isFlagEnabled('map_search_enabled')) setAskNow((n) => n + 1); else router.push('/(tabs)/ai' as never); }, [dispatchMapEvent, isFlagEnabled]); /* the mode alone shows nothing; without the bar its own page takes the question */ const handleMapAction = useCallback(
+  const askCompassHere = useCallback((about?: string | null) => { dispatchMapEvent({ type: 'ENTER_MODE', mode: 'COMPASS' }); if (about) router.push({ pathname: '/(tabs)/ai', params: { prefillMessage: about } } as never); else if (isFlagEnabled('map_search_enabled')) setAskNow((n) => n + 1); else router.push('/(tabs)/ai' as never); }, [dispatchMapEvent, isFlagEnabled]); /* the mode alone shows nothing; without the bar its own page takes the question */ const handleMapAction = useCallback(
     (action: MapAction, obj: MapObject | null) => {
       // The rail renders with nothing selected too, so a null subject is a
       // normal state rather than a bug — the action simply has no object.
@@ -2463,7 +2463,7 @@ function FullScreenMapScreenInner() {
           setContributeObject(obj);
           return;
         case 'ask_compass':
-          askCompassHere();
+          askCompassHere(compassQuestionAbout(obj));
           return;
         case 'view':
           if (obj.interaction?.detailRoute) router.push(obj.interaction.detailRoute as never);
