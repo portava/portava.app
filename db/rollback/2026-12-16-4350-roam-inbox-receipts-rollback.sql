@@ -1,10 +1,17 @@
 -- Roll back 4350_roam_inbox_receipts.sql only after pausing delivery workers.
 -- Retain all queued jobs, leases, inbox receipts and notices. The old functions
 -- trust caller-supplied proof again. Reapply 4350 before resuming delivery.
+-- A worker runs while its server has ROAM_DELIVERY_CHANNEL set, which the database
+-- cannot see. Restart every server without it. Then confirm in this session:
+-- SET rumazi.roam_delivery_paused = 'on'
 BEGIN;
 DO $order$ BEGIN
  IF to_regprocedure('public.roam_issue_last_call(uuid)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4390 before 4350'; END IF;
 END $order$;
+DO $pause$ BEGIN
+ IF current_setting('rumazi.roam_delivery_paused',true) IS DISTINCT FROM 'on' THEN
+  RAISE EXCEPTION 'Pause the Roam delivery workers before rolling back 4350'; END IF;
+END $pause$;
 -- Keep the original signatures, owners, restricted grants and active leases.
 -- Accept only the exact reviewed PostgreSQL definitions before or after 4350.
 DO $check$

@@ -3,6 +3,10 @@
 -- Restore 4369 before resuming workers. No payment or seat action is undone.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+-- 4391 changed trail_retire_unsubmitted. Installing 4369 again would put its own text back over that without a word.
+DO $order$ BEGIN
+ IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4391 before 4369'; END IF;
+END $order$;
 
 DO $patch$
 DECLARE c record; installed text;

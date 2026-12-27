@@ -24,6 +24,11 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '5s';
+-- 4421 lets a circle chat stay when its owner deletes the account. That is in one of the two checks below, which this
+-- file writes as they were before. Every later deletion of such an owner would then fail.
+DO $order$ BEGIN
+ IF to_regprocedure('public.account_table_doors_ready()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4421 before 4405'; END IF;
+END $order$;
 -- No chat may appear between the check and the change. Reads continue.
 LOCK TABLE public.message_threads IN SHARE ROW EXCLUSIVE MODE;
 DO $fate$

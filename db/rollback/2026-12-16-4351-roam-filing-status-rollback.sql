@@ -1,4 +1,11 @@
 BEGIN;
+-- Stop filing and status calls and the delivery workers first, which run while a
+-- server has ROAM_DELIVERY_CHANNEL set. The database cannot see that. Then
+-- confirm in this session: SET rumazi.roam_delivery_paused = 'on'
+DO $pause$ BEGIN
+ IF current_setting('rumazi.roam_delivery_paused',true) IS DISTINCT FROM 'on' THEN
+  RAISE EXCEPTION 'Pause the Roam delivery workers before rolling back 4351'; END IF;
+END $pause$;
 -- 4351 only changes receipt reads within the existing recovery owner. The
 -- recipient check and access to both outings still precede every result.
 DO $migration$

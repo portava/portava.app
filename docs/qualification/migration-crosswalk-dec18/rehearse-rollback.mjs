@@ -33,7 +33,7 @@ const steps = [];
 // the Roam flag off, then explicit session confirmations on this isolated replay.
 psql(`INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`);
 const PAUSED = [
-  'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers', 'fare_writers',
+  'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers', 'fare_writers', 'roam_delivery',
 ].map(group => `SET rumazi.${group}_paused = 'on';\n`).join('');
 // PR 827 also uses 4075 and 4076. Never select a release rollback for
 // those different migrations just because a numeric prefix matches.

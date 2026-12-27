@@ -42,14 +42,19 @@ const ORDER: [number, string[], string[]][] = [
   [4325, ["4327"], ["trip_invitation_response_once(jsonb,boolean)"]],
   [4326, ["4328", "4327"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)", "trip_invitation_response_once(jsonb,boolean)"]],
   [4327, ["4328"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)"]],
-  [4328, ["4427"], ["trip_return_unanswered_records()"]],
+  [4328, ["4427", "4329"], ["trip_return_unanswered_records()", "guard_trip_chat_access()"]],
   [4331, ["4348"], ["trail_host_admission_current(public.roam_parties)"]],
   [4333, ["4369", "4348"], ["trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "trail_host_admission_current(public.roam_parties)"]],
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
+  [4348, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4359, ["4364"], ["event_claim_offer_withdrawal_pushes(uuid)"]],
   [4363, ["4391", "4369"], ["roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
+  [4369, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4370, ["4378", "4376"], ["erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)", "remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)"]],
-  [4402, ["4403"], ["account_deletion_checks_ready()"]],
+  [4389, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
+  [4402, ["4403", "4419"], ["account_deletion_checks_ready()", "account_booking_records_ready()"]],
+  [4405, ["4421"], ["account_table_doors_ready()"]],
+  [4406, ["4419"], ["account_booking_records_ready()"]],
 ];
 
 it("each guard checks an object the later file creates and its rollback removes", () => {
@@ -151,6 +156,74 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     assert.deepEqual((await plan()).pending, [filename]);
     await w.script(inside(sql)[1]);
   }));
+
+  it("CONTROL: without the checks a file that comes back takes away what a later one had changed in it", async () => {
+    const shape = `SELECT md5(concat_ws('|',
+      pg_get_functiondef('public.refuse_buddy_booking_during_deletion()'::regprocedure),
+      pg_get_functiondef('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)'::regprocedure),
+      pg_get_functiondef('public.roam_calendar(uuid,text,uuid)'::regprocedure),
+      (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.message_threads'::regclass AND conname='chk_thread_context'),
+      (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid='public.rab_finance_followups'::regclass AND tgname='rab_show_followup')))`;
+    const installed = await w.root.one<string>(shape);
+    for (const [first, n] of [[[4411, 4403], 4402], [[], 4369], [[], 4389], [[], 4405], [[], 4406]] as const) await undone(async () => {
+      for (const earlier of first) await w.script(statements(earlier));
+      await w.script(unguarded(n));
+      await w.script(inside(migration(n))[1]);
+      assert.notEqual(await w.root.one<string>(shape), installed, String(n));
+    });
+  });
+
+  // 4380 records each review that is already released as delivered when it is applied. A credit still owed would be lost.
+  it("4380 waits while a released review is owed its credit, and goes through once it was given or given up", async () => {
+    const buddy = seedUser("review_buddy"), traveler = seedUser("review_traveler"), profile = randomUUID();
+    const unchecked = (sql: string) => w.script(`SET LOCAL session_replication_role = replica; ${sql} SET LOCAL session_replication_role = origin;`);
+    const review = async (blind: string) => {
+      const id = randomUUID(), booking = randomUUID();
+      await unchecked(`INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status,completed_at)
+          VALUES('${booking}','${profile}','${traveler}',current_date-1,1,'Testville','food','completed',now()-interval '1 day');
+        INSERT INTO public.rent_buddy_reviews(id,booking_id,reviewer_id,reviewee_id,role,rating,body,is_public,moderation_status,blind_until)
+          VALUES('${id}','${booking}','${traveler}','${buddy}','traveler',5,'synthetic',true,'approved',now()+interval '${blind}');`);
+      return id;
+    };
+    const receipts = () => w.root.all("SELECT review_id, last_outcome, completed_at IS NOT NULL AS done FROM public.rab_review_effects WHERE review_id IN (SELECT id FROM public.rent_buddy_reviews WHERE reviewee_id=$1)", [buddy]);
+    const refused = async (owed: number) => {
+      const kept = await receipts();
+      await w.root.all("SAVEPOINT s");
+      await assert.rejects(w.script(statements(4380)), new RegExp(`ROLLBACK REFUSED \\(4380\\): ${owed} released review`));
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      assert.deepEqual(await receipts(), kept, "a refusal keeps what is owed");
+    };
+    /** The worker's own two calls. */
+    const claim = async () => (await w.root.one<{ reviewId: string } | null>("SELECT public.rab_claim_review_effects(NULL)"))?.reviewId;
+    const deliver = async (id: string, stages = ["trust", "passport"]) => { for (const stage of stages) assert.equal(await w.root.one("SELECT public.rab_settle_review_effect($1,$2,'synthetic')", [id, stage]), true); };
+    await undone(async () => {
+      await unchecked(`INSERT INTO public.rent_buddy_profiles(id,user_id,city) VALUES('${profile}','${buddy}','Testville');`);
+      await review("1 hour");
+      await w.root.all("SAVEPOINT blind");
+      await w.script(statements(4380)); // its time has not come: nothing is owed for it
+      await w.root.all("ROLLBACK TO SAVEPOINT blind");
+
+      const first = await review("-2 hours"), second = await review("-1 hour");
+      await refused(2);
+      assert.equal(await claim(), first);
+      await deliver(first, ["trust"]);
+      await refused(2);
+      await deliver(first, ["passport"]);
+      await refused(1);
+
+      // What cannot be delivered, because an owner is switched off or a hold stands, does not keep the script away for good.
+      await w.root.all("SAVEPOINT given_up");
+      await w.script("SET LOCAL rumazi.review_effects_given_up = 'on'");
+      await w.script(statements(4380));
+      await w.root.all("ROLLBACK TO SAVEPOINT given_up");
+
+      assert.equal(await claim(), second);
+      await deliver(second);
+      await w.script(statements(4380));
+      await w.script(inside(migration(4380))[1]);
+      assert.deepEqual((await receipts()).map((r: any) => [r.last_outcome, r.done]), [["preexisting", true], ["preexisting", true]], "both had been given");
+    });
+  });
 
   it("4342 then 4340 goes through", () => undone(async () => {
     await w.script(statements(4342));
@@ -293,6 +366,7 @@ for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS, O
       await w.script("ROLLBACK");
       assert.deepEqual(await plan(), before, "a refusal preserves every receipt");
 
+      if (chain === FILING) await w.script("SET rumazi.roam_delivery_paused = 'on'");
       for (let i = chain.length - 1; i >= 0; i--) {
         await w.script(rollback(chain[i]!));
         assert.deepEqual((await plan()).pending, files.slice(i), `after reversing ${chain[i]}`);
@@ -352,7 +426,7 @@ it("queued and leased requests survive a refused dispatch rollback", { skip: !HA
       for (const n of [4332, 4331]) {
         await w.root.all("BEGIN");
         try {
-          await w.script(statements(4348));
+          for (const later of [4391, 4348]) await w.script(statements(later));
           await assert.rejects(w.script(statements(n)), new RegExp("Drain dispatch .* " + n));
         } finally { await w.root.all("ROLLBACK"); }
         assert.deepEqual(await s.durable(), before);
@@ -383,7 +457,14 @@ it("inbox receipts and filing status survive a paused rollback with a claimed jo
     assert.deepEqual(await step("accepted", randomUUID()), { error: "invalid_resolution" });
     const job = () => w.root.all("SELECT state,channel,claim,lease_until FROM public.roam_delivery_jobs WHERE token=$1", [token]);
     const saved = await job();
-    for (const n of [4390, 4351, 4350]) await w.script(rollback(n));
+    await w.script(rollback(4390));
+    for (const n of [4351, 4350]) {
+      await assert.rejects(w.script(rollback(n)), new RegExp(`Pause the Roam delivery workers before rolling back ${n}`));
+      await w.script("ROLLBACK");
+    }
+    assert.deepEqual(await inbox("settle", viewer), settled, "a refusal leaves the running delivery alone");
+    await w.script("SET rumazi.roam_delivery_paused = 'on'");
+    for (const n of [4351, 4350]) await w.script(rollback(n));
     assert.deepEqual(await job(), saved);
     for (const n of [4350, 4351, 4390]) await w.script(migration(n));
     assert.deepEqual(await job(), saved);

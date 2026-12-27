@@ -81,8 +81,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const up = body(`../../migrations/${file}`), down = body('../../../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql');
     const receipt = (name: string) => `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${name}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
     // Remove later guards first, then restore each together with its receipt.
-    const later = body(OPERATOR_ROLLBACK) + body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
-    const restore = ['4403_account_deletion_open_ends.sql', OPERATOR].map(name => body(`../../migrations/${name}`) + receipt(name)).join('\n');
+    const later = body('../../../../../db/rollback/2026-12-24-4419-booking-records-without-person-rollback.sql') + body(OPERATOR_ROLLBACK) + body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
+    const restore = ['4403_account_deletion_open_ends.sql', OPERATOR, '4419_booking_records_without_person.sql'].map(name => body(`../../migrations/${name}`) + receipt(name)).join('\n');
     const kept = "INSERT INTO identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_rollback');";
     const expect = (condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: not as expected'; END IF; END $$;`;
     const gone = (name: string) => expect(`NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${name}')`), read = '4397_rescue_response_deletion_read.sql';

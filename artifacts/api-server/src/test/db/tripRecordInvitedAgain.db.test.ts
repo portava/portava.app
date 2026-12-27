@@ -339,7 +339,8 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
     await w.root.all(LAYER);
     await w.root.all(LIMIT_UNDO);
     await w.root.all(UNDO);
-    await w.root.all(rollback(4328).replace(/COMMIT;\s*$/, "ROLLBACK;"));
+    // The chat rules of 4329 read what 4328 records, so that file goes back in between.
+    await w.root.all(rollback(4329).replace(/COMMIT;\s*$/, "") + rollback(4328).replace(/^BEGIN;$/m, "").replace(/COMMIT;\s*$/, "ROLLBACK;"));
   });
 
   it("the rollback leaves the catalog as it was, apart from the wider check on the history", async () => {

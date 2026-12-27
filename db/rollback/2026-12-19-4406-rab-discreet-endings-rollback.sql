@@ -7,6 +7,11 @@
 --   SELECT booking_id, opened_at FROM public.rab_internal_holds WHERE released_at IS NULL;
 BEGIN;
 SET LOCAL lock_timeout='3s';
+-- 4419 narrowed the trigger rab_show_followup. Installing 4406 again would widen it, and 4419 would then stop every
+-- account deletion because its own check fails.
+DO $order$ BEGIN
+ IF to_regprocedure('public.account_booking_records_ready()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4419 before 4406'; END IF;
+END $order$;
 DROP TRIGGER IF EXISTS rab_queue_ending_notice ON public.rent_buddy_bookings;
 DROP TRIGGER IF EXISTS rab_guard_internal_hold ON public.rent_buddy_booking_payments;
 DROP TRIGGER IF EXISTS rab_show_followup ON public.rab_finance_followups;

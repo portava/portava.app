@@ -1,4 +1,8 @@
 BEGIN;
+-- 4391 changed roam_admission_command after this file. While it is there, 4348 cannot be installed again.
+DO $order$ BEGIN
+ IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4391 before 4348'; END IF;
+END $order$;
 -- Drain dispatch and admission first. Preserve the historical dispatch key,
 -- receipts, pending requests, approvals and current worker leases in place.
 DO $patch$
