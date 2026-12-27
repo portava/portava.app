@@ -3,12 +3,20 @@
  * city they chose by hand (or that they chose none any more). It is kept for the account that decided, and
  * useActiveLocation sends it once the server answers again.
  *
+ * One rule decides what still counts: a decision of this phone ends only with something that is surely newer and surely
+ * not from this phone itself. In doubt it is sent (again).
+ *
  * Of a withdrawal only the time is kept, of a city its names: never a position. After a sign-out the city goes, like
  * the unsent messages (lib/endedLogins.ts). The withdrawal waits for its account, like an unfinished upload: without it
  * the server would go on showing the position.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Place } from '../lib/location/placeTypes.ts';
+
+interface CityNames {
+  manualCity?: string | null;
+  manualCountry?: string | null;
+}
 
 /** What useActiveLocation sends for a city, or for none. */
 interface CityBody {
@@ -21,14 +29,15 @@ interface CityBody {
 /** The times are those of this phone, in ms. */
 export interface UnsentLocation {
   withdrawnAt?: number;
-  city?: { at: number; body: CityBody };
+  /** `earlier`: the choices of this phone before it that had no clear answer. The server can still get them late. */
+  city?: { at: number; body: CityBody; earlier?: CityNames[] };
 }
 
 /** What the comparison needs of the server's state. */
-interface ServerState {
+interface ServerState extends CityNames {
+  source?: string | null;
   coords?: unknown;
-  manualCity?: string | null;
-  manualCountry?: string | null;
+  coordsPrecision?: unknown;
   manualSelectedAt?: string | null;
   lastKnownAt?: string | null;
   updatedAt?: string | null;
@@ -45,17 +54,29 @@ export function unsentCity({ source, manualCity, manualCountry, place }: CityBod
   return { city: { at: Date.now(), body: { ...(source ? { source } : {}), manualCity, manualCountry, ...(names ? { place: names } : {}) } } };
 }
 
+/** `unsent` without what is also in `done`. A decision is the same only with the same time. */
+export function without({ withdrawnAt, city }: UnsentLocation, done: UnsentLocation): UnsentLocation {
+  return { ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}) };
+}
+
 // ── On the phone ─────────────────────────────────────────────────────────────
+
+const turns = new Map<string, Promise<unknown>>();
+function inOrder<T>(name: string, step: () => Promise<T>): Promise<T> {
+  const result = (turns.get(name) ?? Promise.resolve()).then(step);
+  turns.set(name, result.catch(() => {}));
+  return result;
+}
+
+/** One request of an account after the other, whichever screen it comes from. */
+export const inTurn = <T>(ownerId: string, send: () => Promise<T>): Promise<T> => inOrder(`send:${ownerId}`, send);
 
 const keyOf = (ownerId: string) => `rumazi.location-unsent.v1:${ownerId}`;
 
-// Every read and write in turn, so that two changes cannot undo each other.
-let queue: Promise<unknown> = Promise.resolve();
-function inOrder<T>(step: () => Promise<T>): Promise<T> {
-  const result = queue.then(step);
-  queue = result.catch(() => {});
-  return result;
-}
+type Change = (unsent: UnsentLocation) => UnsentLocation;
+/** The changes that the storage has not taken yet. They count at once, and are stored with the next one that it takes. */
+const waiting = new Map<string, Change[]>();
+const withWaiting = (ownerId: string, from: UnsentLocation) => (waiting.get(ownerId) ?? []).reduce((unsent, change) => change(unsent), from);
 
 function parsed(raw: string | null): UnsentLocation {
   try {
@@ -66,50 +87,81 @@ function parsed(raw: string | null): UnsentLocation {
     };
   } catch { return {}; }
 }
-const read = async (ownerId: string) => parsed(await AsyncStorage.getItem(keyOf(ownerId)));
-const write = (ownerId: string, unsent: UnsentLocation) => (nothingUnsent(unsent)
-  ? AsyncStorage.removeItem(keyOf(ownerId)) : AsyncStorage.setItem(keyOf(ownerId), JSON.stringify(unsent)));
 
-export const readUnsent = (ownerId: string): Promise<UnsentLocation> => inOrder(() => read(ownerId)).catch(() => ({}));
+/** Fails when the storage cannot be read, also at a second try: that is not the same as nothing kept. */
+async function read(ownerId: string): Promise<UnsentLocation> {
+  const key = keyOf(ownerId);
+  return withWaiting(ownerId, parsed(await AsyncStorage.getItem(key).catch(() => AsyncStorage.getItem(key))));
+}
+async function write(ownerId: string, unsent: UnsentLocation): Promise<void> {
+  await (nothingUnsent(unsent) ? AsyncStorage.removeItem(keyOf(ownerId)) : AsyncStorage.setItem(keyOf(ownerId), JSON.stringify(unsent)));
+  waiting.delete(ownerId);
+}
+
+/** Answers everything that is unsent after it, as far as it is known. */
+const apply = (ownerId: string, change: Change): Promise<UnsentLocation> => inOrder(keyOf(ownerId), async () => {
+  let unsent: UnsentLocation | undefined;
+  try {
+    unsent = change(await read(ownerId));
+    await write(ownerId, unsent);
+  } catch { waiting.set(ownerId, [...(waiting.get(ownerId) ?? []), change]); }
+  return unsent ?? withWaiting(ownerId, {});
+});
+
+export const readUnsent = (ownerId: string): Promise<UnsentLocation> => (
+  inOrder(keyOf(ownerId), () => read(ownerId).catch(() => withWaiting(ownerId, {}))));
 
 /** Keeps `change` and answers everything that is unsent now. A storage that fails holds up no sending. */
 export function keepUnsent(ownerId: string | null, change: UnsentLocation): Promise<UnsentLocation> {
   if (!ownerId) return Promise.resolve(change);
-  return inOrder(async () => {
-    const unsent = { ...await read(ownerId).catch(() => ({})), ...change };
-    await write(ownerId, unsent).catch(() => {});
-    return unsent;
+  return apply(ownerId, unsent => {
+    if (!change.city || !unsent.city) return { ...unsent, ...change };
+    const { body: { manualCity, manualCountry }, earlier = [] } = unsent.city;
+    return { ...unsent, ...change, city: { ...change.city, earlier: [...earlier, { manualCity, manualCountry }] } };
   });
 }
 
 /** The server has `done`, or something newer. What was decided meanwhile stays. */
-export function settleUnsent(ownerId: string, done: UnsentLocation): Promise<void> {
-  return inOrder(async () => {
-    const { withdrawnAt, city } = await read(ownerId);
-    await write(ownerId, {
-      ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}),
-    });
-  }).catch(() => {});
-}
+export const settleUnsent = (ownerId: string, done: UnsentLocation): Promise<unknown> => apply(ownerId, unsent => without(unsent, done));
 
 /** The login has ended. Answers whether its city is gone. */
 export function forgetUnsentCity(ownerId: string): Promise<boolean> {
-  return inOrder(async () => { await write(ownerId, { ...await read(ownerId), city: undefined }); return true; }).catch(() => false);
+  return inOrder(keyOf(ownerId), async () => { await write(ownerId, { ...await read(ownerId), city: undefined }); return true; }).catch(() => false);
 }
 
 // ── Against the server ───────────────────────────────────────────────────────
 
-/**
- * What still counts beside the server's state. A withdrawal ends with a newer position. A city ends with any newer
- * write: a city cleared elsewhere leaves no other trace there.
- */
-export function stillUnsent(unsent: UnsentLocation, { row, aheadMs }: ServerReading<ServerState>): UnsentLocation {
-  const newer = (at: number, ...times: (string | null | undefined)[]) => times.some(time => Date.parse(time ?? '') - aheadMs > at);
+/** As long as a request may take. What is newer by less can be from this phone, from just before the decision. */
+const DOUBT_MS = 10_000;
+
+const nameOf = (name: string | null | undefined) => (name ?? '').trim().slice(0, 128); // as the server stores it
+/** Whether the server holds this choice. No city on either side is the same choice too. */
+export const holdsCity = (row: CityNames | null, city: CityNames): boolean => (
+  nameOf(row?.manualCity) === nameOf(city.manualCity) && nameOf(row?.manualCountry) === nameOf(city.manualCountry));
+
+/** What still counts beside the server's state. */
+export function stillUnsent(unsent: UnsentLocation, { row, aheadMs }: ServerReading<ServerState>, permission: string): UnsentLocation {
+  const newer = (time: string | null | undefined, at: number, aheadBy = aheadMs) => Date.parse(time ?? '') - aheadBy > at + DOUBT_MS;
+  // A position carries the time of the phone that measured it, or that of the server: it has to be newer by both.
+  const movedSince = (at: number) => newer(row?.lastKnownAt, at) && newer(row?.lastKnownAt, at, 0);
   const { withdrawnAt, city } = unsent;
-  return {
-    ...(withdrawnAt && !(row?.coords && newer(withdrawnAt, row.lastKnownAt)) ? { withdrawnAt } : {}),
-    ...(city && !newer(city.at, row?.manualSelectedAt, row?.lastKnownAt, row?.updatedAt) ? { city } : {}),
+
+  const withdrawalStands = () => {
+    // The server is precise only about a position of this phone.
+    if (row?.coords && row.coordsPrecision === 'precise' && permission === 'denied') return true;
+    return !(row?.coords && movedSince(withdrawnAt!));
   };
+  const cityStands = ({ at, body, earlier }: NonNullable<UnsentLocation['city']>) => {
+    if (holdsCity(row, body)) return false; // only the answer was lost
+    if (!row?.manualCity && movedSince(at)) return false;
+    if (earlier?.some(choice => holdsCity(row, choice))) return true;
+    if (row?.manualCity) return !newer(row.manualSelectedAt, at);
+    // A city that was cleared elsewhere leaves only the time of the last write. A position (which counts by its own
+    // time, above) and the withdrawal of this phone leave that too when they arrive late.
+    if (row?.source?.startsWith('gps') || (withdrawnAt && row?.source === 'none')) return true;
+    return !newer(row?.updatedAt, at);
+  };
+  return { ...(withdrawnAt && withdrawalStands() ? { withdrawnAt } : {}), ...(city && cityStands(city) ? { city } : {}) };
 }
 
 /** The server's state as it will be once it has heard the rest. */

@@ -467,4 +467,209 @@ describe('what the server did not hear', () => {
     await act(async () => { await hook.result.current.requestLocation(); });
     expect(await kept()).toBe('');
   });
+
+  /** Holds back the first request that `which` picks. The answer is what the server held when it was asked. */
+  function holdFirst(which: 'GET' | 'POST') {
+    const answer = jest.mocked(fetch).getMockImplementation()!;
+    let release: (() => void) | undefined;
+    jest.mocked(fetch).mockImplementation(async (url, options) => {
+      const now = await answer(url, options);
+      if ((options?.method ?? 'GET') === which && !release) await new Promise<void>(done => { release = done; });
+      return now;
+    });
+    return { held: () => waitFor(() => expect(release).toBeDefined()), release: () => act(async () => { release?.(); }) };
+  }
+  /** A second screen with its own copy of the hook. `retry` is what the return of the connection starts in the first. */
+  async function secondScreen() {
+    const first = connection;
+    const screen = await renderHook(() => useActiveLocation());
+    await act(async () => { emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('first', 'one')); });
+    await waitFor(() => expect(screen.result.current.locationState.permissionStatus).not.toBe('unknown'));
+    return { screen, retry: () => act(async () => { first?.('open'); }) };
+  }
+  const braga = { ...porto, id: 'b', name: 'Braga', city: 'Braga', lat: 41.5, lng: -8.4 };
+  const chosenThere = (manualCity: string, manualCountry: string) => (
+    { source: 'manual_city', manualCity, manualCountry, manualSelectedAt: ago(-1), updatedAt: ago(-1) });
+
+  it.each([8, 60, 240])('withdraws its own position when the clock of the phone is %d seconds fast', async seconds => {
+    await withdrawOffline();
+    offline = false;
+    perm.mockResolvedValue('granted');
+    // The position carries the time of this phone, not that of the server.
+    stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: new Date(Date.now() - 1_000).toISOString(), updatedAt: ago(5) };
+    serverDate = new Date(Date.now() - seconds * 1_000).toUTCString();
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ coords: null })]));
+    expect(await kept()).toBe('');
+  });
+
+  it('withdraws its own position when the clock of the phone was set back after it was measured', async () => {
+    const hook = await mount();
+    const measured = Date.now() + 120_000;
+    gps.mockResolvedValueOnce({ ...fix, granted: true, observedAtMs: measured });
+    await act(async () => { await hook.result.current.requestLocation(); });
+    writes.length = 0;
+    offline = true;
+    perm.mockResolvedValue('denied');
+    await goAway();
+    await comeBack();
+    offline = false;
+    stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: new Date(measured).toISOString(), updatedAt: ago(1) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('withdraws what the server knows as the position of this phone, whatever its time', async () => {
+    await withdrawOffline();
+    offline = false;
+    stored = { coords: fix, coordsPrecision: 'precise', lastKnownAt: ago(-3), updatedAt: ago(-3) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('does not withdraw a position that another screen saved while the retry was still reading', async () => {
+    await withdrawOffline();
+    const { screen, retry } = await secondScreen();
+    offline = false;
+    perm.mockResolvedValue('granted');
+    const reading = holdFirst('GET');
+    await retry();
+    await reading.held();
+    await act(async () => { await screen.result.current.requestLocation(); });
+    expect(await kept()).toBe('');
+    await reading.release();
+    await act(async () => { await new Promise(done => { setTimeout(done, 50); }); });
+    expect(writes).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
+  });
+
+  it('does not send the city from before the one that another screen saved while the retry was still reading', async () => {
+    await chooseOffline();
+    const { screen, retry } = await secondScreen();
+    offline = false;
+    const reading = holdFirst('GET');
+    await retry();
+    await reading.held();
+    await act(async () => { await screen.result.current.setManualCity(braga); });
+    await reading.release();
+    await act(async () => { await new Promise(done => { setTimeout(done, 50); }); });
+    expect(writes).toEqual([expect.objectContaining({ manualCity: 'Braga' })]);
+  });
+
+  it('lets a new choice wait for a retry that another screen has under way', async () => {
+    await withdrawOffline();
+    const { screen, retry } = await secondScreen();
+    offline = false;
+    const sending = holdFirst('POST');
+    await retry();
+    await sending.held();
+    let choice!: Promise<void>;
+    await act(async () => { choice = screen.result.current.setManualCity(porto); });
+    await act(async () => { await new Promise(done => { setTimeout(done, 50); }); });
+    expect(writes).toEqual([withdrawn]);
+    await sending.release();
+    await act(async () => { await choice; });
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toMatchObject({ manualCity: 'Porto' });
+    expect(writes[1]).not.toHaveProperty('coords');
+    expect(await kept()).toBe('');
+  });
+
+  it('sends nothing that waited for its turn once another account is signed in, and does not hold that account up', async () => {
+    await withdrawOffline();
+    const { screen, retry } = await secondScreen();
+    offline = false;
+    const sending = holdFirst('POST');
+    await retry();
+    await sending.held();
+    let choice!: Promise<void>;
+    await act(async () => { choice = screen.result.current.setManualCity(porto); });
+    await signIn('next', 'two');
+    await act(async () => { await screen.result.current.setManualCity(braga); });
+    await sending.release();
+    await act(async () => { await choice; });
+    expect(writes).toEqual([withdrawn, expect.objectContaining({ manualCity: 'Braga' })]);
+    const post = jest.mocked(fetch).mock.calls.filter(([, options]) => options?.method === 'POST').at(-1);
+    expect(post?.[1]?.headers).toMatchObject({ Authorization: `Bearer ${observedOwnerSession('next', 'two').access_token}` });
+  });
+
+  it('takes its own choice for delivered when only the answer was lost', async () => {
+    const hook = await chooseOffline();
+    const shown = hook.result.current.locationState;
+    expect(shown).toMatchObject({ coords: { lat: 41.1, lng: -8.6 }, place: { id: 'p', countryCode: 'PT' } });
+    offline = false;
+    stored = chosenThere('Porto', 'Portugal');
+    await connected();
+    await waitFor(async () => expect(await kept()).toBe(''));
+    expect(hook.result.current.locationState).toEqual(shown);
+    expect(writes).toEqual([]);
+  });
+
+  it.each(['the same run', 'a later start'])('sends the later choice when an earlier one of this phone arrives late: %s', async when => {
+    const hook = await chooseOffline();
+    await act(async () => { await hook.result.current.setManualCity(braga); });
+    offline = false;
+    stored = chosenThere('Porto', 'Portugal');
+    let shown = hook;
+    if (when === 'a later start') { await hook.unmount(); shown = await mount(); } else await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Braga' })]));
+    expect(shown.result.current.locationState.place.city).toBe('Braga');
+    expect(await kept()).toBe('');
+  });
+
+  it('still gives way to another phone after two choices that the server did not hear', async () => {
+    const hook = await chooseOffline();
+    await act(async () => { await hook.result.current.setManualCity(braga); });
+    offline = false;
+    stored = chosenThere('Lima', 'Peru');
+    await connected();
+    await waitFor(() => expect(hook.result.current.locationState.place.city).toBe('Lima'));
+    expect(writes).toEqual([]);
+    expect(await kept()).toBe('');
+  });
+
+  it('sends a city when an older position arrives late, and gives way to a newer one', async () => {
+    const hook = await chooseOffline();
+    offline = false;
+    const late = { source: 'gps_fresh', coords: fix, coordsPrecision: 'approximate', manualCity: null, updatedAt: ago(-1) };
+    stored = { ...late, lastKnownAt: ago(5) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+    offline = true;
+    await act(async () => { await hook.result.current.setManualCity(braga); });
+    offline = false;
+    stored = { ...late, lastKnownAt: ago(-1) };
+    await connected();
+    await waitFor(() => expect(hook.result.current.locationState.source).toBe('last_known'));
+    expect(writes).toHaveLength(1);
+  });
+
+  it('sends a city when the withdrawal before it arrives late', async () => {
+    const hook = await withdrawOffline();
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    offline = false;
+    stored = { source: 'none', coords: null, manualCity: null, lastKnownAt: ago(10), updatedAt: ago(-1) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+  });
+
+  it.each([1, 2])('does not lose a kept withdrawal when the storage cannot be read %d times', async times => {
+    const hook = await withdrawOffline();
+    for (let i = 0; i < times; i++) jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error('storage unavailable'));
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    expect(await kept()).toContain('withdrawnAt');
+    offline = false;
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto', coords: null, permissionStatus: 'denied' })]));
+    expect(await kept()).toBe('');
+  });
+
+  it('still sends what the storage could not take', async () => {
+    const hook = await mount();
+    offline = true;
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('storage unavailable'));
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    offline = false;
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+  });
 });

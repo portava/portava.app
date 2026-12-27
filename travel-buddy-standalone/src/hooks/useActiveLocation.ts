@@ -31,7 +31,7 @@ import {
   type CoordsPrecision,
 } from './activeLocation.state';
 import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts'; import { answerPermissionWith, notePositionHeld } from './positionHeld.ts'; import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
-import { keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillUnsent, unsentBody, unsentCity, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
+import { holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unavailable';
@@ -152,7 +152,7 @@ interface SavedLocation {
   place?: Parameters<typeof savedPlaceFromApi>[0] | null;
   coords?: LocationCoords | null;
   coordsPrecision?: unknown;
-  permissionStatus?: PermissionStatus;
+  permissionStatus?: PermissionStatus; source?: string | null;
   updatedAt?: string | null;
   lastKnownAt?: string | null;
   manualSelectedAt?: string | null;
@@ -288,9 +288,9 @@ export function useActiveLocation(): UseActiveLocationResult {
           owned && read.account ? readUnsent(read.account) : {},
         ]);
         if (!read.isCurrent()) return;
-        const unsent: UnsentLocation = reading ? stillUnsent(kept, reading) : kept;
+        const unsent: UnsentLocation = reading ? stillUnsent(kept, reading, permission) : kept;
         // The permission can also go while the app is closed. The server is precise only about a position of this phone.
-        if (permission === 'denied' && reading?.row?.coords && reading.row.coordsPrecision === 'precise') unsent.withdrawnAt ??= Date.now();
+        if (permission === 'denied' && reading?.row?.coords && reading.row.coordsPrecision === 'precise' && !unsent.withdrawnAt) void keepUnsent(read.account, { withdrawnAt: unsent.withdrawnAt = Date.now() });
         void sendUnsent(read, kept, unsent, reading, permission);
         const saved = restored(withUnsent(reading?.row ?? null, unsent), permission);
         if (saved) { setLocationState(saved); return; }
@@ -317,8 +317,8 @@ export function useActiveLocation(): UseActiveLocationResult {
     if (nothingUnsent(kept)) return;
     const [permission, reading] = await Promise.all([checkLocationPermission(), loadLocationFromApi(read)]);
     if (!reading || !read.isCurrent()) return;
-    const unsent = { ...stillUnsent(kept, reading), ...chosen };
-    if (kept.city && !unsent.city) {
+    const unsent = { ...stillUnsent(kept, reading, permission), ...chosen };
+    if (kept.city && !unsent.city && !holdsCity(reading.row, kept.city.body)) {
       // Another phone chose later: its choice is shown here too, unless this one has been located since.
       const saved = restored(withUnsent(reading.row, unsent), permission);
       setLocationState(prev => (prev.source !== 'manual_city' && prev.source !== 'none' ? prev : saved ?? buildAccountChangeState(prev)));
@@ -330,22 +330,15 @@ export function useActiveLocation(): UseActiveLocationResult {
   const record = useCallback(async (read: LocationRead, change: UnsentLocation, body: object) => {
     const kept = await keepUnsent(read.account, change);
     if (kept.city && kept.withdrawnAt) return sendKept(read, kept, change);
-    if (await saveLocationToApi(body, read) && read.account) await settleUnsent(read.account, change);
+    await saveInTurn(read, () => ({ body, heard: change }));
   }, [sendKept]);
 
-  const sending = useRef(false);
-  const sendAgain = useRef(false);
+  // Every screen with this hook tries. saveInTurn sees to it that only the first of them sends.
   const retry = useCallback(async () => {
-    sendAgain.current = true;
-    if (sending.current) return;
-    sending.current = true;
+    const read = begin(false);
     try {
-      while (sendAgain.current && mountedRef.current) {
-        sendAgain.current = false;
-        const read = begin(false);
-        if (read.owner && read.account) await sendKept(read, await readUnsent(read.account));
-      }
-    } catch { /* it stays kept */ } finally { sending.current = false; }
+      if (read.owner && read.account) await sendKept(read, await readUnsent(read.account));
+    } catch { /* it stays kept */ }
   }, [begin, sendKept]);
   // The live connection opens as soon as the server answers again.
   useEffect(() => telegraphRealtime.onStatus(status => { if (status === 'open') void retry(); }), [retry]);
@@ -354,7 +347,9 @@ export function useActiveLocation(): UseActiveLocationResult {
     if (!read.isCurrent()) return;
     setLocationState(prev => buildGpsRevokedState(prev, permission));
     if (permission === 'denied') {
-      await record(read, { withdrawnAt: Date.now() }, { permissionStatus: permission, source: 'none', coords: null });
+      // Never earlier than the position that goes, also when the clock was set back since.
+      const withdrawnAt = Math.max(Date.now(), Date.parse(currentState.current.lastUpdatedAt ?? '') || 0);
+      await record(read, { withdrawnAt }, { permissionStatus: permission, source: 'none', coords: null });
     }
   }, [record]);
 
@@ -419,7 +414,7 @@ export function useActiveLocation(): UseActiveLocationResult {
       const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
       const kept = await keepUnsent(read.account, { city: undefined }); // the position replaces a city chosen before
-      if (await saveLocationToApi(buildGpsSavePayload(next, gps, observedAt), read) && read.account) await settleUnsent(read.account, kept);
+      await saveInTurn(read, () => ({ body: buildGpsSavePayload(next, gps, observedAt), heard: kept }));
     } finally {
       if (mountedRef.current && ticket === revision.current) {
         acquiring.current = false;
@@ -480,12 +475,26 @@ function restored(row: SavedLocation | null, permission: PermissionStatus): Acti
   };
 }
 
-/** `kept` is what the phone keeps, `unsent` what still counts of it. Without an answer of the server nothing goes out. */
+/** `kept` is what the phone kept, `unsent` what still counts of it. Without an answer of the server nothing goes out. */
 async function sendUnsent(
   read: LocationRead, kept: UnsentLocation, unsent: UnsentLocation, reading: ServerReading<SavedLocation> | null, permission: PermissionStatus,
 ): Promise<void> {
-  if (!read.account || !reading || (nothingUnsent(kept) && nothingUnsent(unsent))) return;
-  if (nothingUnsent(unsent) || await saveLocationToApi(unsentBody(unsent, reading.row, permission), read)) await settleUnsent(read.account, kept);
+  if (!read.account || !reading) return;
+  const outdated = without(kept, unsent);
+  if (!nothingUnsent(outdated)) await settleUnsent(read.account, outdated);
+  if (!nothingUnsent(unsent)) await saveInTurn(read, now => {
+    const rest = without(unsent, without(unsent, now)); // what both have: the rest was sent, or replaced, since the server was asked
+    return nothingUnsent(rest) ? null : { body: unsentBody(rest, reading.row, permission), heard: rest };
+  });
+}
+
+/** Every save of an account waits for the one before it, and learns only then what is kept `now`. The server has `heard` it after that. */
+async function saveInTurn(read: LocationRead, next: (now: UnsentLocation) => { body: object; heard: UnsentLocation } | null): Promise<void> {
+  const { account } = read;
+  if (account) await inTurn(account, async () => {
+    const save = next(await readUnsent(account));
+    if (save && await saveLocationToApi(save.body, read)) await settleUnsent(account, save.heard);
+  });
 }
 
 /** How far the server's clock is ahead of this phone's, by its answer. A few seconds are the way here, not the clock. */
