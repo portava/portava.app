@@ -262,10 +262,11 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({
 
 let mockNowhere = false; // no city and no position
 let mockPlace: { city: string } | null = null;
+let mockDenied = false; const mockAsk = jest.fn(async () => {});
 let mockMapError: string | null = null; const mockRefresh = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
-  useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn() } : ({
+  useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: mockDenied ? 'denied' : 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn(), requestLocation: mockAsk, refreshLocation: jest.fn(async () => {}) } : ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
     resolvedLocation: { place: mockPlace, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
     requireLocation: jest.fn(),
@@ -283,7 +284,7 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
   loadLayerPreferences: jest.fn().mockResolvedValue({}),
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
+jest.mock('../../../src/components/map/MapTopControls', () => { const holder: { shown?: object } = {}; return { __holder: holder, MapTopControls: (props: object) => { holder.shown = props; return null; } }; });
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
 // NOTE: intentional stub — the rail is the dispatch surface under test.
@@ -1006,7 +1007,7 @@ describe('a traveler without a place, who has not refused their location', () =>
   type Card = { onChooseCity?: () => void; onMapRetry?: () => void };
   const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
   const card = () => jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as Card;
-  afterEach(() => { mockNowhere = false; mockMapError = null; mockPlace = null; });
+  afterEach(() => { mockNowhere = false; mockMapError = null; mockPlace = null; mockDenied = false; mockAsk.mockClear(); });
   it('gets the world map, because a city that is chosen needs a map to show it, and the card asks for a city', async () => {
     mockNowhere = true;
     await render(<FullScreenMapScreen />);
@@ -1037,6 +1038,17 @@ describe('a traveler without a place, who has not refused their location', () =>
     mockRefresh.mockClear();
     await act(async () => { card().onMapRetry!(); });
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+  it('can still ask where they are after browsing without it, and shows the way to Settings when the phone refuses', async () => {
+    mockNowhere = true;
+    mockDenied = true;
+    await render(<FullScreenMapScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Browse without location' }));
+    expect(screen.queryByText('Explore the map')).toBeNull();
+    const controls = jest.requireMock('../../../src/components/map/MapTopControls').__holder.shown as { onFindMe: () => void };
+    await act(async () => { controls.onFindMe(); });
+    expect(mockAsk).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Open location settings' })).toBeTruthy();
   });
   it('reads the name of the city the map opened on, when that is known', async () => {
     mockPlace = { city: 'Manila' };

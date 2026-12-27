@@ -56,6 +56,10 @@ export interface MapTopControlsProps {
    * the camera, it just does not update a machine (surfaces without one).
    */
   onRecenter?: () => void;
+  /** Asks for the traveler's position. Offered where none is known, because Recenter has nowhere to go then. */
+  onFindMe?: () => void;
+  /** That question is under way. */
+  finding?: boolean;
   /** Additional top inset to position below the status bar / notch. */
   topInset?: number;
 }
@@ -69,6 +73,8 @@ export function MapTopControls({
   title,
   onFiltersPress,
   onRecenter,
+  onFindMe,
+  finding = false,
   topInset = 0,
 }: MapTopControlsProps) {
   const hasUser = userLat != null && userLng != null;
@@ -139,6 +145,19 @@ export function MapTopControls({
             accessibilityRole="button"
           >
             <Navigation size={icon.s18} color={mapChrome.signal} />
+          </Pressable>
+        )}
+        {!hasUser && !hasFallback && onFindMe && (
+          <Pressable
+            style={s.btn}
+            onPress={onFindMe}
+            disabled={finding}
+            hitSlop={8}
+            accessibilityLabel="Show my location"
+            accessibilityRole="button"
+            accessibilityState={{ busy: finding, disabled: finding }}
+          >
+            <Navigation size={icon.s18} color={finding ? mapChrome.textOnDarkMute : mapChrome.textOnDark} />
           </Pressable>
         )}
 

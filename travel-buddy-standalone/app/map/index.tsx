@@ -911,7 +911,7 @@ function FullScreenMapScreenInner() {
   // inside is the same ref that MapTopControls calls easeTo on.
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
   const cameraRef = useRef<CameraRef | null>(null);
-  const { locationState, resolvedLocation } = useLocationContext();
+  const { locationState, resolvedLocation, requestLocation, isLoading: findingMe } = useLocationContext();
   const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false); const [cityOpen, setCityOpen] = useState(false), [chosenCity, setChosenCity] = useState<string | null>(null);
   // A single axis from a link must never be combined with a private coordinate.
   const destinationPoint = mapPoint(parseCoord(params.lat), parseCoord(params.lng));
@@ -2802,8 +2802,8 @@ function FullScreenMapScreenInner() {
         onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })}
         // §30 RECENTER — return camera control to the machine (FOLLOW_USER).
         // The button's own easeTo does the move; this records the intent.
-        onRecenter={() => dispatchMapEvent({ type: 'RECENTER' })}
-      />
+        onRecenter={() => dispatchMapEvent({ type: 'RECENTER' })} finding={!!findingMe} // no position: ask for one, and where the phone refuses, show the way to Settings
+        onFindMe={() => { void requestLocation().catch(() => {}).then(() => { setChosenCity(null); setBrowseWithoutLocation(false); }); }} />
 
       {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
           tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on

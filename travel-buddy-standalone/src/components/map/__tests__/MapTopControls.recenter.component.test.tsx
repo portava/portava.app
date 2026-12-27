@@ -66,3 +66,22 @@ describe('MapTopControls — Recenter → RECENTER', () => {
     expect(screen.queryByLabelText('Recenter map')).toBeNull();
   });
 });
+
+describe('MapTopControls — where no position is known', () => {
+  it('offers to ask for one, once at a time', async () => {
+    const onFindMe = jest.fn();
+    const view = await render(<MapTopControls onFindMe={onFindMe} />);
+    expect(screen.queryByLabelText('Recenter map')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show my location' }));
+    expect(onFindMe).toHaveBeenCalledTimes(1);
+    await view.rerender(<MapTopControls onFindMe={onFindMe} finding />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Show my location' }));
+    expect(onFindMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the place to Recenter when there is somewhere to go', async () => {
+    await render(<MapTopControls fallbackLat={AT.lat} fallbackLng={AT.lng} onFindMe={jest.fn()} />);
+    expect(screen.queryByLabelText('Show my location')).toBeNull();
+    expect(screen.getByLabelText('Recenter map')).toBeTruthy();
+  });
+});
