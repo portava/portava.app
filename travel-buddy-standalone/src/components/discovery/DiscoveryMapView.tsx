@@ -468,7 +468,7 @@ export function DiscoveryMapView({
     // and the machine's USER_PANNED is idempotent (a second one is a no-op), so
     // it is not worth throttling. Only a real user gesture qualifies; a
     // programmatic move carries userInteraction: false and is ignored.
-    if (e?.nativeEvent?.userInteraction === true) onUserPan?.();
+    if (e?.nativeEvent?.userInteraction === true) onUserPan?.(); else if (Math.abs(e?.nativeEvent?.center?.[0]) < 0.005 && Math.abs(e.nativeEvent.center[1]) < 0.005) return; // the native map, before it stands where it was told to open
     if (!vp && !mapCenter && allowWorldView) {
       const center = e?.nativeEvent?.center;
       if (!Array.isArray(center) || !Number.isFinite(center[0]) || !Number.isFinite(center[1])

@@ -222,6 +222,13 @@ describe('the city in the header is the one on the screen', () => {
     expectArea(null);
   });
 
+  it('is not lost to the spot off Africa that the native map reports while it opens', async () => {
+    await render(<FullScreenMapScreen />);
+    await settle({ lat: 0, lng: 0 }, false, 0);
+    expectArea('Manila');
+    expect(mockRead.props!.camera).toMatchObject(MANILA);
+  });
+
   it('stays for a move inside the city', async () => {
     await render(<FullScreenMapScreen />);
     await settle({ lat: 14.7, lng: 121.08 }, true);
