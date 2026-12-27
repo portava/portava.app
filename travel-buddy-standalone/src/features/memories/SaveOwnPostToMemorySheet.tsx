@@ -140,7 +140,7 @@ export function SaveOwnPostToMemorySheet({
             </View>
           ) : (
             <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
-              <Pressable style={s.row} onPress={makeNew} disabled={busy} testID="save-to-memory-new" accessibilityRole="button">
+              <Pressable style={s.row} onPress={makeNew} disabled={busy} testID="save-to-memory-new" accessibilityRole="button" accessibilityLabel="New private Memory from this post" accessibilityState={{ busy: busy && save.target === 'new' }}>
                 <Text style={s.rowLabel}>New private Memory from this post</Text>
                 {busy && save.target === 'new' && <ActivityIndicator color={color.signal} />}
               </Pressable>
@@ -153,7 +153,7 @@ export function SaveOwnPostToMemorySheet({
               )}
               {list.s === 'ok' && list.memories.length === 0 && <Text style={s.mute}>You have no Memories yet.</Text>}
               {list.s === 'ok' && list.memories.map((m) => (
-                <Pressable key={m.id} style={s.row} onPress={() => copyInto(m.id, m.title)} disabled={busy} testID={`save-to-memory-pick-${m.id}`} accessibilityRole="button">
+                <Pressable key={m.id} style={s.row} onPress={() => copyInto(m.id, m.title)} disabled={busy} testID={`save-to-memory-pick-${m.id}`} accessibilityRole="button" accessibilityLabel={m.title || 'Untitled Memory'} accessibilityState={{ busy: busy && save.target === m.id }}>
                   <Text style={s.rowLabel} numberOfLines={1}>{m.title || 'Untitled Memory'}</Text>
                   {busy && save.target === m.id && <ActivityIndicator color={color.signal} />}
                 </Pressable>

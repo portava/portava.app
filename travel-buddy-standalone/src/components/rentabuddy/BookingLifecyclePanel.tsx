@@ -334,7 +334,7 @@ export function BookingLifecyclePanel({
         <Pressable
           style={({ pressed }) => [p.btn, pressed && { opacity: layout.pressedOpacity }]}
           disabled={busy !== null}
-          accessibilityRole="button"
+          accessibilityRole="button" accessibilityLabel={party === 'traveler' ? 'My Buddy did not come' : 'The traveller did not come'} accessibilityState={{ busy: busy === 'no-show' }}
           testID="lifecycle-no-show"
           onPress={() => Alert.alert(
             `Did ${theirName} not come?`,

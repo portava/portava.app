@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { appSources, attribute, isTag, lastName, place, readApp, type Source } from './appTree.ts';
+import { appSources, attribute, isTag, lastName, place, readApp, upwards, type Source } from './appTree.ts';
 
 const NAMES_ITSELF = /^SettingsRow$/;
 
@@ -63,4 +63,35 @@ test('one with a label, one that says nothing of this, and one that is named els
 
 test('every control of the app that says it is busy has a label', () => {
   assert.deepEqual(namelessStates(appSources()), [], 'Give it an accessibilityLabel: the words that are drawn.');
+});
+
+/**
+ * The same button without the state. A spinner that takes the place of the words takes the name with it, and one beside
+ * them is not read out. With a label the name stays, and silentFacts.test.ts then asks that it also says it is busy.
+ * Not seen: a spinner that a component of its own draws, and one handed over as an icon beside a label or a title.
+ */
+export function namelessSpinners(sources: Map<string, string>): string[] {
+  const app = readApp(sources), found = new Set<string>();
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx')) continue;
+    const source = app.load(file);
+    (function visit(n: ts.Node) {
+      if (isTag(n) && lastName(n) === 'ActivityIndicator') {
+        const button = upwards(n).slice(1).find(t => ts.isJsxAttribute(t) || isTag(t) && !!attribute(t, 'onPress'));
+        if (button && isTag(button) && !attribute(button, 'accessibilityLabel') && !attribute(button, 'aria-label') && !/false/.test(attribute(button, 'accessible')?.initializer?.getText() ?? '')) found.add(`${place(source, button)} draws a spinner and has no label`);
+      }
+      ts.forEachChild(n, visit);
+    })(source.tree);
+  }
+  return [...found];
+}
+
+test('a button with a spinner and no label is found, and one with a label is not', () => {
+  const of = (attributes: string) => namelessSpinners(new Map([['app/page.tsx', `const Page = ({ saving }) => <View><Pressable ${attributes}>{saving ? <ActivityIndicator /> : <Text>Save</Text>}</Pressable></View>;`]])).length;
+  assert.deepEqual([of('onPress={go}'), of('onPress={go} disabled={saving}'), of('onPress={go} accessibilityLabel="Save"'), of('onPress={go} aria-label="Save"'), of('onPress={go} accessible={false}')], [1, 1, 0, 0, 0]);
+  for (const beside of ['<View><ActivityIndicator /><Pressable onPress={go}><Text>Go</Text></Pressable></View>', '<OurButton label="Go" onPress={go} icon={<ActivityIndicator />} />']) assert.equal(namelessSpinners(new Map([['app/page.tsx', `const Page = () => ${beside};`]])).length, 0);
+});
+
+test('every button of the app keeps its name while it draws a spinner', () => {
+  assert.deepEqual(namelessSpinners(appSources()), [], 'Give it an accessibilityLabel, the words that are drawn, and accessibilityState={{ busy }}.');
 });

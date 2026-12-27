@@ -140,7 +140,7 @@ export default function ReconcilerRunsScreen() {
           onPress={onRunNow}
           disabled={running}
           style={[styles.runBtn, running && styles.runBtnDisabled]}
-          accessibilityState={{ disabled: running }}
+          accessibilityLabel={running ? 'Running…' : 'Run now'} accessibilityState={{ disabled: running, busy: running }}
         >
           {running ? (
             <ActivityIndicator size="small" color="#FFFFFF" testID="run-now-spinner" />

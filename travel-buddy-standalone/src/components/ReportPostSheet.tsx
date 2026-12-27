@@ -113,7 +113,7 @@ export function ReportPostSheet({
                 )}
               </FormScrollView>
               <Pressable
-                testID="report-post-submit"
+                testID="report-post-submit" accessibilityLabel="Submit report" accessibilityState={{ busy: submitting }}
                 style={[rps.submitBtn, !canSubmitReport({ reason, detail, submitting, done }) && rps.submitBtnDisabled]}
                 onPress={submit}
                 disabled={!canSubmitReport({ reason, detail, submitting, done })}

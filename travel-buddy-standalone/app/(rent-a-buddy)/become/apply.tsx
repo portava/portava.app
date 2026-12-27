@@ -575,8 +575,8 @@ export default function ApplyToBeBuddy() {
                 ? { backgroundColor: color.signal }
                 : { backgroundColor: color.haze },
             ]}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !profileComplete || submitting }}
+            accessibilityRole="button" accessibilityLabel={profileComplete ? 'Submit for Review' : 'Complete all items to submit'}
+            accessibilityState={{ disabled: !profileComplete || submitting, busy: submitting }}
           >
             {submitting ? (
               <ActivityIndicator size="small" color={color.paper} />

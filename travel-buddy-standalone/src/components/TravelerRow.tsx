@@ -167,8 +167,8 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         ) : (
           <Pressable
             style={styles.followBtn}
-            onPress={handleRequest}
-            disabled={requesting}
+            onPress={handleRequest} accessibilityLabel="Follow"
+            disabled={requesting} accessibilityState={{ busy: requesting }}
           >
             {requesting ? (
               <ActivityIndicator size="small" color={color.onInk} />
@@ -183,8 +183,8 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
       ) : !isOwnProfile ? (
         <Pressable
           style={[styles.followBtn, isFollowing && styles.followingBtn]}
-          onPress={handleToggle}
-          disabled={toggling}
+          onPress={handleToggle} accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+          disabled={toggling} accessibilityState={{ busy: toggling }}
         >
           {toggling ? (
             <ActivityIndicator size="small" color={isFollowing ? color.mute : color.onInk} />

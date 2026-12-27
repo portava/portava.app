@@ -167,7 +167,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
               onSubmitEditing={handleAsk}
             />
             <Pressable
-              accessibilityRole="button"
+              accessibilityRole="button" accessibilityLabel="Ask" accessibilityState={{ busy: asking }}
               testID="compass-ask-btn"
               style={[styles.askBtn, (asking || !question.trim()) && styles.askBtnDim]}
               onPress={handleAsk}

@@ -352,8 +352,8 @@ function ViewerConnected({userId}: {userId:string | null}) {
                 style={({ pressed }) => [styles.radioRow, pressed && { opacity: 0.7 }]}
                 onPress={() => handleTagPermission(opt.key)}
                 disabled={tagBusy}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: tagPermission === opt.key }}
+                accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc}
+                accessibilityState={{ checked: tagPermission === opt.key, selected: tagPermission === opt.key, busy: tagBusy && tagPermission === opt.key }}
               >
                 <View style={[styles.radio, tagPermission === opt.key && styles.radioOn]}>
                   {tagPermission === opt.key && <View style={styles.radioDot} />}

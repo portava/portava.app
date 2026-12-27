@@ -104,7 +104,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
             returnKeyType="done"
             onSubmitEditing={handleAdd}
           />
-          <Pressable onPress={handleAdd} disabled={!addInput.trim() || adding} style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}>
+          <Pressable onPress={handleAdd} accessibilityLabel="Add" accessibilityState={{ busy: adding }} disabled={!addInput.trim() || adding} style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}>
             {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.addBtnText}>Add</Text>}
           </Pressable>
         </View>

@@ -26,7 +26,7 @@ import {
 } from '../../services/compass.ts';
 import type { CompassLiveSession, CompassLiveNudge, CompassLiveSummary } from '../../services/compass.ts';
 import { subscribeNotificationEvents } from '../../services/notificationEvents.ts';
-import { sourceNames } from '../../features/live/senseNudges.ts';
+import { sourceNames } from '../../features/live/senseNudges.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
 
 const CHECK_INTERVAL_MS = 60_000;
@@ -219,7 +219,7 @@ export function CompassLive({
   // ── Inactive → explicit start control ──────────────────────────────────────
   if (!session) {
     return (
-      <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start" accessibilityRole="button">
+      <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start" accessibilityRole="button" accessibilityLabel="Go Live with Compass" accessibilityValue={spokenValue(refused)} accessibilityHint="Timely nudges while you're out — only while a session is on." accessibilityState={{ busy }}>
         <Radio size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
           <Text style={styles.goLiveTitle}>Go Live with Compass</Text>

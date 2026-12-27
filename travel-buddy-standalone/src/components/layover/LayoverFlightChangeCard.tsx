@@ -154,7 +154,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, 
         {OFFERED_SHIFTS.map((s) => (
           <Pressable
             key={s.minutes}
-            accessibilityRole="button"
+            accessibilityRole="button" accessibilityLabel={s.label} accessibilityState={{ busy: busy === s.minutes }}
             testID={`flight-shift-${s.minutes}`}
             style={[styles.chip, busy !== null && styles.chipDim]}
             disabled={busy !== null}

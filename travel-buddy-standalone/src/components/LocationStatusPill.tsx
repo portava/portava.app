@@ -33,7 +33,7 @@ export function LocationStatusPill({ fallbackLabel = 'Choose city', compact = fa
   return (
     <Pressable
       style={({ pressed }) => [s.pill, compact && s.compact, pressed && s.pressed]}
-      onPress={handlePress}
+      onPress={handlePress} accessibilityLabel={label} accessibilityState={{ busy: isLoading }}
       hitSlop={8}
     >
       {isLoading ? (

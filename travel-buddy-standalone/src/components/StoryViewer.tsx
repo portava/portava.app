@@ -601,7 +601,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             {alreadySaved ? (
               <Text style={s.viewersBtnText}>In your highlights</Text>
             ) : (
-              <Pressable style={s.viewersBtn} onPress={saveCurrentToHighlight} disabled={savingHighlight} testID="story-save-highlight" accessibilityRole="button">
+              <Pressable style={s.viewersBtn} onPress={saveCurrentToHighlight} disabled={savingHighlight} testID="story-save-highlight" accessibilityRole="button" accessibilityLabel="Save to highlight" accessibilityState={{ busy: savingHighlight }}>
                 {savingHighlight ? <ActivityIndicator size="small" color="#fff" /> : <Bookmark size={16} color="#fff" />}
                 <Text style={s.viewersBtnText}>Save to highlight</Text>
               </Pressable>

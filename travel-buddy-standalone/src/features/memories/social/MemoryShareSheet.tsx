@@ -221,7 +221,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
                   onPress={() => { void share(item); }}
                   disabled={sendingTo !== null}
                   style={s.threadRow}
-                  accessibilityRole="button"
+                  accessibilityRole="button" accessibilityLabel={`${threadLabel(item)}, Send`} accessibilityState={{ busy: sendingTo === item.id }}
                   testID={`memory-share-thread-${item.id}`}
                 >
                   <Text style={s.bodyStrong} numberOfLines={1}>{threadLabel(item)}</Text>

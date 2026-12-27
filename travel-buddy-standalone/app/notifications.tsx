@@ -689,7 +689,7 @@ function SocialRequestsPane({
             <View style={srStyles.actions}>
               {sent ? (
                 <Pressable
-                  accessibilityRole="button"
+                  accessibilityRole="button" accessibilityLabel="Cancel invitation" accessibilityState={{ busy: isBusy }}
                   style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
                   onPress={() => respond(item,'cancel')}
                   disabled={busy !== null}
@@ -699,7 +699,7 @@ function SocialRequestsPane({
                 </Pressable>
               ) : <>
               <Pressable
-                accessibilityRole="button"
+                accessibilityRole="button" accessibilityLabel="Accept" accessibilityState={{ busy: isBusy && busy?.action === 'accept' }}
                 style={[srStyles.btnAccept, isBusy && { opacity: 0.55 }]}
                 onPress={() => respond(item,'accept')}
                 disabled={busy !== null}
@@ -711,7 +711,7 @@ function SocialRequestsPane({
                 <Text style={srStyles.btnAcceptText}>Accept</Text>
               </Pressable>
               <Pressable
-                accessibilityRole="button"
+                accessibilityRole="button" accessibilityLabel="Decline" accessibilityState={{ busy: isBusy && busy?.action === 'decline' }}
                 style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
                 onPress={() => respond(item,'decline')}
                 disabled={busy !== null}

@@ -194,7 +194,7 @@ export function TripWishlistPicker({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ selected: Boolean(isSaved) }}
+        accessibilityLabel={[item.title, item.destinationCity, item.destinationCountry, hasError && "Couldn't save — tap to retry", isSaved && 'Already saved'].filter(Boolean).join(', ')} accessibilityState={{ selected: Boolean(isSaved), busy: isBusy }}
         style={({ pressed }) => [
           styles.tripRow,
           isSaved && styles.tripRowSaved,

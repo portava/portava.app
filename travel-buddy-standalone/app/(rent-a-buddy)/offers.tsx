@@ -94,7 +94,7 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
             <X size={16} color={color.signal} />
             <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Review appointment" accessibilityState={{ busy: accepting }} style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
               ? <ActivityIndicator size="small" color="#fff" />
               : (

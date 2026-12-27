@@ -100,7 +100,7 @@ export function SearchSuggestionsPanel({
     // A nested ScrollView here would create a scroll-capture conflict.
     <View>
       {/* Always-first: run the full search */}
-      <Pressable accessibilityRole="button" style={styles.searchForRow} onPress={() => onSubmit(trimmed)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Search for “${trimmed}”`} accessibilityState={{ busy: loading }} style={styles.searchForRow} onPress={() => onSubmit(trimmed)}>
         <View style={styles.searchForIcon}>
           <Search size={14} color={color.onInk} />
         </View>

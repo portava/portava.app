@@ -182,7 +182,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
             <Pressable key={d.id} style={s.item} onPress={() => void toggle(d.id)} testID={`shared-doc-${d.id}`} accessibilityRole="button">
               <Text style={s.title}>{d.title}</Text>
               <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? d.document_type}{d.is_private ? ' · Private' : ''}</Text>
-              {o === 'loading' ? <ActivityIndicator size="small" color={color.signal} />
+              {o === 'loading' ? <Text style={s.detail}>Opening…</Text>
                 : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || 'No text in this document.'}</Text>
                 : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{errorCopy(o.detail, "Couldn't open it.")}</Text>
                 : null}

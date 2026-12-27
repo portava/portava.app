@@ -91,6 +91,18 @@ async function ask() {
   await waitFor(() => expect(screen.getByTestId('compass-answer')).toBeTruthy());
 }
 
+it('Ask keeps its name while Compass is thinking, and says that it is busy', async () => {
+  const spy = stubFetch(answerBody());
+  spy.mockImplementation(() => new Promise<Response>(() => {}));
+  await render(<LayoverCompassCard sessionId="sess-1" timezone="Asia/Taipei" />);
+  await fireEvent.press(screen.getByTestId('compass-toggle'));
+  await fireEvent.changeText(screen.getByTestId('compass-input'), 'Can I make it to the night market?');
+  expect(screen.queryByRole('button', { name: 'Ask', busy: true })).toBeNull();
+  void fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('button', { name: 'Ask', busy: true, disabled: true })).toBeTruthy();
+});
+
 describe('L102–L113 — the tools the server ran are shown to the traveller', () => {
   it('renders one line naming every tool the answer rested on', async () => {
     const spy = stubFetch(answerBody());

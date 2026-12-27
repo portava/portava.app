@@ -335,8 +335,8 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
         {tab === 'circle' && userId && (
           <Pressable
-            accessibilityRole="button"
-            style={[styles.chatBanner, chatLoading && { opacity: 0.6 }]}
+            accessibilityRole="button" accessibilityLabel="Circle Group Chat" accessibilityHint="Message everyone in your circle" accessibilityState={{ busy: chatLoading && openingChatOf === userId }}
+            style={[styles.chatBanner,chatLoading && { opacity: 0.6 }]}
             onPress={handleOpenCircleChat}
             disabled={chatLoading}
           >

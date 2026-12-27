@@ -306,3 +306,15 @@ test('replanLines never returns an empty list — a press always gets an answer'
   }) as Extract<ReplanOutcome, { ran: true }>;
   expect(replanLines(flat)).toEqual(['Nothing you can act on moved.']);
 });
+
+test('the pressed shift keeps its name while it is sent, and alone says that it is busy', async () => {
+  fetchSpy.mockImplementation(() => new Promise(() => {}));
+  await render(<LayoverFlightChangeCard session={sessionFixture()} canEdit onChanged={() => {}} onError={() => {}} />);
+  const names = () => screen.getAllByRole('button').map((b) => b.props.accessibilityLabel ?? null);
+  const before = names();
+  expect(before).not.toContain(null);
+  void fireEvent.press(screen.getByTestId('flight-shift-60'));
+  await waitFor(() => expect(patchCalls()).toHaveLength(1));
+  expect(names()).toEqual(before);
+  expect(screen.getAllByRole('button', { busy: true }).map((b) => b.props.testID)).toEqual(['flight-shift-60']);
+});

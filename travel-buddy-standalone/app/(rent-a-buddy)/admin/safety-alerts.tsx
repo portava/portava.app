@@ -328,7 +328,7 @@ export default function AdminSafetyAlerts() {
           ListFooterComponent={next ? (
             <View style={{ gap: space.xs }}>
               {more === 'failed' ? <Text style={c.body} accessibilityLiveRegion="polite">The next alerts could not be loaded. There are more than you see here.</Text> : null}
-              <Pressable style={c.btn} onPress={() => { void loadMore(); }} disabled={more === 'loading'} accessibilityRole="button" testID="alerts-more">
+              <Pressable style={c.btn} onPress={() => { void loadMore(); }} disabled={more === 'loading'} accessibilityRole="button" accessibilityLabel={more === 'failed' ? 'Try again' : 'Show more'} accessibilityState={{ busy: more === 'loading' }} testID="alerts-more">
                 {more === 'loading' ? <ActivityIndicator color={color.ink} /> : <Text style={c.btnText}>{more === 'failed' ? 'Try again' : 'Show more'}</Text>}
               </Pressable>
             </View>

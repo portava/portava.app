@@ -109,7 +109,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
                   const already = source ? isAttached(source.id, target.id) : false;
                   const busy = busyId === target.id;
                   return (
-                    <Pressable key={target.id} style={({ pressed }) => [s.row, pressed && { opacity: layout.pressedOpacity }]} onPress={() => attachTo(target)} disabled={busy}>
+                    <Pressable key={target.id} style={({ pressed }) => [s.row, pressed && { opacity: layout.pressedOpacity }]} onPress={() => attachTo(target)} disabled={busy} accessibilityLabel={[target.title, target.subtitle, already && 'Added'].filter(Boolean).join(', ')} accessibilityState={{ busy }}>
                       <View style={s.rowIcon}><MapPin size={16} color={color.deep} /></View>
                       <View style={{ flex: 1 }}>
                         <Text style={s.rowTitle} numberOfLines={1}>{target.title}</Text>
