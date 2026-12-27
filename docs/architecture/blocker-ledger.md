@@ -131,7 +131,7 @@ zone covering the viewport, Crowd Flow refuses rather than approximating.
 | `TRUST_OVERRIDE_PIN_OR_CAP` | *nothing* | **OWNER** | Nothing live turns on it | **NEW 2026-09-08.** The last open row in census-trust, and the only thing between Trust and 100 % — see below |
 | `MESSAGING_DEGRADED_READ_POSTURE` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** 43 enrichment reads across ~15 endpoints: 503 or degrade visibly — see below |
 | `TRIP_CREW_SIGNAL_ROLE_COVERAGE` | *nothing* | **OWNER** | Yes, but it WIDENS a gate | **NEW 2026-09-08.** `domain/trips/invariants/tripMembership.ts` omits `co_host` and `viewer` while claiming to mirror `getMemberRole` — see below |
-| `LAYOVER_RETURN_REMINDER_DELIVERY` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** The server-side push path for the return deadline is dead code — see below |
+| `LAYOVER_RETURN_REMINDER_DELIVERY` | *nothing* | **DECIDED 2026-12-27** | Yes, safely | The server sends, the phone's own alerts stay as the backup. Built behind a switch that is off; migration 4462 is not applied — see below |
 | `MODERATION_TARGET_NULLABILITY` | *needs a schema change* | **OWNER** | No | **NEW 2026-09-08.** `moderation_actions.target_user_id` is NOT NULL, which is what forces the skip-vs-fabricate dilemma — see below |
 | `INTERACTION_COOLDOWN_READ_DIRECTION` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** A measured fail-open; flipping it blocks legitimate pairs during an outage across 15+ routes — see below |
 | ~~`WALL_ACCENT_COLOUR`~~ | *nothing* | **OWNER** | — | **RESOLVED 2026-09-14: SPEC IS STALE.** `docs/architecture/brand-palette-decision.md`. Closed `census-wall.md` W166 and `census-passport.md` P129/P132 — see below, entry kept in full |
@@ -630,19 +630,19 @@ correctly. What must be decided is whether the crew signal covers `co_host` and
 `viewer`, or whether the header is wrong and should be narrowed to match the
 code.
 
-### `LAYOVER_RETURN_REMINDER_DELIVERY` — the "head back NOW" push has no sender
+### `LAYOVER_RETURN_REMINDER_DELIVERY` — who sends "head back now"
+
+**Decided by the owner on 27 December 2026: the server sends the two timed return
+reminders** ("soon", 30 minutes before the return time, and "now", at it). The
+phone keeps its own alerts as a backup, because a push cannot reach a phone
+without a connection. `LayoverReturnReminders.ts` is the sender, off until
+`layover_server_return_reminders_enabled` is switched on (migration 4462, not
+applied). An app that does not know it gets no timed push and warns by itself.
 
 `sendReturnDeadlineReminder` (`src/services/airport/LayoverNotificationService.ts`)
-has **zero references anywhere, including tests**. It is the function that
-composes *"🚨 Head back to the airport NOW"* and *"You must be back at the
-airport by X to board safely."* `POST /return-deadline` persists
-`return_reminder_at`, and the route comment says the client reschedules local
-notifications.
-
-So either the server-side push is meant to exist and is dead, or the reminder is
-client-only by design and the composer is vestigial. That is a product decision
-about a SAFETY notification — the one class where "we thought the other side was
-doing it" is least acceptable — and it is recorded rather than guessed.
+is not that sender: only its tests call it. Still open: proof on physical phones
+that a push and the phone's own alert of the same name replace each other. When
+the app is closed and online, both are heard, a minute or two apart.
 
 ### `MODERATION_TARGET_NULLABILITY` — the column shape is what forces the dilemma
 

@@ -35,12 +35,12 @@
  * context carries the airport's `terminalInfo` when the profile has one and
  * `null` when it does not.
  *
- * ── OWNER BOUNDARY, NOT DECIDED HERE ────────────────────────────────────────
- * `LAYOVER_RETURN_REMINDER_DELIVERY` (docs/architecture/blocker-ledger.md) —
- * whether the return reminder is server-pushed or scheduled locally by the
- * client — is untouched. Nothing in this file sends a push, and
- * `LayoverNotificationService.sendReturnDeadlineReminder` is neither called nor
- * changed by it.
+ * ── NOT SENT FROM HERE ──────────────────────────────────────────────────────
+ * The timed return reminders (`LAYOVER_RETURN_REMINDER_DELIVERY`,
+ * docs/architecture/blocker-ledger.md) are the business of
+ * LayoverReturnReminders.ts and of the phone. Nothing in this file sends a
+ * push, and `LayoverNotificationService.sendReturnDeadlineReminder` is neither
+ * called nor changed by it.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
