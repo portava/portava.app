@@ -35,7 +35,8 @@ function world(offer: Row = {}): void {
     featured: false, available_now: true, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", profiles: { id: ANNA, created_at: "2025-01-01T00:00:00Z", verification_level: "id" }, ...offer,
   };
   w.add("rent_buddy_profiles", row);
-  w.add("buddy_profiles", { ...row });
+  const { admin_status: _admin, risk_hold: _hold, ...older } = row; // the older table knows neither, and its row stays 'active'
+  w.add("buddy_profiles", { ...older, status: "active" });
   w.add("rent_buddy_packages", { id: PACKAGE, buddy_id: OFFER, title: WORDS, description: "By the river", category: "city_guide", duration_h: 3, price_usd: 90, max_group: 1, is_active: true, admin_review_status: "approved", created_at: at(-9), buddy: row, stops: [] });
   w.add("rent_buddy_addons", { id: idOf("b", 5), buddy_id: OFFER, title: WORDS, description: "Twenty pictures", price_usd: 15, is_active: true, admin_approved: true, created_at: at(-9) });
   w.add("buddy_services", { id: idOf("b", 6), buddy_id: OFFER, title: WORDS, category: "city_guide", is_active: true, approved: true, created_at: at(-9) });

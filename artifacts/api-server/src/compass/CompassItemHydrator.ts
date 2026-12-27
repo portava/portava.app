@@ -17,7 +17,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CompassItem } from "./types.js";
 import type { CompassProfile } from "./types.js";
-import { logger } from "../lib/logger.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { logger } from "../lib/logger.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { gemVisibleFilter, mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
@@ -198,7 +198,7 @@ async function fetchEvents(
         .from("events")
         .select(
           "id, host_id, title, category, starts_at, ends_at, city, max_attendees, going_count, " +
-          "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language",
+          "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max",
         )
         .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
         .in("state", ["open", "full", "waitlist"])
@@ -221,7 +221,7 @@ async function fetchEvents(
       rawEvents = (data as any[]) ?? [];
     }
 
-    if (rawEvents.length === 0) return [];
+    const open = await eventsStillOpenTo(db, rawEvents, profile.userId); if (!open) throw new Error("who may open the events could not be read"); rawEvents = open; if (rawEvents.length === 0) return [];
 
     // Fetch viewer's following list to compute attendingFriendCount
     const { data: followRows } = await db
@@ -466,7 +466,7 @@ export async function hydrateCompassItems(
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
-import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer } from "../lib/buddyOfferAudience.js";
+import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 /**
@@ -485,11 +485,11 @@ export async function currentCompassSources(
   type Check = (row: Row) => boolean;
   const tables = {
     posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
-    events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url"),
+    events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
     hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city"),
     rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,city"),
-    buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,display_name,tagline,city,average_rating"),
+    buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
     notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),
   };
   type Source = keyof typeof tables;
@@ -559,7 +559,7 @@ export async function currentCompassSources(
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => isLiveOffer(r) && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":
@@ -573,7 +573,7 @@ export async function currentCompassSources(
       if (batch.size > 100) return false;
       const column = table === "buddy_profiles" || table === "rent_buddy_profiles" ? "user_id" : "id";
       const {data,error} = await tables[table]().in(column,[...batch.keys()]).limit(batch.size);
-      if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false;
+      if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false; if (table === "buddy_profiles" && (await withoutStoppedOffers(db, data as unknown as Array<{ user_id: string }>)).length !== data.length) return false; if (table === "events" && (await eventsStillOpenTo(db, data as unknown as Array<Row & { id: string; host_id: string | null }>, viewer))?.length !== data.length) return false;
       const seen = new Set<string>();
       for (const row of data as unknown as Row[]) {
         const id = row[column];

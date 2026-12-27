@@ -469,14 +469,14 @@ async function loadTier2(
     try {
       const { data: raw } = await db
         .from("events")
-        .select("id, title, description, starts_at, city, created_at, host_id, state, visibility, category, tags")
+        .select("id, title, description, starts_at, city, created_at, host_id, state, visibility, category, tags, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
         .eq("visibility", "public")
         .eq("city", profile.currentCity)
         .in("state", ["open", "full", "waitlist"])
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .limit(10);
-      topEvents = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, (raw as any[]) ?? [], recommendedEvent))
+      topEvents = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, await eventsStillOpenTo(db, (raw as any[]) ?? [], userId) ?? [], recommendedEvent))
         .filter((e: any) =>
           e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
@@ -495,11 +495,11 @@ async function loadTier2(
       const { data: raw } = await db
         .from("buddy_profiles")
         .select("user_id, display_name, tagline, city, average_rating, categories")
-        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped (lib/buddyOfferAudience.ts)
+        .eq("status", "active")
         .eq("verified", true)
         .order("average_rating", { ascending: false })
         .limit(10);
-      topBuddies = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, (raw as any[]) ?? [], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))
+      topBuddies = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, await withoutStoppedOffers(db, (raw as any[]) ?? []), (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))
         .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id)), (b: any) => ({ type: "buddy", personId: b.user_id })))
         .slice(0, 3).map(topBuddyItem);
     } catch { /* non-fatal */ }
@@ -796,4 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";

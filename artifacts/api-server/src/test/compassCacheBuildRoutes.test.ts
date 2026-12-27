@@ -377,7 +377,7 @@ function seedPreviews() {
     id:`event-${i}`, host_id:author, state:"open", title:`Meetup ${i}`, city, visibility,
     starts_at:new Date(Date.now()+3600000).toISOString(),
   }));
-  fake.tables.buddy_profiles = [{user_id:author,city,display_name:"Guide",verified:true,status:"active",admin_status:"active",risk_hold:false}];
+  fake.tables.buddy_profiles = [{user_id:author,city,display_name:"Guide",verified:true,status:"active"}];
   fake.tables.discovery_places = [{id:"cafe",name:"Cafe",submitted_by:userId,city}];
   return {fake,userId,author};
 }
