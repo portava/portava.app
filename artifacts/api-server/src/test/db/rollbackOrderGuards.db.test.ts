@@ -50,7 +50,6 @@ const ORDER: [number, string[], string[]][] = [
   [4348, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4359, ["4364"], ["event_claim_offer_withdrawal_pushes(uuid)"]],
   [4363, ["4434", "4391", "4369"], ["roam_end_unsubmitted(uuid,text)", "roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
-  [4369, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4370, ["4378", "4376"], ["erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)", "remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)"]],
   [4389, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4402, ["4403", "4419"], ["account_deletion_checks_ready()", "account_booking_records_ready()"]],
@@ -159,7 +158,6 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
         await w.root.all("ROLLBACK TO SAVEPOINT s");
         await w.script(statements(later));
       }
-      if (n === 4369) await w.script(statements(4391));
       await w.script(statements(n));
     }));
 
@@ -449,6 +447,9 @@ it("related proposals install, reverse and reapply together in a paused database
   } finally { await w.close(); }
 });
 
+/** The drain checks of 4332 and 4331 come right after the order check, which asks for this function of 4348. With it gone each
+ *  script answers for itself. In the real order 4434 comes off before them, and that already ends what is queued. */
+const ONLY_DRAIN = "DROP FUNCTION public.trail_host_admission_current(public.roam_parties) CASCADE";
 it("queued and leased requests survive a refused dispatch rollback", { skip: !HAVE_DB }, async () => {
   const w = await bookingOwnerWorld("request_drain");
   try {
@@ -466,7 +467,7 @@ it("queued and leased requests survive a refused dispatch rollback", { skip: !HA
       for (const n of [4332, 4331]) {
         await w.root.all("BEGIN");
         try {
-          for (const later of [4391, 4348]) await w.script(statements(later));
+          await w.script(ONLY_DRAIN);
           await assert.rejects(w.script(statements(n)), new RegExp("Drain dispatch .* " + n));
         } finally { await w.root.all("ROLLBACK"); }
         assert.deepEqual(await s.durable(), before);
@@ -484,13 +485,12 @@ async function dispatchUndone(w: World, check: () => Promise<void> = async () =>
     await check();
   } finally { await w.root.all("ROLLBACK"); await pause(w, false); }
 }
-/** Both drain checks come before the checks of what is installed, so each script can be asked with only 4348 gone. */
 async function drains(w: World, why: string) {
   for (const n of [4332, 4331]) {
     await pause(w);
     await w.root.all("BEGIN");
     try {
-      await w.script(statements(4348));
+      await w.script(ONLY_DRAIN);
       await assert.rejects(w.script(statements(n)), new RegExp(`Drain dispatch .* ${n}`), `${n}: ${why}`);
     } finally { await w.root.all("ROLLBACK"); await pause(w, false); }
   }
@@ -507,7 +507,8 @@ it("a job that ended without a certain outcome stops the dispatch rollback only 
     assert.deepEqual([final[0]!.job.state, final[0]!.job.lease, final[0]!.job.receipt, final[0]!.native.state, final[0]!.native.receipt], ["needs_review", null, null, "fenced", null]);
     const goes = () => dispatchUndone(w, async () => {
       assert.equal(await w.root.one("SELECT to_regprocedure('public.roam_request_recorded(uuid,jsonb)') IS NULL"), true);
-      assert.deepEqual(await rows(), final);
+      // 4434 takes its two columns with it.
+      assert.deepEqual(await rows(), final.map(({ job: { enqueued_at: _queued, unsent_reason: _reason, ...job }, native }) => ({ job, native })));
     });
     await goes();
 
@@ -520,9 +521,11 @@ it("a job that ended without a certain outcome stops the dispatch rollback only 
       ["a receipt on the job", job, `receipt='{"actionKey":"x"}'`, "receipt=NULL"],
       ["leased", job, `lease='${claim}'`, "lease=NULL"],
     ] as const) {
-      await w.root.all(sql.replace("%s", change), [s.operation]);
+      // 4434 lets nobody make these states any more. Rows from before it can be in them, so they are written past its trigger.
+      const older = (set: string) => w.script(`SET session_replication_role=replica; ${sql.replace("%s", set).replace("$1", `'${s.operation}'`)}; RESET session_replication_role`);
+      await older(change);
       await drains(w, why);
-      await w.root.all(sql.replace("%s", back), [s.operation]);
+      await older(back);
       assert.deepEqual(await rows(), final, why);
     }
     await w.script(`CREATE TABLE public.test_kept AS SELECT * FROM public.roam_coord_operations WHERE operation='${s.operation}';
