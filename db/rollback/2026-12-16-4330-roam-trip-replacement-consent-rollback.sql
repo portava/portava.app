@@ -1,4 +1,8 @@
 BEGIN;
+-- 4428 has to run again after 4330 returns: a request closed without these triggers ends nothing.
+DO $order$ BEGIN
+ IF EXISTS(SELECT FROM public.schema_migration_ledger WHERE filename='4428_roam_retirement_reconciliation.sql') THEN RAISE EXCEPTION 'Roll back 4428 before 4330'; END IF;
+END $order$;
 -- Stop new dispatch, drain coordinators and pause the public owner first.
 -- Reverting the read filter or the partial index would restore stale authority
 -- and collide with a fresh review of the same outing. Leave both in place.

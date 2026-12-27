@@ -1,6 +1,6 @@
 /**
- * PROPOSED (D16-1, D16-2): unsent reviews that compete with a closed request are ended also where 4330 missed them
- * (fixtures/roamRetirementReconciliationProposal.sql, on top of 4391), in a throwaway clone.
+ * 4428 (D16-1, D16-2): unsent reviews that compete with a closed request are ended also where 4330 missed them, on top
+ * of 4391, in a throwaway clone.
  *
  * The time without 4330's triggers, before its installation or after its rollback, is made by disabling the one that
  * watches parties. The withdrawal, the later request, the approvals and the worker are the installed ones.
@@ -13,10 +13,10 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { pause } from "./trailPairWorld.ts";
-import { bodyOf, fixture, guardOf, md5, migration } from "./proposalFixtures.ts";
+import { bare, bodyOf, fixture, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
-const FN = "roam_retire_competing_reviews", SCRIPT = fixture("roamRetirementReconciliationProposal");
+const FN = "roam_retire_competing_reviews", FILE = "4428_roam_retirement_reconciliation.sql", SCRIPT = migration(4428), UNDO = rollback(4428);
 /** 4391's edits of one function, in their order. */
 const edits = (fn: string) => [...migration(4391).matchAll(new RegExp(`\\('public\\.${fn}\\(uuid,uuid,uuid\\)',\\s*\\$a\\$([\\s\\S]*?)\\$a\\$,\\s*\\$b\\$([\\s\\S]*?)\\$b\\$\\)`, "g"))].map((m) => [m[1]!, m[2]!] as const);
 
@@ -29,7 +29,7 @@ it("the reconciliation calls the body 4391 leaves, computed from the two files",
   assert.doesNotMatch(SCRIPT, /\b(UPDATE|DELETE FROM|INSERT INTO)\s+public\./, "it writes only through 4330's own function");
 });
 
-describe("PROPOSED: reviews that a missed withdrawal should have ended", { skip: !HAVE_DB }, () => {
+describe("4428: reviews that a missed withdrawal should have ended", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
   const notices: string[] = [];
   before(async () => {
@@ -148,6 +148,43 @@ describe("PROPOSED: reviews that a missed withdrawal should have ended", { skip:
     } finally { await pause(w, false); }
     assert.equal((await link(b)).retired_by_request, null);
     assert.equal(await reconcile(), 1);
+  });
+
+  it("lets only a database without the switch and without a review install it unpaused", async () => {
+    await missed(false);
+    await w.root.all("BEGIN");
+    try {
+      await w.root.all("DELETE FROM public.feature_flags WHERE flag='shared_moments_enabled'");
+      await w.root.all("SAVEPOINT s");
+      await assert.rejects(w.root.all(bare(SCRIPT)), /Pause the Roam owner/);
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      await w.root.all("TRUNCATE public.roam_trip_links CASCADE");
+      notices.length = 0;
+      await w.root.all(bare(SCRIPT));
+      assert.match(notices.join("\n"), /closed linked requests: 0, reviews ended: 0/);
+    } finally { await w.root.all("ROLLBACK"); }
+    assert.equal(await reconcile(), 1, "the review of this case, once Roam is paused");
+  });
+
+  it("changes nothing once its receipt is there, and runs again after the receipt was given back", async () => {
+    await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,md5('synthetic'),'ci')", [FILE]);
+    const { s, b } = await missed(false), all = async () => [await link(b), await s.durable()], before = await all();
+    for (const paused of [false, true]) {
+      if (paused) await pause(w);
+      notices.length = 0;
+      try { await w.root.all(SCRIPT); } finally { await pause(w, false); }
+      assert.match(notices.join("\n"), /4428 has run here before/);
+      assert.deepEqual(await all(), before);
+    }
+    await assert.rejects(w.root.all(UNDO), /Pause the Roam owner before rollback/);
+    await w.root.all("ROLLBACK");
+    await pause(w);
+    try { await w.root.all(UNDO); } finally { await pause(w, false); }
+    assert.deepEqual(await all(), before, "the rollback touches no review");
+    assert.equal(await reconcile(), 1, "without the receipt it runs");
+    await pause(w);
+    try { await w.root.all(UNDO); } finally { await pause(w, false); }
+    assert.equal((await link(b)).retired_by_request, s.link, "an ended review stays ended");
   });
 });
 
