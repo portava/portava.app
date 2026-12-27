@@ -4,7 +4,8 @@
 //   LOCAL_DB_URL=postgresql://postgres@127.0.0.1:<port>/<database> node make-catalog-check.mjs > verify-target-catalog.sql
 //
 // The database must hold every committed migration, as artifacts/api-server/scripts/local-db/up.sh
-// builds it. The expected values are read from it with the same query that the check runs on a
+// builds it, and nothing else may have run on it: a test that takes a migration back and installs it
+// again can leave another text of the same object. The expected values are read from it with the same query that the check runs on a
 // target. Run it again when a migration changes one of the objects below, and move THROUGH then.
 // src/test/db/targetCatalogCheck.db.test.ts runs the committed file on the migrated chain in CI,
 // so a changed object that is not recorded here fails there by name. It also runs this script and
@@ -196,6 +197,8 @@ const FACTS = String.raw`role(oid, name) AS (
       CASE p.polcmd WHEN 'r' THEN 'select' WHEN 'a' THEN 'insert' WHEN 'w' THEN 'update' WHEN 'd' THEN 'delete' ELSE 'all' END,
       (SELECT string_agg(r.name, ',' ORDER BY r.name) FROM unnest(p.polroles) x JOIN role r ON r.oid = x), coalesce(pg_get_expr(p.polqual, p.polrelid), ''), coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''))
     FROM rel c JOIN pg_policy p ON p.polrelid = c.oid
+  UNION ALL SELECT c.kind, c.key, 'rule ' || r.rulename, format('%s, %s', regexp_replace(pg_get_ruledef(r.oid), '\s+', ' ', 'g'), CASE r.ev_enabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || r.ev_enabled::text END)
+    FROM rel c JOIN pg_rewrite r ON r.ev_class = c.oid WHERE r.rulename <> '_RETURN'
   UNION ALL SELECT c.kind, c.key, 'trigger ' || t.tgname, t.value
     FROM rel c JOIN trig t ON t.tgrelid = c.oid WHERE NOT EXISTS (SELECT FROM scope s WHERE s.kind = 'trigger' AND s.key = format('%s.%s', c.key, t.tgname))
   UNION ALL SELECT s.kind, s.key, 'trigger', t.value
@@ -249,6 +252,7 @@ SELECT json_agg(o ORDER BY o.key COLLATE "C") FROM (
     const local = new Set([...text.matchAll(/\b(\w+)\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/gi)].map((m) => m[1]));
     const found = [...text.matchAll(/\b(\w+(?:\.\w+)?)\s*\(/g)].flatMap((m) => names.function.get(m[1]) ?? []);
     for (const m of text.matchAll(/\b\w+\.\w+\b/g)) found.push(...(names.relation.get(m[0]) ?? []));
+    for (const m of text.matchAll(/\bINSERT\s+INTO\s+(\w+)\b(?!\s*\.)/gi)) found.push(...(names.relation.get(m[1]) ?? [])); // also with a column list, which reads like a call
     for (const m of text.matchAll(/(?:\b(?:FROM|JOIN|INTO|UPDATE|USING|ONLY|TABLE)\s|,)\s*(\w+)\b(?!\s*[.(])/gi)) if (!local.has(m[1])) found.push(...(names.relation.get(m[1]) ?? []));
     return new Set(found);
   };
@@ -297,8 +301,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- write. "used by" in a line names the object that led there.
 --
 -- It compares body digest, argument names and defaults, result, SECURITY DEFINER or INVOKER,
--- search_path, owner and grants of each function, and owner, row security, grants, policies and
--- every trigger of each table. A trigger is compared with its state and a digest of its function.
+-- search_path, owner and grants of each function, and owner, row security, grants, policies, rules
+-- and every trigger of each table. A trigger is compared with its state and a digest of its function.
 -- The check opens a READ ONLY transaction, reads system catalogs only, creates nothing and rolls
 -- back. It prints no row contents. Any role that may use the public schema can run it.
 --
@@ -311,6 +315,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 --   rights on a schema, default privileges and the attributes of a role
 --   rows, feature flags and receipts; verify-target.sql reads receipts and flags
 --   the PostgreSQL 17 privilege MAINTAIN, which PostgreSQL 16 does not have
+-- PostgreSQL keeps the brackets of a trigger's condition as it first read them. In a database that was
+-- restored from a dump, rab_package_retires_offers therefore differs, by brackets only.
 -- An object whose name a function puts together while it runs cannot be found, and would be missing.
 --
 -- Output: one STOP line per difference, then one RESULT line. psql exits 0 for OK, and 3 for STOP

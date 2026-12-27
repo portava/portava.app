@@ -131,6 +131,10 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     /^STOP \| unexpected trigger changed_profile \| public\.profiles \(row 200\): found CREATE TRIGGER /,
   ]));
 
+  // A rule rewrites the statement, so the row is lost without an error.
+  it("a rule that drops new trip events in silence", () => stops(inside("CREATE RULE lost AS ON INSERT TO public.trip_events DO INSTEAD NOTHING;"),
+    [/^STOP \| unexpected rule lost \| public\.trip_events \(row 129\): found CREATE RULE lost AS ON INSERT TO public\.trip_events DO INSTEAD NOTHING;, enabled$/]));
+
   // reviewed_trail_options runs with the caller's rights, so the server needs these two rights as well.
   it("execute taken from a function that a reader of row 98 calls, also two calls further down", () => stops(inside(`
     REVOKE EXECUTE ON FUNCTION public.ready_whole_trail(uuid,uuid,uuid,uuid,bigint,boolean,boolean) FROM service_role;
@@ -201,6 +205,9 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     assert.notEqual(longer, list);
     const other = printed(longer);
     assert.ok(other !== CHECK && other.includes("('relation','public.stories','98','last set by 4044')"), "an object added to the list shows");
+    // Its body names the log only as INSERT INTO feature_flag_audit_log(columns), which reads like a call.
+    const writer = printed(list.replace("const SCOPE = [\n", "const SCOPE = [\n  ['function', 'public.toggle_feature_flag_with_audit(text, boolean, uuid)', '98', '0'],\n"));
+    assert.ok(writer.includes("('relation','public.feature_flag_audit_log','98','used by public.toggle_feature_flag_with_audit')"), "a table that a body writes to with a column list is found");
   });
 
   it("a copy of the file that lost its read-only transaction does not pass", () => stops(inside("", ""),
