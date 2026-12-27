@@ -196,22 +196,20 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
     const want = columnsOf(g.cols);
     const xs = [...new Set(g.reqs.map((r) => key(r.x)))];
     const ys = [...new Set(g.reqs.map((r) => key(r.y)))];
-    let answer: { data: unknown; error: unknown };
     if (xs.length * ys.length > PAIR_PRODUCT_MAX) {
-      // Too wide to batch safely under the row cap: replay each one as written.
-      await Promise.all(g.reqs.map(async (r) => {
-        stats.issued += 1;
-        let q = realFrom(g.table).select(g.cols).eq(g.a, r.x).eq(g.b, r.y);
-        q = r.terminal === "maybeSingle" ? q.maybeSingle() : q.limit(1);
-        try {
-          const res = await q;
-          r.waiter.resolve({ data: res?.data ?? null, error: res?.error ?? null, count: null });
-        } catch (err) {
-          r.waiter.resolve({ data: null, error: err ?? { message: "read threw" }, count: null });
-        }
-      }));
+      // Too wide for one answer under the row cap. A page asks one person against many, in both directions, so each
+      // request goes with the others of its more frequent side: one person times many, a part for each direction.
+      const count = (side: "x" | "y") => g.reqs.reduce((n, r) => n.set(key(r[side]), (n.get(key(r[side])) ?? 0) + 1), new Map<string, number>());
+      const byX = count("x"), byY = count("y"), parts = new Map<string, PairGroup["reqs"]>();
+      for (const r of g.reqs) {
+        const part = byX.get(key(r.x))! >= byY.get(key(r.y))! ? `x:${key(r.x)}` : `y:${key(r.y)}`;
+        parts.set(part, [...(parts.get(part) ?? []), r]);
+      }
+      const batches = [...parts.values()].flatMap((reqs) => Array.from({ length: Math.ceil(reqs.length / ID_CHUNK) }, (_, i) => reqs.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK)));
+      await Promise.all(batches.map((reqs) => flushPairGroup({ ...g, reqs })));
       return;
     }
+    let answer: { data: unknown; error: unknown };
     try {
       stats.issued += 1;
       answer = await realFrom(g.table).select(withColumns(g.cols, [g.a, g.b])).in(g.a, xs).in(g.b, ys);

@@ -817,7 +817,7 @@ describe("a page of cards asks for the accounts of their owners together", () =>
     more.edit?.(db);
     const one = coalescingClient(client);
     const cards = await Promise.all(Array.from({ length: n }, (_, i) => resolveShareProjections(one, VIEWER, THREAD, [{ objectType: type as any, objectId: nth("c0", i) }])));
-    return { cards: cards.map(([r]) => r!.available ? "shown" : r!.reason), accounts: reads.profiles ?? 0 };
+    return { cards: cards.map(([r]) => r!.available ? "shown" : r!.reason), accounts: reads.profiles ?? 0, blocks: reads.blocks ?? 0 };
   };
 
   for (const type of Object.keys(FAMILIES)) it(`${type}: fifty cards of fifty people read the accounts as often as one card does`, async () => {
@@ -825,6 +825,14 @@ describe("a page of cards asks for the accounts of their owners together", () =>
     assert.deepEqual([one.cards, new Set(fifty.cards)], [["shown"], new Set(["shown"])]);
     assert.ok(one.accounts > 0);
     assert.equal(fifty.accounts, one.accounts);
+    assert.ok(one.blocks > 0 && fifty.blocks <= 2 * one.blocks, `blocks were read ${fifty.blocks} times for fifty cards and ${one.blocks} for one`); // one query for each direction
+  });
+
+  it("among fifty people on one page, a block closes the card of that person alone, whoever of the two made it", async () => {
+    const { cards, blocks } = await page("MEDIA", 50, { edit: (db) => { db.blocks = [{ blocker_id: VIEWER, blocked_id: person(7) }, { blocker_id: person(31), blocked_id: VIEWER }, { blocker_id: person(3), blocked_id: person(4) }]; } });
+    assert.deepEqual(cards.flatMap((c, i) => c === "shown" ? [] : [i]), [7, 31]);
+    assert.ok(blocks <= 2 * (await page("MEDIA", 1)).blocks);
+    assert.deepEqual(new Set((await page("MEDIA", 50, { failTables: ["blocks"] })).cards), new Set(["unknown"]));
   });
 
   it("a closed account closes its own card alone, a missing one is 'unknown', and an unread one closes them all", async () => {

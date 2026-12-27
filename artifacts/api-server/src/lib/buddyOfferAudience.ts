@@ -11,7 +11,7 @@
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendError } from "./http.js";
-import { fetchBlockedSet } from "./blocks.js";
+import { readPairDirections } from "./exclusionSet.js";
 import { askOwners } from "./contentOwnerAccounts.js";
 import { isAdmin } from "./requireAdmin.js";
 
@@ -69,9 +69,11 @@ export async function offerAudience(
     const account = buddy && isLiveOffer(offer as any) ? (await askOwners(sc, viewerId, [buddy], undefined, "Buddy offer")).refused.get(buddy) : "owner_inactive";
     const toAStranger = !account ? "anybody" : account === "owner_unreadable" ? "unavailable" : "closed";
     if (!viewerId) return toAStranger;
-    const parted = await fetchBlockedSet(sc, viewerId);
-    if (!parted) return "unavailable";
-    if (parted.has(buddy)) return "closed";
+    if (buddy) { // a page of cards asks for all its Buddies in one query for each direction (coalescedReads.ts)
+      const parted = await readPairDirections(sc, viewerId, buddy);
+      if (!parted.ok) return "unavailable";
+      if (parted.ids.has(buddy)) return "closed";
+    }
     if (!account) return "anybody";
     const { data: booked, error: unread } = await sc.from("rent_buddy_bookings").select("id").eq("buddy_id", buddyId).eq("traveler_id", viewerId).limit(1);
     if (unread) return "unavailable";

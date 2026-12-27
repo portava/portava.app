@@ -55,6 +55,7 @@ import {
   buildPortavaObjectBody,
   deepLinkFor,
   isShareable,
+  maySendOn,
   resolveShareProjections,
   shareableFor,
   FAMILIES_WITH_NO_CLIENT_SCREEN,
@@ -826,17 +827,27 @@ describe("a Buddy's service in a chat follows the offer it belongs to", () => {
     const r = await resolveOne({ tables: { ...tables,
       profiles: [...(tables.profiles ?? owner()), { id: STAFF, role: "admin", account_status: "active", user_account_states: [] }],
       rent_buddy_bookings: [{ id: "bk-1", buddy_id: OFFER, traveler_id: ALICE, status: "cancelled" }] } }, "BUDDY_SERVICE", id, viewer);
-    return [r.available, r.status, r.projection?.title, r.actions];
+    return [r.available, r.status, r.projection?.title, r.actions, r.projection?.subtitle, maySendOn("BUDDY_SERVICE", r as any)];
   };
   for (const [who, viewer] of [["somebody who once booked the Buddy", ALICE], ["an administrator", STAFF]] as const) {
     it(`${who} still sees with whom, but no card says "active" or offers an action, while the offer is stopped or the account closed`, async () => {
-      for (const [what, tables] of stopped) assert.deepEqual(await seenBy(viewer, tables), [true, "closed", "Street-food crawl", []], what);
+      for (const [what, tables] of stopped) assert.deepEqual(await seenBy(viewer, tables), [true, "closed", "Street-food crawl", [], "Not available now · food", false], what);
     });
 
     it(`${who} sees an open offer as anybody does`, async () => {
-      assert.deepEqual(await seenBy(viewer, {}), [true, "active", "Street-food crawl", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+      assert.deepEqual(await seenBy(viewer, {}), [true, "active", "Street-food crawl", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"], "food · $18/hr", true]);
     });
   }
+
+  it("the Buddy reads on their own card, too, that the offer was stopped, and opens an open one as before", async () => {
+    for (const [what, tables] of stopped.slice(0, 2)) assert.deepEqual(await seenBy(BOB, tables), [true, "closed", "Street-food crawl", [], "Not available now · food", false], what);
+    assert.deepEqual((await seenBy(BOB, {})).slice(0, 2), [true, "active"]);
+  });
+
+  it("an account that cannot be read is 'unknown' for a past guest as well, and not 'closed'", async () => {
+    const r = await resolveOne({ errorTable: "profiles", tables: { profiles: owner(), rent_buddy_bookings: [{ id: "bk-1", buddy_id: OFFER, traveler_id: ALICE, status: "cancelled" }] } }, "BUDDY_SERVICE", SVC_LIVE, ALICE);
+    assert.deepEqual([r.available, r.available === false && r.reason], [false, "unknown"]);
+  });
 
   it("a booking opens neither a service that is switched off nor one that was never approved", async () => {
     for (const id of [SVC_PAUSED, SVC_UNAPPROVED]) assert.equal((await seenBy(ALICE, offer({ status: "paused" }).tables, id))[0], false);

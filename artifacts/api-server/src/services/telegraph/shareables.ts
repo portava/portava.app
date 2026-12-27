@@ -1298,19 +1298,23 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row, audience = await offerAudience(client, String(r.buddy_id), viewerId); if (audience === "closed" || audience === "unavailable") return { state: UNAVAILABLE(audience === "closed" ? "not_found" : "unknown"), projection: null };
-  const mine = audience === "buddy";
+  const mine = audience === "buddy", { data: offer, error: unread } = audience === "anybody" ? { data: null, error: null } : await client.from("rent_buddy_profiles").select(`id, user_id, ${OFFER_STATE_COLUMNS}`).eq("id", String(r.buddy_id)).maybeSingle();
+  if (unread) return { state: UNAVAILABLE("unknown"), projection: null };
+  // The Buddy reads "closed" too when a report stopped the offer. For a guest or staff a live offer is closed by the account, unless that could not be read.
+  const live = isLiveOffer(offer as Row | null), closed = mine ? !live : audience !== "anybody";
+  if (closed && live && (await refusedOwners(client, viewerId, [String((offer as unknown as Row).user_id)], undefined, "shared card")).get(String((offer as unknown as Row).user_id)) === "owner_unreadable") return { state: UNAVAILABLE("unknown"), projection: null };
   if (!mine) {
     if (r.approved !== true) return { state: UNAVAILABLE("unauthorized"), projection: null };
     if (r.is_active !== true) return { state: UNAVAILABLE("deleted"), projection: null };
   }
   const rate = r.hourly_rate_usd == null ? null : `$${r.hourly_rate_usd}/hr`;
   return {
-    state: AVAILABLE(audience === "guest" || audience === "admin" ? "closed" : r.is_active === true ? "active" : "paused"),
+    state: AVAILABLE(closed ? "closed" : r.is_active === true ? "active" : "paused"),
     projection: proj(
       "BUDDY_SERVICE",
       id,
       (r.title as string) ?? "Buddy service",
-      [r.category, rate].filter(Boolean).join(" · ") || null,
+      (closed ? ["Not available now", r.category] : [r.category, rate]).filter(Boolean).join(" · ") || null, // the app draws the words, not the status
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1663,10 +1667,11 @@ export function parsePortavaObjectRow(row: { body?: unknown; content_ref?: unkno
 /**
  * May this object still be sent to somebody: shared, forwarded, or carried into a
  * new group? What the viewer cannot open, never. A cancelled meetup stays readable
- * where it was shared, but is not offered to anybody new.
+ * where it was shared, but is not offered to anybody new; nor is a Buddy's service
+ * whose offer is closed, which a stranger could not open.
  */
 export function maySendOn(objectType: TelegraphObjectType, state: TelegraphObjectState): boolean {
-  return state.available && !((objectType === "MEETUP" || objectType === "PLAN") && state.status === "cancelled");
+  return state.available && !((objectType === "MEETUP" || objectType === "PLAN") && state.status === "cancelled") && !(objectType === "BUDDY_SERVICE" && state.status === "closed");
 }
 
 import { isAcceptedTripMember } from "../../lib/http.js";
@@ -1676,7 +1681,7 @@ async function onTripOrUnknown(client: SupabaseClient, tripId: string, viewerId:
   try { return await isAcceptedTripMember(client, tripId, viewerId); } catch { return null; }
 }
 
-import { offerAudience } from "../../lib/buddyOfferAudience.js";
+import { isLiveOffer, OFFER_STATE_COLUMNS, offerAudience } from "../../lib/buddyOfferAudience.js";
 import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
 
 const ABSENT: Loaded = { state: UNAVAILABLE("not_found"), projection: null };

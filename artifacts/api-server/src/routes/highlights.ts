@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
 import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
-import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
+import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
   canViewHighlight,
@@ -629,10 +629,10 @@ async function decideHighlightRecordAccess(
   // resurfacing"; §28.11: never swallow a failure into a plausible-looking
   // permissive answer.
   if (viewerId !== ownerId) {
-    // census-telegraph T220: the shared pair read — both directions in one
-    // `.limit(1)` read; a returned error, a thrown read and a non-list answer
+    // census-telegraph T220: the shared pair read, one for each direction, which a
+    // page of cards folds; a returned error, a thrown read and a non-list answer
     // are all `ok: false`, kept apart from a real block as before.
-    const pair = await readPairExclusion(sc, viewerId, ownerId);
+    const pair = await readPairDirections(sc, viewerId, ownerId);
     if (!pair.ok) return notFound("blocks_unreadable");
     if (isExcluded(pair, ownerId)) return notFound("blocked");
   }

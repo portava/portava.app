@@ -179,7 +179,7 @@
       "key": "lib/buddyOfferAudience.ts::offerAudience::catch#1",
       "kind": "catch",
       "reads": [
-        "fetchBlockedSet"
+        "readPairDirections"
       ],
       "fingerprint": "813da59d872ec6f0",
       "closedBy": "answers-unreadable",
