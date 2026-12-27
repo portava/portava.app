@@ -2386,7 +2386,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     }
   }
 
-  let appointmentColumns: Record<string, unknown> = {};
+  let appointment: { digest: string; proof: NonNullable<Awaited<ReturnType<typeof appointmentProof>>> } | undefined;
   if (req.body?.appointmentProtocol === 1) {
     const zone = req.body.timeZone;
     const fold = req.body.fold;
@@ -2398,25 +2398,21 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     }
     const startsAt = exactStart;
     if (!startsAt || Date.parse(startsAt)/1000 < Math.floor(nowMs/1000)) return res.status(409).json({ error: "invalid_appointment_time" });
-    appointmentColumns = { rab_open_key:openKey,rab_open_digest:openDigest,rab_party_fence:initialFence,rab_quote_version: 1, rab_meeting_label: meetupLocation.trim(), rab_zone: zone, rab_starts_at: startsAt };
-    {
-      const digest = req.body.termsDigest;
-      if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return res.status(400).json({ error: "invalid_appointment" });
-      const proof = await appointmentProof(serviceClient,user.id,digest,buddyId);
-      if (!proof || proof.sourceVersion !== req.body.sourceVersion || proof.zone !== zone || proof.meetingLabel !== meetupLocation.trim() ||
-          proof.terms.market !== city || proof.terms.service !== category || proof.terms.party !== groupSize ||
-          proof.terms.place_id !== req.body.placeId || proof.terms.start !== Date.parse(startsAt)/1000 ||
-          proof.terms.end-proof.terms.start !== durationH*3600 || proof.terms.currency !== "USD" ||
-          proof.match.quoteMinor !== reviewedMinor) return res.status(409).json({ error: "inventory_refresh_required" });
-      Object.assign(appointmentColumns,{ rab_terms_digest:digest,rab_source_version:proof.sourceVersion,rab_proof_expires:proof.validUntil,rab_provider_version:proof.providerVersion });
-    }
+    const digest = req.body.termsDigest;
+    if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return res.status(400).json({ error: "invalid_appointment" });
+    const proof = await appointmentProof(serviceClient,user.id,digest,buddyId);
+    if (!proof || proof.sourceVersion !== req.body.sourceVersion || proof.zone !== zone || proof.meetingLabel !== meetupLocation.trim() ||
+        proof.terms.market !== city || proof.terms.service !== category || proof.terms.party !== groupSize ||
+        proof.terms.place_id !== req.body.placeId || proof.terms.start !== Date.parse(startsAt)/1000 ||
+        proof.terms.end-proof.terms.start !== durationH*3600 || proof.terms.currency !== "USD" ||
+        proof.match.quoteMinor !== reviewedMinor) return res.status(409).json({ error: "inventory_refresh_required" });
+    appointment = { digest, proof };
   }
 
   const rescue=req.body?.lateRescue;
   if (rescue!==undefined) {
     if (req.body.appointmentProtocol!==1 || req.body.replaces || !rescue || !UUID_RE.test(String(rescue.offerId)) ||
       !Number.isSafeInteger(rescue.revision) || rescue.revision<1) return res.status(400).json({error:"invalid_appointment"});
-    Object.assign(appointmentColumns,{rab_rescue_of:rescue.offerId,rab_rescue_revision:rescue.revision});
   }
   const replaces = req.body?.replaces;
   if (replaces !== undefined) {
@@ -2427,17 +2423,20 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       .eq("id",replaces.offerId).eq("traveler_id",user.id).maybeSingle();
     if (error) return sendError(res,"degraded_unavailable","The original offer could not be checked.");
     if (!prior) return res.status(404).json({error:"not_found"});
-    Object.assign(appointmentColumns,{rab_supersedes:replaces.offerId,rab_expected_quote:replaces.quoteVersion,
-      rab_expected_generation:replaces.generation});
   }
 
   const bookingPayload = {
-    // Layover context and booking commit together; the database refuses unbound specialist writes.
-    // Every existing payment, trust and rollout check above still runs before this write.
-      buddy_id: buddyId,
-      traveler_id: user.id,
+    // Both booking paths share the validated appointment, replacement and payment fields.
+      buddy_id: buddyId, traveler_id: user.id,
       package_id: packageId ?? null,
-      ...appointmentColumns,
+      ...(appointment ? {
+        rab_open_key: openKey, rab_open_digest: openDigest, rab_party_fence: initialFence, rab_quote_version: 1,
+        rab_meeting_label: appointment.proof.meetingLabel, rab_zone: appointment.proof.zone, rab_starts_at: exactStart,
+        rab_terms_digest: appointment.digest, rab_source_version: appointment.proof.sourceVersion,
+        rab_proof_expires: appointment.proof.validUntil, rab_provider_version: appointment.proof.providerVersion,
+      } : {}),
+      ...(rescue !== undefined ? { rab_rescue_of: rescue.offerId, rab_rescue_revision: rescue.revision } : {}),
+      ...(replaces !== undefined ? { rab_supersedes: replaces.offerId, rab_expected_quote: replaces.quoteVersion, rab_expected_generation: replaces.generation } : {}),
       ...(openKey && paymentMode === "full_in_app" ? {rab_settlement_terms:settlement ?? {
         currency:"USD", buddyId, serviceMinor:reviewedMinor, tipMinor:0, milestones:[],
       }} : {}),
@@ -2445,33 +2444,34 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       ...(reviewedMinor !== undefined ? { reviewed_total_minor: reviewedMinor } : {}),
       ...(packagePriceUsd !== undefined ? { pricing_type: "package" } : {}),
       trip_id: tripId ?? null,
-      booking_date: bookingDate,
-      start_time: startTime ?? null,
-      duration_h: durationH,
-      group_size: groupSize,
-      city,
-      country_code: serviceCountry,
-      category,
+      booking_date: bookingDate, start_time: startTime ?? null,
+      duration_h: durationH, group_size: groupSize,
+      city, country_code: serviceCountry, category,
       notes: layoverContext ? layoverNotes(placeIn(meetupLocation), notes) : notes ?? null,
       payment_mode: paymentMode,
-      total_usd: totalUsd,
-      deposit_usd: depositUsd,
-      cash_balance_usd: cashBalanceUsd,
+      total_usd: totalUsd, deposit_usd: depositUsd, cash_balance_usd: cashBalanceUsd,
       is_test_booking: !!(req.body?.is_test_booking),
       expires_at: new Date(nowMs + 48 * 3600 * 1000).toISOString(),
       status: "requested",
       safety_status: "normal",
-      route_plan: [],
-      updated_at: new Date(nowMs).toISOString(),
+      route_plan: [], updated_at: new Date(nowMs).toISOString(),
     };
-  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await insertWithPlace(req.body.appointmentProtocol === 1 ? null : placeIn(meetupLocation), (place) => serviceClient.from("rent_buddy_bookings").insert({ ...bookingPayload, ...place }).select().maybeSingle()); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
+  const create = async () => layoverContext
+    ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload)
+    : await insertWithPlace(req.body.appointmentProtocol === 1 ? null : placeIn(meetupLocation), (place) =>
+        serviceClient.from("rent_buddy_bookings").insert({
+          ...bookingPayload,
+          ...(place.rab_meeting_label !== undefined ? { rab_meeting_label: place.rab_meeting_label } : {}),
+        }).select().maybeSingle());
+  let { data: booking, error } = await create();
+  if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
   if (openKey && (error?.code==="23505" || error?.message==="prior_payment_reconciliation_required") && await replayOpen()) return;
   if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
     const {data:successor,error:successorError} = await serviceClient.from("rent_buddy_bookings").select("*")
       .eq("traveler_id",user.id).eq("rab_supersedes",replaces.offerId).maybeSingle();
     if (successorError) return sendError(res, "degraded_unavailable", "The replacement receipt could not be checked.");
-    if (successor && (!settlement && !successor.rab_settlement_terms || successor.rab_open_digest===openDigest) && successor.buddy_id===buddyId && successor.rab_terms_digest===appointmentColumns.rab_terms_digest &&
+    if (successor && (!settlement && !successor.rab_settlement_terms || successor.rab_open_digest===openDigest) && successor.buddy_id===buddyId && successor.rab_terms_digest===appointment?.digest &&
         successor.reviewed_total_minor===reviewedMinor && successor.package_id===(packageId ?? null) &&
         successor.rab_expected_quote===replaces.quoteVersion && successor.rab_expected_generation===replaces.generation)
       return res.json({booking:mapBooking(successor),replayed:true,...await keepSafeReturnChoice(serviceClient,req.log,successor.id,user.id,body.safeReturnEnabled)});
@@ -9442,7 +9442,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
 
   const { data: newBooking, error } = await insertWithPlace(placeOf(original as any) ?? null, (place) => serviceClient
     .from("rent_buddy_bookings")
-    .insert({ ...place,
+    .insert({ ...(place.rab_meeting_label !== undefined ? { rab_meeting_label: place.rab_meeting_label } : {}),
       buddy_id: buddyProfileId,
       traveler_id: auth.user.id,
       package_id: null,

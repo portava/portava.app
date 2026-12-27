@@ -39,8 +39,8 @@
  * environment variable. Adding one would re-create the coupling it exists to
  * remove; `src/test/schemaReferenceStatic.test.ts` asserts that it stays clean.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 // ── AST extraction ────────────────────────────────────────────────────────────
@@ -99,7 +99,8 @@ function findTableInChain(expr: ts.Expression): string | null {
       const callee = cur.expression;
       if (ts.isPropertyAccessExpression(callee)) {
         if (callee.name.text === "from") {
-          const arg = cur.arguments[0];
+          let arg = cur.arguments[0];
+          while (arg && (ts.isAsExpression(arg) || ts.isParenthesizedExpression(arg))) arg = arg.expression;
           if (arg && ts.isStringLiteralLike(arg)) return arg.text;
           return "<dynamic>";
         }
@@ -143,7 +144,7 @@ function keysFromObjectLiteral(
         unresolved = true; // computed key
       }
     } else if (ts.isSpreadAssignment(prop)) {
-      const inner = resolvePayload(prop.expression, sf, usePos, depth + 1);
+      const inner = resolvePayload(prop.expression, sf, usePos, depth + 1, true);
       if (inner) {
         keys.push(...inner.keys);
         unresolved = unresolved || inner.unresolved;
@@ -169,6 +170,7 @@ function resolvePayload(
   sf: ts.SourceFile,
   usePos: number,
   depth = 0,
+  spread = false,
 ): { keys: string[]; unresolved: boolean } | null {
   if (depth > 3) return null;
   if (
@@ -182,8 +184,11 @@ function resolvePayload(
       sf,
       usePos,
       depth,
+      spread,
     );
   }
+  // Spreading null contributes no keys. It is not a row on its own.
+  if (spread && expr.kind === ts.SyntaxKind.NullKeyword) return { keys: [], unresolved: false };
   if (ts.isObjectLiteralExpression(expr)) {
     return keysFromObjectLiteral(expr, sf, usePos, depth);
   }
@@ -191,7 +196,7 @@ function resolvePayload(
     const keys: string[] = [];
     let unresolved = false;
     for (const el of expr.elements) {
-      const inner = resolvePayload(el, sf, usePos, depth + 1);
+      const inner = resolvePayload(el, sf, usePos, depth);
       if (inner) {
         keys.push(...inner.keys);
         unresolved = unresolved || inner.unresolved;
@@ -202,8 +207,10 @@ function resolvePayload(
     return { keys, unresolved };
   }
   if (ts.isConditionalExpression(expr)) {
-    const a = resolvePayload(expr.whenTrue, sf, usePos, depth + 1);
-    const b = resolvePayload(expr.whenFalse, sf, usePos, depth + 1);
+    // Literal arrays and conditional arms stay within this expression.
+    // Keep the depth limit for spreads, references and calls.
+    const a = resolvePayload(expr.whenTrue, sf, usePos, depth, spread);
+    const b = resolvePayload(expr.whenFalse, sf, usePos, depth, spread);
     if (!a && !b) return null;
     return {
       keys: [...(a?.keys ?? []), ...(b?.keys ?? [])],
@@ -213,7 +220,7 @@ function resolvePayload(
   if (ts.isIdentifier(expr)) {
     // Same-file const/let with a statically resolvable initializer.
     const init = findInitializer(expr.text, sf, usePos);
-    if (init) return resolvePayload(init, sf, usePos, depth + 1);
+    if (init) return resolvePayload(init, sf, usePos, depth + 1, spread);
     return null;
   }
   // `rowFor(a, b)` — a payload built by a NAMED function declared in the same
@@ -225,16 +232,18 @@ function resolvePayload(
   // punished the better-factored code: inlining the literal at the call site
   // would have made the checker happy and the tests worse.
   //
-  // Resolution is deliberately SAME-FILE ONLY, the same bound `findInitializer`
-  // keeps for identifiers. Following an import would mean resolving module
-  // specifiers and re-parsing arbitrary files, and a builder that lives
-  // elsewhere is a genuine blind spot rather than one this pass can honestly
-  // close. The returned object's own spreads recurse back through
-  // `keysFromObjectLiteral`, so a builder that spreads another builder resolves
-  // too, up to the shared depth bound.
+  // The general resolver stays in this file. Imported spreads have a
+  // narrower rule below which requires literal return shapes throughout.
   if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
     const fn = findFunctionDeclaration(expr.expression.text, sf);
     if (fn) return resolveFunctionReturn(fn, sf, usePos, depth + 1);
+    if (spread) {
+      const decl = importedDeclaration(expr.expression, sf);
+      if (decl && ts.isFunctionDeclaration(decl)) {
+        const keys = spreadKeys(decl);
+        if (keys) return { keys, unresolved: false };
+      }
+    }
     return null;
   }
   // `xs.map(cb)` / `xs.flatMap(cb)` — a batch of rows built from ONE row
@@ -384,12 +393,107 @@ function findInitializer(
   return best?.init;
 }
 
+// Follow one named relative import, never executing a module or following a
+// re-export. Only files explicitly being scanned can initiate a lookup.
+const scanRoots = new WeakMap<ts.SourceFile, string>();
+
+// Reject ambiguous names even in sibling scopes. A local binding might
+// replace a projection or a nested builder with an unrelated value.
+function hasShadow(sf: ts.SourceFile, name: string, original?: ts.FunctionDeclaration): boolean {
+  function visit(node: ts.Node): true | undefined {
+    if (node !== original && (ts.isVariableDeclaration(node) || ts.isParameter(node) ||
+        ts.isBindingElement(node) || ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) || ts.isClassDeclaration(node))) {
+      if (node.name && ts.isIdentifier(node.name) && node.name.text === name) return true;
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return !!visit(sf);
+}
+
+function importedDeclaration(id: ts.Identifier, sf: ts.SourceFile) {
+  const root = scanRoots.get(sf);
+  if (!root) return;
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (stmt.importClause?.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
+    const spec = bindings.elements.find(s => !s.isTypeOnly && s.name.text === id.text);
+    if (!spec) continue;
+    if (hasShadow(sf, id.text)) return;
+    const from = stmt.moduleSpecifier.text;
+    if (!/^\.{1,2}\/.*\.js$/.test(from)) return;
+    const js = resolve(dirname(sf.fileName), from);
+    if (statSync(js, { throwIfNoEntry: false })) return;
+    const path = js.slice(0, -3) + ".ts";
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile() ||
+        relative(realpathSync(root), realpathSync(path)).startsWith("..")) return;
+    const mod = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    const name = (spec.propertyName ?? spec.name).text;
+    for (const decl of mod.statements) {
+      if (!ts.isVariableStatement(decl) && !ts.isFunctionDeclaration(decl)) continue;
+      if (!decl.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+      if (ts.isFunctionDeclaration(decl)) {
+        if (decl.name?.text === name && decl.body && !decl.asteriskToken &&
+            !decl.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword || m.kind === ts.SyntaxKind.DefaultKeyword)) return decl;
+      } else if (decl.declarationList.flags & ts.NodeFlags.Const) {
+        for (const v of decl.declarationList.declarations) {
+          if (ts.isIdentifier(v.name) && v.name.text === name) return v;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function literalString(expr: ts.Expression): string | undefined {
+  if (ts.isStringLiteralLike(expr)) return expr.text;
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = literalString(expr.left), right = literalString(expr.right);
+    if (left !== undefined && right !== undefined) return left + right;
+  }
+  return undefined;
+}
+
+// For an imported spread, accept only literal rows from a single return.
+// A nested spread must itself call a local builder with the same constraints.
+// In particular, never guess the keys of a returned parameter or mutable row.
+function spreadKeys(fn: ts.FunctionDeclaration, depth = 0): string[] | null {
+  if (!fn.body || depth > 3) return null;
+  const last = fn.body.statements.at(-1);
+  if (!last || !ts.isReturnStatement(last) || !last.expression ||
+      !fn.body.statements.slice(0, -1).every(ts.isVariableStatement)) return null;
+  const keys: string[] = [];
+  function collect(expr: ts.Expression): boolean {
+    if (ts.isConditionalExpression(expr)) return collect(expr.whenTrue) && collect(expr.whenFalse);
+    if (!ts.isObjectLiteralExpression(expr)) return false;
+    for (const prop of expr.properties) {
+      if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
+        if (!ts.isIdentifier(prop.name) && !ts.isStringLiteralLike(prop.name)) return false;
+        keys.push(prop.name.text);
+      } else if (ts.isSpreadAssignment(prop) && ts.isCallExpression(prop.expression) &&
+                 ts.isIdentifier(prop.expression.expression)) {
+        const name = prop.expression.expression.text, sf = fn.getSourceFile();
+        const nested = findFunctionDeclaration(name, sf);
+        if (!nested || nested.parent !== sf || hasShadow(sf, name, nested) ||
+            nested.asteriskToken || nested.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)) return false;
+        const more = spreadKeys(nested, depth + 1);
+        if (!more) return false;
+        keys.push(...more);
+      } else return false;
+    }
+    return true;
+  }
+  return collect(last.expression) ? keys : null;
+}
+
 /**
  * Resolve a `.select(expr)` argument to its string text.
  *
  * Handles:
  *  - string literals and no-substitution template literals → fully resolved
  *  - identifiers whose same-file const initializer is a resolvable string
+ *  - named relative imports of literal string constants
  *  - binary `+` expressions — concatenates both sides; marks unresolved if
  *    either side could not be statically resolved (e.g. an `await` call)
  *  - template expressions with `${}` substitutions — extracts the literal
@@ -422,16 +526,18 @@ function resolveSelectString(
     );
   }
 
-  // Plain string literal or no-substitution template — fully static
-  if (ts.isStringLiteralLike(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
-    return { text: expr.text, unresolved: false };
-  }
+  // Literal concatenations do not require chasing identifiers. Resolve long
+  // shared lists identically at their declaration and at their import sites.
+  const literal = literalString(expr);
+  if (literal !== undefined) return { text: literal, unresolved: false };
 
   // Identifier → try to resolve to its same-file const initializer
   if (ts.isIdentifier(expr)) {
     const init = findInitializer(expr.text, sf, usePos);
     if (init) return resolveSelectString(init, sf, usePos, depth + 1);
-    return null;
+    const decl = importedDeclaration(expr, sf);
+    const text = decl && ts.isVariableDeclaration(decl) && decl.initializer ? literalString(decl.initializer) : undefined;
+    return text === undefined ? null : { text, unresolved: false };
   }
 
   // Binary `+` — recurse on both sides, concatenate whatever we can resolve
@@ -531,6 +637,7 @@ function scanFile(
 ): void {
   const text = readFileSync(path, "utf8");
   const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  scanRoots.set(sf, API_ROOT);
   const rel = relative(API_ROOT, path);
 
   const visit = (node: ts.Node) => {
