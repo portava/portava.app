@@ -22,7 +22,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
 import { Phone, Globe, MapPin, Clock, Tag, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts';
 import type { CanonicalPlace, NormalizedOpeningHours } from '../../types/canonicalPlace.ts';
 
 // ── Day labels ────────────────────────────────────────────────────────────────
@@ -121,7 +121,7 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
   const desc    = description ?? place?.description ?? null;
   const cat     = category ?? (place?.category ? String(place.category).replace(/_/g, ' ') : null);
   const phone   = phoneProp ?? place?.phone ?? null;
-  const website = websiteProp ?? place?.website ?? null;
+  const website = openablePlaceWebsite(websiteProp ?? place?.website);
   const address = place?.formattedAddress ?? place?.address ?? null;
   const placeHours = place?.openingHours && place.openingHours.length > 0 ? place.openingHours : null;
   const hours   = (openingHoursProp && openingHoursProp.length > 0) ? openingHoursProp : placeHours;

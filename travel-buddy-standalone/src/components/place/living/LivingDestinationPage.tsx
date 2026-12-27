@@ -56,7 +56,7 @@ import {
   Radio,
   AlertTriangle,
 } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { openablePlaceWebsite } from '../../../lib/placeWebsite.ts';
 import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { ContentMedia } from '../../ui/ContentMedia.tsx'; import { MemoryCover } from '../../ui/MemoryCover.tsx';
 import { color, space, radius, type as t, shadow, typography, icon, aspect, dot} from '../../../theme/tokens.ts';
@@ -708,10 +708,10 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
               <Text style={[oc.rowText, oc.link]}>{info.phone}</Text>
             </Pressable>
           ) : null}
-          {info.website ? (
+          {openablePlaceWebsite(info.website) ? (
             <Pressable accessibilityRole="link"
               style={oc.row}
-              onPress={() => info.website && Linking.openURL(info.website).catch(() => {})}
+              onPress={() => Linking.openURL(openablePlaceWebsite(info.website)!).catch(() => {})}
             >
               <Globe size={14} color={color.deep} />
               <Text style={[oc.rowText, oc.link]} numberOfLines={1}>Website</Text>

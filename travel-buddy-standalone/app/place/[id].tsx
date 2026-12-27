@@ -41,7 +41,7 @@ import { getPlaceLiveStatus } from '../../src/services/discovery'; import { list
 import { categoryColor } from '../../src/components/discovery/PlaceCard';
 import { ReviewsSection } from '../../src/components/ReviewsSection';
 import { WorthItVoteRow } from '../../src/components/WorthItVoteRow';
-import { useSession } from '../../src/context/SessionContext';
+import { useSession } from '../../src/context/SessionContext'; import { openablePlaceWebsite } from '../../src/lib/placeWebsite.ts';
 import { LivingDestinationPage } from '../../src/components/place/living/LivingDestinationPage';
 import { RequestAViewPrompt } from '../../src/features/media/components/RequestAViewPrompt'; import { PlaceLivePanel } from '../../src/features/live/PlaceLivePanel';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
@@ -268,13 +268,13 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
         ) : null}
 
         {/* Links */}
-        {(place.website || place.phone) ? (
+        {(openablePlaceWebsite(place.website) || place.phone) ? (
           <View style={fb.section}>
             <Text style={fb.sectionLabel}>Contact</Text>
-            {place.website ? (
+            {openablePlaceWebsite(place.website) ? (
               <Pressable accessibilityRole="link"
                 style={fb.linkBtn}
-                onPress={() => place.website && Linking.openURL(place.website).catch(() => {})}
+                onPress={() => Linking.openURL(openablePlaceWebsite(place.website)!).catch(() => {})}
               >
                 <Globe size={15} color={color.deep} />
                 <Text style={fb.linkText} numberOfLines={1}>Website</Text>

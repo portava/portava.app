@@ -28,7 +28,7 @@ import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts';
+import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts';
 
 // ── Price level labels ────────────────────────────────────────────────────────
 
@@ -238,10 +238,10 @@ export function PlaceCard({ place }: PlaceCardProps) {
         ) : null}
 
         {/* Website */}
-        {place.website && (
+        {place.website && openablePlaceWebsite(place.website) && (
           <Pressable
             style={pc.infoRow}
-            onPress={() => Linking.openURL(place.website!).catch(() => {})}
+            onPress={() => Linking.openURL(openablePlaceWebsite(place.website)!).catch(() => {})}
             accessibilityRole="button"
           >
             <Globe size={13} color={color.deep} />
@@ -252,10 +252,10 @@ export function PlaceCard({ place }: PlaceCardProps) {
         )}
 
         {/* Booking URL button */}
-        {place.bookingUrl && (
+        {openablePlaceWebsite(place.bookingUrl) && (
           <Pressable
             style={pc.bookingBtn}
-            onPress={() => Linking.openURL(place.bookingUrl!).catch(() => {})}
+            onPress={() => Linking.openURL(openablePlaceWebsite(place.bookingUrl)!).catch(() => {})}
             accessibilityRole="button"
           >
             <ExternalLink size={14} color="#fff" />

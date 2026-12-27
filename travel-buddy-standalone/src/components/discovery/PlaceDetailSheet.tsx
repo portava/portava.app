@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts';
 import { GenerateHeaderSheet } from '../events/GenerateHeaderSheet.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus, WikidataEnrichment } from '../../services/discovery.ts';
 import { getPlaceLiveStatus, getWikidataEnrichment, recordAlreadyKnown } from '../../services/discovery.ts'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../features/discovery/listedHours.ts';
@@ -201,7 +201,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const fallbackDesc = getPlaceCategoryFallback(place.category);
 
   const openWeb = () => {
-    if (place.website) Linking.openURL(place.website).catch(() => {});
+    const site = openablePlaceWebsite(place.website); if (site) Linking.openURL(site).catch(() => {});
   };
 
   const openPhone = () => {
@@ -472,7 +472,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                   {place.phone ?? 'Phone not available'}
                 </Text>
               </Pressable>
-              {place.website && (
+              {openablePlaceWebsite(place.website) && (
                 <Pressable accessibilityRole="link" style={styles.linkBtn} onPress={openWeb}>
                   <Globe size={15} color={color.deep} />
                   <Text style={styles.linkText} numberOfLines={1}>Website</Text>
