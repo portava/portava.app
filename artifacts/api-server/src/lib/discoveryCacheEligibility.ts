@@ -38,7 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
-import { fetchBlockedSet } from "./blocks.js"; import { askOwners } from "./contentOwnerAccounts.js";
+import { fetchBlockedSet } from "./blocks.js"; import { pickRestriction } from "./accountStateGate.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
@@ -359,15 +359,15 @@ export async function withMutedAuthors(
 }
 
 /**
- * Which of these submitters are NOT in good standing (`account_status` other
- * than `active`).
- *
- * The complement of an allowlist, not a denylist of named bad values:
- * `not.eq.active` returns every status that is not `active`, including any
- * added to the CHECK later — the objection lib/circleLocationsRead.ts records
- * against a `['suspended','banned']` list does not apply. A NULL status is not
- * returned and so reads as active, which is lib/http.ts's convention for the
- * pre-migration case; the column is NOT NULL.
+ * Which of these submitters are NOT in good standing: an account that is not
+ * `active`, or one that is suspended or banned now. Those two stand in
+ * `user_account_states` and never in `account_status`, which this read asked
+ * alone. The rule is lib/contentOwnerAccounts.ts; one read for a page. A NULL
+ * status reads as active, which is lib/http.ts's convention for the
+ * pre-migration case; the column is NOT NULL. An account that came back broken
+ * is in the set. `null` as the viewer: standing is a fact about the submitter,
+ * so it holds for every reader, and for the submitter themself as it did
+ * before.
  *
  * Returns an EMPTY set without reading when there is no submitter to ask about,
  * and `null` when the read fails — the caller must treat `null` as "standing
@@ -379,18 +379,18 @@ export async function inactiveSubmitterIds(
 ): Promise<Set<string> | null> {
   const ids = [...new Set([...submittedBy].filter((v): v is string => typeof v === "string" && v !== ""))];
   if (ids.length === 0) return new Set();
-  if (!sc) return null;
-  try {
-    const { data, error } = await sc
-      .from("profiles")
-      .select("id")
-      .in("id", ids)
-      .not("account_status", "eq", "active");
-    if (error || !Array.isArray(data)) return null;
-    return new Set((data as Array<{ id?: unknown }>).map((r) => r?.id).filter((v): v is string => typeof v === "string"));
-  } catch {
-    return null;
-  }
+  // This used to be a read of its own here: the ids of `profiles` among these
+  // whose `account_status` was not `active`. Nothing in it could see a ban.
+  //
+  // `unreadable` is a read that gave no answer at all, a thrown one and a missing
+  // client included; it is logged there, and stays `null` here. One account that
+  // came back without its restrictions, or not at all, closes only itself.
+  //
+  // `discovery_places.submitted_by` is ON DELETE SET NULL (0029), so on the real
+  // database a submitter always has a profile row to be judged by; a test double
+  // may leave the profile or its restrictions out.
+  const accounts = await askOwners(sc, null, ids, undefined, "discovery submitters");
+  return accounts.unreadable ? null : new Set(accounts.refused.keys());
 }
 
 /**
@@ -414,8 +414,8 @@ export function submitterInGoodStanding(submittedBy: unknown, inactive: Set<stri
  * inactive — withheld. `discovery_places.submitted_by` is `ON DELETE SET NULL`
  * (0029), so a live submitter id always has a profile row for the service
  * client to see; an absent embed is not a state the schema produces, and it is
- * not one to serve an author's byline under. An embed with no `account_status`
- * key reads as active, the same NULL convention as above.
+ * not one to serve an author's byline under. An embed with no `account_status` key
+ * reads as active, as above. A select that asks for the status asks for the restrictions too.
  */
 export function inactiveSubmittersFromEmbed(
   rows: ReadonlyArray<{ submitted_by?: unknown; profiles?: unknown }>,
@@ -427,7 +427,7 @@ export function inactiveSubmittersFromEmbed(
     const embed = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
     if (!embed || typeof embed !== "object") { out.add(author); continue; }
     const status = (embed as { account_status?: unknown }).account_status;
-    if (status !== undefined && status !== null && status !== "active") out.add(author);
+    if ((status !== undefined && status !== null && status !== "active") || restrictedInEmbed(embed)) out.add(author);
   }
   return out;
 }
@@ -471,7 +471,7 @@ export async function communityPlaceAccess(
 ): Promise<{ status: 'available' } | { status: 'withdrawn' | 'unreadable' }> {
   try {
     const { data, error } = await sc.from('discovery_places')
-      .select('status, submitted_by, profiles:submitted_by!left (account_status)')
+      .select('status, submitted_by, profiles:submitted_by!left (account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at))')
       .eq('id', id).maybeSingle();
     if (error) return { status: 'unreadable' };
     if (!data || data.status !== 'active') return { status: 'withdrawn' };
@@ -522,4 +522,11 @@ export async function placesOfOpenAuthors<T extends { submitted_by?: string | nu
     rows: rows.filter((row) => { const author = authorOf(row); return !author || (excluded !== null && !excluded.has(author) && accounts.isOpen(author)); }),
     readable: excluded !== null && !accounts.unreadable,
   };
+}
+
+/** Suspended or banned now, by the restrictions embedded beside the status. Broken ones are not "none"; absent ones were not asked for. */
+function restrictedInEmbed(profile: object): boolean {
+  const states = (profile as { user_account_states?: unknown }).user_account_states;
+  if (states === undefined) return false;
+  return !Array.isArray(states) || pickRestriction(states, Date.now()).kind !== "none";
 }

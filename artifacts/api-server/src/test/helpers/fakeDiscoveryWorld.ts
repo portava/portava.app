@@ -30,7 +30,7 @@ export interface WorldState {
   /** Tables whose reads resolve with `{ data: null, error }`. */
   errorTables: Set<string>;
   /**
-   * `table.method` pairs (e.g. `profiles.not`) whose query resolves with an
+   * `table.method` pairs (e.g. `profiles.in`) whose query resolves with an
    * error — one READ SHAPE failing while the table's other reads succeed, which
    * is how a single policy read fails in a real outage of one index or grant.
    */
@@ -85,7 +85,7 @@ export function worldClient(world: WorldState): any {
       delete() { write = { op: "delete", payload: null }; world.writes.push({ table, op: "delete", payload: null }); return b; },
       eq(c: string, v: unknown) { preds.push((r) => r[c] === v); return b; },
       neq(c: string, v: unknown) { preds.push((r) => r[c] !== v); return b; },
-      in(c: string, vs: unknown[]) { const s = new Set(vs); preds.push((r) => s.has(r[c])); return b; },
+      in(c: string, vs: unknown[]) { mark("in"); const s = new Set(vs); preds.push((r) => s.has(r[c])); return b; },
       not(c: string, op: string, v: unknown) {
         mark("not");
         if (op === "eq") preds.push((r) => r[c] != null && r[c] !== v);

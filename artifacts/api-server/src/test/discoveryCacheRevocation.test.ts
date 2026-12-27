@@ -43,7 +43,7 @@ import discoveryRouter, {
 import {
   cacheBEntryUsable, blockFingerprint, authorizedContextKey, eligibleDbIdSet,
   pageHasRevokedRow, withMutedAuthors, inactiveSubmitterIds, submitterInGoodStanding,
-  inactiveSubmittersFromEmbed, isAdultOnlyVenue, REVALIDATED_ROW_PREFIX,
+  inactiveSubmittersFromEmbed, communityPlaceAccess, isAdultOnlyVenue, REVALIDATED_ROW_PREFIX,
 } from "../lib/discoveryCacheEligibility.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _setTestClient } from "../lib/http.js";
@@ -190,6 +190,28 @@ describe("cache B — a row revoked inside the TTL is not replayed (§47)", () =
     assert.deepEqual(anon.ids, ["db/p1"], "standing is a fact about the SUBMITTER, so it holds for an anonymous caller too");
   });
 
+  it("R3b DEFECT: a suspension and a ban stand in user_account_states, never in account_status: both withhold the rows, at once and for everybody", async () => {
+    await get(TOK_A);
+    w.tables.profiles!.find((r) => r.id === S)!.user_account_states = [{ state: "suspended", expires_at: new Date(Date.now() + 86_400_000).toISOString() }];
+    w.tables.profiles!.find((r) => r.id === T)!.user_account_states = [{ state: "banned", expires_at: null }];
+    const r = await get(TOK_A);
+    assert.deepEqual(r.ids, ["db/p1"], `only the unauthored row may remain: ${JSON.stringify(r.ids)}`);
+    assert.deepEqual((await get(null)).ids, ["db/p1"]);
+    w.tables.profiles!.find((r) => r.id === S)!.user_account_states = [{ state: "suspended", expires_at: new Date(Date.now() - 1_000).toISOString() }];
+    resetCaches();
+    assert.deepEqual([...(await get(TOK_A)).ids].sort(), ["db/p1", "db/p2"], "a suspension that has ended withholds nothing");
+  });
+
+  it("R3c DEFECT: the community list and the check on a kept card ask the same", async () => {
+    w.tables.discovery_places!.find((r) => r.id === "p1")!.submitted_by = B;
+    const states = { [B]: [], [S]: [{ state: "suspended", expires_at: null }], [T]: [{ state: "banned", expires_at: null }] };
+    for (const p of w.tables.profiles!) p.user_account_states = states[p.id] ?? [];
+    const res = await fetch(`${base}/discovery/community?city=${DEST}`), body = await res.json() as any;
+    assert.deepEqual([res.status, body.items?.map((i: any) => i.id)], [200, ["p1"]], JSON.stringify(body));
+    const c = worldClient(w);
+    assert.deepEqual([await communityPlaceAccess(c, A, "p1"), await communityPlaceAccess(c, A, "p2"), await communityPlaceAccess(c, A, "p3")].map((a) => a.status), ["available", "withdrawn", "withdrawn"]);
+  });
+
   it("R4 DEFECT: a MUTE taken inside the TTL reaches the next request, and the stored key records it", async () => {
     await get(TOK_A);
     w.tables.user_mutes!.push({ muter_id: A, muted_id: S });
@@ -228,7 +250,7 @@ describe("cache B — a row revoked inside the TTL is not replayed (§47)", () =
 
   it("R7 FAIL-CLOSED + RETRY: unreadable submitter standing is REPORTED (partial) and never cached past the outage", async () => {
     await get(TOK_A);
-    w.errorOps.add("profiles.not");
+    w.errorOps.add("profiles.in");
     const during = await get(TOK_A);
     assert.ok(!during.ids.some((id) => id.startsWith("db/p")), `curated rows served with standing unknown: ${JSON.stringify(during.ids)}`);
     assert.equal(during.body.refusal?.coverage, "partial", "the response must SAY a source is missing");
@@ -236,7 +258,7 @@ describe("cache B — a row revoked inside the TTL is not replayed (§47)", () =
     const during2 = await get(TOK_A);
     assert.equal(during2.path, "compass_hit", "the degraded page is reused while the outage lasts");
     assert.deepEqual(during2.body.refusal?.failedSources, ["discovery_places"], "and still names the missing source on the hit");
-    w.errorOps.delete("profiles.not");
+    w.errorOps.delete("profiles.in");
     const recovered = await get(TOK_A);
     assert.equal(recovered.path, "compass_fresh", "recovery must re-rank, not replay the degraded page for the rest of the TTL");
     assert.equal(recovered.body.refusal, undefined);
@@ -325,7 +347,9 @@ describe("the rule, as pure functions", () => {
     assert.deepEqual([...(await inactiveSubmitterIds(c, [null, undefined, ""]))!], []);
     assert.equal(wd.reads.length, 0, "no submitter, no read");
     assert.deepEqual([...(await inactiveSubmitterIds(c, [S, T, A, S]))!], [S], "NULL status reads as active; duplicates collapse");
-    wd.errorOps.add("profiles.not");
+    wd.tables.profiles!.push(profileRow(B, { user_account_states: [{ state: "banned", expires_at: null }] }));
+    assert.deepEqual([...(await inactiveSubmitterIds(c, [T, B]))!], [B], "a ban is no account status");
+    wd.errorOps.add("profiles.in");
     assert.equal(await inactiveSubmitterIds(c, [S]), null);
   });
 
@@ -341,6 +365,9 @@ describe("the rule, as pure functions", () => {
       { submitted_by: null, profiles: null },
     ]);
     assert.deepEqual([...inactive].sort(), [A, S].sort());
+    const embed = (user_account_states: unknown) => [...inactiveSubmittersFromEmbed([{ submitted_by: S, profiles: { account_status: "active", user_account_states } }])];
+    assert.deepEqual([embed([]), embed([{ state: "suspended", expires_at: "2020-01-01T00:00:00Z" }])], [[], []]);
+    assert.deepEqual([embed([{ state: "suspended", expires_at: null }]), embed(null)], [[S], [S]], "restrictions that came back broken are not 'none'");
   });
 
   it("U9 isAdultOnlyVenue reads the venue TYPE the route actually carries", () => {
@@ -377,6 +404,7 @@ describe("where the rule is wired (source guards)", () => {
     assert.match(comm, /withMutedAuthors\(sc, viewerId,/);
     assert.match(comm, /submitterInGoodStanding\(row\.submitted_by, inactive\)/);
     assert.match(comm, /profiles:submitted_by!left \([^)]*account_status/, "the byline embed no longer carries account_status");
+    assert.match(comm, /user_account_states!user_account_states_user_id_fkey\(state, expires_at\)/, "nor the suspensions and bans");
     const feed = route.slice(route.indexOf('router.get("/discovery/feed"'), route.indexOf('router.get("/discovery/community"'));
     assert.match(feed, /blockedIds = await fetchBlockedSet\(sc, viewerId\);\s*placeBlockedIds = await withMutedAuthors\(sc, viewerId, blockedIds\)/);
   });

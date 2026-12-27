@@ -80,12 +80,12 @@ function stage(opts: {
       const up = q.upsert.bind(q);
       q.upsert = (...a: unknown[]) => { wrote = true; return up(...a); };
     }
-    // The shared double ignores `not`; the standing read depends on it, so it filters here.
-    if (t === "profiles") {
-      q.not = (col: string, op: string, v: unknown) => {
-        assert.equal(op, "eq");
-        return opts.standingUnreadable ? Promise.resolve({ data: null, error: { message: "offline" } }) : q.neq(col, v);
-      };
+    // The standing read asks for the accounts by a list of ids; the caller's own gate asks for one.
+    // So this one read can fail while the gate still answers.
+    if (t === "profiles" && opts.standingUnreadable) {
+      q.in = () => Promise.resolve({
+        data: null, error: { message: "offline" },
+      });
     }
     return q;
   };
@@ -306,12 +306,12 @@ describe("T8 — a save follows the place's current visibility in Discovery", ()
     assert.equal(tables.wishlist_places!.length, 0);
   });
 
-  it("a submitter whose account closed after the tap refuses the confirmation", async () => {
+  for (const [what, closed] of [["closed", { account_status: "pending_deletion" }], ["was suspended", { user_account_states: [{ state: "suspended", expires_at: null }] }]] as const) it(`a submitter whose account ${what} after the tap refuses the confirmation`, async () => {
     stage({ flag: true });
     tables.profiles = [{ id: SUBMITTER, account_status: "active" }];
     const p = await propose();
     assert.equal(p.status, 201);
-    tables.profiles[0]!.account_status = "pending_deletion";
+    Object.assign(tables.profiles[0]!, closed);
     const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
     assert.equal(c.status, 403, JSON.stringify(c.body));
     assert.equal(tables.wishlist_places!.length, 0);
