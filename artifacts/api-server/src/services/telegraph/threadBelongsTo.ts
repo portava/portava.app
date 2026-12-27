@@ -12,9 +12,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { openTrips, type ListedTrip } from "../../domain/trips/policies/tripView.js";
-import { circleThreadTitle } from "../../lib/displayName.js";
+import { circleTitleFor } from "../../lib/displayName.js";
 import { errorText, logger } from "../../lib/logger.js";
-import { nameVisibilitySet, resolveHandle, sanitizeIdentity } from "../../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 import { opensForReader } from "../../routes/events.js";
 
 export interface ThreadBelongsTo {
@@ -36,7 +36,7 @@ export async function threadBelongsTo(client: SupabaseClient, thread: Thread, vi
   return thread.threadType === "direct" ? eventOf(client, thread.threadId, viewerId) : null;
 }
 
-/** The title that GET /circles/:circleOwnerId/chat builds, without a name that the owner hides from this person. */
+/** The title that GET /circles/:circleOwnerId/chat and the inbox give too, without a name that the owner hides from this person. */
 async function circleTitle(client: SupabaseClient, thread: Thread, viewerId: string): Promise<string | null> {
   const ownerId = thread.circleOwnerId;
   if (!ownerId) return null;
@@ -48,9 +48,9 @@ async function circleTitle(client: SupabaseClient, thread: Thread, viewerId: str
     logger.warn({ threadId: thread.threadId, err: errorText(error) }, "the owner of a circle's chat could not be read; the header shows the stored title only if it can hold no hidden name");
     return ownerId === viewerId || named.has(ownerId) ? thread.title : null;
   }
+  // Gone, not unreadable: there is nobody to name the chat after.
   if (!data) return null;
-  const owner = sanitizeIdentity(data, named, viewerId);
-  return circleThreadTitle(owner.name ?? owner.full_name ?? resolveHandle(owner) ?? "Circle");
+  return circleTitleFor(data, named, viewerId);
 }
 
 async function tripOf(client: SupabaseClient, thread: Thread, viewerId: string): Promise<ThreadBelongsTo> {

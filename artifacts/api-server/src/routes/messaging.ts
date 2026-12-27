@@ -97,7 +97,7 @@ import { recordTrustEvent } from '../services/trust/TrustEventService.js';
 import { getRestrictionState, DegradedPermissionCheckError } from '../services/trust/TrustRestrictionService.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
 import { enrichSpans } from '../lib/enrichSpans'; import { BOOKING_CHAT_WORDS } from '../lib/rentaBuddyScanner.js';
-import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
+import { circleTitleFor } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
 import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { askOwners } from '../lib/contentOwnerAccounts.js'; import { canViewHighlight, type HighlightRecord } from '../lib/highlightPermissions.js'; import { filterProjectable, readProjectionInputs } from '../services/highlights/highlightPublicProjection.js'; import { readResurfacingSuppressionsForOwners } from '../services/highlights/highlightResurfacing.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
@@ -1913,9 +1913,9 @@ router.get('/me/threads', async (req, res) => {
   // than the code until census T344 was executed: the error was destructured
   // away, and a drift really did return every member with no profile. It is
   // now the refusal the comment always claimed.
-  {
-    const memberRows = ((allMembersRes as any).data ?? []) as any[];
-    const memberUserIds = Array.from(new Set(memberRows.map((m: any) => m.user_id).filter(Boolean)));
+  const circleTitles: Record<string, string> = {}; { // owner id → the title of their circle's chat, by the rule of the conversation header
+    const memberRows = ((allMembersRes as any).data ?? []) as any[]; const circleOwnerIds = ((threadsRes.data ?? []) as any[]).filter((t) => t.thread_type === 'circle').map((t) => t.circle_owner_id);
+    const memberUserIds = Array.from(new Set([...memberRows.map((m: any) => m.user_id), ...circleOwnerIds].filter(Boolean))); // an owner is read with the members, seated or not
     let profilesById: Record<string, any> = {};
     if (memberUserIds.length > 0) {
       const profileRead = await selectByIdsChunked(sc, 'profiles', PROFILE_PUBLIC, 'id', memberUserIds);
@@ -1933,7 +1933,7 @@ router.get('/me/threads', async (req, res) => {
     for (const m of memberRows) {
       const p = profilesById[m.user_id];
       m.profile = p ? (acrossBlocks.withhold(m.user_id) ? { id: p.id } : sanitizeIdentity(p, allowedMemberNames, user.id)) : null; // a block either way: the id stays, the identity does not
-    }
+    } for (const id of circleOwnerIds) if (profilesById[id] && !acrossBlocks.withhold(id)) circleTitles[id] = circleTitleFor(profilesById[id], allowedMemberNames, user.id);
   }
 
   // §14.3 window per thread: a message created before the caller's
@@ -2127,7 +2127,7 @@ router.get('/me/threads', async (req, res) => {
       isE2ee: t.is_e2ee === true,
       tripId: t.trip_id ?? null,
       circleOwnerId: t.circle_owner_id ?? null,
-      title: t.title ?? null,
+      title: t.thread_type === 'circle' ? (circleTitles[t.circle_owner_id] ?? null) : (t.title ?? null), // never a circle's stored title: it can hold an older or a hidden name
       status: t.status,
       lastMessageAt: t.last_message_at ?? null,
       createdAt: t.created_at,
@@ -4008,9 +4008,9 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
 
   try { // CB111: while blocks cannot be read nobody can be seated, but the owner still opens the chat they sit in
     const threadId = await syncCircleChatMembers(sc, circleOwnerId, user.id).catch(async (err) => { const own = isOwner ? await ownCircleChatWithoutSync(sc, circleOwnerId) : null; if (!own) throw err; req.log.warn({ err, circleOwnerId }, 'circle chat opened by its owner without a sync: blocks unreadable'); return own; }); // who opens the chat themselves may come back to it
-    const displayName = (ownerProfile as any).name ?? (ownerProfile as any).full_name
-      ?? resolveHandle(ownerProfile as any) ?? 'Circle';
-    const threadTitle = circleThreadTitle(displayName);
+    // The rule of the conversation header and the inbox: a name that the owner hides, or whose choice cannot be read, is
+    // not sent to a member. The owner sees their own.
+    const threadTitle = circleTitleFor(ownerProfile, await nameVisibilitySet(sc, [circleOwnerId]), user.id);
 
     res.status(200).json({
       threadId,
