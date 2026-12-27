@@ -201,3 +201,9 @@ export function measureCensusCoverage(input: CoverageInput): CoverageResult {
   const ratio = cited.length === 0 ? 1 : (cited.length - uncovered.length) / cited.length;
   return { counts, ambiguous, unresolved, machinery, declared, cited, uncovered, ratio, declarationProblems };
 }
+
+/** An incomplete watch list must never round up to full coverage. */
+export function coveragePercent(ratio: number): string {
+  const percentage = Number((100 * ratio).toFixed(2));
+  return ratio < 1 && percentage === 100 ? "<100%" : percentage + "%";
+}

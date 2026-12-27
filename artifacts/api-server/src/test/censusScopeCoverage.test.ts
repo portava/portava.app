@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  coveragePercent,
   CITE_RE,
   LEGACY_CITE_RE,
   MIN_REASON,
@@ -235,4 +236,11 @@ describe("census-telegraph P.7 — an appended withdrawal retires an earlier NOT
     const r = measureCensusCoverage(input([`- NOT-GRADED: ${POSTS} — ${REASON}`, `\`${POSTS}\``, `- WITHDRAWN NOT-GRADED: \`${POSTS}\` — ${WHY}`].join("\n"), [POSTS]));
     assert.equal(r.counts.get(POSTS), 1);
   });
+});
+
+it("reports a missing watched file even when whole percentages would round to 100%", () => {
+  assert.equal(coveragePercent(591 / 592), "99.83%");
+  assert.equal(coveragePercent(99999 / 100000), "<100%");
+  assert.equal(coveragePercent(1), "100%");
+  assert.equal(coveragePercent(0), "0%");
 });
