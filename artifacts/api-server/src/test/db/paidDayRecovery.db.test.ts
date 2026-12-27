@@ -54,7 +54,7 @@ describe("a day with a Buddy, a Trail service and a personal ride", { skip: !HAV
       ride: { payer: "ben", line: ride, booking: own.booking, receipt: own.receipt, passengers: own.terms.passengers.map(w.person), departs: [own.terms.leg.depart_from, own.terms.leg.depart_until], seconds: own.terms.leg.seconds, fare: own.billing.amount_minor, currency: own.billing.currency, processor: rideHeld ? await w.standing(rideHeld) : null },
       journal: { fares: await w.journal(), buddy: await w.buddyBooks() }, processor: w.processor.control.balances() };
   }
-  const OTHERS = "Stated for Trips/Plan and Core, which own these results. Nothing here checks them: the appointment, the route and the seats are stand-ins.";
+  const OTHERS = "Stated for Trips/Plan and Core, which own these results. Here the appointment, the route and the seats are stand-ins; paidDayNative.db.test.ts asks the real Buddy and Roam owners.";
 
   for (const crowd of [1, 2]) {
     it(`D1 the Buddy and the ride are paid, the kayak falls through, and the workers die before saying so; ${crowd === 1 ? "one worker finishes" : "two workers finish at once"}`, async () => {

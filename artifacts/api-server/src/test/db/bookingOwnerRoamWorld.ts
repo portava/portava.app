@@ -70,23 +70,25 @@ export async function roamWorld(w: World) {
   }
 
   /** A stop with a whole-party approval, a coordinator grant and (unless told otherwise) a queued Core job. */
-  async function stop(opts: { grantSeconds?: number; extra?: number; capacity?: number; enqueue?: boolean } = {}) {
-    const host = await person("host"), booker = await person("booker"), guest = await person("guest");
-    const principal = await person("coordinator"), outsider = await person("outsider");
+  async function stop(opts: { grantSeconds?: number; extra?: number; capacity?: number; enqueue?: boolean; on?: { trip: string; booker: string; guest: string; principal: string; from: number } } = {}) {
+    // `on`: a trip that is there with both people on it, its coordinator, and the minutes from now until the outing starts.
+    const { on } = opts, from = on?.from ?? 60;
+    const host = await person("host"), booker = on?.booker ?? await person("booker"), guest = on?.guest ?? await person("guest");
+    const principal = on?.principal ?? await person("coordinator"), outsider = await person("outsider");
     const others = [] as string[];
     for (let i = 0; i < (opts.extra ?? 0); i++) others.push(await person("extra"));
-    const place = randomUUID(), post = randomUUID(), trip = randomUUID(), item = randomUUID(), outing = randomUUID(), link = randomUUID();
+    const place = randomUUID(), post = randomUUID(), trip = on?.trip ?? randomUUID(), item = randomUUID(), outing = randomUUID(), link = randomUUID();
     const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
     const terms = { meeting: "Gate", activity: "Walk", zone: "UTC", capacity: opts.capacity ?? 4, cohosts: [], holdSeconds: 60, reconfirmSeconds: 60,
-      waitlistEnabled: true, allowLate: false, startsAt: at(60), endsAt: at(120), requestUntil: at(25), decisionUntil: at(45), meetUntil: at(65) };
+      waitlistEnabled: true, allowLate: false, startsAt: at(from), endsAt: at(from + 60), requestUntil: at(25), decisionUntil: at(45), meetUntil: at(from + 5) };
     await w.root.all("INSERT INTO public.places(id,name,normalized_name,city,status) VALUES ($1,'Park','park','Lisbon','active')", [place]);
     await w.root.all("INSERT INTO public.posts(id,author_id,canonical_place_id) VALUES ($1,$2,$3)", [post, host, place]);
     assert.equal((await service.one<Json>("SELECT public.roam_publish_plan($1,$2,$3,$4,$5) v", [host, outing, post, place, JSON.stringify(terms)])).outcome, "published");
-    await w.root.all("INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES ($1,$2,'Walk','Lisbon')", [trip, booker]);
-    for (const member of [guest, ...others]) await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,status) VALUES ($1,$2,'accepted')", [trip, member]);
+    if (!on) await w.root.all("INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES ($1,$2,'Walk','Lisbon')", [trip, booker]);
+    for (const member of on ? others : [guest, ...others]) await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,status) VALUES ($1,$2,'accepted')", [trip, member]);
     await w.root.all(`INSERT INTO public.trip_plan_items(id,trip_id,creator_id,title,place_id,starts_at,ends_at,location_is_private)
-      VALUES ($1,$2,$3,'Park',$4,$5,$6,false)`, [item, trip, booker, place, at(30), at(150)]);
-    await w.root.all("INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,clock_timestamp()+make_interval(secs=>$3))",
+      VALUES ($1,$2,$3,'Park',$4,$5,$6,false)`, [item, trip, booker, place, at(from - 30), at(from + 90)]);
+    await w.root.all("INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,clock_timestamp()+make_interval(secs=>$3)) ON CONFLICT(trip) DO NOTHING",
       [trip, principal, opts.grantSeconds ?? 1200]);
 
     const people = [booker, guest];

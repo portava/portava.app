@@ -30,13 +30,14 @@ type Json = Record<string, any>;
 export type Session = Awaited<ReturnType<World["session"]>>;
 export type World = Awaited<ReturnType<typeof bookingOwnerWorld>>;
 
-export async function bookingOwnerWorld(label: string) {
-  const name = `booking_owner_${label}_${process.pid}_${randomUUID().slice(0, 8)}`;
+/** `on`: another world's database to work on instead of a copy of its own. That world drops it. */
+export async function bookingOwnerWorld(label: string, on?: string) {
+  const name = on ?? `booking_owner_${label}_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
   const admin = (sql: string, timeoutMs = 60_000) => { useDatabase(urlFor("postgres")); try { exec(sql, { timeoutMs }); } finally { useDatabase(urlFor(name)); } };
   // A template cannot be copied while another connection uses it. Those are short.
-  for (let n = 0; ; n++) {
+  for (let n = 0; !on; n++) {
     // Copying the entire template can take longer than a normal query on busy
     // disks. A client timeout can leave a completed clone without its owner.
     try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`, 180_000); break; }
@@ -181,6 +182,7 @@ export async function bookingOwnerWorld(label: string) {
     async close() {
       for (const s of servers) { s.closeAllConnections?.(); await new Promise((r) => s.close(() => r(null))); }
       await Promise.allSettled(open.map((c) => c.end()));
+      if (on) return;
       admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`, 180_000); // it waits for a checkpoint: as slow as the copy
       useDatabase(null);
     },

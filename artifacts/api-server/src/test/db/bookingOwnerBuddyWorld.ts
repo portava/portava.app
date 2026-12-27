@@ -52,7 +52,6 @@ export async function buddyWorld(w: World) {
     CREATE TRIGGER test_after_answer_schedules AFTER UPDATE OF status ON public.rent_buddy_bookings
       FOR EACH ROW WHEN (NEW.status='scheduled' AND NEW.rab_quote_version IS NULL) EXECUTE FUNCTION public.test_after_answer_schedules();`);
 
-  const start = Date.parse("2041-05-01T10:00:00Z") / 1000;
   const facts = { market: "fixture-market", services: ["fixture-service"], account_ok: true, market_open: true, verified: true, transport: { clearances: [], seats: {} } };
 
   async function person(label: string, verified = false) {
@@ -65,21 +64,24 @@ export async function buddyWorld(w: World) {
     }
     return id;
   }
+  const QUOTE = "SELECT public.rab_quote_action($1,$2,$3,$9,$4,$5,$6,1,$7,1,public.rab_read_party_fence($8,$3)) v";
   /** Every owner call either answers or raises. Both are outcomes a caller sees. */
   async function call<T = any>(s: Session, sql: string, args: unknown[]): Promise<T | { raised: string }> {
     try { return await s.one<T>(sql, args); } catch (err) { return { raised: (err as Error).message }; }
   }
 
-  async function appointment() {
-    const traveler = await person("traveler"), coordinator = await person("coordinator"), treasury = await person("treasury");
+  /** `on`: somebody else's trip and its owner, and another day (the start is at 10:00 UTC). `inApp`: paid in full in the app, with the terms POST /rent-a-buddy/bookings writes. */
+  async function appointment(on: { traveler?: string; trip?: string; start?: number; inApp?: boolean } = {}) {
+    const start = on.start ?? Date.parse("2041-05-01T10:00:00Z") / 1000;
+    const traveler = on.traveler ?? await person("traveler"), coordinator = await person("coordinator"), treasury = await person("treasury");
     const providers = [await person("provider", true), await person("provider", true)];
     const buddies = [randomUUID(), randomUUID()];
     // Inventory the production reader accepts: its digest is the digest of its own terms, and each candidate
     // carries every fact the matcher asks for. The route's proof and the fixture's proof then name the same evidence.
     const sought = appointmentTerms.parse({ market: "fixture-market", service: "fixture-service", place_id: "fixture-place", start, end: start + 3600,
       party: 1, radius_m: 5000, currency: "USD", required: {}, preferred: {} });
-    const trip = randomUUID(), booking = randomUUID(), digest = requestDigest(sought);
-    const created = await service.one<Json>("SELECT public.trip_kernel_execute($1) v", [JSON.stringify({ command_id: randomUUID(), actor_role: "user", idempotency_key: randomUUID(),
+    const trip = on.trip ?? randomUUID(), booking = randomUUID(), digest = requestDigest(sought);
+    const created = on.trip ? { ok: true } : await service.one<Json>("SELECT public.trip_kernel_execute($1) v", [JSON.stringify({ command_id: randomUUID(), actor_role: "user", idempotency_key: randomUUID(),
       correlation_id: randomUUID(), client_observed_at: new Date().toISOString(), trip_id: trip, actor_user_id: traveler, type: "CREATE_TRIP",
       payload: { title: "Appointment", destination_city: "fixture-market", destination_country: "Portugal", visibility: "private" } })]);
     assert.equal(created.ok, true, JSON.stringify(created));
@@ -101,9 +103,9 @@ export async function buddyWorld(w: World) {
     async function offer(id: string, buddy: number, supersedes: { booking: string; quote: number; generation: number } | null = null) {
       await w.root.all(`INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,trip_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,
           deposit_usd,cash_balance_usd,status,reviewed_total_minor,rab_starts_at,rab_zone,rab_meeting_label,rab_terms_digest,
-          rab_quote_version,rab_source_version,rab_provider_version,rab_party_fence,rab_proof_expires,expires_at,rab_supersedes,rab_expected_quote,rab_expected_generation)
+          rab_quote_version,rab_source_version,rab_provider_version,rab_party_fence,rab_proof_expires,expires_at,rab_supersedes,rab_expected_quote,rab_expected_generation${on.inApp ? ",country_code,payment_mode,rab_settlement_terms" : ""})
         VALUES ($1,$2,$3,$4,'fixture-market','fixture-service',to_timestamp($5)::date,'10:00',1,1,40,0,40,'requested',4000,to_timestamp($5),'UTC','Station',$6,
-          1,1,1,public.rab_read_party_fence($3,$2),$5,to_timestamp($5),$7,$8,$9)`,
+          1,1,1,public.rab_read_party_fence($3,$2),$5,to_timestamp($5),$7,$8,$9${on.inApp ? ",'US','full_in_app',jsonb_build_object('currency','USD','buddyId',$2::uuid,'serviceMinor',4000,'tipMinor',0,'milestones','[]'::jsonb)" : ""})`,
         [id, buddies[buddy], traveler, trip, start, digest, supersedes?.booking ?? null, supersedes?.quote ?? null, supersedes?.generation ?? null]);
       // A superseding offer is given its buddy's next quote version and its request's generation.
       const issued = (await w.root.all<Json>("SELECT rab_quote_version v, rab_generation g FROM public.rent_buddy_bookings WHERE id=$1", [id]))[0]!;
@@ -111,10 +113,10 @@ export async function buddyWorld(w: World) {
       assert.equal(accepted.replayed, false, JSON.stringify(accepted));
     }
     /** A party's own appointment action, with the positive proof the route computes. */
-    function quote(s: Session, actor: string, action: string, generation: number, on: { booking?: string; buddy?: number; version?: number } = {}) {
+    function quote(s: Session, actor: string, action: string, generation: number, on: { booking?: string; buddy?: number; version?: number; key?: string } = {}) {
       const id = on.booking ?? booking, buddy = buddies[on.buddy ?? 0]!;
-      return call<Json>(s, "SELECT public.rab_quote_action($1,$2,$3,$9,$4,$5,$6,1,$7,1,public.rab_read_party_fence($8,$3)) v",
-        [actor, id, buddy, generation, action, randomUUID(), start, traveler, on.version ?? 1]) as Promise<Json>;
+      return call<Json>(s, QUOTE,
+        [actor, id, buddy, generation, action, on.key ?? randomUUID(), start, traveler, on.version ?? 1]) as Promise<Json>;
     }
     await offer(booking, 0);
 
@@ -137,6 +139,8 @@ export async function buddyWorld(w: World) {
           over.approval ?? terms.approval, over.amount ?? terms.amount, over.until ?? validUntil]] as [string, unknown[]],
       action: (op: string, action: "read" | "execute" | "fence", withProof: Json | null = null, id: string = booking) =>
         ["SELECT public.rab_owner_action($1,$2,$3,$4,$5)", [coordinator, id, op, action, withProof === null ? null : JSON.stringify(withProof)]] as [string, unknown[]],
+      /** The traveler's own confirmation of the first offer, for a caller without a coordinator. */
+      confirm: (key: string) => [QUOTE, [traveler, booking, buddies[0], 0, "confirm", key, start, traveler, 1]] as [string, unknown[]],
       project: () => ["SELECT public.rab_repair_trip_projection($1)", [booking]] as [string, unknown[]],
       /** A captured charge for this appointment, as Payments writes one (rabAppointmentBridge.db.test.ts uses the same row). */
       charge: (key: string, tip = 0, attempt = 1, id: string = booking) => [`INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,
