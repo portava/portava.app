@@ -166,7 +166,8 @@ it('jumps to the day a copied meetup with a warning stands on, and lets it be un
     item('Dinner', {}),
     item('Copied meetup', { sourceType: 'meetup', dayDate: null, startsAt: '2031-05-11T20:00:00+00:00', effectiveDay: '2031-05-11', warnings: ['duplicate'] as never }),
   ]);
-  await act(async () => { fireEvent.press(screen.getByText(/Jump to first/)); });
+  expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: /Jump to first/ })); });
   expect(screen.getByText('Copied meetup')).toBeTruthy();
   expect(screen.queryByText('Dinner')).toBeNull();
   await act(async () => { fireEvent.press(screen.getByLabelText('Options for Copied meetup')); });

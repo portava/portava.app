@@ -680,13 +680,13 @@ export function TripPlanSection({
               </Pressable>
             )}
             {hasContent && (
-              <Pressable style={ps.routeBtn} onPress={() => setRouteBuilderOpen(true)} hitSlop={8}>
+              <Pressable accessibilityRole="button" style={ps.routeBtn} onPress={() => setRouteBuilderOpen(true)} hitSlop={8}>
                 <Route size={14} color={color.deep} />
                 <Text style={ps.routeBtnText}>Route</Text>
               </Pressable>
             )}
             {canEdit && (
-              <Pressable style={ps.addBtn} onPress={() => openAdd(null)}>
+              <Pressable accessibilityRole="button" style={ps.addBtn} onPress={() => openAdd(null)}>
                 <Plus size={15} color={color.onInk} />
                 <Text style={ps.addBtnText}>Add</Text>
               </Pressable>
@@ -705,7 +705,7 @@ export function TripPlanSection({
 
       {/* Warning summary banner */}
       {!loading && !accessDenied && warnCount > 0 && (
-        <Pressable style={ps.warnBanner} onPress={handleNeedsAttention}>
+        <Pressable accessibilityRole="button" style={ps.warnBanner} onPress={handleNeedsAttention}>
           <AlertTriangle size={12} color="#8B5E00" />
           <Text style={ps.warnBannerText}>
             {warnCount} item{warnCount !== 1 ? 's' : ''} need{warnCount === 1 ? 's' : ''} attention
@@ -727,7 +727,7 @@ export function TripPlanSection({
           {warnCount > 0 && (
             <View style={wf.row}>
               <Pressable
-                style={[wf.chip, showWarningsOnly && wf.chipActive]}
+                accessibilityRole="button" accessibilityState={{ selected: showWarningsOnly }} style={[wf.chip, showWarningsOnly && wf.chipActive]}
                 onPress={() => setShowWarningsOnly((v) => !v)}
               >
                 <AlertTriangle
@@ -764,7 +764,7 @@ export function TripPlanSection({
               : 'The organizer hasn\'t added any items yet.'}
           </Text>
           {canEdit && (
-            <Pressable style={ps.emptyBtn} onPress={() => openAdd(null)}>
+            <Pressable accessibilityRole="button" style={ps.emptyBtn} onPress={() => openAdd(null)}>
               <Text style={ps.emptyBtnText}>Add your first item</Text>
             </Pressable>
           )}

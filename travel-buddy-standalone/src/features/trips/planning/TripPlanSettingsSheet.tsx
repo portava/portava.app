@@ -209,7 +209,7 @@ export function TripPlanSettingsSheet({
             )}
 
             <View style={s.actions}>
-              <Pressable style={s.cancelBtn} onPress={onClose} disabled={saving}>
+              <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={onClose} disabled={saving}>
                 <Text style={s.cancelBtnText}>Cancel</Text>
               </Pressable>
               <Pressable

@@ -43,6 +43,7 @@ it('CONTROL: a list that was read and is empty says so', async () => {
   await open();
   expect(screen.getByText(EMPTY)).toBeTruthy();
   expect(screen.queryByText(FAILED)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
 });
 
 const GONE = { id: 'gone', handle: '', name: '', avatarUrl: null };

@@ -76,7 +76,7 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
       hitSlop={8}
       onPress={onPress}
       disabled={busy}
-      accessibilityState={{ disabled: busy, busy }}
+      accessibilityRole="button" accessibilityState={{ disabled: busy, busy }}
       accessibilityLabel={busy ? `Still removing a save of ${place.name}` : crew ? `Remove ${place.name}, saved by a crewmate` : `Remove ${place.name} from saved places`}
     >
       {busy ? <ActivityIndicator size="small" color={color.mute} /> : <X size={13} color={color.mute} />}

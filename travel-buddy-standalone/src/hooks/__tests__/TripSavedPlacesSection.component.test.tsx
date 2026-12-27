@@ -313,7 +313,7 @@ describe('TripSavedPlacesSection — integrated remove flow (real hook + mocked 
 
     // Wait for the initial load to complete — both X buttons must be present
     await waitFor(() => {
-      expect(getByTestId('saved-place-remove-p1')).toBeTruthy();
+      expect(getByTestId('saved-place-remove-p1').props.accessibilityRole).toBe('button');
       expect(getByTestId('saved-place-remove-p2')).toBeTruthy();
     });
 
