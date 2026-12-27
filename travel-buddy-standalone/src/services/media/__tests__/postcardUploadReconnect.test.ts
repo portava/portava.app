@@ -157,3 +157,17 @@ it('leaves a new login to its own start, and does nothing once it is removed', a
   await answer();
   assert.equal(runs(), 1);
 });
+
+it('does not give an upload up because the connection drops and opens again and again', async () => {
+  const clock = Date.now;
+  try {
+    await answer();
+    for (let time = 0; time < 30; time += 1) { await drop(); await wait(2_000); await answer(); }
+    assert.equal(runs(), 2, 'one more run, not thirty');
+    Date.now = () => clock() + 5 * 60_000;
+    await drop();
+    await wait(2_000);
+    await answer();
+    assert.equal(runs(), 3, 'some minutes later it is tried again');
+  } finally { Date.now = clock; }
+});

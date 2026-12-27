@@ -189,6 +189,8 @@ export function deviceQueueRuntime(): QueueRuntime {
   };
 }
 
+const REOPENED_RUN_APART_MS = 5 * 60_000;
+
 /**
  * Resume the queue at launch, on every return to the foreground and on every
  * reconnect. Recovery runs for either transport, including cancellation and local cleanup journals.
@@ -214,9 +216,10 @@ export function installPostcardUploadResume(appState: {
   };
   kick(); const unsubscribeOwner = onDiscoveryScopeChange(kick);
   const sub = appState.addEventListener('change', (state) => { if (state === 'active') kick(); });
-  // Once when the live connection opens again, or for the first time after failures. No timer: each run counts towards MAX_RUNS.
-  let again = false; const unsubscribeLive = telegraphRealtime.onStatus(status => { const reopened = again && status === 'open';
-    again = status !== 'idle' && (again || status !== 'connecting'); if (reopened) kick(); });
+  // Once when the live connection opens again, or for the first time after failures. No timer, and not for every opening of a
+  // connection that keeps dropping: each run counts towards MAX_RUNS, after which the upload is given up.
+  let again = false, last = 0; const unsubscribeLive = telegraphRealtime.onStatus(status => { const reopened = again && status === 'open';
+    again = status !== 'idle' && (again || status !== 'connecting'); if (reopened && Math.abs(Date.now() - last) >= REOPENED_RUN_APART_MS) { last = Date.now(); kick(); } });
   return () => { sub.remove(); unsubscribeOwner(); unsubscribeLive(); };
 }
 
