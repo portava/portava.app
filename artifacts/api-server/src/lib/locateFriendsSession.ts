@@ -1444,8 +1444,8 @@ export async function readSessionForViewer(
     .from("profiles")
     .select("id, display_name, username")
     .in("id", otherIds); const named = await nameVisibilitySet(db, otherIds);
-  const names = new Map<string, string | null>(); // the name of somebody who shows it, of the others the handle
-  for (const p of ((profileRows as any[]) ?? [])) names.set(p.id, presentedName(p, named.has(p.id)) ?? p.username ?? null);
+  const names = new Map<string, string | null>(); // the name of somebody who shows it, of the others "@handle"
+  for (const p of ((profileRows as any[]) ?? [])) names.set(p.id, presentedName(p, named.has(p.id)) ?? (p.username ? `@${p.username}` : null));
 
   const sessionCeiling: LocationPrecision = isLocationPrecision(session.ceiling)
     ? session.ceiling

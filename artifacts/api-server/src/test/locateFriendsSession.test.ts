@@ -1382,7 +1382,7 @@ describe("(g) the permitted-location share channel expires and is revocable", ()
   });
 
   it("names somebody by their real name only while they show it, else by their handle", async () => {
-    for (const [show_real_name, name] of [[true, "Bob Realname"], [false, "bob_handle"]] as const) {
+    for (const [show_real_name, name] of [[true, "Bob Realname"], [false, "@bob_handle"]] as const) {
       const db = makeDb({ sessions: [session()], members: [member(ALICE), member(BOB)], positions: [position(BOB)], profiles: [{ id: BOB, display_name: "Bob Realname", username: "bob_handle" } as any] });
       db._tables.profile_privacy_settings = [{ user_id: BOB, show_real_name }];
       const read = await readSessionForViewer(db as any, SESSION, ALICE, NOW);

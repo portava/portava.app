@@ -170,7 +170,7 @@ export function MemberPresenceMarker({
   const cls: PrivacyClass = member.resolved.privacyClass;
   const nameable = mayRenderIdentity(cls);
   const initial =
-    nameable && member.displayName ? member.displayName.trim().charAt(0).toUpperCase() : null;
+    nameable && member.displayName ? member.displayName.trim().replace(/^@/, '').charAt(0).toUpperCase() : null;
   const stale = member.resolved.freshness !== 'live' && member.resolved.freshness !== 'recent';
 
   const asAvatar = renderAsAvatar(cls) && !!member.avatarUrl;

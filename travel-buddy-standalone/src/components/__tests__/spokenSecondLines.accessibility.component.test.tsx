@@ -124,6 +124,13 @@ it('a member of the group on the map: a ring is approximate, and a name that may
   expect(screen.getByRole('button', { name: 'Group member', value: { text: 'Approximate location' } })).toBeTruthy();
 });
 
+it('the marker of somebody without a shown name draws the letter of the handle, not "@" (291)', async () => {
+  await render(<MemberPresenceMarker member={{ memberId: 'm', displayName: '@lab_ana', avatarUrl: null, identityVisible: true, degraded: false, resolved: { privacyClass: 'approximate', freshness: 'live' } } as never} onPress={jest.fn()} />);
+  expect(screen.getByRole('button', { name: '@lab_ana' })).toBeTruthy();
+  expect(screen.getByText('L')).toBeTruthy();
+  expect(screen.queryByText('@')).toBeNull();
+});
+
 it('stopping a location share says that it is under way', async () => {
   await render(<CrewSharesInView shares={[{ tripId: 't', tripTitle: 'Autumn', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), secondsRemaining: 3600 }]} />);
   const stop = screen.getByRole('button', { name: /^Stop sharing / });
