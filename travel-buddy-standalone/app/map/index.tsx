@@ -2579,12 +2579,12 @@ function FullScreenMapScreenInner() {
    * missing.
    */
   const handleMapLongPress = useCallback(
-    (press: { lat: number; lng: number; screenX: number; screenY: number }) => {
+    (press: { lat: number; lng: number; screenX?: number; screenY?: number }) => {
       const target = longPressTargetAt(
         { markers: renderResult.kept, areas: zoneObjects },
         { lat: press.lat, lng: press.lng, zoom: activeZoom },
       );
-      setLongPress({ target, anchor: { x: press.screenX, y: press.screenY } });
+      setLongPress({ target, anchor: press.screenX === undefined || press.screenY === undefined ? null : { x: press.screenX, y: press.screenY } });
     },
     [renderResult.kept, zoneObjects, activeZoom],
   );

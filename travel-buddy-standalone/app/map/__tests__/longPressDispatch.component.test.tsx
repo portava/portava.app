@@ -361,8 +361,8 @@ function mapMock() {
       onLongPressMap?: (p: {
         lat: number;
         lng: number;
-        screenX: number;
-        screenY: number;
+        screenX?: number;
+        screenY?: number;
       }) => void;
     };
   };
@@ -471,6 +471,14 @@ describe('§25 long-press — the gesture that opens the menu', () => {
   it('anchors the menu at the press so it opens under the finger', async () => {
     await pressAt(14.7, 121.1, 88, 640);
     expect(menuMock().__holder.anchor).toEqual({ x: 88, y: 640 });
+  });
+
+  it('gives the menu no point when it was opened by an action and not by a finger, so it is centred', async () => {
+    await render(<FullScreenMapScreen />);
+    await waitFor(() => expect(mapMock().__holder.onLongPressMap).toBeDefined());
+    await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.7, lng: 121.1 }); });
+    expect(menuMock().__holder.visible).toBe(true);
+    expect(menuMock().__holder.anchor).toBeNull();
   });
 
   it('opens on the OBJECT when the press lands on a drawn marker', async () => {

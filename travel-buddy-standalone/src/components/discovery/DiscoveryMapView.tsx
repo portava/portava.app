@@ -210,8 +210,8 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   onLongPressMap?: (press: {
     lat: number;
     lng: number;
-    screenX: number;
-    screenY: number;
+    screenX?: number; // both absent when no finger touched the map: the menu is then centred
+    screenY?: number;
   }) => void;
 }
 
@@ -522,14 +522,14 @@ export function DiscoveryMapView({
    * and reporting the finger's exact position would put it outside its own
    * touch radius at high zoom.
    */
-  const reportLongPress = (lat: number, lng: number, x: unknown, y: unknown) => {
+  const reportLongPress = (lat: number, lng: number, x?: unknown, y?: unknown) => {
     if (!onLongPressMap) return;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    // Half a point, or none, is left out: the menu centres itself, and a 0 would put it in the corner.
+    const point = typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y);
     onLongPressMap({
-      lat,
-      lng,
-      screenX: typeof x === 'number' && Number.isFinite(x) ? x : 0,
-      screenY: typeof y === 'number' && Number.isFinite(y) ? y : 0,
+      lat, lng,
+      ...(point ? { screenX: x, screenY: y } : {}),
     });
   };
 
@@ -626,7 +626,7 @@ export function DiscoveryMapView({
               <VisibleProjectedRecommendation recommendation={place.recommendationId
                 ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
-                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!, 0, 0); }}
+                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!); }}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.
@@ -684,7 +684,7 @@ export function DiscoveryMapView({
             selectedEntityId={selectedEntityId}
             onLongPressEntity={
               onLongPressMap
-                ? (entity, page) => reportLongPress(entity.lat, entity.lng, page.x, page.y)
+                ? (entity, page) => reportLongPress(entity.lat, entity.lng, page?.x, page?.y)
                 : undefined
             }
             onPressCluster={(lat, lng, currentZoom) => {

@@ -35,7 +35,7 @@ import {
   objectOf,
   passportCardPayload,
 } from '../../types/mapCardPayloads.ts';
-import { avatar, dot, color } from '../../theme/tokens.ts';
+import { avatar, dot, color } from '../../theme/tokens.ts'; import { pinName } from './pinName.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
 import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
@@ -169,7 +169,7 @@ const bubble = StyleSheet.create({
  * in; the marker's own local coordinates would put the card at the top-left of
  * a 32 pt pin.
  */
-export type MarkerLongPress = (entity: MapEntity, page: { x: number; y: number }) => void;
+export type MarkerLongPress = (entity: MapEntity, page?: { x: number; y: number }) => void; // no point: opened as an action, not by a finger
 
 /**
  * The one Pressable behind every marker, so both gestures are wired once.
@@ -207,7 +207,7 @@ function MarkerTouch({
     <Pressable
       testID={`entity-pin-${entity.id}`}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity, { x: 0, y: 0 }); }}
+      accessibilityLabel={accessibilityLabel} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity); }}
       hitSlop={6}
       onPress={() => {
         // Suppress the onPress that React Native fires after onLongPress.
@@ -219,10 +219,10 @@ function MarkerTouch({
           ? (e) => {
               didLongPress.current = true;
               const { pageX, pageY } = e.nativeEvent;
-              onLongPress(entity, {
-                x: Number.isFinite(pageX) ? pageX : 0,
-                y: Number.isFinite(pageY) ? pageY : 0,
-              });
+              onLongPress(
+                entity,
+                Number.isFinite(pageX) && Number.isFinite(pageY) ? { x: pageX, y: pageY } : undefined,
+              );
             }
           : undefined
       }
@@ -243,7 +243,7 @@ function BuddyMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
   // drew the generic glyph.
   const coverPhotoUrl = buddyCardPayload(objectOf(entity))?.coverPhotoUrl ?? null;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Buddy')}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         {coverPhotoUrl ? (
           <CachedImage source={{ uri: coverPhotoUrl }} style={pin.avatarImg} fallbackLabel="" />
@@ -261,7 +261,7 @@ function BuddyMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 function EventMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.events;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Event')}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <CalendarDays size={12} color="#fff" />
       </View>
@@ -275,7 +275,7 @@ function EventMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 function GemMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.gems;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Hidden gem')}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Sparkles size={12} color="#fff" />
       </View>
@@ -295,7 +295,7 @@ function GemMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPres
 function PlaceMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.places;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Place')}>
       <View testID="entity-pin-place" style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <MapPin size={12} color="#fff" />
       </View>
@@ -309,7 +309,7 @@ function PlaceMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 function TripMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.trips;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Trip')}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Plane size={12} color="#fff" />
       </View>
@@ -457,10 +457,10 @@ function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
   const cfg = MAP_LAYER_CONFIG.stamps;
   // Passport pins are NOT projected — buildPassportEntities in app/map/index.tsx
   // builds this payload directly — so this one is read through its own guard.
-  const stampCount = passportCardPayload(entity.payload)?.stampCount ?? 0;
+  const card = passportCardPayload(entity.payload); const stampCount = card?.stampCount ?? 0;
   const isDouble = stampCount >= 10;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={card ? `${card.country}, ${stampCount} ${stampCount === 1 ? 'stamp' : 'stamps'}` : 'Stamp'}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Stamp size={12} color="#fff" />
       </View>

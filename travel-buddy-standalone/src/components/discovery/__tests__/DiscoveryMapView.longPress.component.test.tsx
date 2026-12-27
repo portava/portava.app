@@ -113,7 +113,7 @@ function mapHolder() {
   }).__holder;
 }
 
-type Press = { lat: number; lng: number; screenX: number; screenY: number };
+type Press = { lat: number; lng: number; screenX?: number; screenY?: number };
 
 const ALL_LAYERS: ToggleableEntityType[] = ['buddies', 'events', 'gems', 'trips', 'friends'];
 
@@ -397,10 +397,8 @@ describe('DiscoveryMapView — §25 long-press', () => {
       expect(pin.props.accessibilityActions).toEqual([{ name: 'longpress', label: 'More actions here' }]);
       await fireEvent(pin, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
     }
-    expect(reported).toEqual([
-      { lat: 16.05, lng: 108.22, screenX: 0, screenY: 0 },
-      { lat: 16.06, lng: 108.23, screenX: 0, screenY: 0 },
-    ]);
+    // No finger touched the map, so no point goes with it: 0,0 would open the menu in the corner.
+    expect(reported).toStrictEqual([{ lat: 16.05, lng: 108.22 }, { lat: 16.06, lng: 108.23 }]);
     expect(selected).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('entity-pin-event:e1')); // the next tap is a tap
     expect(selected).toHaveBeenCalledTimes(1);
@@ -415,6 +413,8 @@ describe('DiscoveryMapView — §25 long-press', () => {
     // cannot be placed — losing it must not cost the press.
     expect(reported).toHaveLength(1);
     expect(reported[0].lat).toBeCloseTo(16.05, 6);
-    expect(reported[0].screenX).toBe(0);
+    // It centres itself only when it gets no point; a 0 in its place is a point, at the edge.
+    expect(reported[0].screenX).toBeUndefined();
+    expect(reported[0].screenY).toBeUndefined();
   });
 });
