@@ -7,7 +7,7 @@ import { getSessionUserId, onAuthChange, signOut as svcSignOut, ensureProfile, r
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { getAccountStatus, TOKEN_UNAVAILABLE } from '../services/profile.ts';
 import type { AccountStatus } from '../services/profile.ts';
-import { pauseOnSessionEnd } from '../services/circle.ts'; import { unregisterPushDeviceOnSignOut } from '../services/pushTokenService.ts';
+import { pauseOnSessionEnd } from '../services/circle.ts'; import { removeEndedRegistration, unregisterPushDeviceOnSignOut } from '../services/pushTokenService.ts';
 import { clearForUser as clearSavedForUser, primeSaved } from '../services/savedPostsCache.ts';
 import { fetchMySavedPostIds } from '../services/postEngagement.ts';
 import { clearCachedFeed } from '../services/compass.ts';
@@ -164,6 +164,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       const saved = await savedLogin();
       if (!active || lastUid || saved === 'unreadable') return;
+      if (saved === 'none') void removeEndedRegistration(signedIn).catch(() => {}); // this phone gets no more notices of theirs
       if (saved === 'none' || (saved === 'unknown' && endedUid)) return clearForNobody(signedIn, endedUid, clearPrivateAsyncKeys);
       if (saved === 'unknown') return;
       savedUid = saved.userId;
@@ -174,6 +175,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const enter = (uid: string, before: string | null, atStart: boolean) => {
       const begun = beginLogin(uid, before, atStart, clearPrivateAsyncKeys);
       void begun.then(others => clearEndedLogins(signedIn, before, others)).catch(() => {});
+      void removeEndedRegistration(signedIn).catch(() => {});
       return begun;
     };
     const toFront = AppState.addEventListener('change', state => { if (state === 'active' && !lastUid) void nobodySignedIn(true).catch(() => {}); });

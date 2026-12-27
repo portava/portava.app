@@ -413,6 +413,31 @@ export async function finishPendingPushRemoval(opts?: { baseUrl?: string; fetchI
   return failed ? 'failed' : removed ? 'removed' : 'gave_up';
 }
 
+/**
+ * The kept registration of a login that ended without a sign-out goes the way of a removal that failed: a login that
+ * was not to be remembered is gone when the app is ended, and with it the session that could have removed the row.
+ * Call it only when it is certain who is signed in: `signedIn` answers with the account, or null when nobody is and
+ * the phone keeps no login. It is asked at the moment of the change, so a sign-in meanwhile keeps its registration.
+ * A store that cannot be read changes nothing.
+ */
+export async function removeEndedRegistration(signedIn: () => string | null, opts?: { baseUrl?: string; fetchImpl?: typeof fetch }): Promise<void> {
+  let ended = false;
+  _changes = _changes.then(async () => {
+    const raw = await (await registrationStore()).get(); // unlike readStored, a refusal ends this
+    const now = signedIn();
+    if (now === null) _signOuts += 1; // an answer still under way belongs to a login that has ended (N53)
+    if (!raw) return;
+    const s = await readStored();
+    if (!s.current || signedIn() !== now) return;
+    if (now !== null && (!s.current.owner || s.current.owner === now)) return;
+    if (_registeredDeviceId === s.current.deviceId) { _registeredDeviceId = null; _registeredOwner = null; }
+    addPending(s, s.current); s.current = null; ended = true;
+    await writeStored(s);
+  }).catch(() => {});
+  await _changes;
+  if (ended) await finishPendingPushRemoval(opts);
+}
+
 // ── Telegraph §30A.7 (census-telegraph T401) ─────────────────────────────────
 // The push registration names the crypto device that registered it
 // (x-portava-device-id, the id cryptoIdentity stored on register). The server

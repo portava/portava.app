@@ -22,6 +22,7 @@ import {
   _setTestTokenProvider,
   _setTestRegistrationStore,
   finishPendingPushRemoval,
+  removeEndedRegistration,
   REGISTRATION_KEY,
 } from '../pushTokenService.ts';
 
@@ -410,5 +411,40 @@ describe('D38-1 review: two accounts on one phone, a late answer, and the name t
     const r = removals();
     assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
     assert.deepEqual(r.calls.map((c) => c.url), ['http://api/api/devices/row-slow/unregister']);
+  });
+
+  // A login that was not to be remembered ends with the app, without a sign-out: its registration is still the current one.
+  it('a registration whose login ended with the app is removed with its key once it is certain that nobody is signed in', async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice(); // restart
+    const r = removals();
+    await removeEndedRegistration(() => null, { baseUrl: 'http://api', fetchImpl: r.fetchImpl });
+    await removeEndedRegistration(() => null, { baseUrl: 'http://api', fetchImpl: r.fetchImpl });
+    assert.deepEqual(r.calls.map((c) => c.url), ['http://api/api/devices/row-A/unregister']);
+    assert.equal(kept, null);
+  });
+
+  it('a store that cannot be read changes nothing', async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice();
+    const before = kept;
+    const writes: string[] = [];
+    _setTestRegistrationStore({ get: async () => { throw new Error('locked'); }, set: async (v) => { writes.push(v); }, clear: async () => { writes.push('cleared'); } });
+    const r = removals();
+    await removeEndedRegistration(() => null, { baseUrl: 'http://api', fetchImpl: r.fetchImpl });
+    assert.deepEqual([kept, writes, r.calls], [before, [], []]);
+  });
+
+  it("the registration of whoever is signed in stays, also when the sign-in comes while the store is read; another account's goes", async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice();
+    const r = removals();
+    const opts = { baseUrl: 'http://api', fetchImpl: r.fetchImpl };
+    await removeEndedRegistration(() => A, opts);
+    let asked = 0;
+    await removeEndedRegistration(() => (asked++ ? A : null), opts);
+    assert.deepEqual([JSON.parse(kept!).current.deviceId, r.calls.length], ['row-A', 0]);
+    await removeEndedRegistration(() => B, opts);
+    assert.deepEqual([kept, r.calls.map((c) => c.url)], [null, ['http://api/api/devices/row-A/unregister']]);
   });
 });
