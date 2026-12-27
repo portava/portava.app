@@ -21,6 +21,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { makeChoicesDb, type ChoicesDb } from "./helpers/choicesDb.js";
 import passportStampsRouter from "../routes/passportStamps.js";
 import { loadCollectionVisibility } from "../services/passport/PassportProjectionService.js";
+import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 
 const ME = "cc000000-0000-4000-a000-000000000041";
 type Row = Record<string, any>;
@@ -97,4 +98,44 @@ describe("PATCH /me/passport/visibility-preferences", () => {
     assert.equal((await save({ showCityMap: false })).status, 500);
     assert.equal(writes.length, 1, "after a first write that failed there is no second one");
   });
+});
+
+describe("the switches of one notification category", () => {
+  const TABLE = "notification_category_preferences";
+  async function after(patch: Row, stored: Row[] = [], category: "pulse" | "telegraph" = "pulse") {
+    const db = world(TABLE, stored);
+    const service = new NotificationPreferenceService(db as any);
+    await service.upsertCategoryPreferences(ME, category, patch);
+    const all = await service.getCategoryPreferences(ME);
+    assert.equal(all.length, 1);
+    const { inAppEnabled, pushEnabled, digestEnabled } = all[0]!;
+    return { inAppEnabled, pushEnabled, digestEnabled };
+  }
+  const released = { inAppEnabled: true, pushEnabled: true, emailEnabled: false, digestEnabled: false }; // what an older app sends with every change
+
+  it("turning push off leaves the digest on", async () =>
+    assert.deepEqual(await after({ pushEnabled: false }), { inAppEnabled: true, pushEnabled: false, digestEnabled: true }));
+
+  it("so it does when an older app sends all four values", async () => {
+    assert.deepEqual(await after({ ...released, pushEnabled: false }), { inAppEnabled: true, pushEnabled: false, digestEnabled: true });
+    assert.deepEqual(await after({ ...released, inAppEnabled: false }), { inAppEnabled: false, pushEnabled: true, digestEnabled: true });
+  });
+
+  it("a category without a digest is not said to have one", async () =>
+    assert.equal((await after({ pushEnabled: false }, [], "telegraph")).digestEnabled, false));
+
+  it("turning the digest off ends it, in every app", async () => {
+    assert.equal((await after({ digestEnabled: false })).digestEnabled, false);
+    assert.equal((await after(released)).digestEnabled, false);
+  });
+
+  it("a digest that is off stays off when another switch is moved", async () => {
+    const off = [{ user_id: ME, category: "pulse", digest_enabled: false }];
+    assert.equal((await after({ pushEnabled: false }, off)).digestEnabled, false);
+    assert.equal((await after({ ...released, pushEnabled: false }, off)).digestEnabled, false);
+  });
+
+  it("an older app can turn it off once the category has a row", async () =>
+    assert.deepEqual(await after({ ...released, pushEnabled: false }, [{ user_id: ME, category: "pulse", push_enabled: false, digest_enabled: true }]),
+      { inAppEnabled: true, pushEnabled: false, digestEnabled: false }));
 });

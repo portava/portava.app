@@ -41,6 +41,9 @@ const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description
   rent_buddy:  { label: 'Buddy Requests', description: 'New traveler requests matching your buddy profile' },
 };
 
+/** The categories with a daily digest (NotificationPreferenceService on the server). Until the person switches it off, it is sent. */
+const DIGESTED: readonly NotificationCategory[] = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'];
+
 /**
  * Plain-language groupings of the existing notification categories. Every
  * category from the legacy screen is mapped into exactly one group; none are
@@ -156,7 +159,7 @@ function CategoryRow({
   digestsEnabled: boolean;
   saving: boolean;
 }) {
-  const info = CATEGORY_LABELS[cat];
+  const info = CATEGORY_LABELS[cat], digest = catPref?.digestEnabled ?? DIGESTED.includes(cat);
   return (
     <>
       <SettingsRow
@@ -195,9 +198,9 @@ function CategoryRow({
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Digest</Text>
             <Switch
-              accessibilityState={{ checked: catPref?.digestEnabled ?? false, disabled: saving || !digestsEnabled }}
+              accessibilityState={{ checked: digest, disabled: saving || !digestsEnabled }}
               accessibilityLabel={`${info.label}, digest`}
-              value={catPref?.digestEnabled ?? false}
+              value={digest}
               onValueChange={(v) => onChannelToggle('digestEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
               thumbColor="#FFFFFF"
@@ -239,18 +242,9 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
     key: string,
     value: boolean,
   ) => {
-    const current = getCatPref(cat);
-    await save({
-      categoryPreferences: [{
-        category: cat,
-        inAppEnabled:  current?.inAppEnabled  ?? true,
-        pushEnabled:   current?.pushEnabled   ?? true,
-        emailEnabled:  current?.emailEnabled  ?? false,
-        digestEnabled: current?.digestEnabled ?? false,
-        [key]: value,
-      }],
-    });
-  }, [getCatPref, save]);
+    // Only this switch: the others may have been changed on another device since the page was read.
+    await save({ categoryPreferences: [{ category: cat, [key]: value }] });
+  }, [save]);
 
   if (loading) {
     return (

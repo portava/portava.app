@@ -407,13 +407,13 @@ export const own: GroupProposals = { group: {
     table: 'notification_category_preferences', fate: 'goes', steps: [],
     holds: 'For each kind of notice, how they want to get it.',
     why: 'These are your own settings. They go with the account.',
-    evidence: 'measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:299, only for the person. Ruling 1, NOT-3.',
+    evidence: 'measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:318 and :323, only for the person. Ruling 1, NOT-3.',
   },
   {
     table: 'notification_preferences', fate: 'goes', steps: [],
     holds: 'Which notices they want, their quiet hours and their time zone.',
     why: 'These are your own settings. They go with the account.',
-    evidence: 'measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:173, only for the person. Ruling 1, NOT-3.',
+    evidence: 'measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:176, only for the person. Ruling 1, NOT-3.',
   },
   {
     table: 'passport_contribution_events', fate: 'goes', steps: [],

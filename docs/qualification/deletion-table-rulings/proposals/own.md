@@ -498,7 +498,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** For each kind of notice, how they want to get it.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:299, only for the person. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:318 and :323, only for the person. Ruling 1, NOT-3.
 
 ## `notification_preferences`
 
@@ -506,7 +506,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Which notices they want, their quiet hours and their time zone.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:173, only for the person. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/services/notifications/NotificationPreferenceService.ts:176, only for the person. Ruling 1, NOT-3.
 
 ## `passport_contribution_events`
 

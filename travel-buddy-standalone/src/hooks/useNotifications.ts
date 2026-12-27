@@ -363,7 +363,7 @@ export function useNotificationPreferences() {
   useEffect(() => { void reload(); }, [reload]);
 
   const save = useCallback(async (
-    patch: Partial<Omit<NotificationPreferences, 'userId'>> & { categoryPreferences?: CategoryPreference[] },
+    patch: Parameters<typeof updateNotificationPreferences>[0],
   ) => {
     if (!scope.isCurrent() || !state.preferences || request.saving) return false;
     request.saving = true;

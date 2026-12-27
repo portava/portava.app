@@ -34,7 +34,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationService, type CreateNotificationInput } from "./NotificationService.js";
 import { NotificationRouter } from "./NotificationRouter.js";
-import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
+import { DIGEST_CATEGORIES, NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
 import { readAcceptedTripIds } from "../../lib/http.js";
 import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { isNewCompassNotice, noticeKindOf, noticeSwitch } from "../../lib/compassNoticeSwitches.js";
@@ -51,7 +51,7 @@ interface DigestSource {
 
 const logger = rootLogger.child({ service: "NotificationDigestService" });
 
-const DIGEST_CATEGORIES = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'] as const;
+// A category in this list is in the digest until the person switches it off.
 type DigestCategory = typeof DIGEST_CATEGORIES[number];
 
 const CATEGORY_LABELS: Record<DigestCategory, string> = {

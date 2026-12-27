@@ -41,7 +41,7 @@ beforeEach(() => {
   mockPrefs = settings();
 });
 
-it('distinguishes global and named channel switches and keeps unchanged fields in the patch', async () => {
+it('distinguishes global and named channel switches and sends only the one that was moved', async () => {
   await render(<NotificationsScreen />);
   expect(toggle('Push notifications').props.value).toBe(true);
   await press('Trips');
@@ -49,12 +49,25 @@ it('distinguishes global and named channel switches and keeps unchanged fields i
   expect(toggle('Trips, digest')).toBeDisabled();
   expect(toggle('Trips, push').props.value).toBe(false);
   await fireEvent(toggle('Trips, push'),'valueChange',true);
-  expect(mockSave).toHaveBeenCalledWith({ categoryPreferences: [{
-    category:'trips', inAppEnabled:true, pushEnabled:true, emailEnabled:true, digestEnabled:false,
-  }]});
+  // The other switches are not sent back: they may have been changed on another device since this page was read.
+  expect(mockSave).toHaveBeenCalledWith({ categoryPreferences: [{ category:'trips', pushEnabled:true }]});
   await press('Plans');
   expect(screen.queryByRole('switch',{name:'Trips, push'})).toBeNull();
   expect(toggle('Plans, push').props.value).toBe(true);
+});
+
+it('shows the digest of a category as on while the person has not chosen, because it is sent', async () => {
+  mockPrefs = { ...mockPrefs, digestsEnabled:true };
+  await render(<NotificationsScreen />);
+  await press('City Pulse');
+  expect(toggle('City Pulse, digest').props.value).toBe(true);
+  expect(toggle('City Pulse, digest')).toBeEnabled();
+  await fireEvent(toggle('City Pulse, digest'),'valueChange',false);
+  expect(mockSave).toHaveBeenCalledWith({ categoryPreferences: [{ category:'pulse', digestEnabled:false }]});
+  await press('Telegraph'); // there is no digest of these
+  expect(toggle('Telegraph, digest').props.value).toBe(false);
+  await press('Trips'); // a choice that is stored
+  expect(toggle('Trips, digest').props.value).toBe(false);
 });
 
 it('does not offer changes to global or expanded channel switches while saving', async () => {
