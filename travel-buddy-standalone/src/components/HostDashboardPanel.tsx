@@ -281,7 +281,8 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!confirmsChange(res, { eventId: event.id, userId })) notDone(res, 'Could not send invite');
+    // The event does not say who was invited, and a read that fails closes the dashboard.
+    if (!confirmsChange(res, { eventId: event.id, userId })) notDone(res, 'Could not send invite', { reread: false });
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 

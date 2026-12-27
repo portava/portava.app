@@ -262,6 +262,21 @@ describe('invite', () => {
   });
 });
 
+describe('an invitation without an answer', () => {
+  test.each([['that got lost', LOST], ['that cannot be read', ok(null)]])('a reply %s does not read the event again, which could close the dashboard', async (_what, reply) => {
+    replies['GET /api/users/search'] = ok({ users: [{ id: 'lou', displayName: 'Lou', username: 'lou', avatarUrl: null }] });
+    replies['POST /api/events/ev-1/invite'] = reply;
+    const view = await open('Invite');
+    await act(async () => { fireEvent.changeText(view.getByPlaceholderText(/^Search by name/), 'lou'); });
+    await settle();
+    await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Invite' })); });
+    await settle();
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(view.getByText('Lou')).toBeTruthy();
+  });
+});
+
 describe('taking a role back', () => {
   const going = (role?: string | null) => ({ goingAttendees: [{ ...baseEvent.goingAttendees[0], ...(role === undefined ? {} : { role }) }] });
   const MODERATOR = 'DELETE /api/events/ev-1/roles/guest';
