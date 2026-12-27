@@ -380,6 +380,10 @@ function makeWritableClient(store: Record<string, Row[]>) {
       eq: (c: string, v: unknown) => { read.eq(c, v); where.push((r) => r[c] === v); return chain; },
       neq: (c: string, v: unknown) => { where.push((r) => r[c] !== v); return chain; },
       is: (c: string, v: null) => { where.push((r) => (r[c] ?? null) === v); return chain; },
+      or: (said: string) => { // every part must be one this stand-in knows, or the test fails
+        const parts = said.split(",").map((part) => { const m = /^(\w+)\.(?:(is)\.null|(eq|gt)\.(.+))$/.exec(part); assert.ok(m, `or(${said})`); return m; });
+        where.push((r) => parts.some(([, c, isNull, op, v]) => isNull ? (r[c!] ?? null) === null : op === "eq" ? r[c!] === v : r[c!] != null && Date.parse(String(r[c!])) > Date.parse(v!)));
+        return chain; },
       in: (c: string, vs: unknown[]) => { read.in(c, vs); where.push((r) => vs.includes(r[c])); return chain; },
       order: (c: string, o?: { ascending?: boolean }) => { read.order(c); orders.push([c, o?.ascending !== false]); return chain; },
       limit: (n: number) => { limit = n; return chain; },
