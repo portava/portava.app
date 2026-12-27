@@ -178,7 +178,7 @@ function EditSheet({
               )}
             </View>
           ))}
-          <Pressable style={addBtn.row} onPress={() => update({ stops: [...form.stops, ''] })}>
+          <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => update({ stops: [...form.stops, ''] })}>
             <Plus size={13} color={color.signal} />
             <Text style={addBtn.text}>Add stop</Text>
           </Pressable>
@@ -193,7 +193,7 @@ function EditSheet({
               <Text style={sh.toggleLabel}>Active</Text>
               <Text style={sh.toggleSub}>Travellers can see and book this package</Text>
             </View>
-            <Switch value={form.isActive} onValueChange={(v) => update({ isActive: v })} trackColor={{ false: color.haze, true: color.success }} thumbColor={color.onInk} />
+            <Switch accessibilityLabel="Active" value={form.isActive} onValueChange={(v) => update({ isActive: v })} trackColor={{ false: color.haze, true: color.success }} thumbColor={color.onInk} />
           </View>
         </KeyboardSafeView>
 

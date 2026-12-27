@@ -528,7 +528,7 @@ export default function ApplyToBeBuddy() {
           )}
 
           {profileChecklistItems.map((item) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={item.done ? `${item.label}, done` : item.label}
               key={item.key}
               onPress={() => {
                 // Navigate to the relevant management screen for this item
@@ -620,7 +620,7 @@ export default function ApplyToBeBuddy() {
           </View>
 
           {trainingItems.map((item) => (
-            <Pressable
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: item.completed, busy: checkingItem === item.key }}
               key={item.key}
               onPress={() => !item.completed && handleCheckItem(item.key)}
               style={[
@@ -708,7 +708,7 @@ export default function ApplyToBeBuddy() {
             <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="e.g. Marco from Bangkok" />
             <Field label="City you guide in" value={city} onChangeText={setCity} placeholder="e.g. Bangkok" />
             <Field label="Country" value={country} onChangeText={setCountry} placeholder="e.g. Thailand" optional />
-            <Pressable style={ap.searchCityBtn} onPress={() => setCityPickerOpen(true)}>
+            <Pressable accessibilityRole="button" style={ap.searchCityBtn} onPress={() => setCityPickerOpen(true)}>
               <Search size={13} color={color.signal} />
               <Text style={ap.searchCityText}>Search city &amp; auto-fill</Text>
             </Pressable>
@@ -768,7 +768,7 @@ export default function ApplyToBeBuddy() {
                 </View>
               </View>
             ))}
-            <Pressable style={addBtn.row} onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: 'Proficient' }])}>
+            <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: 'Proficient' }])}>
               <Plus size={14} color={color.signal} />
               <Text style={addBtn.text}>Add another language</Text>
             </Pressable>
@@ -781,7 +781,7 @@ export default function ApplyToBeBuddy() {
             <StepHeader step={2} title="What do you offer?" sub="Select all that apply. Layover specialists need live identity verification and verified payout setup." />
             <View style={grid.wrap}>
               {ALL_CATEGORIES.map((c) => (
-                <Pressable
+                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: categories.includes(c.value) }}
                   key={c.value}
                   onPress={() => toggleCategory(c.value)}
                   style={[grid.card, categories.includes(c.value) && grid.cardActive]}
@@ -924,7 +924,7 @@ export default function ApplyToBeBuddy() {
                 )}
               </View>
             ))}
-            <Pressable style={addBtn.row} onPress={() => setZones((prev) => [...prev, ''])}>
+            <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => setZones((prev) => [...prev, ''])}>
               <Plus size={14} color={color.signal} />
               <Text style={addBtn.text}>Add zone</Text>
             </Pressable>

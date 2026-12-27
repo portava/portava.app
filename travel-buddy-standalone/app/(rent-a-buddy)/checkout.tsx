@@ -79,7 +79,7 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
             </View>
           </View>
 
-          <Pressable style={tut.btn} onPress={onAcknowledge}>
+          <Pressable accessibilityRole="button" style={tut.btn} onPress={onAcknowledge}>
             <Text style={tut.btnText}>I understand — continue to book</Text>
           </Pressable>
         </View>
@@ -138,7 +138,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function PolicyAccordion() {
   const [open, setOpen] = useState(false);
   return (
-    <Pressable style={pol.box} onPress={() => setOpen(o => !o)}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={pol.box} onPress={() => setOpen(o => !o)}>
       <View style={pol.row}>
         <Info size={14} color={color.deep} />
         <Text style={pol.title}>Cancellation policy</Text>
@@ -512,14 +512,14 @@ export default function RentABuddyCheckout() {
         {!params.layoverSessionId && packages.length > 0 && (
           <Section title="Package">
             <View style={styles.pkgList}>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: !selectedPackage }}
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
                 <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate (${dollarsText(hourlyRate)}/hr)`}</Text>
               </Pressable>
               {packages.map(pkg => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedPackage?.id === pkg.id }}
                   key={pkg.id}
                   style={[styles.pkgOption, selectedPackage?.id === pkg.id && styles.pkgOptionActive]}
                   onPress={() => { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }}
@@ -539,7 +539,7 @@ export default function RentABuddyCheckout() {
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
               {/* What this Buddy offers, and a wish of one's own; a Buddy without a list leaves the choice open. */}
               {CATEGORIES.filter(c => !buddy.categories?.length || buddy.categories.includes(c.key) || c.key === 'other' || c.key === category).map(c => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: category === c.key }}
                   key={c.key}
                   style={[styles.catChip, category === c.key && styles.catChipActive]}
                   onPress={() => setCategory(c.key)}
@@ -566,7 +566,7 @@ export default function RentABuddyCheckout() {
           <View style={styles.row}>
             <View style={[styles.inputWrap, { flex: 1 }]}>
               <Text style={styles.inputLabel}>Date</Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[styles.input, styles.inputTrigger]}
                 onPress={() => setShowDatePicker(true)}
               >
@@ -578,7 +578,7 @@ export default function RentABuddyCheckout() {
             </View>
             <View style={[styles.inputWrap, { flex: 1 }]}>
               <Text style={styles.inputLabel}>{params.layoverSessionId ? `Start time (${params.timezone ?? 'airport local time'})` : 'Start time (optional)'}</Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[styles.input, styles.inputTrigger]}
                 onPress={() => setShowTimePicker(true)}
               >
@@ -647,7 +647,7 @@ export default function RentABuddyCheckout() {
           </View>
           <Text style={[styles.inputLabel, { marginTop: space.sm }]}>Suggested public zones</Text>
           {PUBLIC_ZONES.map((zone, i) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: zoneIndex === i }}
               key={zone}
               style={[styles.zoneOption, zoneIndex === i && styles.zoneOptionActive]}
               onPress={() => { setZoneIndex(i); setCustomZone(''); }}
@@ -759,7 +759,7 @@ export default function RentABuddyCheckout() {
         </View>
 
         {/* Policy checkbox */}
-        <Pressable
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: policyAccepted }}
           style={styles.policyRow}
           onPress={() => setPolicyAccepted(v => !v)}
         >
@@ -775,7 +775,7 @@ export default function RentABuddyCheckout() {
       {/* Confirm button */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
         <SentCheckNotice check={sent} what="booking request" onOpen={(id, sure) => router[sure ? 'replace' : 'push']({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } })} />
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [
             styles.confirmBtn,
             held && styles.confirmBtnDisabled,

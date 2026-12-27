@@ -195,7 +195,7 @@ export default function Marketplace() {
           style={s.chipsScroll} contentContainerStyle={s.chipsContent}
         >
           {CATEGORIES.map(c => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: category === c.key }}
               key={c.key}
               style={[s.chip, category === c.key && s.chipActive]}
               onPress={() => setCategory(c.key)}
@@ -211,7 +211,7 @@ export default function Marketplace() {
           style={s.sortScroll} contentContainerStyle={s.sortContent}
         >
           {SORT_OPTIONS.map(opt => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: sortBy === opt.key }}
               key={opt.key}
               style={[s.sortChip, sortBy === opt.key && s.sortChipActive]}
               onPress={() => setSortBy(opt.key)}
@@ -222,7 +222,7 @@ export default function Marketplace() {
         </ScrollView>
 
         {/* Advanced filter toggle */}
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: filtersOpen }}
           style={s.filterToggleBtn}
           onPress={() => setFiltersOpen(o => !o)}
         >
@@ -250,7 +250,7 @@ export default function Marketplace() {
             <Text style={s.filterLabel}>Minimum rating</Text>
             <View style={s.budgetRow}>
               {RATING_OPTS.map((r, i) => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: ratingIdx === i }}
                   key={i}
                   style={[s.budgetChip, ratingIdx === i && s.budgetChipActive]}
                   onPress={() => setRatingIdx(i)}
@@ -264,7 +264,7 @@ export default function Marketplace() {
             <Text style={s.filterLabel}>Max budget</Text>
             <View style={s.budgetRow}>
               {BUDGET_OPTS.map((b, i) => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: budgetIdx === i }}
                   key={i}
                   style={[s.budgetChip, budgetIdx === i && s.budgetChipActive]}
                   onPress={() => setBudgetIdx(i)}
@@ -277,7 +277,7 @@ export default function Marketplace() {
             {/* Verified only */}
             <View style={s.verifiedRow}>
               <Text style={s.filterLabel}>Verified buddies only</Text>
-              <Switch
+              <Switch accessibilityLabel="Verified buddies only"
                 value={verifiedOnly}
                 onValueChange={setVerifiedOnly}
                 trackColor={{ true: color.success, false: color.haze }}
@@ -289,11 +289,11 @@ export default function Marketplace() {
 
         {/* Quick actions */}
         <View style={s.quickActions}>
-          <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/match-quiz' as any)}>
+          <Pressable accessibilityRole="button" style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/match-quiz' as any)}>
             <Sparkles size={14} color={color.deep} />
             <Text style={s.qaLabel}>Match Quiz</Text>
           </Pressable>
-          <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
+          <Pressable accessibilityRole="button" style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
             <MapPin size={14} color={color.deep} />
             <Text style={s.qaLabel}>Open Request</Text>
           </Pressable>
@@ -317,7 +317,7 @@ export default function Marketplace() {
           <Text style={s.notLaunchedSub}>
             Rent a Buddy hasn't launched in this city yet. Post an open request and we'll notify you when Buddies become available.
           </Text>
-          <Pressable style={s.waitlistBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
+          <Pressable accessibilityRole="button" style={s.waitlistBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
             <Text style={s.waitlistBtnText}>Post an Open Request</Text>
           </Pressable>
         </View>
@@ -345,7 +345,7 @@ export default function Marketplace() {
           ))}
           </MenuFocusScope>
           {buddies.length < total && (
-            <Pressable style={s.loadMoreBtn} onPress={onLoadMore} disabled={loadingMore}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Load more" accessibilityState={{ busy: loadingMore }} style={s.loadMoreBtn} onPress={onLoadMore} disabled={loadingMore}>
               {loadingMore
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <Text style={s.loadMoreText}>Load more</Text>}

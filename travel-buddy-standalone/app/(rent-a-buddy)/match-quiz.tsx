@@ -193,7 +193,7 @@ export default function MatchQuiz() {
 
         <View style={s.options}>
           {currentStep.options.map((opt) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: isSelected(opt.value) }}
               key={opt.value}
               style={[s.option, isSelected(opt.value) && s.optionSelected]}
               onPress={() => select(opt.value)}
@@ -211,7 +211,7 @@ export default function MatchQuiz() {
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[s.continueBtn, (!hasAnswer || loading) && s.continueBtnDisabled]}
           onPress={next}
           disabled={!hasAnswer || loading}

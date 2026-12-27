@@ -86,7 +86,7 @@ function StatCard({
 
 function NavTile({ label, sub, onPress, badge }: { label: string; sub: string; onPress: () => void; badge?: number }) {
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={({ pressed }) => [tile.wrap, pressed && { opacity: 0.85 }]}
       onPress={onPress}
     >
@@ -296,7 +296,7 @@ export default function BuddyDashboard() {
         </View>
         {status ? <View style={s.availRow}>
           <Text style={s.availLabel}>Available Now</Text>
-          <Switch
+          <Switch accessibilityLabel="Available Now"
             value={availableNow}
             onValueChange={async (v) => {
               // Persist to the real availability setting; revert on failure.

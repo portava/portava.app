@@ -102,7 +102,7 @@ function ReasonSheet({
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
           {reasons.map((r) => (
-            <Pressable
+            <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }}
               key={r}
               style={[modal.option, reason === r && modal.optionActive]}
               onPress={() => setReason(r)}

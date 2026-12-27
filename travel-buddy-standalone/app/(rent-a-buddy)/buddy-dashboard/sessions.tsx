@@ -152,7 +152,7 @@ export default function BuddySessions() {
           const busy = acting === item.id;
           return (
             <View style={s.card} testID={`session-${item.id}`}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.cardHead}
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
@@ -167,7 +167,7 @@ export default function BuddySessions() {
                 <Text style={s.note}>Waiting for the traveller to confirm.</Text>
               ) : null}
               {a.start ? (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy }}
                   style={({ pressed }) => [s.btn, pressed && { opacity: layout.pressedOpacity }]}
                   disabled={busy}
                   onPress={() => confirmAct(item, 'start')}
@@ -178,7 +178,7 @@ export default function BuddySessions() {
                 </Pressable>
               ) : null}
               {a.complete ? (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy }}
                   style={({ pressed }) => [s.btn, pressed && { opacity: layout.pressedOpacity }]}
                   disabled={busy}
                   onPress={() => confirmAct(item, 'complete')}

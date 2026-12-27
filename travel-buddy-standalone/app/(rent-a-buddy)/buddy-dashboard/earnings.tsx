@@ -235,7 +235,7 @@ function EarningsView() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: space.lg, marginBottom: space.sm }}>
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {FILTER_OPTIONS.map((f) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === f }}
               key={f}
               style={[chip.base, filter === f && chip.active]}
               onPress={() => setFilter(f)}
@@ -278,7 +278,7 @@ function EarningsView() {
             {disputed.map((b) => (
               <TravelCard key={b.id} style={{ padding: space.md }}>
                 <BookingRow booking={b} />
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={disp.btn}
                   onPress={() => {
                     // File a real report on the disputed booking — no fake tickets.

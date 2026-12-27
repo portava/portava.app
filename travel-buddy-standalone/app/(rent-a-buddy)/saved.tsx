@@ -30,7 +30,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
 }) {
   return (
     <View style={styles.card}>
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={styles.cardMain}
         onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddy.id}` as any)}
       >
@@ -61,27 +61,27 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
       </Pressable>
 
       <View style={styles.cardActions}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [styles.actionBtn, styles.actionBtnPrimary, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onBook}
         >
           <Text style={styles.actionBtnTextPrimary}>Book again</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onCustom}
         >
           <MessageSquarePlus size={13} color={color.deep} />
           <Text style={[styles.actionBtnText, { color: color.deep }]}>Custom</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onViewHistory}
         >
           <Calendar size={13} color={color.ink} />
           <Text style={styles.actionBtnText}>History</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [styles.actionBtn, { borderRightWidth: 0 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onRemove}
         >

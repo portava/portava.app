@@ -78,7 +78,7 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
       ))}
       {failed && <Text accessibilityRole="alert" style={styles.reviewBody}>More reviews could not be loaded. Please try again.</Text>}
       {hasMore && (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[styles.loadMoreBtn, loading && { opacity: 0.5 }]}
           onPress={loadMore}
           disabled={loading}
@@ -104,7 +104,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
   const [expanded, setExpanded] = useState(false);
   return (
     <TravelCard style={{ marginBottom: space.md }}>
-      <Pressable onPress={() => setExpanded(e => !e)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(e => !e)}>
         <View style={styles.pkgHeader}>
           <View style={{ flex: 1 }}>
             <Text style={styles.pkgTitle}>{pkg.title}</Text>
@@ -119,7 +119,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
           <Text style={[styles.pkgDesc, { marginTop: space.sm }]}>{pkg.description}</Text>
         ) : null}
       </Pressable>
-      <Pressable style={styles.bookPkgBtn} onPress={onBook}>
+      <Pressable accessibilityRole="button" style={styles.bookPkgBtn} onPress={onBook}>
         <Text style={styles.bookPkgBtnText}>Book This Package</Text>
       </Pressable>
     </TravelCard>
@@ -477,7 +477,7 @@ export default function BuddyProfileScreen() {
         )}
 
         {/* Report listing */}
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.reportRow}
           onPress={() => setReportSheetVisible(true)}
         >

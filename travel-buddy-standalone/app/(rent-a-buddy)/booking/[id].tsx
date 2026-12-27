@@ -176,7 +176,7 @@ function MeetupBlock({ city, meetingPlace, asBuddy, over, agreed }: { city: stri
 function SafetyPanel({ open, onToggle, onReport }: { open: boolean; onToggle: () => void; onReport: () => void }) {
   return (
     <View style={safety.wrap}>
-      <Pressable style={safety.header} onPress={onToggle}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={safety.header} onPress={onToggle}>
         <Shield size={16} color={color.success} />
         <Text style={safety.title}>Safety panel</Text>
         {open ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
@@ -195,7 +195,7 @@ function SafetyPanel({ open, onToggle, onReport }: { open: boolean; onToggle: ()
             <AlertTriangle size={13} color={color.warn} />
             <Text style={safety.itemText}>Never pay cash before the meetup starts</Text>
           </View>
-          <Pressable style={safety.reportBtn} onPress={onReport}>
+          <Pressable accessibilityRole="button" style={safety.reportBtn} onPress={onReport}>
             <Flag size={12} color={color.signal} />
             <Text style={safety.reportText}>Report an issue</Text>
           </Pressable>
@@ -224,10 +224,10 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
             </Pressable>
           </View>
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Never mind</Text>
             </Pressable>
-            <Pressable style={modal.confirmBtn} onPress={() => { onAdd(hours); onClose(); }}>
+            <Pressable accessibilityRole="button" style={modal.confirmBtn} onPress={() => { onAdd(hours); onClose(); }}>
               <Text style={modal.confirmBtnText}>Add {hours}h</Text>
             </Pressable>
           </View>
@@ -271,7 +271,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
         <View style={modal.sheet}>
           <Text style={modal.title}>Book again?</Text>
           <Text style={modal.sub}>Same Buddy, same service. Choose a new date and start time.</Text>
-          <Pressable style={modal.input} onPress={() => setShowDatePicker(true)}>
+          <Pressable accessibilityRole="button" style={modal.input} onPress={() => setShowDatePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Calendar size={14} color={date ? color.ink : color.haze} />
               <Text style={{ color: date ? color.ink : color.mute }}>
@@ -279,7 +279,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
               </Text>
             </View>
           </Pressable>
-          <Pressable style={[modal.input, { marginTop: 8 }]} onPress={() => setShowTimePicker(true)}>
+          <Pressable accessibilityRole="button" style={[modal.input, { marginTop: 8 }]} onPress={() => setShowTimePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Clock size={14} color={time ? color.ink : color.haze} />
               <Text style={{ color: time ? color.ink : color.mute }}>
@@ -306,10 +306,10 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
             onClose={() => setShowTimePicker(false)}
           />
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Never mind</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !(dateValid && timeValid) }}
               style={[modal.confirmBtn, !(dateValid && timeValid) && { opacity: 0.4 }]}
               onPress={() => {
                 if (dateValid && timeValid) { onRebook(date, time); onClose(); }
@@ -346,10 +346,10 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             multiline
           />
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Keep booking</Text>
             </Pressable>
-            <Pressable style={modal.confirmBtn} onPress={() => onConfirm(reason)}>
+            <Pressable accessibilityRole="button" style={modal.confirmBtn} onPress={() => onConfirm(reason)}>
               <Text style={modal.confirmBtnText}>Cancel booking</Text>
             </Pressable>
           </View>
@@ -385,7 +385,7 @@ function DisputeModal({ visible, party, submitting, onClose, onConfirm }: {
           <Text style={modal.title}>Open a dispute?</Text>
           <Text style={modal.sub}>This marks the booking as disputed. Pick the reason that fits best.</Text>
           {DISPUTE_REASONS.map(opt => (
-            <Pressable
+            <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === opt.value }}
               key={opt.value}
               style={[disputeStyles.reasonRow, reason === opt.value && disputeStyles.reasonRowActive]}
               onPress={() => setReason(opt.value)}
@@ -395,10 +395,10 @@ function DisputeModal({ visible, party, submitting, onClose, onConfirm }: {
             </Pressable>
           ))}
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose} disabled={submitting}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose} disabled={submitting}>
               <Text style={modal.cancelBtnText}>Never mind</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[modal.confirmBtn, (!reason || submitting) && { opacity: 0.4 }]}
               disabled={!reason || submitting}
               onPress={() => { if (reason) onConfirm(reason); }}
@@ -812,7 +812,7 @@ function BookingForViewer() {
         {/* Actions */}
         <View style={{ paddingHorizontal: space.lg, marginTop: space.xl, gap: space.md }}>
           {isActive && party === 'traveler' && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.actionBtn, styles.actionBtnPrimary, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.push({ pathname: '/(rent-a-buddy)/active' as any, params: { bookingId: id } })}
             >
@@ -821,7 +821,7 @@ function BookingForViewer() {
           )}
 
           {canAddTime(booking) && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.actionBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
               disabled={!!stale} accessibilityState={{ disabled: !!stale }}
               onPress={() => setAddTimeVisible(true)}
@@ -835,7 +835,7 @@ function BookingForViewer() {
               THREAD_ELIGIBLE_STATUSES (mirrors the server's THREAD_ALLOWED_STATUSES list).
               Statuses outside that set never reach the API to avoid dead-end error alerts. */}
           {THREAD_ELIGIBLE_STATUSES.includes(booking.status) ? (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={async () => {
                 const threadRes = await getOrCreateBookingThread(id as string);
@@ -867,15 +867,15 @@ function BookingForViewer() {
           ) : null}
 
           {booking.experienceReceipt&&<ProductTerms title="Purchased experience" value={booking.experienceReceipt}/>}
-          {booking.gapReceipt&&booking.viewerIsTraveler&&['cancelled','cancelled_by_buddy','cancelled_by_traveler'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',recovery:booking.id}} as any)}><Text>Preview brief for a replacement outing</Text></Pressable>}
+          {booking.gapReceipt&&booking.viewerIsTraveler&&['cancelled','cancelled_by_buddy','cancelled_by_traveler'].includes(booking.status)&&<Pressable accessibilityRole="button" style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',recovery:booking.id}} as any)}><Text>Preview brief for a replacement outing</Text></Pressable>}
           {booking.gapReceipt&&<ProductTerms title="Accepted outing" value={booking.gapReceipt}/>}
-          {booking.quoteVersion&&['scheduled','confirmed','in_progress','completed'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'introductions',booking:booking.id}} as any)}><Text>{booking.viewerIsTraveler?'Request a Buddy recommendation':'Traveler-requested referrals'}</Text></Pressable>}
-          {booking.status==='completed'&&booking.viewerIsTraveler&&(booking.gapReceipt||booking.pilotFeedbackEligible)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'feedback',booking:booking.id}} as any)}><Text>Share optional outing feedback</Text></Pressable>}
+          {booking.quoteVersion&&['scheduled','confirmed','in_progress','completed'].includes(booking.status)&&<Pressable accessibilityRole="button" style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'introductions',booking:booking.id}} as any)}><Text>{booking.viewerIsTraveler?'Request a Buddy recommendation':'Traveler-requested referrals'}</Text></Pressable>}
+          {booking.status==='completed'&&booking.viewerIsTraveler&&(booking.gapReceipt||booking.pilotFeedbackEligible)&&<Pressable accessibilityRole="button" style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'feedback',booking:booking.id}} as any)}><Text>Share optional outing feedback</Text></Pressable>}
           {['completed','completed_pending_traveler_confirmation','disputed'].includes(booking.status) &&
             <ServiceReceiptPanel key={booking.id} bookingId={booking.id}/>}
           {isCompleted && (
             <>
-              {party !== 'buddy' && <Pressable
+              {party !== 'buddy' && <Pressable accessibilityRole="button"
                 style={({ pressed }) => [styles.actionBtn, (pressed || rebooked.locked) && { opacity: layout.pressedOpacity }]}
                 disabled={rebooked.locked} accessibilityState={{ disabled: rebooked.locked }}
                 onPress={() => setRebookVisible(true)}
@@ -884,7 +884,7 @@ function BookingForViewer() {
                 <Text style={styles.actionBtnText}>Book again</Text>
               </Pressable>}
               <SentCheckNotice check={rebooked} what="booking request" onOpen={(sentId) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: sentId } })} />
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={async () => {
                   const res = await optInStayConnected(id as string);
@@ -900,7 +900,7 @@ function BookingForViewer() {
           )}
 
           {isActive && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => setDisputeVisible(true)}
             >
@@ -915,7 +915,7 @@ function BookingForViewer() {
             </Pressable>
           )}
           {isCancellable && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => booking.cancelTerms?.basis === 'unavailable' ? void load() : setCancelReview(booking)}
             >

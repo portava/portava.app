@@ -24,7 +24,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
   const expiringSoon = timeLeft != null && timeLeft < 60;
 
   return (
-    <Pressable style={c.card} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={c.card} onPress={onPress}>
       <View style={c.header}>
         <View style={c.categoryBadge}>
           <Text style={c.categoryText}>{buddyServiceName(item.category)}</Text>

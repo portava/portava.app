@@ -77,7 +77,7 @@ function EditSheet({
               <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                   {PRESET_ADDONS.map((p) => (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: form.title === p.title }}
                       key={p.title}
                       style={[preset.card, form.title === p.title && preset.cardActive]}
                       onPress={() => update({ title: p.title, description: p.description, priceUsd: p.defaultPrice })}
@@ -88,7 +88,7 @@ function EditSheet({
                   ))}
                 </View>
               </ScrollView>
-              <Pressable style={addBtn.row} onPress={() => update({ isCustom: true, title: '', description: '' })}>
+              <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => update({ isCustom: true, title: '', description: '' })}>
                 <Plus size={13} color={color.signal} />
                 <Text style={addBtn.text}>Create custom add-on</Text>
               </Pressable>
@@ -132,7 +132,7 @@ function EditSheet({
               <Text style={sh.toggleLabel}>Active</Text>
               <Text style={sh.toggleSub}>Travellers can add this to their booking</Text>
             </View>
-            <Switch
+            <Switch accessibilityLabel="Active"
               value={form.isActive}
               onValueChange={(v) => update({ isActive: v })}
               trackColor={{ false: color.haze, true: color.success }}

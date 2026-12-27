@@ -27,7 +27,7 @@ function ToggleRow({ label, sub, value, onValueChange }: {
         <Text style={tog.label}>{label}</Text>
         {sub ? <Text style={tog.sub}>{sub}</Text> : null}
       </View>
-      <Switch value={value} onValueChange={onValueChange} trackColor={{ false: color.haze, true: color.deep }} />
+      <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} trackColor={{ false: color.haze, true: color.deep }} />
     </View>
   );
 }
@@ -119,7 +119,7 @@ export default function AvailabilityCalendar() {
                   : 'Turn on to show up in the Available Now section'}
               </Text>
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: togglingNow }}
               style={[s.nowBtn, isAvailableNow && s.nowBtnActive]}
               onPress={toggleAvailableNow}
               disabled={togglingNow}
@@ -138,7 +138,7 @@ export default function AvailabilityCalendar() {
               <Text style={s.sectionLabel}>Duration when turning on</Text>
               <View style={s.row}>
                 {DURATION_OPTIONS.map((d) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: availableNowDuration === d }}
                     key={d}
                     style={[s.durBtn, availableNowDuration === d && s.durBtnSel]}
                     onPress={() => setAvailableNowDuration(d)}
@@ -212,7 +212,7 @@ export default function AvailabilityCalendar() {
           />
         </View>
 
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
           style={[s.saveBottomBtn, saving && s.saveBottomBtnDisabled]}
           onPress={save}
           disabled={saving}

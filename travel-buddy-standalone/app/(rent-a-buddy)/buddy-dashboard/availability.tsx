@@ -198,7 +198,7 @@ export default function BuddyAvailabilityScreen() {
               <Text style={s.availNowLabel}>Available Right Now</Text>
               <Text style={s.availNowSub}>Show travellers you can meet today</Text>
             </View>
-            <Switch
+            <Switch accessibilityLabel="Available Right Now"
               value={availableNow}
               onValueChange={setAvailableNow}
               trackColor={{ false: color.haze, true: color.success }}
@@ -294,7 +294,7 @@ export default function BuddyAvailabilityScreen() {
         <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
           <View style={{ flex: 1 }}>
             <Text style={s.inputLabel}>From</Text>
-            <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
+            <Pressable accessibilityRole="button" style={fi.input} onPress={() => setShowVacPicker(true)}>
               <Text style={vacStart ? fi.inputText : fi.inputPlaceholder}>
                 {vacStart ? (() => { const d = fromISODate(vacStart); return d ? formatDisplayDate(d) : vacStart; })() : 'Select date'}
               </Text>
@@ -302,7 +302,7 @@ export default function BuddyAvailabilityScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.inputLabel}>To</Text>
-            <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
+            <Pressable accessibilityRole="button" style={fi.input} onPress={() => setShowVacPicker(true)}>
               <Text style={vacEnd ? fi.inputText : fi.inputPlaceholder}>
                 {vacEnd ? (() => { const d = fromISODate(vacEnd); return d ? formatDisplayDate(d) : vacEnd; })() : 'Select date'}
               </Text>
@@ -310,7 +310,7 @@ export default function BuddyAvailabilityScreen() {
           </View>
         </View>
         {(vacStart || vacEnd) ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={() => { setVacStart(''); setVacEnd(''); }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             style={{ alignSelf: 'flex-start', marginTop: space.sm }}

@@ -69,7 +69,7 @@ function ContactPickerModal({
           ) : (
             <View style={{ gap: space.sm, marginTop: space.sm }}>
               {contacts.map((c) => (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   key={c.id}
                   style={({ pressed }) => [picker.contactRow, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={() => onSelect(c)}
@@ -85,7 +85,7 @@ function ContactPickerModal({
               ))}
             </View>
           )}
-          <Pressable style={[modal.stackBtn, { marginTop: space.md }]} onPress={onClose}>
+          <Pressable accessibilityRole="button" style={[modal.stackBtn, { marginTop: space.md }]} onPress={onClose}>
             <Text style={modal.cancelBtnText}>Cancel</Text>
           </Pressable>
         </View>
@@ -112,10 +112,10 @@ function AddTimeModal({ visible, other, onClose, onAdd }: { visible: boolean; ot
             </Pressable>
           </View>
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Cancel</Text>
             </Pressable>
-            <Pressable style={modal.addBtn} onPress={() => { onAdd(hours); onClose(); }}>
+            <Pressable accessibilityRole="button" style={modal.addBtn} onPress={() => { onAdd(hours); onClose(); }}>
               <Text style={modal.addBtnText}>Add {hours}h</Text>
             </Pressable>
           </View>
@@ -133,10 +133,10 @@ function EndModal({ visible, other, onClose, onEnd }: { visible: boolean; other:
           <Text style={modal.title}>End session?</Text>
           <Text style={modal.sub}>Are you sure you want to end your meetup with your {other}? Make sure any cash balance has been settled.</Text>
           <View style={modal.actions}>
-            <Pressable style={modal.cancelBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Keep going</Text>
             </Pressable>
-            <Pressable style={[modal.addBtn, { backgroundColor: color.signal }]} onPress={onEnd}>
+            <Pressable accessibilityRole="button" style={[modal.addBtn, { backgroundColor: color.signal }]} onPress={onEnd}>
               <Text style={modal.addBtnText}>End session</Text>
             </Pressable>
           </View>
@@ -163,7 +163,7 @@ function EmergencyPhraseModal({ prompt, options, onChoose, onClose }: {
         <View style={modal.sheet} testID="emergency-phrase-sheet">
           <Text style={modal.title}>{prompt}</Text>
           {options.map((o) => (
-            <Pressable key={o.id} style={modal.stackBtn} onPress={() => onChoose(o.id)} testID={`phrase-option-${o.id}`}>
+            <Pressable accessibilityRole="button" key={o.id} style={modal.stackBtn} onPress={() => onChoose(o.id)} testID={`phrase-option-${o.id}`}>
               <Text style={modal.cancelBtnText}>{o.label}</Text>
             </Pressable>
           ))}
@@ -460,7 +460,7 @@ export default function RentABuddyActive() {
           </View>
           <Text style={styles.headerTitle}>{(buddyServiceName(booking?.category) || 'Meetup').toUpperCase()}</Text>
         </View>
-        <Pressable style={styles.emergencyBtn} onPress={() => {
+        <Pressable accessibilityRole="button" style={styles.emergencyBtn} onPress={() => {
           Alert.alert('Emergency Services', 'Open your phone dialer to call emergency services (112 / 911)?', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
@@ -583,7 +583,7 @@ export default function RentABuddyActive() {
             {safeReturnSessionId && shareOwner?.isCurrent() && (
               <SessionShares key={safeReturnSessionId + ':' + shareRevision} sessionId={safeReturnSessionId} />
             )}
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.unsafeBtn}
               onPress={() => {
                 // The alert is about the session the person has open. The end of the session comes after it and is told apart:
@@ -600,16 +600,16 @@ export default function RentABuddyActive() {
             </Pressable>
             {/* Check-ins (POST …/check-in) and the emergency phrase (traveller-only; testing mode, lane tm-rab) */}
             <View style={[styles.safetyToggleRow, { borderTopWidth: 1, borderTopColor: color.haze, gap: space.sm }]}>
-              <Pressable style={styles.reportBtn} onPress={() => recordCheckIn('arrival', "Recorded that you've arrived.")} testID="active-checkin-arrival">
+              <Pressable accessibilityRole="button" style={styles.reportBtn} onPress={() => recordCheckIn('arrival', "Recorded that you've arrived.")} testID="active-checkin-arrival">
                 <MapPin size={13} color={color.deep} />
                 <Text style={[styles.reportText, { color: color.deep }]}>I've arrived</Text>
               </Pressable>
-              <Pressable style={styles.reportBtn} onPress={() => recordCheckIn('check_ok', 'Recorded that all is well.')} testID="active-checkin-ok">
+              <Pressable accessibilityRole="button" style={styles.reportBtn} onPress={() => recordCheckIn('check_ok', 'Recorded that all is well.')} testID="active-checkin-ok">
                 <CheckCircle size={13} color={color.deep} />
                 <Text style={[styles.reportText, { color: color.deep }]}>All good</Text>
               </Pressable>
             </View>
-            {!forBuddy && <Pressable
+            {!forBuddy && <Pressable accessibilityRole="button"
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={handlePhrase}
               testID="active-emergency-phrase"
@@ -618,7 +618,7 @@ export default function RentABuddyActive() {
               <Shield size={13} color={color.deep} />
               <Text style={[styles.reportText, { color: color.deep }]}>I need to check my passport</Text>
             </Pressable>}
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={() => {
                 Alert.alert(
@@ -653,7 +653,7 @@ export default function RentABuddyActive() {
 
       {/* Bottom actions */}
       {open && <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
-        {canAddTime && <Pressable
+        {canAddTime && <Pressable accessibilityRole="button"
           style={({ pressed }) => [styles.addTimeBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
           disabled={!!stale} accessibilityState={{ disabled: !!stale }}
           onPress={() => setAddTimeVisible(true)}
@@ -661,7 +661,7 @@ export default function RentABuddyActive() {
           <Plus size={16} color={color.ink} />
           <Text style={styles.addTimeBtnText}>Add time</Text>
         </Pressable>}
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: ending }}
           style={({ pressed }) => [styles.endBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => setEndVisible(true)}
         >

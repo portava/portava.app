@@ -105,7 +105,7 @@ export default function RentABuddyReview() {
         <Text style={styles.successSub}>
           Your feedback helps build a safer, better community for all travelers. Reviews stay private until the disclosure and moderation conditions are met.
         </Text>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.doneBtn}
           onPress={() => router.push('/(rent-a-buddy)/' as any)}
         >
@@ -179,13 +179,13 @@ export default function RentABuddyReview() {
             numberOfLines={4}
           />
           <View style={styles.visibilityRow}>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: isPublic }}
               style={[styles.visPill, isPublic && styles.visPillActive]}
               onPress={() => setIsPublic(true)}
             >
               <Text style={[styles.visPillText, isPublic && styles.visPillTextActive]}>Public</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: !isPublic }}
               style={[styles.visPill, !isPublic && styles.visPillActive]}
               onPress={() => setIsPublic(false)}
             >
@@ -217,7 +217,7 @@ export default function RentABuddyReview() {
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [
             styles.submitBtn,
             !canSubmit && styles.submitBtnDisabled,

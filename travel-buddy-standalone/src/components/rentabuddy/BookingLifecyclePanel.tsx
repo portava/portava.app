@@ -61,11 +61,11 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
         <View style={m.sheet}>
           <Text style={m.title}>Suggest another time</Text>
           <Text style={m.sub}>The other side sees your suggestion on this booking and can accept or decline it. Nothing changes until they accept.</Text>
-          <Pressable style={m.field} onPress={() => setShowDate(true)} testID="suggest-date">
+          <Pressable accessibilityRole="button" style={m.field} onPress={() => setShowDate(true)} testID="suggest-date">
             <Calendar size={14} color={date ? color.ink : color.mute} />
             <Text style={{ color: date ? color.ink : color.mute }}>{date || 'New date (optional)'}</Text>
           </Pressable>
-          <Pressable style={m.field} onPress={() => setShowTime(true)} testID="suggest-time">
+          <Pressable accessibilityRole="button" style={m.field} onPress={() => setShowTime(true)} testID="suggest-time">
             <Clock size={14} color={time ? color.ink : color.mute} />
             <Text style={{ color: time ? color.ink : color.mute }}>{time || 'New start time (optional)'}</Text>
           </Pressable>
@@ -86,8 +86,8 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
             onClose={() => setShowTime(false)}
           />
           <View style={m.actions}>
-            <Pressable style={m.cancel} onPress={onClose}><Text style={m.cancelText}>Never mind</Text></Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" style={m.cancel} onPress={onClose}><Text style={m.cancelText}>Never mind</Text></Pressable>
+            <Pressable accessibilityRole="button"
               style={[m.send, !ready && { opacity: 0.4 }]}
               disabled={!ready}
               onPress={() => onSend({ ...(date ? { proposedDate: date } : {}), ...(time ? { proposedTime: time } : {}) })}
@@ -228,7 +228,7 @@ export function BookingLifecyclePanel({
       {gate ? <RabGateRefusalState refusal={gate} compact onRetry={() => { setGate(null); onChanged(); void loadChanges(); }} testID="lifecycle-gate" /> : null}
 
       {actions.start ? (
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'start' }}
           style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
           disabled={busy !== null}
           testID="lifecycle-start"
@@ -252,7 +252,7 @@ export function BookingLifecyclePanel({
       ) : null}
 
       {actions.complete ? (
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'complete' }}
           style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
           disabled={busy !== null}
           testID="lifecycle-complete"
@@ -287,7 +287,7 @@ export function BookingLifecyclePanel({
         <View style={p.confirmBox} testID="lifecycle-confirm-box">
           <Text style={p.note}>Your Buddy marked this session complete. Confirm it went ahead — or, if something was wrong, open a dispute instead.</Text>
           <View style={p.row}>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'confirm' }}
               style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
               disabled={busy !== null}
               testID="lifecycle-confirm"
@@ -299,7 +299,7 @@ export function BookingLifecyclePanel({
               <Text style={p.primaryText}>Confirm</Text>
             </Pressable>
             {onOpenDispute ? (
-              <Pressable style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
                 <Text style={p.btnText}>Open a dispute</Text>
               </Pressable>
             ) : null}
@@ -309,7 +309,7 @@ export function BookingLifecyclePanel({
 
       {actions.checkIn ? (
         <View style={p.row}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
             disabled={busy !== null}
             testID="lifecycle-checkin-arrival"
@@ -318,7 +318,7 @@ export function BookingLifecyclePanel({
             <MapPin size={15} color={color.deep} />
             <Text style={p.btnText}>I've arrived</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
             disabled={busy !== null}
             testID="lifecycle-checkin-ok"
@@ -374,7 +374,7 @@ export function BookingLifecyclePanel({
           <View style={p.changesHead}>
             <Text style={p.subheading}>Suggested changes</Text>
             {actions.suggestChange ? (
-              <Pressable onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest" hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest" hitSlop={8}>
                 <Text style={p.link}>Suggest another time</Text>
               </Pressable>
             ) : null}
@@ -383,7 +383,7 @@ export function BookingLifecyclePanel({
           {changesError ? (
             <View style={p.row} testID="lifecycle-changes-error">
               <Text style={[p.note, { flex: 1 }]}>{changesError}</Text>
-              <Pressable onPress={() => void loadChanges()} hitSlop={8}><Text style={p.link}>Try again</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => void loadChanges()} hitSlop={8}><Text style={p.link}>Try again</Text></Pressable>
             </View>
           ) : null}
           {!changesLoading && !changesError && changes !== null && pending.length === 0 ? (
@@ -397,7 +397,7 @@ export function BookingLifecyclePanel({
                 <Text style={p.note}>You suggested this — waiting for the other side.</Text>
               ) : actions.respondToChange ? (
                 <View style={p.row}>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
                     disabled={busy !== null}
                     testID={`change-accept-${cr.id}`}
@@ -407,7 +407,7 @@ export function BookingLifecyclePanel({
                   >
                     <Text style={p.primaryText}>Accept</Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
                     disabled={busy !== null}
                     testID={`change-decline-${cr.id}`}

@@ -300,7 +300,7 @@ export default function RentABuddySearch() {
 
         <View style={styles.searchBar}>
           <Search size={14} color={color.mute} />
-          <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+          <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text style={[styles.searchInput, !city && { color: color.mute }]} numberOfLines={1}>
               {city || 'City or destination…'}
             </Text>
@@ -328,7 +328,7 @@ export default function RentABuddySearch() {
         />
 
         {mode === 'results' && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.quizBtn}
             onPress={() => { setMode('quiz'); setQuizStep(0); setQuizAnswers([]); }}
           >
@@ -349,14 +349,14 @@ export default function RentABuddySearch() {
       {/* Category filter row in results mode */}
       {mode === 'results' && (
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filterRow}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: !selectedCategory }}
             style={[styles.filterChip, !selectedCategory && styles.filterChipActive]}
             onPress={() => { setSelectedCategory(undefined); doSearch(true); }}
           >
             <Text style={[styles.filterChipText, !selectedCategory && styles.filterChipTextActive]}>All</Text>
           </Pressable>
           {CATEGORIES.map(cat => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedCategory === cat.key }}
               key={cat.key}
               style={[styles.filterChip, selectedCategory === cat.key && styles.filterChipActive]}
               onPress={() => { setSelectedCategory(cat.key); }}
@@ -385,7 +385,7 @@ export default function RentABuddySearch() {
               <View style={{ paddingHorizontal: space.lg, marginBottom: space.md }}>
               <Text style={styles.sectionLabel}>BROWSE BY TYPE</Text>
               <Text style={styles.sectionTitle}>What kind of Buddy do you need?</Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.quizCTA}
                 onPress={() => { setMode('quiz'); setQuizStep(0); setQuizAnswers([]); }}
               >
@@ -402,7 +402,7 @@ export default function RentABuddySearch() {
           renderItem={({ item }) => {
             const Icon = item.icon;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={({ pressed }) => [styles.catCell, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => handleCategorySelect(item.key)}
               >
@@ -429,7 +429,7 @@ export default function RentABuddySearch() {
           <Text style={styles.quizStepLabel}>Question {quizStep + 1} of {QUIZ_STEPS.length}</Text>
           <Text style={styles.quizQ}>{QUIZ_STEPS[quizStep].q}</Text>
           {!city.trim() && (
-            <Pressable style={styles.cityPrompt} onPress={() => setCityPickerOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.cityPrompt} onPress={() => setCityPickerOpen(true)}>
               <MapPin size={14} color={color.warn} />
               <Text style={styles.cityPromptText}>
                 {quizCityWarning
@@ -440,7 +440,7 @@ export default function RentABuddySearch() {
           )}
           <View style={styles.quizOptions}>
             {QUIZ_STEPS[quizStep].options.map(opt => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={opt}
                 style={({ pressed }) => [styles.quizOption, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => handleQuizAnswer(opt)}
@@ -618,7 +618,7 @@ export default function RentABuddySearch() {
                 ))}
               </View>
 
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.waitlistCTA}
                 onPress={() => router.push({
                   pathname: '/(rent-a-buddy)/waitlist' as any,
@@ -635,7 +635,7 @@ export default function RentABuddySearch() {
 
               <Text style={styles.broadenLabel}>Or broaden your search</Text>
               <View style={styles.broadenRow}>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.broadenChip}
                   onPress={() => { setCityPickerOpen(true); }}
                 >
@@ -643,7 +643,7 @@ export default function RentABuddySearch() {
                   <Text style={styles.broadenChipText}>Change city</Text>
                 </Pressable>
                 {(quizPrefsSummary?.budgetMaxUsd != null) && (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={styles.broadenChip}
                     onPress={() => {
                       const relaxed = quizAnswers.slice();
@@ -656,7 +656,7 @@ export default function RentABuddySearch() {
                     <Text style={styles.broadenChipText}>Relax budget</Text>
                   </Pressable>
                 )}
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.broadenChip}
                   onPress={() => { setMode('categories'); setSelectedCategory(undefined); }}
                 >

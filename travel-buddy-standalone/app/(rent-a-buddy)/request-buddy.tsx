@@ -95,7 +95,7 @@ function OpenRequestForm() {
         <Text style={s.notice}>{POLICY_TEXT}</Text>
 
         <Text style={s.label}>City *</Text>
-        <Pressable onPress={() => setCityPickerOpen(true)}>
+        <Pressable accessibilityRole="button" onPress={() => setCityPickerOpen(true)}>
           <Text style={[s.input, !city && { color: color.mute }]} numberOfLines={1}>
             {city || 'e.g. Tokyo, Barcelona…'}
           </Text>
@@ -136,7 +136,7 @@ function OpenRequestForm() {
         <Text style={s.label}>Group size</Text>
         <View style={s.row}>
           {[1, 2, 3, 4, 5, 6].map((n) => (
-            <Pressable key={n} style={[s.numBtn, groupSize === n && s.numBtnSel]} onPress={() => setGroupSize(n)}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: groupSize === n }} key={n} style={[s.numBtn, groupSize === n && s.numBtnSel]} onPress={() => setGroupSize(n)}>
               <Text style={[s.numLabel, groupSize === n && s.numLabelSel]}>{n < 6 ? String(n) : '6+'}</Text>
             </Pressable>
           ))}
@@ -153,11 +153,11 @@ function OpenRequestForm() {
             <Text style={s.toggleLabel}>Public meetup only</Text>
             <Text style={s.toggleSub}>Require all Buddies to meet in public places</Text>
           </View>
-          <Switch value={publicOnly} onValueChange={setPublicOnly} trackColor={{ false: color.haze, true: color.deep }} />
+          <Switch accessibilityLabel="Public meetup only" value={publicOnly} onValueChange={setPublicOnly} trackColor={{ false: color.haze, true: color.deep }} />
         </View>
 
         <SentCheckNotice check={check} what="request" onOpen={(requestId, sure) => router[sure ? 'replace' : 'push']({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId } })} />
-        <Pressable style={[s.submitBtn, (loading || check.locked || !city.trim()) && s.submitBtnDisabled]} onPress={() => void once(submit)} disabled={loading || check.locked || !city.trim()}>
+        <Pressable accessibilityRole="button" style={[s.submitBtn, (loading || check.locked || !city.trim()) && s.submitBtnDisabled]} onPress={() => void once(submit)} disabled={loading || check.locked || !city.trim()}>
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{loading ? 'Posting…' : 'Post Request'}</Text>
         </Pressable>

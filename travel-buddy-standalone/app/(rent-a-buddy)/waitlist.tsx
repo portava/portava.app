@@ -106,7 +106,7 @@ export default function RentABuddyWaitlist() {
             We'll send you a push notification as soon as a verified Buddy is available for your criteria. You can leave the waitlist under My bookings.
           </Text>
 
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.backHomeBtn}
             onPress={() => router.push('/(rent-a-buddy)/' as any)}
           >
@@ -165,7 +165,7 @@ export default function RentABuddyWaitlist() {
           <Text style={styles.fieldLabel}>Type of Buddy (optional)</Text>
           <View style={styles.catGrid}>
             {CATEGORIES.map(cat => (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedCategory === cat.key }}
                 key={cat.key}
                 style={[styles.catChip, selectedCategory === cat.key && styles.catChipActive]}
                 onPress={() => setSelectedCategory(c => c === cat.key ? null : cat.key)}
@@ -182,7 +182,7 @@ export default function RentABuddyWaitlist() {
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Desired date & time (optional)</Text>
           <View style={styles.dateTimeRow}>
-            <Pressable style={[styles.inputRow, styles.dateInput]} onPress={() => setShowDatePicker(true)}>
+            <Pressable accessibilityRole="button" style={[styles.inputRow, styles.dateInput]} onPress={() => setShowDatePicker(true)}>
               <Calendar size={14} color={desiredDate ? color.ink : color.mute} />
               <Text style={[styles.input, !desiredDate && { color: color.mute }]} numberOfLines={1}>
                 {desiredDate
@@ -190,7 +190,7 @@ export default function RentABuddyWaitlist() {
                   : 'Select date'}
               </Text>
             </Pressable>
-            <Pressable style={[styles.inputRow, styles.timeInput]} onPress={() => setShowTimePicker(true)}>
+            <Pressable accessibilityRole="button" style={[styles.inputRow, styles.timeInput]} onPress={() => setShowTimePicker(true)}>
               <Clock size={14} color={desiredTime ? color.ink : color.mute} />
               <Text style={[styles.input, !desiredTime && { color: color.mute }]} numberOfLines={1}>
                 {desiredTime
@@ -222,7 +222,7 @@ export default function RentABuddyWaitlist() {
           <Text style={styles.fieldLabel}>Budget (optional)</Text>
           <View style={styles.budgetRow}>
             {Object.keys(BUDGETS).map(b => (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: budget === b }}
                 key={b}
                 style={[styles.catChip, budget === b && styles.catChipActive]}
                 onPress={() => setBudget(bv => bv === b ? '' : b)}
@@ -253,7 +253,7 @@ export default function RentABuddyWaitlist() {
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
         <Bell size={16} color={color.mute} />
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [
             styles.submitBtn,
             !canSubmit && styles.submitBtnDisabled,

@@ -57,7 +57,7 @@ function DeclineSheet({
         <KeyboardSafeView offset={insets.top}>
           <Text style={modal.sub}>Help us improve by sharing why you're declining.</Text>
           {DECLINE_REASONS.map((r) => (
-            <Pressable
+            <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }}
               key={r}
               style={modal.option}
               onPress={() => setReason(r)}
@@ -163,7 +163,7 @@ function SuggestSheet({
           <Text style={modal.sub}>Propose alternative details. The traveller can accept or decline your suggestion.</Text>
 
           <Text style={modal.fieldLabel}>Proposed date</Text>
-          <Pressable onPress={() => setDatePickerOpen(true)}>
+          <Pressable accessibilityRole="button" onPress={() => setDatePickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.mute }]} numberOfLines={1}>
               {date ? dateLabel : 'Select date'}
             </Text>
@@ -204,7 +204,7 @@ function SuggestSheet({
           </View>
 
           <Text style={modal.fieldLabel}>Meetup location</Text>
-          <Pressable onPress={() => setLocationPickerOpen(true)}>
+          <Pressable accessibilityRole="button" onPress={() => setLocationPickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
               {location || 'A public place, such as a landmark'}
             </Text>

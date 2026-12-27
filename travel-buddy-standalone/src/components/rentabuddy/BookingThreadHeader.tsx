@@ -156,7 +156,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
       {/* ── Action buttons ── */}
       <View style={styles.actions}>
         {showSafety && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.btn, styles.btnSafety]}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/active' as any, params: { bookingId } })}
           >
@@ -165,7 +165,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           </Pressable>
         )}
 
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.btn}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } })}
         >
@@ -174,7 +174,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
         </Pressable>
 
         {showSafety && !booking.quoteVersion && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.btn}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, intent: 'add-time' } })}
           >
@@ -184,7 +184,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
         )}
 
         {onTranslateToggle && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.btn, autoTranslate && styles.btnTranslateOn]}
             onPress={() => onTranslateToggle(!autoTranslate)}
             accessibilityLabel={autoTranslate ? 'Turn off translation' : 'Turn on translation'}

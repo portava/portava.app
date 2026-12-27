@@ -63,7 +63,7 @@ function SafetyAccordion() {
     <View style={acc.wrap}>
       <Text style={acc.heading}>Your Safety Comes First</Text>
       {SAFETY_ITEMS.map((item, i) => (
-        <Pressable key={i} style={acc.item} onPress={() => setOpen(open === i ? null : i)}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open === i }} key={i} style={acc.item} onPress={() => setOpen(open === i ? null : i)}>
           <View style={acc.row}>
             <Shield size={14} color={color.success} style={{ marginTop: 2 }} />
             <Text style={acc.q}>{item.q}</Text>
@@ -158,7 +158,7 @@ function CityAvailabilityBanner({
       <AlertCircle size={15} color={textColor} />
       <Text style={[bannerStyles.message, { color: textColor }]}>{effectiveMessage}</Text>
       {info.waitlistOpen && !isLive && !isBeta && (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[bannerStyles.pill, { borderColor }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}
         >
@@ -167,7 +167,7 @@ function CityAvailabilityBanner({
         </Pressable>
       )}
       {isBeta && (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[bannerStyles.pill, { borderColor }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}
         >
@@ -333,7 +333,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />
-          <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+          <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text
               style={[styles.searchInput, !city && { color: color.mute }]}
               numberOfLines={1}
@@ -342,7 +342,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             </Text>
           </Pressable>
           {city.trim().length > 0 && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.searchBtn}
               onPress={() => router.push({
                 pathname: '/(rent-a-buddy)/search' as any,
@@ -431,7 +431,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
               />
             ))}</MenuFocusScope>
           </ScrollView>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city: suggestedCity } })}
           >
@@ -455,7 +455,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Text style={styles.matchTitle}>Not sure where to start?</Text>
           <Text style={styles.matchSub}>Answer 5 quick questions and we'll match you with the right Buddy.</Text>
         </View>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.matchBtn}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { mode: 'quiz' } })}
         >
@@ -503,12 +503,12 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             ) : topUnread ? (
               <View style={styles.noCity}>
                 <Text style={styles.noCityText}>Buddies in {city} could not be loaded.</Text>
-                <Pressable onPress={() => { void loadTopBuddies(city); }}><Text style={styles.noCityLink}>Try again</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => { void loadTopBuddies(city); }}><Text style={styles.noCityLink}>Try again</Text></Pressable>
               </View>
             ) : (
               <View style={styles.noCity}>
                 <Text style={styles.noCityText}>No verified Buddies in {city} yet.</Text>
-                <Pressable onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}>
+                <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}>
                   <Text style={styles.noCityLink}>Join the waitlist →</Text>
                 </Pressable>
               </View>
@@ -523,7 +523,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         {CATEGORIES.map(cat => {
           const Icon = cat.icon;
           return (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={cat.key}
               style={({ pressed }) => [styles.catCell, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { category: cat.key, city } })}
@@ -564,7 +564,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Text style={styles.becomeTitle}>Share your city</Text>
           <Text style={styles.becomeSub}>Earn money helping travelers experience your destination authentically.</Text>
         </View>
-        <Pressable style={styles.becomeBtn} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
+        <Pressable accessibilityRole="button" style={styles.becomeBtn} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
           <Text style={styles.becomeBtnText}>Apply</Text>
           <ChevronRight size={14} color={color.signal} />
         </Pressable>
