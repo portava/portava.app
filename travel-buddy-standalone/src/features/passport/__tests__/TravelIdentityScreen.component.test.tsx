@@ -101,6 +101,16 @@ describe('TravelIdentityScreen', () => {
     expect(screen.getByText('Group style')).toBeTruthy();
   });
 
+  it('speaks where the dot stands between the two ends, and nothing when it is not known', async () => {
+    mockGetIdentity.mockResolvedValue({ ok: true, data: makeIdentity() });
+    await render(<TravelIdentityScreen />);
+    const bar = await screen.findByLabelText('Early riser to Night owl');
+    expect(bar.props.accessible).toBe(true);
+    expect(bar.props.accessibilityValue).toEqual({ text: '80% of the way to Night owl' });
+    const unknown = screen.getAllByLabelText(/^.+ to .+$/).filter((bar) => bar.props.accessibilityValue && !bar.props.accessibilityValue.text);
+    expect(unknown.length).toBeGreaterThan(0);
+  });
+
   it('shows the explainability (evidence) for each reading', async () => {
     mockGetIdentity.mockResolvedValue({ ok: true, data: makeIdentity() });
 
