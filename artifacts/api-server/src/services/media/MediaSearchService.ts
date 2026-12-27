@@ -54,7 +54,7 @@ import {
 } from "./MediaProjectionService.js";
 import { readVisibleMediaTrip, resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
 import { afterKey, readWhole } from "../../lib/feedReads.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { askOwners } from "../../lib/contentOwnerAccounts.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
   aggregateFreshness, observationTime, observationAge,
@@ -312,9 +312,9 @@ async function resolveGemResults(
         wanted: rows.value.map(gem => gem.id),
       });
       if (error || !Array.isArray(data)) return { gems: [], determined: false };
-      const visible = new Set(data);
+      const visible = new Set(data), accounts = await askOwners(sc, viewerId, rows.value.flatMap(gem => gem.submitted_by ?? []), undefined, "gems beside a media search"); if (accounts.unreadable) return { gems: [], determined: false }; // the function above asks the account status alone, where no suspension and no ban stands
       for (const gem of rows.value) {
-        if (visible.has(gem.id) && mayDiscloseGemIdentity(gem, viewerId))
+        if (visible.has(gem.id) && mayDiscloseGemIdentity(gem, viewerId) && (!gem.submitted_by || accounts.isOpen(gem.submitted_by)))
           out.push({ gemId: gem.id, name: gem.name, placeId: gem.canonical_place_id });
       }
     }

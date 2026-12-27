@@ -70,7 +70,7 @@ function world(flags: string[] = []): void {
   // A gem has the number of its submitter's post here, so the one page the catalog froze serves both. Nobody added the last one.
   t.hidden_gems = [...NAMES.map((who) => [post(who), author(who)] as const), [NOBODYS_GEM, null] as const].map(([gem, submitted_by], n) => ({
     id: gem, name: `Gem ${n}`, category: "nature", city: "Lisbon", country: "Portugal", latitude: 38.7, longitude: -9.1, approx_latitude: 38.7, approx_longitude: -9.1, vibe_tags: [], visibility: "public", sensitivity_level: "public",
-    status: "active", moderation_status: "approved", submitted_by, image_url: null, canonical_place_id: place("open"), source_type: null, created_at: ago(10 + n),
+    status: "active", moderation_status: "approved", submitted_by, image_url: null, canonical_place_id: place("open"), roam_gem_place_key: place("open"), source_type: null, created_at: ago(10 + n),
   }));
   // The catalog functions name candidates only; none of them asks whether somebody is suspended or banned.
   const all = [...NAMES.map(post), NOBODYS_GEM], answers: Record<string, unknown> = { roam_gem_ids: all, roam_discovery_ids: all, roam_world_ids: all, roam_media_parents: all, roam_viewer_trips: [TRIP], roam_people_peers: { trips: [], moments: [] }, roam_watch_slate: { id: id("f000", 1), ids: all, key: "k" } };
@@ -169,18 +169,40 @@ for (const [what, flags] of [["the gems of Media", []], ["the gems of Media, fro
 }
 
 /** The accounts of a page cannot be read; the viewer's own account, asked for alone, can. */
-function accountsUnreadable(): void {
+function accountsUnreadable(which: (ids: string[]) => boolean = () => true): void {
   const from = w.client.from.bind(w.client);
   (w.client as any).from = (table: string) => {
     const read: any = from(table), select = read.select?.bind(read);
     if (table === "profiles") read.select = (columns: string, ...rest: any[]) => {
       const asked = select(columns, ...rest), among = asked.in.bind(asked);
-      asked.in = (...args: any[]) => columns.includes("user_account_states") ? Promise.resolve({ data: null, error: { code: "57014", message: "statement timeout" } }) : among(...args);
+      asked.in = (...args: any[]) => columns.includes("user_account_states") && which(args[1]) ? Promise.resolve({ data: null, error: { code: "57014", message: "statement timeout" } }) : among(...args);
       return asked;
     };
     return read;
   };
 }
+
+describe("the gems beside a search of Media", () => {
+  const gems = async () => { const body = JSON.parse(await ask("/media/search?q=harbour")); return { ids: (body.hiddenGems ?? []).map((g: Row) => g.gemId).sort(), body }; };
+  it("nothing of an account that is suspended, banned or deactivated; one that nobody is named on stays", async () => {
+    world();
+    assert.deepEqual((await gems()).ids, [...SHOWN.map(post), NOBODYS_GEM]);
+  });
+  it("one's own stays, as everywhere", async () => {
+    world();
+    w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
+    assert.ok((await gems()).ids.includes(NOBODYS_GEM));
+  });
+  it("names no gem, and says that it could not look, when the accounts of who added them cannot be read", async () => {
+    world();
+    const other = id("a000", 7);
+    w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = other; // nobody's picture is theirs, so the pictures are found
+    accountsUnreadable((ids) => ids.includes(other));
+    const { ids, body } = await gems();
+    assert.deepEqual([ids, body.undetermined], [[], ["hiddenGems"]]);
+    assert.ok(named(JSON.stringify(body)).includes("open"));
+  });
+});
 
 /** The lists of gems themselves, outside Media. */
 describe("the lists of gems", () => {
