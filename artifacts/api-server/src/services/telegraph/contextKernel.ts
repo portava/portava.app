@@ -93,7 +93,7 @@ export async function readKernelProximity(
   if (flag === "off") return { status: "off", detail: "nearby_reachable_enabled is off: no deployment publishes proximity" };
   const loaded = await withSignalContract(sc, viewerId, nowMs, await loadReachablePeople(sc, { viewerId, nowMs }));
   if (!loaded.ok) return { status: "unreadable", detail: `the reachable projection refused at ${loaded.stage}` };
-  const budget = await applyObservationBudget(sc, viewerId, loaded.people, nowMs, loaded.unpublished, loaded.heldBack);
+  const budget = await applyObservationBudget(sc, viewerId, loaded.people, nowMs, loaded.unpublished, loaded.heldBack, loaded.precisionNow);
   if (!budget.ok) return { status: "unreadable", detail: `the observation budget refused at ${budget.stage}` };
   return { status: "read", value: kernelProximityFrom(budget.people, memberIds) };
 }

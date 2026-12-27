@@ -54,7 +54,7 @@ import {
   freshnessBucket,
   type LocationPrefsRow,
 } from "../../lib/mapTravelers.js";
-import { coarsePointFor, type CoarsePoint } from "../../lib/proximityBuckets.js"; import type { UnpublishedReason } from "./proximityObservationBudget.js"; // T26 (§62)
+import { coarsePointFor, type CoarsePoint } from "../../lib/proximityBuckets.js"; import type { ObservedPrecision, UnpublishedReason } from "./proximityObservationBudget.js"; // T26 (§62)
 import { classifyAgainstProtected, type ProtectedZone } from "../../lib/protectedLocations.js";
 import { loadActiveProtectedZones } from "../../lib/protectedZoneStore.js"; import { loadPersonalProtectedZones } from "../../lib/mapPersonalProtection.js";
 import {
@@ -105,7 +105,7 @@ export interface ReachableLoadOk {
   readonly telemetry: ReachableTelemetry;
   readonly viewerInvisible: InvisibleModeState;
   /** A non-consent read degraded; the list is a floor and says so. */
-  readonly degraded: boolean; /** census-telegraph T26 (§62): WHY each candidate's proximity is not published, for the observation budget only — never serialised. */ readonly unpublished?: ReadonlyMap<string, UnpublishedReason>; /** T26 (§63): a skeleton for each person refused ONLY for a person-side, non-consent reason, so the budget can let their last observation stand. Server-only. */ readonly heldBack?: ReadonlyMap<string, ReachablePersonProjection>;
+  readonly degraded: boolean; /** census-telegraph T26 (§62): WHY each candidate's proximity is not published, for the observation budget only — never serialised. */ readonly unpublished?: ReadonlyMap<string, UnpublishedReason>; /** T26 (§63): a skeleton for each person refused ONLY for a person-side, non-consent reason, so the budget can let their last observation stand. Server-only. */ readonly heldBack?: ReadonlyMap<string, ReachablePersonProjection>; /** How exactly each candidate who shares may be measured now, so the budget serves no finer record. Server-only. */ readonly precisionNow?: ReadonlyMap<string, ObservedPrecision>;
 }
 
 export interface ReachableLoadRefused {
@@ -524,7 +524,7 @@ export async function loadReachablePeople(
 
   // 6. Project each candidate.
   const people: ReachablePersonProjection[] = [];
-  const refusals: RefusalReason[] = []; const unpublished = new Map<string, UnpublishedReason>(); const heldBack = new Map<string, ReachablePersonProjection>(); // T26 (§62, §63)
+  const refusals: RefusalReason[] = []; const unpublished = new Map<string, UnpublishedReason>(); const heldBack = new Map<string, ReachablePersonProjection>(); const precisionNow = new Map<string, ObservedPrecision>(); // T26 (§62, §63)
   let degraded = viewerInvisible.degraded || Boolean(viewerState.error) || Boolean(viewerQuick.error);
 
   for (const personId of candidateIds) {
@@ -536,7 +536,7 @@ export async function loadReachablePeople(
     // mapTravelers already treats as consent; a row we could not READ is not,
     // and step 4 has already refused that case for the whole request.
     const personInvisible = resolveInvisibleMode({ prefs, prefsError: null });
-    const visibility = effectiveDiscoveryVisibility(prefs, { activityNow: inActivity.has(personId) });
+    const visibility = effectiveDiscoveryVisibility(prefs, { activityNow: inActivity.has(personId) }); if (visibility) precisionNow.set(personId, visibility === "city_only" ? "city" : "area");
     // An ABSENT row is the product default (city precision), the same reading
     // mapTravelers already gives it; a row that could not be READ is a refusal
     // and step 4 has already returned one for the whole request, so there is no
@@ -649,7 +649,7 @@ export async function loadReachablePeople(
     viewerInvisible,
     degraded,
     unpublished,
-    heldBack,
+    heldBack, precisionNow,
   };
 }
 
