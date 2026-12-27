@@ -69,7 +69,7 @@ import { verifyAttachSources, type AttachSourceRefusal } from "./trailAttachInte
 import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTableError } from "../../lib/absentTableError.js";
 import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js"; import { withMutedAuthors } from "../../lib/discoveryCacheEligibility.js";
 import { decidePostReadable, isPostPublished } from "../../lib/postVisibility.js";
-import { NON_ACTIVE_ACCOUNT_STATUSES } from "../../lib/mediaEligibility.js";
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
 import { readBoundedTrailRows, TRAIL_READ_PAGE_SIZE } from "./trailRead.js";
 
 const logger = rootLogger.child({ mod: "trailService" });
@@ -329,10 +329,10 @@ export interface ServableMember extends MemberRow {
  *  AND MUTES    contributed OR created by someone the viewer blocked or muted, or
  *               who blocked the viewer, is not served to them; an unreadable
  *               block or mute list withholds every member that carries a person.
- *  STANDING     A creator whose account is not `active` is not distributed —
- *               the rule GET /discovery/community and the media feeds apply
- *               (NON_ACTIVE_ACCOUNT_STATUSES); unreadable standing withholds
- *               every member that has a creator.
+ *  STANDING     A creator whose account is not `active`, or who is suspended or
+ *               banned now, is not distributed — the rule the media feeds
+ *               apply (lib/contentOwnerAccounts.ts); unreadable standing
+ *               withholds every member that has a creator.
  *
  * FAIL CLOSED on every read: a source table that cannot be read withholds the
  * members it would have vouched for, because serving an unverified member is
@@ -402,21 +402,21 @@ export async function servableMembers(
   const visibleClusters = new Set(governedClusters.rows);
   for (const row of resolved) if (row.clusterPlaceId && !visibleClusters.has(row.clusterPlaceId)) row.clusterPlaceId = null;
   const creatorIds = [...new Set(resolved.map((m) => m.creatorId).filter((c): c is string => typeof c === "string"))];
-  let inactive: Set<string> | null = new Set();
+  let inactive = new Set<string>();
   if (creatorIds.length > 0) {
-    const { data, error } = await sc.from("profiles").select("id, account_status")
-      .in("id", creatorIds).in("account_status", [...NON_ACTIVE_ACCOUNT_STATUSES]);
-    if (error) {
-      logger.warn({ code: error?.code, message: error?.message }, "trail creator standing unread — creator-attributed members withheld");
-      inactive = null; unread?.add("profiles");
-    } else {
-      inactive = new Set(((data ?? []) as any[]).map((r) => String(r.id)));
-    }
+    // A suspension and a ban stand in user_account_states and never in
+    // account_status, which this read asked alone. The batch reader asks both
+    // in one read of the page, and logs what it could not read: those creators
+    // are refused, so their members are withheld. `null`: a viewer's own
+    // account is asked about too, as before.
+    const refused = await refusedOwners(sc, null, creatorIds, logger, "trail members");
+    inactive = new Set(refused.keys());
+    if ([...refused.values()].includes("owner_unreadable")) unread?.add("profiles");
   }
   const blocks = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(), blocked = viewerId ? await withMutedAuthors(sc, viewerId, blocks) : blocks; if (blocked === null) unread?.add(blocks === null ? "blocks" : "user_mutes");
 
   return resolved.filter((m) => {
-    if (m.creatorId && (inactive === null || inactive.has(m.creatorId))) return false;
+    if (m.creatorId && inactive.has(m.creatorId)) return false;
     return submitterIsVisible(m.contributor_id, blocked) && submitterIsVisible(m.creatorId, blocked);
   });
 }

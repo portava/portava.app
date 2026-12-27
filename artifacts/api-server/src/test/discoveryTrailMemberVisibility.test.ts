@@ -606,3 +606,47 @@ describe("M — a member added or made by somebody the viewer muted is not serve
     assert.deepEqual([...unread], ["user_mutes"]);
   });
 });
+
+describe("S — a member made by somebody who is suspended or banned is served to nobody", () => {
+  // Both stand in user_account_states; profiles.account_status stays "active".
+  const PLACE_2 = "33333333-3333-4333-8333-3333333333f2";
+  const post = { id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", deleted_at: null, tombstoned_at: null, publish_at: null, trip_id: null, canonical_place_id: null, location_place_id: null };
+  const members = [
+    member("m-place", { source_type: "place", source_id: PLACE, contributor_id: null }),
+    member("m-post", { source_type: "post", source_id: POST, contributor_id: null }),
+    member("m-event", { contributor_id: null }),
+    member("m-venue", { source_type: "place", source_id: PLACE_2, contributor_id: null }),
+  ], all = members.map((m) => m.id).sort();
+  const seed = (user_account_states: unknown, erroring: string[] = []) => makeDb({
+    trails: [trail()], content_trails: members, events: [event()], posts: [post],
+    discovery_places: [{ id: PLACE, submitted_by: HOST }, { id: PLACE_2, submitted_by: null }],
+    profiles: PEOPLE.map((id) => ({ id, account_status: "active", user_account_states: id === HOST ? user_account_states : [] })),
+  }, erroring);
+  const until = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  for (const [what, states, shown] of [
+    ["suspended", [{ state: "suspended", expires_at: null }], ["m-venue"]],
+    ["suspended until tomorrow", [{ state: "suspended", expires_at: until(1) }], ["m-venue"]],
+    ["banned", [{ state: "banned", expires_at: null }], ["m-venue"]],
+    ["suspended until yesterday", [{ state: "suspended", expires_at: until(-1) }], all],
+  ] as const) {
+    it(`S1. ${what}`, async () => {
+      for (const viewer of [STRANGER, null]) assert.deepEqual(await servedTo(seed(states), members, viewer), shown, String(viewer));
+      assert.equal((await getTrail(seed(states), T, NOW, { viewerId: STRANGER })).memberCount, shown.length, "the Trail's member count");
+    });
+  }
+
+  it("S2. accounts that cannot be read, or come back without their restrictions, withhold what names a person, and are named", async () => {
+    for (const db of [seed([], ["profiles"]), seed(null)]) {
+      const unread = new Set<string>();
+      assert.deepEqual(await servedTo(db, members, STRANGER, unread), ["m-venue"]);
+      assert.deepEqual([...unread], ["profiles"]);
+    }
+  });
+
+  it("S3. the accounts of a page are read once", async () => {
+    const db = seed([]);
+    await servedTo(db, members, null);
+    assert.equal(db._reads.filter((table) => table === "profiles").length, 1);
+  });
+});

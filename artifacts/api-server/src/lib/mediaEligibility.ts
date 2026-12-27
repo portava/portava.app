@@ -88,8 +88,8 @@ export const NON_DISTRIBUTABLE_MEDIA_MODERATION_STATES: ReadonlySet<string> = ne
 ]);
 
 /**
- * Account statuses that are NOT `active`, for TrailService. The media gate below
- * asks lib/contentOwnerAccounts.ts, which also sees a suspension and a ban.
+ * Account statuses that are NOT `active`. No reader asks with it any more: the media
+ * gate below and TrailService ask lib/contentOwnerAccounts.ts, which also sees a suspension and a ban.
  *
  * This read used to say `.in("account_status", ["suspended", "banned"])`.
  * `profiles.account_status` is TEXT with a CHECK permitting exactly
