@@ -404,9 +404,9 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
  * Media §37 — resume the app-level postcard upload queue at launch and on every
  * return to the foreground, so an upload interrupted by a closed screen, a
  * backgrounded app or a killed process continues from what the server already
- * holds. A no-op while src/services/media/uploadTransportFlag.ts is off (it
- * ships off): production keeps the composer's own single upload until a device
- * run has proven the queue. Defined and imported at the TAIL so no line above
+ * holds. Runs on either transport: while uploadTransportFlag.ts is off (it
+ * ships off) each file is one foreground upload, without resumable parts or OS
+ * background transfer. Defined and imported at the TAIL so no line above
  * moves — census documents cite this file by line.
  */
 function MediaUploadResumeSetup() {

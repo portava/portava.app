@@ -65,7 +65,7 @@ function createShellBody(input: PostcardUploadInput, operationId?: string): Reco
   };
 }
 
-/** Whole-file PUT for the single-transport path: a background transfer when the OS can take it. */
+/** Whole-file PUT for the single-transport path: a background transfer when `fs` is given (uploadTransportFlag on), else in the foreground. */
 async function putWholeFile(
   fs: FsLike | null,
   uploadUrl: string,
@@ -102,7 +102,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
   const { supabase } = await import('../../lib/supabase.ts');
   const { data } = supabase.auth.onAuthStateChange(() => { if (!owner.isCurrent()) lifetime.cancel(); });
   let fs: FsLike | null;
-  try { fs = await loadExpoFs(lifetime); }
+  try { fs = isResumableMediaUploadEnabled() ? await loadExpoFs(lifetime) : null; } // off: the single upload stays in the foreground
   catch (error) { data.subscription.unsubscribe(); lifetime.dispose(); throw error; }
   // A cancelled user's pending shell may be removed under its ORIGINAL session.
   const cleanupLifetime = { ...lifetime, signal: new AbortController().signal };

@@ -1,12 +1,12 @@
 /**
  * uploadTransportFlag — local, synchronous switch for the §37 upload transport:
- * the persisted upload queue (background upload), resumable parts, and OS
- * background transfer for each part.
+ * resumable parts, and OS background transfer of a part or of a whole file.
+ * The persisted upload queue runs either way: it also recovers saved drafts.
  *
- * SHIPS OFF, and that is the point of it. The queue, the resume protocol and
- * the retry policy are complete and tested (src/services/media/__tests__), but
+ * SHIPS OFF, and that is the point of it. The resume protocol and background
+ * transfer are complete and tested (src/services/media/__tests__), but
  * they have never run on a device, and an upload transport that misbehaves on
- * a real network loses users' posts. The existing single-PUT composer path is
+ * a real network loses users' posts. One signed PUT in the foreground is
  * what production keeps until this is flipped.
  *
  * Deliberately NOT a server feature flag: the resume half has to decide what to
