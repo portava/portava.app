@@ -73,6 +73,23 @@ it('a cancelled one says so, and its notice stays a line', async () => {
   expect(screen.queryByRole('button', { name: 'Going' })).toBeNull();
 });
 
+it('the planner and the people going are called by their handle when they show no name', async () => {
+  const people = stored('active');
+  mockGet.mockResolvedValue({ ok: true, data: { ...people.data, totalGoing: 1,
+    creator: { id: 'c', handle: 'lab_ana', displayName: null, avatarUrl: null },
+    goingAttendees: [{ id: 'g', handle: 'zed_b', displayName: null, avatarUrl: null }] } });
+  await chat({ subtype: 'meetup' });
+  expect(screen.getByText('@lab_ana planned a meetup')).toBeTruthy();
+  expect(screen.getByText('L', { includeHiddenElements: true })).toBeTruthy();
+  expect(screen.getByText('Z', { includeHiddenElements: true })).toBeTruthy();
+});
+
+it('somebody the server names in no way (across a block) stays "Someone"', async () => {
+  mockGet.mockResolvedValue({ ok: true, data: { ...stored('active').data, creator: { id: 'c', handle: null, displayName: null, avatarUrl: null } } });
+  await chat({ subtype: 'meetup' });
+  expect(screen.getByText('Someone planned a meetup')).toBeTruthy();
+});
+
 it('a deleted message is not a card', async () => {
   await chat({ subtype: 'meetup', deleted: true, body: '', card });
   expect(mockGet).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@ import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
 import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
-import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -115,7 +115,7 @@ const RSVP_BTNS: { key: RsvpAction; label: string; emoji: string }[] = [
 ];
 
 function CreatorAvatar({ creator }: { creator: MeetupCreator | null }) {
-  return <Avatar uri={creator?.avatarUrl} name={creator?.displayName} size={20} />;
+  return <Avatar uri={creator?.avatarUrl} name={knownIdentityText(creator)} size={20} />;
 }
 
 const AVATAR_SIZE = 26;
@@ -127,7 +127,7 @@ function AttendeeAvatar({ attendee }: { attendee: AttendeePreview }) { const as 
   };
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={as.avatarWrap}>
-      <Avatar uri={attendee.avatarUrl} name={attendee.displayName} size={AVATAR_SIZE} style={as.avatarRing} />
+      <Avatar uri={attendee.avatarUrl} name={knownIdentityText(attendee)} size={AVATAR_SIZE} style={as.avatarRing} />
     </Pressable>
   );
 }
@@ -324,7 +324,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         >
           <CreatorAvatar creator={creator} />
           <Text style={mc.creatorText} numberOfLines={1}>
-            {creator?.displayName ?? 'Someone'} planned a meetup
+            {knownIdentityText(creator) ?? 'Someone'} planned a meetup
           </Text>
         </Pressable>
       ) : null}

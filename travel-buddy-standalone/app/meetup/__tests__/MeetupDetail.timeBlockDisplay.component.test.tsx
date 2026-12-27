@@ -128,6 +128,18 @@ function collectAllText(node: any): string[] {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+it.each([
+  [{ handle: 'lab_ana', displayName: null }, 'Organised by @lab_ana'],
+  [{ handle: 'lab_ana', displayName: 'Ana Reis' }, 'Organised by Ana Reis'],
+  [{ handle: null, displayName: null }, 'Organised by someone'],
+])('the organiser %j reads "%s"', async (who, line) => {
+  const { getMeetup } = require('../../../src/services/meetups');
+  const { data } = await getMeetup();
+  getMeetup.mockResolvedValueOnce({ ok: true, data: { ...data, creator: { id: 'c', avatarUrl: null, ...who } } });
+  const view = await render(<MeetupScreen />);
+  await waitFor(() => expect(view.getByText(line)).toBeTruthy());
+});
+
 describe('Meetup Detail — timeBlock display fix', () => {
   it('shows "Afternoon (12–17) · date TBD" when only timeBlock is set — not "No date set"', async () => {
     const { toJSON } = await render(<MeetupScreen />);

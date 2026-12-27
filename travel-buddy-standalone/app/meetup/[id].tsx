@@ -36,7 +36,7 @@ import {
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime, zoneWords } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { knownIdentityText } from '../../src/lib/identityLine.ts';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
@@ -747,9 +747,9 @@ export default function MeetupScreen() {
                 onPress={() => { if (meetup.creator?.handle) router.push(`/u/${meetup.creator.handle}` as any); }}
                 disabled={!meetup.creator.handle}
               >
-                <Avatar uri={meetup.creator.avatarUrl} name={meetup.creator.displayName} size={20} />
+                <Avatar uri={meetup.creator.avatarUrl} name={knownIdentityText(meetup.creator)} size={20} />
                 <Text style={s.creatorName} numberOfLines={1}>
-                  Organised by {meetup.creator.displayName ?? 'someone'}
+                  Organised by {knownIdentityText(meetup.creator) ?? 'someone'}
                 </Text>
               </Pressable>
             ) : (
