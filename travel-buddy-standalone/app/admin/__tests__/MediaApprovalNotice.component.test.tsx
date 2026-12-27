@@ -58,7 +58,7 @@ afterEach(() => { alert.mockRestore(); globalThis.fetch = realFetch; });
 const sheet = () => screen.queryByPlaceholderText('Enter moderation reason…');
 
 /** Opens the one item of a tab, and presses a button of the sheet. */
-async function press(button: 'Approve' | 'Reject' | 'Escalate', item = POST, tab?: string): Promise<void> {
+async function press(button: 'Approve' | 'Reject' | 'Escalate' | 'Handled' | 'Dismiss', item = POST, tab?: string): Promise<void> {
   await render(<AdminMedia />);
   if (tab) await fireEvent.press(await screen.findByText(tab));
   await fireEvent.press(await screen.findByText(item));
@@ -118,9 +118,75 @@ describe('N4 CONTROL: nothing is said', () => {
 
   it('after a report was approved, which decides nothing about the post', async () => {
     answer = { status: 200, body: { ok: true, id: REPORT, action: 'approve', target: 'report', audit: 'recorded' } };
-    await press('Approve', 'synthetic reason', 'Reported');
+    await press('Handled', 'synthetic reason', 'Reported');
     expect(sent[0]!.body.target).toBe('report');
     await closedWithoutAWord();
+  });
+});
+
+// The sheet had the buttons of a post there. "Reject" threw the complaint away and left the post standing.
+describe('a report about a post', () => {
+  const ok = { status: 200, body: { ok: true, audit: 'recorded' } };
+  const open = async (reason = 'synthetic') => {
+    await render(<AdminMedia />);
+    await fireEvent.press(await screen.findByText('Reported'));
+    await fireEvent.press(await screen.findByText('synthetic reason'));
+    await fireEvent.changeText(sheet()!, reason);
+    listsRead = 0;
+  };
+
+  it('no button there is called as on a post, and the sheet says what the three of them leave alone', async () => {
+    await open();
+    expect([screen.queryByText('Approve'), screen.queryByText('Reject')]).toEqual([null, null]);
+    expect(screen.getByText('These decide about the report only. The post stays as it is.')).toBeTruthy();
+  });
+
+  it('"Dismiss" closes the report and does not touch the post', async () => {
+    answer = ok;
+    await press('Dismiss', 'synthetic reason', 'Reported');
+    expect(sent).toEqual([{ path: `${REPORT}/moderate`, body: { action: 'reject', target: 'report', reason: 'synthetic' } }]);
+    await closedWithoutAWord();
+  });
+
+  it('"Take the post down" takes it down with the reason for its author, then closes the report as handled', async () => {
+    answer = ok;
+    await open();
+    await fireEvent.press(screen.getByText('Take the post down'));
+    await closedWithoutAWord();
+    expect(sent).toEqual([
+      { path: `${POST}/moderate`, body: { action: 'reject', target: 'post', reason: 'synthetic' } },
+      { path: `${REPORT}/moderate`, body: { action: 'approve', target: 'report', reason: 'synthetic' } },
+    ]);
+  });
+
+  it('a post that was not taken down leaves its report open', async () => {
+    answer = { status: 409, body: { error: 'conflict', message: 'Nothing was changed.' } };
+    await open();
+    await fireEvent.press(screen.getByText('Take the post down'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(sent.map(({ path }) => path)).toEqual([`${POST}/moderate`]);
+    expect(sheet()).not.toBeNull();
+  });
+
+  it('a report that could not be closed after it is named as still open', async () => {
+    answer = ok;
+    await open();
+    const answered = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes(REPORT)) answer = { status: 409, body: { error: 'conflict', message: 'Somebody else is deciding.' } };
+      return answered(url as string, init);
+    }) as typeof fetch;
+    await fireEvent.press(screen.getByText('Take the post down'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls[0]![0]).toBe('The post is down, the report is still open');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('nothing is sent without a reason', async () => {
+    await open('  ');
+    await fireEvent.press(screen.getByText('Take the post down'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(sent).toEqual([]);
   });
 });
 

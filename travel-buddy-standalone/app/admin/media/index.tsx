@@ -97,13 +97,13 @@ function ModerateSheet({
   visible,
   title,
   itemId,
-  target,
+  target, reportedPost = null,
   onClose,
   onDone,
 }: {
   visible: boolean;
   title: string;
-  itemId: string | null;
+  itemId: string | null; /** The post that the report `itemId` is about: it can be taken down here too. */ reportedPost?: string | null;
   target: 'post' | 'post_media' | 'hidden_gem' | 'report';
   onClose: () => void;
   onDone: () => void;
@@ -118,20 +118,20 @@ function ModerateSheet({
 
   if (!itemId) return null;
 
-  async function act(action: 'approve' | 'reject' | 'flag') {
-    if (!itemId) return;
-    if ((action === 'reject' || action === 'flag') && !reason.trim()) {
-      Alert.alert('Reason required', 'Please enter a reason before rejecting or flagging.');
+  async function act(chosen: 'approve' | 'reject' | 'flag' | 'takeDown') {
+    if (!itemId) return; const action = chosen === 'takeDown' ? 'approve' : chosen; // a post taken down is a report that was handled
+    if (chosen !== 'approve' && !reason.trim()) {
+      Alert.alert('Reason required', target === 'report' ? 'Please enter a reason first.' : 'Please enter a reason before rejecting or flagging.');
       return;
     }
-    setBusy(action);
-    try {
+    setBusy(chosen);
+    try { if (chosen === 'takeDown' && !(await takeDown())) return;
       const res = await moderateMediaItem(itemId, action, {
         target,
         reason: reason.trim() || undefined,
       });
       if (!res.ok) {
-        Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.'));
+        Alert.alert(chosen === 'takeDown' ? 'The post is down, the report is still open' : 'Error', staffErrorCopy(res.error, 'The decision was not saved.'));
         return;
       }
       const finish = () => { onDone(); onClose(); }, unseen = action === 'approve' ? whyOthersDoNotSeeIt(res.data.postStatus) : null;
@@ -139,8 +139,8 @@ function ModerateSheet({
     } finally {
       setBusy(null);
     }
-  }
-
+  } async function takeDown(): Promise<boolean> { // the same decision as "Reject" on the post itself: audited, and its author is told why
+    const post = await moderateMediaItem(reportedPost!, 'reject', { target: 'post', reason: reason.trim() }); if (!post.ok) Alert.alert('Error', staffErrorCopy(post.error, 'The post was not taken down.')); return post.ok; }
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
@@ -153,7 +153,7 @@ function ModerateSheet({
         </View>
 
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-          <Text style={sc.sectionLabel}>{target === 'post' ? 'Reason (required for reject / flag). If you reject, the author is shown it.' : 'Reason (required for reject / flag)'}</Text>
+          <Text style={sc.sectionLabel}>{target === 'report' ? (reportedPost ? 'Reason (required, except for Handled). If you take the post down, the author is shown it.' : 'Reason (required, except for Handled)') : target === 'post' ? 'Reason (required for reject / flag). If you reject, the author is shown it.' : 'Reason (required for reject / flag)'}</Text>
           <TextInput
             style={sc.input}
             value={reason}
@@ -172,18 +172,18 @@ function ModerateSheet({
             >
               {busy === 'approve'
                 ? <ActivityIndicator size="small" color="#fff" />
-                : <><CheckCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Approve</Text></>
+                : <><CheckCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>{target === 'report' ? 'Handled' : 'Approve'}</Text></>
               }
             </Pressable>
 
             <Pressable
-              style={[sc.actionBtn, sc.actionRed, busy === 'reject' && sc.actionBusy]}
+              style={[sc.actionBtn, target === 'report' ? sc.actionGrey : sc.actionRed, busy === 'reject' && sc.actionBusy]}
               onPress={() => act('reject')}
               disabled={!!busy}
             >
               {busy === 'reject'
                 ? <ActivityIndicator size="small" color="#fff" />
-                : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Reject</Text></>
+                : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>{target === 'report' ? 'Dismiss' : 'Reject'}</Text></>
               }
             </Pressable>
 
@@ -197,7 +197,7 @@ function ModerateSheet({
                 : <><Flag size={14} color="#fff" /><Text style={sc.actionBtnText}>Escalate</Text></>
               }
             </Pressable>
-          </View>
+          </View>{target === 'report' ? <Text style={sc.cardMeta}>{`These decide about the report only. ${reportedPost ? 'The post' : 'The gem'} stays as it is.`}</Text> : null}{target === 'report' && reportedPost ? <View style={sc.actionsRow}><Pressable accessibilityRole="button" style={[sc.actionBtn, sc.actionRed, busy === 'takeDown' && sc.actionBusy]} onPress={() => act('takeDown')} disabled={!!busy}>{busy === 'takeDown' ? <ActivityIndicator size="small" color="#fff" /> : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Take the post down</Text></>}</Pressable></View> : null}
         </FormScrollView>
       </View>
     </Modal>
@@ -340,7 +340,7 @@ function ReportedTab() {
       <ModerateSheet
         visible={sheetVisible}
         title={`Report: ${selected?.reason_code?.slice(0, 30) ?? ''}…`}
-        itemId={selected?.id ?? null}
+        itemId={selected?.id ?? null} reportedPost={selected?.target_type === 'post' ? selected.target_id : null}
         target="report"
         onClose={() => setSheetVisible(false)}
         onDone={() => { void load(); }}
@@ -657,7 +657,7 @@ const sc = StyleSheet.create({
   actionBtn:   { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: space.sm, borderRadius: radius.sm },
   actionBusy:  { opacity: 0.6 },
   actionGreen: { backgroundColor: '#10B981' },
-  actionRed:   { backgroundColor: '#EF4444' },
+  actionRed:   { backgroundColor: '#EF4444' }, actionGrey: { backgroundColor: '#6B7280' },
   actionOrange:{ backgroundColor: '#F59E0B' },
   actionBtnText: { ...t.bodyStrong, color: '#fff' },
 });
