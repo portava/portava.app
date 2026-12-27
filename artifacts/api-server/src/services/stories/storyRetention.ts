@@ -252,7 +252,7 @@ export type ReferenceVerdict = FileUse;
 
 export async function findSurvivingReferences(
   sc: SupabaseClient,
-  mediaUrls: string[],
+  mediaUrls: string[], cfg: StoryRetentionConfig = resolveStoryRetentionConfig(process.env), nowMs: number = Date.now(),
 ): Promise<Map<string, ReferenceVerdict>> {
   if (mediaUrls.length === 0) return new Map();
 
@@ -295,7 +295,7 @@ export async function findSurvivingReferences(
   const uses = await findFileUses(sc, files);
   const open = files.filter(({ key }) => uses.get(key)?.kind !== "referenced");
   try {
-    for (const key of await heldByAnotherStory(sc, open)) uses.set(key, { kind: "referenced", detail: "referenced by stories.media_url" });
+    for (const key of await heldByAnotherStory(sc, open, cfg, nowMs)) uses.set(key, { kind: "referenced", detail: "referenced by stories.media_url" });
   } catch (error) {
     for (const { key } of open) if (!uses.has(key)) uses.set(key, { kind: "unverifiable", detail: `stories.media_url unreadable (${String((error as any)?.code ?? "") || "unknown"})` });
   }
@@ -308,17 +308,17 @@ const IDS_PER_READ = 100;
  * The files that a Story outside this purge holds: one that runs, is in the
  * archive, can still be restored, is saved, or was removed by a moderator.
  *
- * A Story in the ledger does not count. Two Stories of one upload that are both
- * due would otherwise keep the file for each other, both rows would go, and
- * nothing would ever delete it. One that is due but not in the ledger yet counts
- * for now, and deletes the file when its own turn comes.
+ * A Story in the ledger that is still due does not count. Two of one upload would
+ * otherwise keep the file for each other, both rows would go, and nothing would ever
+ * delete it. One in the ledger that is not due any more (posted again, say) stays, so it
+ * counts. One not in the ledger yet counts for now, and deletes the file on its own turn.
  */
-async function heldByAnotherStory(sc: SupabaseClient, files: readonly AskedFile[]): Promise<Set<string>> {
+async function heldByAnotherStory(sc: SupabaseClient, files: readonly AskedFile[], cfg: StoryRetentionConfig, nowMs: number): Promise<Set<string>> {
   const keysOf = new Map<string, string[]>();
   for (const { key, addresses } of files) for (const address of addresses) keysOf.set(address, [...(keysOf.get(address) ?? []), key]);
-  const holders: Array<{ id: string; media_url: string }> = [];
+  const holders: Array<{ id: string; media_url: string } & Parameters<typeof isDue>[0]> = [];
   for (const names of portionsOf([...keysOf.keys()])) {
-    holders.push(...await everyRow(() => anyOf(sc.from("stories").select("id, media_url"), "media_url", names)));
+    holders.push(...await everyRow(() => anyOf(sc.from("stories").select("id, media_url, state, expires_at, deleted_at, saved_to_highlight_id"), "media_url", names)));
   }
   const due = new Set<string>();
   for (let at = 0; at < holders.length; at += IDS_PER_READ) {
@@ -326,7 +326,7 @@ async function heldByAnotherStory(sc: SupabaseClient, files: readonly AskedFile[
     if (error) throw error;
     for (const row of (data ?? []) as any[]) due.add(String(row.story_id));
   }
-  return new Set(holders.filter(({ id }) => !due.has(String(id))).flatMap(({ media_url }) => keysOf.get(media_url) ?? []));
+  return new Set(holders.filter((story) => !due.has(String(story.id)) || !isDue(story, cfg, nowMs)).flatMap(({ media_url }) => keysOf.get(media_url) ?? []));
 }
 
 /**
@@ -566,7 +566,7 @@ export async function processPurgeQueue(
       }
     }
   }
-  const surviving = await findSurvivingReferences(sc, [...urlsToCheck]);
+  const surviving = await findSurvivingReferences(sc, [...urlsToCheck], cfg, nowMs);
 
   let completed = 0;
   let objectsDeleted = 0;

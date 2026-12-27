@@ -349,6 +349,32 @@ describe("two stories of one upload", () => {
     }
   });
 
+  it("both waited for their next try, and one is not due any more: it keeps the file", async () => {
+    for (const again of [{ state: "active", expires_at: inDays(1) }, { state: "expired", expires_at: inDays(-3) }, { state: "deleted", deleted_at: inDays(-2), expires_at: inDays(-3) }, { state: "removed" }]) {
+      for (const turned of [false, true]) {
+        const goes = due(), stays = due(), rows = [goes, stays];
+        w.tables.stories = turned ? rows.reverse() : rows;
+        w.tables.story_purge_queue = [];
+        w.files.add(FILE);
+        await enqueueDueStories(w.client, resolveStoryRetentionConfig({}), Date.now(), 200);
+        Object.assign(stays, { deleted_at: null, ...again });
+        const pass = await processPurgeQueue(w.client, Date.now() + 1000, 200);
+        assert.equal(w.files.has(FILE), true, `${JSON.stringify(again)}: the file stays`);
+        assert.deepEqual([w.tables.stories.map((s) => s.id), w.tables.story_purge_queue.length, pass.failures], [[stays.id], 0, []]);
+      }
+    }
+  });
+
+  it("both waited, and the one that is not due any more has its next try later: it keeps the file", async () => {
+    const goes = due(), stays = due();
+    w.tables.stories = [goes, stays];
+    await enqueueDueStories(w.client, resolveStoryRetentionConfig({}), Date.now(), 200);
+    w.tables.story_purge_queue!.find((entry) => entry.story_id === stays.id)!.next_attempt_at = inDays(0.4);
+    Object.assign(stays, { state: "active", deleted_at: null, expires_at: inDays(1) });
+    await processPurgeQueue(w.client, Date.now() + 1000, 200);
+    assert.deepEqual([w.files.has(FILE), w.tables.stories.map((s) => s.id)], [true, [stays.id]]);
+  });
+
   it("the second becomes due later: the file goes with the last of them", async () => {
     const second = story({ state: "deleted", deleted_at: inDays(-5), expires_at: inDays(-6) });
     w.tables.stories = [due(), second];
@@ -374,7 +400,7 @@ describe("two stories of one upload", () => {
     w.readErrors.unread = DOWN;
     (w.client as any).from = (table: string) => {
       const query: any = ask(table), select = query.select.bind(query);
-      if (table === "stories") query.select = (columns: string) => (columns === "id, media_url" ? ask("unread").select(columns) : select(columns));
+      if (table === "stories") query.select = (columns: string) => (columns.startsWith("id, media_url") ? ask("unread").select(columns) : select(columns));
       return query;
     };
     const pass = await processPurgeQueue(w.client, Date.now() + 1000, 200);
