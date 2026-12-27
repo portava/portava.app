@@ -17,6 +17,18 @@ export function viewOf({ lat, lng, type }: Pick<Place, 'lat' | 'lng' | 'type'>) 
 export function MapCityPicker({ visible, onPick, onClose }: {
   visible: boolean; onPick: (place: Place, view: ReturnType<typeof viewOf>) => void; onClose: () => void;
 }) {
+  // The picker also dismisses itself after a selection. Notify the map once, before moving it.
+  const closed = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (visible) closed.current = false;
+  }, [visible]);
+  const closeOnce = React.useCallback(() => {
+    if (!visible || closed.current) return false;
+    closed.current = true;
+    onClose();
+    return true;
+  }, [visible, onClose]);
+
   return (
     <GlobalPlacePicker
       visible={visible}
@@ -27,8 +39,8 @@ export function MapCityPicker({ visible, onPick, onClose }: {
       assistContext="city_picker"
       assistFieldId={GEO_FIELD_IDS.cityPicker}
       sessionContext={{ surface: 'map_city' }}
-      onSelect={(place) => { onClose(); onPick(place, viewOf(place)); }}
-      onClose={onClose}
+      onSelect={(place) => { if (closeOnce()) onPick(place, viewOf(place)); }}
+      onClose={closeOnce}
     />
   );
 }

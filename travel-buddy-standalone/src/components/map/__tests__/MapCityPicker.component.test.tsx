@@ -10,12 +10,18 @@ it('hands over the tapped city with its position', async () => {
   const told: string[] = [];
   const onPick = jest.fn(() => { told.push('pick'); });
   const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
-  await render(<SafeAreaProvider initialMetrics={metrics}><MapCityPicker visible onClose={() => { told.push('close'); }} onPick={onPick} /></SafeAreaProvider>);
+  const picker = (visible: boolean) => <SafeAreaProvider initialMetrics={metrics}><MapCityPicker visible={visible} onClose={() => { told.push('close'); }} onPick={onPick} /></SafeAreaProvider>;
+  await render(picker(true));
   expect(screen.getByText('Go to a city')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getAllByText(/^Bangkok/)[0]!); });
   await waitFor(() => expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ name: 'Bangkok' }), expect.objectContaining({ center: [expect.any(Number), expect.any(Number)], zoom: 11 })));
   expect(onPick).toHaveBeenCalledTimes(1);
-  expect(told.slice(0, 2)).toEqual(['close', 'pick']); // the picker closes itself once more afterwards
+  expect(told).toEqual(['close', 'pick']);
+  await screen.rerender(picker(false));
+  await screen.rerender(picker(true));
+  await act(async () => { fireEvent.press(screen.getByLabelText('Close place picker')); });
+  expect(told).toEqual(['close', 'pick', 'close']);
+  expect(onPick).toHaveBeenCalledTimes(1);
 });
 
 it('shows a country from further away, and nothing for a choice without a usable position', () => {
