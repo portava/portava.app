@@ -318,7 +318,7 @@ export function GlobalPlacePicker({
         const timer = setTimeout(() => ctrl.abort(), 2500);
         try {
           const res = await fetch(
-            `${apiBase()}/api/places/reverse?lat=${coords.lat}&lng=${coords.lng}`,
+            `${apiBase()}/api/places/reverse?lat=${Math.round(coords.lat * 100) / 100}&lng=${Math.round(coords.lng * 100) / 100}`, // where the phone is: about 1 km is enough
             { signal: ctrl.signal },
           );
           if (!isCurrentOpen()) return;
@@ -414,7 +414,7 @@ export function GlobalPlacePicker({
       // Reverse geocode via backend
       let reversePlace: Place | null = null;
       try {
-        const res = await fetch(`${apiBase()}/api/places/reverse?lat=${lat}&lng=${lng}`);
+        const res = await fetch(`${apiBase()}/api/places/reverse?lat=${Math.round(lat * 100) / 100}&lng=${Math.round(lng * 100) / 100}`); // the answer names a town and a point rounded the same way
         if (!isCurrentSelection(intent)) return;
         if (res.ok) {
           const body = await res.json();
