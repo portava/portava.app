@@ -107,7 +107,7 @@ import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/feature
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
 // `rent_buddy_enabled`. See its doc comment for why admin routes are exempt.
-import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled } from "./rentABuddy.js";
+import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled, findBlockingAvailabilityException, sendBuddyUnavailable } from "./rentABuddy.js";
 import {
   calculateCompatibilityScore,
   rankBuddies,
@@ -1880,8 +1880,8 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
     riskHold: buddy.risk_hold ?? false,
     totalUsd: Number(p.price_usd),
   });
-
-  const expiresAt = getBookingExpiresAt(bookingDate ?? new Date().toISOString().slice(0, 10), buddy.available_now ?? false);
+  const day = bookingDate ?? new Date().toISOString().slice(0, 10); if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return sendError(res, 'invalid_payload', "bookingDate must be a date (YYYY-MM-DD)."); const blocked = await findBlockingAvailabilityException(svc, buddy.id, day); if (blocked) return sendBuddyUnavailable(res, blocked.exception_type); // as in POST /rent-a-buddy/bookings
+  const expiresAt = getBookingExpiresAt(day, buddy.available_now ?? false);
 
   const { data: booking, error: bkErr } = await svc
     .from("rent_buddy_bookings")
@@ -1889,7 +1889,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
       buddy_id: buddy.id,
       traveler_id: user.id,
       package_id: p.id,
-      booking_date: bookingDate ?? new Date().toISOString().slice(0, 10),
+      booking_date: day,
       duration_h: p.duration_h,
       group_size: groupSize,
       city: buddy.city,

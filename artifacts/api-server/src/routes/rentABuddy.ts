@@ -647,7 +647,7 @@ export async function getUserLimits(client: any, userId: string): Promise<any | 
 }
 
 // ── Buddy blocked-dates (availability exceptions) helper ─────────────────────
-
+const DAYS_UNREADABLE = "unreadable"; // no value of buddy_exception_type
 /**
  * Returns the availability exception (vacation/blocked range) covering
  * `isoDate` for the given buddy profile, or null when the date is free.
@@ -662,13 +662,13 @@ export async function findBlockingAvailabilityException(
   buddyProfileId: string,
   isoDate: string,
 ): Promise<{ id: string; exception_type: string } | null> {
-  const { data: availExceptions } = await serviceClient
+  const { data: availExceptions, error } = await serviceClient
     .from("buddy_availability_exceptions")
     .select("id, exception_type, exception_date, end_date")
     .eq("buddy_id", buddyProfileId)
     .lte("exception_date", isoDate)
     .or(`end_date.is.null,end_date.gte.${isoDate}`);
-
+  if (error) return { id: "", exception_type: DAYS_UNREADABLE }; // not known to be free: nobody is booked on it
   return (
     (availExceptions ?? []).find((ex: any) => {
       if (ex.end_date == null) return ex.exception_date === isoDate;
@@ -679,7 +679,7 @@ export async function findBlockingAvailabilityException(
 
 /** Standard 409 payload when a date falls inside a buddy's blocked range. */
 export function sendBuddyUnavailable(res: any, exceptionType: string | null | undefined): void {
-  const isVacation = exceptionType === "vacation";
+  const isVacation = exceptionType === "vacation"; if (exceptionType === DAYS_UNREADABLE) { sendError(res, "degraded_unavailable", "This Buddy's calendar could not be read. Please try again."); return; }
   res.status(409).json({
     error: "buddy_unavailable",
     message: isVacation
@@ -2916,8 +2916,8 @@ async function positiveAppointmentProof(db: ReturnType<typeof sc>, b: any, buddy
     }))
   )
     return;
-  if (await findBlockingAvailabilityException(db, buddyId, b.booking_date))
-    return void sendBuddyUnavailable(res, "unavailable");
+  const blockedDay = await findBlockingAvailabilityException(db, buddyId, b.booking_date);
+  if (blockedDay) return void sendBuddyUnavailable(res, blockedDay.exception_type);
   if (b.trip_id) {
     const fit = await readSlotFit(db, {
       tripId: b.trip_id,

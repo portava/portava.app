@@ -103,7 +103,7 @@ interface State {
   blocks: Array<{ blocker_id: string; blocked_id: string }>;
   launchControls: any[];
   cityRestrictions: any[];
-  restrictionsError: boolean;
+  restrictionsError: boolean; exceptionsError?: boolean;
   userLimits: Record<string, any>;
   availability: any[];
   availabilityExceptions: any[];
@@ -333,7 +333,7 @@ function makeClient() {
         }
 
         if (t === "buddy_availability_exceptions") {
-          let rows = [...state.availabilityExceptions];
+          if (state.exceptionsError) return { data: null, error: { message: "boom" } }; let rows = [...state.availabilityExceptions];
           for (const [op, col, val] of this._filters) {
             if (op === "eq")  rows = rows.filter((r: any) => r[col] === val);
             if (op === "lte") rows = rows.filter((r: any) => r[col] <= val);
@@ -1084,5 +1084,38 @@ describe("a private meeting place is refused, and nothing is stored", () => {
     for (const place of ["my apartment", "my flat"]) refused(await again(place), place);
     taken(await again("Museum entrance, by the clock"), 1);
     taken(await again(), 2);
+  });
+});
+
+// ── A day the Buddy has blocked ─────────────────────────────────────────────
+describe("no way of making a booking lands on a day its Buddy has blocked, or that could not be read", () => {
+  const PATHS = { "package-book": packageBook, rebook, "POST /bookings": () => directBooking() };
+  const blocked = (from: string, to: string | null, exception_type = "vacation") => ({ id: "ex-1", buddy_id: BUDDY_PROF, exception_date: from, end_date: to, exception_type });
+  const later = (days: number) => new Date(Date.now() + 86400000 * (14 + days)).toISOString().slice(0, 10);
+  beforeEach(() => { currentCategory = "city"; });
+
+  for (const [name, book] of Object.entries(PATHS)) {
+    it(name, async () => {
+      for (const row of [blocked(FUTURE_DATE, null, "blocked"), blocked(later(-3), later(2))]) {
+        state.availabilityExceptions = [row];
+        const refused = await book();
+        assert.deepEqual([refused.status, refused.body.error, state.insertedBookings.length], [409, "buddy_unavailable", 0]);
+      }
+      state.availabilityExceptions = [];
+      state.exceptionsError = true;
+      const unread = await book();
+      assert.deepEqual([unread.status, state.insertedBookings.length], [503, 0], JSON.stringify(unread.body));
+      state.exceptionsError = false;
+      state.availabilityExceptions = [blocked(later(-3), later(-1)), blocked(later(1), null)]; // the days around it
+      const free = await book();
+      assert.deepEqual([free.status, state.insertedBookings.length], [201, 1], JSON.stringify(free.body));
+    });
+  }
+
+  it("a package is not booked for something that is no date", async () => {
+    for (const bookingDate of ["next friday", 20270101, "2027-1-1"]) {
+      const { status } = await req("POST", `/api/rent-a-buddy/packages/${seedPackage("city")}/book`, { bookingDate, groupSize: 1 });
+      assert.deepEqual([status, state.insertedBookings.length], [400, 0], String(bookingDate));
+    }
   });
 });
