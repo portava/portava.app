@@ -568,6 +568,8 @@
   {"table":"event_join_requests","column":"reviewed_by","link":"own","outcome":"unnamed"},
   {"table":"event_join_requests","column":"user_id","link":"own","outcome":"gone"},
   {"table":"event_media","column":"uploader_id","link":"own","outcome":"gone"},
+  {"table":"event_menu_community_assignments","column":"assigned_by","link":"own","outcome":"unnamed"},
+  {"table":"event_menu_community_assignments","column":"person","link":"own","outcome":"gone"},
   {"table":"event_menu_contexts","column":"hidden_ids","link":"own","outcome":"left"},
   {"table":"event_menu_contexts","column":"seen_ids","link":"own","outcome":"left"},
   {"table":"event_menu_contexts","column":"viewer","link":"own","outcome":"gone"},

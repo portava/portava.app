@@ -173,6 +173,8 @@ WITH measured(child,columns,parent,rule) AS (VALUES
   ('event_join_requests','reviewed_by','profiles','n'),
   ('event_join_requests','user_id','profiles','c'),
   ('event_media','uploader_id','auth.users','c'),
+  ('event_menu_community_assignments','assigned_by','profiles','n'),
+  ('event_menu_community_assignments','person','profiles','c'),
   ('event_menu_contexts','viewer','profiles','c'),
   ('event_menu_evidence_actors','viewer','profiles','c'),
   ('event_menu_history_grants','viewer','profiles','c'),

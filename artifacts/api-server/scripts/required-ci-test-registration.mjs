@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "10b61b239a174c84af1aae59ecc7634eebd05ccb2cf20a1575c33dceaa2c8c34") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "2bff7d0171b30dc499c419eb9facc017e6215e5056a166f11b557cc69a985901") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -305,6 +305,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/tripRemovedChatReturn.db.test.ts",
     "src/test/db/tripRecordInvitedAgain.db.test.ts",
     "src/test/db/trailDepartureLostDispute.db.test.ts",
+    "src/test/db/eventCommunityAssignment.db.test.ts",
     "src/test/db/roamStopAndHostNotices.db.test.ts",
     "src/test/db/safeReturnShareReplacement.db.test.ts",
     "src/test/db/roamApprovalRestart.db.test.ts",

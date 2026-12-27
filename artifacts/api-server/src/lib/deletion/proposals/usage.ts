@@ -785,7 +785,7 @@ export const usage: GroupProposals = { group: {
     table: 'event_menu_evidence_actors', fate: 'goes', steps: [],
     holds: 'Whether their use of event lists may be counted, and in which group.',
     why: 'It is only about you.',
-    evidence: 'measured: viewer gone; nothing in the server writes it, it is assigned by hand (src/migrations/4263_event_menu_legacy_evidence.sql:4); rule 1.',
+    evidence: 'measured: viewer gone; written only by assign_event_menu_community, for an administrator (src/migrations/4461_event_community_assignment.sql); before that migration nothing in the server wrote it; rule 1.',
   },
   {
     table: 'event_menu_history_grants', fate: 'goes', steps: [],

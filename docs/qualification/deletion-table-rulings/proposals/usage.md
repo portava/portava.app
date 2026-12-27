@@ -906,7 +906,7 @@ Goes already.
 
 - **Holds:** Whether their use of event lists may be counted, and in which group.
 - **Why:** It is only about you.
-- **Shown by:** measured: viewer gone; nothing in the server writes it, it is assigned by hand (src/migrations/4263_event_menu_legacy_evidence.sql:4); rule 1.
+- **Shown by:** measured: viewer gone; written only by assign_event_menu_community, for an administrator (src/migrations/4461_event_community_assignment.sql); before that migration nothing in the server wrote it; rule 1.
 
 ## `event_menu_history_grants`
 
