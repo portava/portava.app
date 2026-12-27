@@ -41,14 +41,23 @@ export function identityRealName(id: DisplayIdentity | null | undefined): string
   return clean(id?.displayName) ?? clean(id?.name) ?? clean(id?.fullName);
 }
 
-/** The one line every surface should render for a user reference. */
-export function primaryIdentityText(id: DisplayIdentity | null | undefined): string {
+/**
+ * For the answers that put the bare handle in the name field when the name is
+ * not shown: that is a handle, not a name, so the surface says "@handle".
+ */
+export function withoutHandleAsName(id: DisplayIdentity): DisplayIdentity {
+  const real = identityRealName(id), handle = identityHandle(id);
+  return { name: handle && (real === handle || real === `@${handle}`) ? null : real, handle };
+}
+
+/** The one line every surface should render for a user reference. `nobody`: what a surface says when it knows neither. */
+export function primaryIdentityText(id: DisplayIdentity | null | undefined, nobody = 'Traveler'): string {
   const real = identityRealName(id);
   // Legacy accounts predating the 30-char limit can still have longer names
   // stored; cap at render time so no surface overflows or wraps badly.
   if (real) return truncateDisplayName(real);
   const h = identityHandle(id);
-  return h ? `@${h}` : 'Traveler';
+  return h ? `@${h}` : nobody;
 }
 
 /**
@@ -62,4 +71,10 @@ export function secondaryIdentityText(id: DisplayIdentity | null | undefined): s
   const rl = real.toLowerCase();
   if (rl === h.toLowerCase() || rl === `@${h.toLowerCase()}`) return null;
   return `@${h}`;
+}
+
+/** For rows that show the handle under every real name, also "Mira" over "@mira". Null when the first line is the @handle. */
+export function handleUnderName(id: DisplayIdentity | null | undefined): string | null {
+  const real = identityRealName(id), h = identityHandle(id);
+  return real && h && real !== `@${h}` ? `@${h}` : null;
 }

@@ -17,14 +17,14 @@ export interface IdentityInput {
 
 /**
  * Return the best display name for a user.
- * Priority: displayName → name → username/handle → 'Traveler'
+ * Priority: displayName → name → @username/@handle → 'Traveler'
  */
 export function resolveDisplayName(user: IdentityInput): string {
   return (
     user.displayName?.trim() ||
     user.name?.trim() ||
-    user.username?.trim() ||
-    user.handle?.trim() ||
+    formatHandle(user.username) ||
+    formatHandle(user.handle) ||
     'Traveler'
   );
 }
@@ -80,7 +80,7 @@ export function fallbackInitials(user: IdentityInput): string {
 
   if (!name) return '?';
 
-  const parts = name.replace(/^@/, '').split(/\s+/).filter(Boolean); if (parts.length === 0) return '?';
+  const parts = name.replace(/^@+/, '').split(/\s+/).filter(Boolean); if (parts.length === 0) return '?'; // "@alice" → "AL", never "@"
   if (parts.length >= 2) {
     return (parts[0][0]! + parts[1][0]!).toUpperCase();
   }

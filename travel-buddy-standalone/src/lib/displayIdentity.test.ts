@@ -5,10 +5,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  handleUnderName,
   identityHandle,
   identityRealName,
   primaryIdentityText,
   secondaryIdentityText,
+  withoutHandleAsName,
 } from './displayIdentity.ts';
 import { DISPLAY_NAME_MAX_LENGTH } from '../utils/identity.ts';
 
@@ -43,7 +45,30 @@ describe('displayIdentity', () => {
     });
   });
 
+  describe('a handle sent in the name field', () => {
+    it('is not a real name, with or without the @', () => {
+      for (const displayName of ['kai', '@kai']) {
+        assert.equal(primaryIdentityText(withoutHandleAsName({ displayName, username: 'kai' })), '@kai');
+      }
+      assert.equal(primaryIdentityText(withoutHandleAsName({ displayName: 'Kai', username: 'kai' })), 'Kai', 'a name somebody wrote stays a name');
+      assert.equal(primaryIdentityText(withoutHandleAsName({ displayName: 'Kai', username: null })), 'Kai');
+    });
+  });
+
+  describe('handleUnderName', () => {
+    it('is the @handle under any real name, and nothing under the @handle itself', () => {
+      assert.equal(handleUnderName({ name: 'Mira', handle: 'mira' }), '@mira');
+      assert.equal(handleUnderName({ name: null, handle: 'mira' }), null);
+      assert.equal(handleUnderName({ displayName: '@mira', handle: 'mira' }), null);
+      assert.equal(handleUnderName({ name: 'Mira', handle: null }), null);
+    });
+  });
+
   describe('primaryIdentityText', () => {
+    it('says what the surface says for somebody of whom nothing is known', () => {
+      assert.equal(primaryIdentityText({ name: null, handle: null }, 'Unknown'), 'Unknown');
+      assert.equal(primaryIdentityText({ name: null, handle: 'kai' }, 'Unknown'), '@kai');
+    });
     it('shows the real name when the subject opted in (server sent it)', () => {
       assert.equal(primaryIdentityText({ displayName: 'Kai Rivera', handle: 'kai' }), 'Kai Rivera');
     });
