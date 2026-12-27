@@ -186,10 +186,32 @@ CREATE TRIGGER roam_dismiss_stop_notice AFTER UPDATE ON public.trip_plan_items
  EXECUTE FUNCTION public.roam_dismiss_ended_notice();
 CREATE TRIGGER roam_dismiss_recorded_notice AFTER INSERT ON public.roam_review_endings
  FOR EACH ROW EXECUTE FUNCTION public.roam_dismiss_ended_notice();
+
+-- A deleted account leaves no id in these records (owner, 2026-12-22). No role may write the two tables, so the
+-- deletion service cannot do it. The approval goes first and in the same transaction: an approval without a row here
+-- is not checked against the coordinator. An ended approval keeps its cycle, so nobody else has to approve again.
+-- The service keeps a tombstone of the profile and then removes the identity, which can take the row with it. What
+-- was approved in between names the account once more, so both moments clear. On a removed row this runs after the
+-- cascades, whose own coordinator change writes here too. The list of people is cleared by the ruling in 4420.
+CREATE FUNCTION public.roam_forget_account() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $forget$
+BEGIN
+ PERFORM 1 FROM public.roam_trip_links l WHERE OLD.id=ANY(l.consented) OR EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND OLD.id IN (a.person,a.coordinator))
+  OR EXISTS(SELECT FROM public.roam_approval_cycles c WHERE c.link=l.id AND OLD.id=ANY(c.ended_members)) ORDER BY l.id FOR UPDATE;
+ UPDATE public.roam_trip_links SET consented=array_remove(consented,OLD.id) WHERE OLD.id=ANY(consented);
+ DELETE FROM public.roam_approvals_shown WHERE person=OLD.id;
+ UPDATE public.roam_approvals_shown SET coordinator=NULL WHERE coordinator=OLD.id;
+ UPDATE public.roam_approval_cycles SET ended_members=array_remove(ended_members,OLD.id) WHERE OLD.id=ANY(ended_members);
+ RETURN NULL;
+END $forget$;
+CREATE TRIGGER roam_forget_tombstone AFTER UPDATE OF account_status ON public.profiles
+ FOR EACH ROW WHEN (NEW.account_status='deleted' AND OLD.account_status IS DISTINCT FROM NEW.account_status) EXECUTE FUNCTION public.roam_forget_account();
+CREATE TRIGGER roam_forget_profile AFTER DELETE ON public.profiles
+ FOR EACH ROW EXECUTE FUNCTION public.roam_forget_account();
 REVOKE ALL ON FUNCTION public.roam_end_approvals(uuid,uuid[]),public.roam_approval_given(uuid,uuid),
  public.roam_review_coordinator(public.roam_trip_links),public.roam_approval_token(public.roam_trip_links),
  public.roam_accept_approval(public.roam_trip_links,uuid,text),public.roam_settle_shown(public.roam_trip_links),
- public.roam_coordinator_turn(),public.roam_coordinator_cycle(),public.roam_dismiss_ended_notice() FROM PUBLIC,anon,authenticated,service_role;
+ public.roam_coordinator_turn(),public.roam_coordinator_cycle(),public.roam_dismiss_ended_notice(),public.roam_forget_account() FROM PUBLIC,anon,authenticated,service_role;
 
 -- Exact replacements in functions other files own. Each text must occur once, or nothing is installed.
 DO $patch$

@@ -13,6 +13,11 @@ import { bookingOwnerWorld, gate, type Session, type World } from "./bookingOwne
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { migration, rollback } from "./proposalFixtures.ts";
 import { pause as roamPause } from "./trailPairWorld.ts";
+import { LIST_FILE } from "../../scripts/renderTableRulings.js";
+import { executeAccountDeletion } from "../../services/accountDeletion/AccountDeletionService.js";
+import { interruptionHarness } from "../helpers/accountDeletionInterruption.js";
+import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
+import { openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
 
 type Json = Record<string, any>;
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
@@ -575,5 +580,58 @@ describe("PROPOSED: the coordinator cycle layer is installed and rolled back on 
     assert.equal((await visible.enqueue()).state, "queued");
     assert.deepEqual(await hidden.enqueue(), { error: "party_review_required" });
     assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_approvals_shown WHERE link=$1", [sent.link]), 0);
+  });
+});
+
+/** The test above clears by hand, in the owner's order. Here the account goes through the deletion service, with every ruling the owner approved. */
+describe("PROPOSED: a real account deletion clears the record of approvals", { skip: !HAVE_DB }, () => {
+  enableSyntheticDeletion();
+  let db: PressedDb, w: World, r: RoamWorld, h: ReturnType<typeof interruptionHarness>, operator: string;
+  before(async () => {
+    db = await openPressedLayoverDb();
+    await db.exec(readFileSync(LIST_FILE, "utf8")); // the deletion starts only where the database has what the owner approved
+    operator = (await db.seedUser("cycle-operator")).id;
+    await db.exec(`UPDATE public.profiles SET role='admin' WHERE id='${operator}'`);
+    h = interruptionHarness(db, operator);
+    w = await bookingOwnerWorld("coordinator_deletion", new URL(db.databaseUrl!).pathname.slice(1));
+    r = await roamWorld(w);
+    for (const name of ["bookingPairedExpiryRehearsal", LAYER]) await w.root.all(fixture(name));
+  });
+  after(async () => { await w?.close(); await db?.close(); });
+
+  it("a member and coordinator goes: no id stays, their approval with them, and everybody else keeps theirs", async () => {
+    const { user } = await h.account();
+    await w.root.all("UPDATE public.profiles SET is_private=false WHERE id=$1", [user]);
+    /** Two people on a trip, a stop both approved, and its coordinator. */
+    const stop = async (guest: string, principal: string) => {
+      const trip = randomUUID(), booker = await r.person("booker");
+      await w.root.all("INSERT INTO public.trips(id,owner_id,title,destination_city) VALUES ($1,$2,'Walk','Lisbon')", [trip, booker]);
+      await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,status) VALUES ($1,$2,'accepted')", [trip, guest]);
+      return r.stop({ enqueue: false, on: { trip, booker, guest, principal, from: 60 } });
+    };
+    const standing = await stop(user, await r.person("coordinator")), changed = await stop(user, await r.person("coordinator"));
+    const coordinated = await stop(await r.person("guest"), user);
+    await w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [changed.trip, changed.outsider]);
+    const token = async (s: Stop) => (await s.action(s.booker, "read")).approvalCycle, cycle = await token(changed);
+    assert.equal((await changed.action(changed.booker, "consent", { checkpoint: 1, cycle })).myConsent, true);
+    const named = () => w.root.one<Json>(`SELECT jsonb_build_object(
+      'person',(SELECT count(*) FROM public.roam_approvals_shown WHERE person=$1),'coordinator',(SELECT count(*) FROM public.roam_approvals_shown WHERE coordinator=$1),
+      'ended',(SELECT count(*) FROM public.roam_approval_cycles WHERE $1::uuid=ANY(ended_members)),
+      'consented',(SELECT count(*) FROM public.roam_trip_links WHERE $1::uuid=ANY(consented)),'people',(SELECT count(*) FROM public.roam_trip_links WHERE $1::uuid=ANY(people)))`, [user]);
+    assert.deepEqual(await named(), { person: 2, coordinator: 2, ended: 1, consented: 1, people: 2 });
+
+    const asked = await db.client.rpc("request_recoverable_account_deletion", { p_user: user });
+    assert.equal(asked.data?.ok, true, JSON.stringify(asked.error ?? asked.data));
+    await db.exec(`UPDATE public.user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id='${user}'`);
+    const outcome = await executeAccountDeletion(h.worker(user).client, user, { actorId: operator, generation: String(asked.data.generation), reason: "Synthetic deletion" });
+    assert.deepEqual([outcome.ok, outcome.steps.filter((s) => !s.ok)], [true, []]);
+
+    assert.deepEqual(await named(), { person: 0, coordinator: 0, ended: 0, consented: 0, people: 0 });
+    const approvals = async (s: Stop) => (await s.durable()).consented;
+    assert.deepEqual([await approvals(standing), await approvals(changed), await token(changed)], [[standing.booker], [changed.booker], cycle]);
+    // Their coordinator is gone. What was approved for them counts for nobody who comes after.
+    await w.root.all(`INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,clock_timestamp()+interval '20 minutes')
+      ON CONFLICT(trip) DO UPDATE SET principal=excluded.principal`, [coordinated.trip, coordinated.outsider]);
+    assert.deepEqual([await approvals(coordinated), await coordinated.enqueue()], [[], { error: "party_review_required" }]);
   });
 });
