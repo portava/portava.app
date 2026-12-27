@@ -8,10 +8,11 @@
  *   not_requested → queued → generating → ready / failed / blocked
  *   replaced       → resets to not_requested
  *
- * A user upload always wins — when currentImageUri is set, the upload is shown
- * and AI generation is suppressed from auto-triggering. The user can still
- * manually regenerate; the upload will continue to take display priority via
- * the parent's cover state.
+ * The parent owns the cover (currentImageUri). A generated picture that is not
+ * that cover is shown as a proposal, and says so, until it is accepted. The
+ * server puts a picture on the item by itself only while there is no cover;
+ * onCoverFound tells the parent about that one, onAccepted and onRemoved about
+ * what the user did here, so that a save does not undo it.
  *
  * When entityId is null (event not yet created), the "Generate" button is
  * hidden; the component calls onRequestEntityId() to obtain one, then retries
@@ -90,7 +91,7 @@ interface Props {
   /** Pass null in create-form flows before the entity is persisted. */
   entityId: string | null;
   purpose: VisualPurpose;
-  /** User-uploaded cover URI. When set, upload takes display priority. */
+  /** The cover as the parent has it: an upload, or a generated picture that is the cover. */
   currentImageUri?: string | null;
   /** Triggers the parent's media picker for user uploads. */
   onUpload: () => void;
@@ -105,6 +106,12 @@ interface Props {
    * the "Your details changed — update header?" edit-mode banner).
    */
   regenerateTrigger?: number;
+  /** The accepted picture is the item's cover now. Null: this device has no address for it. */
+  onAccepted?: (url: string | null) => void;
+  /** The server reports this generated picture as the item's cover. */
+  onCoverFound?: (url: string) => void;
+  /** This generated picture was removed, also from the item where it was the cover. */
+  onRemoved?: (url: string) => void;
   style?: object;
 }
 
@@ -118,6 +125,9 @@ export function GeneratedHeaderPicker({
   onUpload,
   onRequestEntityId,
   regenerateTrigger,
+  onAccepted,
+  onCoverFound,
+  onRemoved,
   style: containerStyle,
 }: Props) {
   const gen = useVisualGeneration(entityType, entityId, purpose);
@@ -126,6 +136,10 @@ export function GeneratedHeaderPicker({
 
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
   const [currentStyle, setCurrentStyle]       = useState<VisualStyle>('portava_editorial');
+  /** Generated pictures seen here, so that one that became the cover is not labelled an upload. */
+  const aiUris = useRef(new Set<string>());
+  const onCoverFoundRef = useRef(onCoverFound);
+  onCoverFoundRef.current = onCoverFound;
 
   // ── Realtime status channel — auto-resolves queued/generating → ready ──────
   // These local overrides take effect the moment the realtime payload arrives,
@@ -247,12 +261,26 @@ export function GeneratedHeaderPicker({
   const hasHadPriorGeneration = generatedVisual !== null || hasUpload;
 
   // What image to display in the picker preview area:
-  //   upload > ai_generated > nothing
-  const displayUri = currentImageUri ?? (isReady ? generatedVisual?.imageUrl : null) ?? null;
+  //   a ready picture that is not the cover, as a proposal > the cover > nothing
+  const aiUri = (isReady ? generatedVisual?.imageUrl : null) ?? null;
+  if (aiUri) aiUris.current.add(aiUri);
+  const isProposal = aiUri !== null && aiUri !== currentImageUri;
+  const displayUri = isProposal ? aiUri : currentImageUri ?? null;
   const badgeSource: BadgeSource | null =
-    currentImageUri  ? 'upload' :
-    isReady          ? 'ai'     :
-    null;
+    !displayUri ? null : aiUris.current.has(displayUri) ? 'ai' : 'upload';
+
+  // Only the answer to a poll says whether the picture is the cover.
+  const coverFound = aiUri !== null && gen.generatedVisual?.isCover === true && gen.generatedVisual.imageUrl === aiUri;
+  useEffect(() => {
+    if (coverFound && aiUri) onCoverFoundRef.current?.(aiUri);
+  }, [coverFound, aiUri]);
+
+  const handleAccept = async () => {
+    if (await gen.accept()) onAccepted?.(aiUri);
+  };
+  const handleRemove = async () => {
+    if (await gen.remove() && aiUri) onRemoved?.(aiUri);
+  };
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -302,11 +330,17 @@ export function GeneratedHeaderPicker({
         </View>
       )}
 
-      {/* ── Error / blocked messages ── */}
-      {isFailed && error && (
-        <View style={s.errorRow}>
+      {isProposal && (
+        <Text style={s.proposalText}>
+          Preview only — this is not the header yet. Tap Accept to use it.
+        </Text>
+      )}
+
+      {/* ── Error / blocked messages — also for an Accept or Remove that failed ── */}
+      {error && (
+        <View style={s.errorRow} accessibilityLiveRegion="polite">
           <AlertCircle size={13} color="#DC2626" />
-          <Text style={s.errorText} numberOfLines={2}>{error}</Text>
+          <Text style={s.errorText} numberOfLines={3}>{error}</Text>
         </View>
       )}
       {isBlocked && (
@@ -381,7 +415,7 @@ export function GeneratedHeaderPicker({
         {isReady && (
           <Pressable
             style={({ pressed }) => [s.actionBtn, s.actionBtnAccept, pressed && { opacity: 0.7 }]}
-            onPress={() => void gen.accept()}
+            onPress={() => void handleAccept()}
             disabled={isInFlight}
             accessibilityRole="button"
             accessibilityLabel="Accept AI header"
@@ -395,7 +429,7 @@ export function GeneratedHeaderPicker({
         {isReady && (
           <Pressable
             style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.7 }]}
-            onPress={() => void gen.remove()}
+            onPress={() => void handleRemove()}
             disabled={isInFlight}
             accessibilityRole="button"
             accessibilityLabel="Remove AI header"
@@ -473,6 +507,11 @@ const s = StyleSheet.create({
     color: '#fff',
     ...t.small,
     fontWeight: '600',
+  },
+
+  proposalText: {
+    ...t.small,
+    color: color.mute,
   },
 
   // ── Empty state ─────────────────────────────────────────────────────────────

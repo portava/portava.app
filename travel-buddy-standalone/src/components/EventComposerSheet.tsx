@@ -119,6 +119,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   const uploadingCover = pendingCover !== null;
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [coverSheetOpen, setCoverSheetOpen] = useState(false);
+  /** The event's cover on the server, as far as this form knows. A new event's draft has none until a generation fills it. */
+  const serverCover = React.useRef<string | null>(initialEvent?.coverUrl ?? null);
 
   // Picker visibility
   const [calPickerFor,  setCalPickerFor]  = useState<'start' | 'end' | null>(null);
@@ -224,6 +226,40 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     setCoverImageWidth(null);
     setCoverImageHeight(null);
     setUploadError(null);
+  }
+
+  // ── AI header: what the server put on the event ───────────────────────────
+
+  /** From here on a save compares with this cover, so it neither sends it again nor misses its removal. */
+  function rememberServerCover(url: string | null) {
+    serverCover.current = url;
+    if (initialSharedRef.current) {
+      initialSharedRef.current = {
+        ...initialSharedRef.current, coverUrl: url ?? undefined, coverMediaType: url ? 'image' : undefined,
+        coverImageWidth: undefined, coverImageHeight: undefined,
+      };
+    }
+  }
+
+  /** The picture is on the event already, in place of any earlier upload, finished or not. */
+  function handleHeaderAccepted(url: string | null) {
+    rememberServerCover(url);
+    handleRemoveCover();
+    setCoverUrl(url);
+    setCoverMediaType(url ? 'image' : null);
+  }
+
+  /** A generation filled the empty cover. Told again when the picker is mounted again; a cover chosen here stays. */
+  function handleHeaderFound(url: string) {
+    if (url === serverCover.current) return;
+    if (coverUrl || pendingCover) rememberServerCover(url);
+    else handleHeaderAccepted(url);
+  }
+
+  /** serverCover stays as it was: the save then says once more that there is no cover. */
+  function handleHeaderRemoved(url: string) {
+    if (coverUrl === url && !pendingCover) handleRemoveCover();
+    else if (coverUrl === url) setCoverUrl(null);
   }
 
   // ── AI header: draft creation + auto-suggest ──────────────────────────────
@@ -384,6 +420,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     if (draftEventId) {
       const updateInput: UpdateEventInput = {
         ...sharedFields,
+        ...(serverCover.current && !coverUrl ? { coverUrl: null, coverMediaType: null, coverImageWidth: null, coverImageHeight: null } : {}),
         state: publishNow ? 'open' : 'draft',
       };
       const res = await updateEvent(draftEventId, updateInput);
@@ -564,6 +601,9 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   onUpload={() => setCoverSheetOpen(true)}
                   onRequestEntityId={createDraftIfNeeded}
                   regenerateTrigger={regenerateTriggerKey}
+                  onAccepted={handleHeaderAccepted}
+                  onCoverFound={handleHeaderFound}
+                  onRemoved={handleHeaderRemoved}
                 />
 
                 {/* Start date */}
