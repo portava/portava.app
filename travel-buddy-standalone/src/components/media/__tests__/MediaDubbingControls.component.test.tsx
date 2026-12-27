@@ -26,6 +26,11 @@ it('mounts creator controls with preferred language but no implicit synthesis co
   expect(screen.getByText(/background music is not mixed/i)).toBeTruthy();
 });
 
+it('the wording a person agrees to is spoken with the checkbox that agrees to it', async () => {
+  const input = props(); await render(<MediaDubbingControls {...input} />);
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'I agree to generate AI audio', value: { text: input.disclosure.text } })).toBeTruthy());
+});
+
 it('requires an explicit checkbox and current language-bound receipt before queueing', async () => {
   await render(<MediaDubbingControls {...props()} />);
   await waitFor(() => expect(screen.getByLabelText('I agree to generate AI audio')).toBeTruthy());
