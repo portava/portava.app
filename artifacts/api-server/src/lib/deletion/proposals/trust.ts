@@ -78,14 +78,14 @@ export const trust: GroupProposals = { group: {
     table: 'compass_suspension_requests', fate: 'goes', steps: [],
     holds: 'Automatic requests to staff to check whether an account should be suspended.',
     why: 'Without the account there is nothing left to suspend.',
-    evidence: 'measured: user_id gone. Written at src/compass/CompassAbuseDefenseEngine.ts:405 after a severe pattern, with a fixed word as the reason. The warning behind it is a record of its own. Keeping the request would not help, because nothing compares a new account with an old one. Ruling 1.',
+    evidence: 'measured: user_id gone. Written at src/compass/CompassAbuseDefenseEngine.ts:388 after a severe pattern, with a fixed word as the reason. The warning behind it is a record of its own. Keeping the request would not help, because nothing compares a new account with an old one. Ruling 1.',
     doubt: 'Nobody sees these requests today: no screen and no code reads them. Whether an open one should hold a deletion until somebody has looked is the same open question as for reports (MOD-8).',
   },
   {
     table: 'compass_visibility_cooldowns', fate: 'goes', steps: [],
     holds: 'Until when somebody is shown less often, and why.',
     why: 'It only works while the account exists. It goes with the account.',
-    evidence: 'measured: author_id gone. Written at src/compass/CompassFairExposureEngine.ts:112 and :254, and after a suspicious pattern for up to a year at src/compass/CompassAbuseDefenseEngine.ts:368. Keeping it would not help, because nothing compares a new account with an old one. It ends by its date, and no job deletes it. Ruling 1, no statement of its own (COM-9).',
+    evidence: 'measured: author_id gone. Written at src/compass/CompassFairExposureEngine.ts:112 and :254, and after a suspicious pattern for up to a year at src/compass/CompassAbuseDefenseEngine.ts:351. Keeping it would not help, because nothing compares a new account with an old one. It ends by its date, and no job deletes it. Ruling 1, no statement of its own (COM-9).',
   },
   {
     table: 'trust_profiles', fate: 'goes', steps: [],

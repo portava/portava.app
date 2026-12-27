@@ -641,7 +641,7 @@ export const usage: GroupProposals = { group: {
     table: 'compass_active_user_scores', fate: 'goes', steps: [],
     holds: "The person's activity score, and their own switch for extra visibility.",
     why: 'It is your own score and your own setting. Both go with the account.',
-    evidence: 'measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:354 and :460, src/compass/CompassAbuseDefenseEngine.ts:433, src/routes/adminCompass.ts:878 and :905 and src/routes/compass.ts:1020. One row per person, numbers and switches only. Ruling 1, no statement of its own (COM-9).',
+    evidence: 'measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:354 and :460, src/compass/CompassAbuseDefenseEngine.ts:416, src/routes/adminCompass.ts:878 and :905 and src/routes/compass.ts:1020. One row per person, numbers and switches only. Ruling 1, no statement of its own (COM-9).',
   },
   {
     table: 'compass_analytics', fate: 'goes', steps: [],

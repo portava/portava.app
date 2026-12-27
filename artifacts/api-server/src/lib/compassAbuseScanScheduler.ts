@@ -12,9 +12,9 @@
  *
  * "Hourly" is the ceiling, not the rate. This runs on Replit autoscale, which
  * suspends the process after 15 idle minutes, so an hour (or a night, or a
- * weekend) can pass with no tick at all and nothing is wrong. The three
- * detectors whose windows were narrower than that gap — geotag_farming,
- * hashtag_spam, available_now_abuse — therefore do NOT anchor on `Date.now()`
+ * weekend) can pass with no tick at all and nothing is wrong. The two
+ * detectors whose windows were narrower than that gap — geotag_farming and
+ * hashtag_spam — therefore do NOT anchor on `Date.now()`
  * alone any more; they resume from a durable per-detector watermark so a
  * suspended hour is scanned late instead of never. The argument, the per-
  * detector catch-up caps and what bounds a catch-up pass all live next to the

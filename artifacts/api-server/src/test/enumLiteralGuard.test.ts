@@ -477,7 +477,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
 
   it("the ratchet never grows past what this batch recorded", () => {
     // EXACT, not `<= 4`. The ceiling was written when the list held 4; it has
-    // since shrunk to 2, and a stale ceiling is slack — it silently permitted
+    // since shrunk to 1, and a stale ceiling is slack — it silently permitted
     // growing back to 4 without going red, which is the one direction a
     // shrink-only ratchet forbids. An exact count fails in BOTH directions: add
     // an entry and it fails, fix one without striking it off and it fails (that
@@ -487,7 +487,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
     // That is not busywork — it is the only place the list's progress is asserted
     // rather than described.
     assert.equal(
-      Object.keys(KNOWN_DEAD_LITERALS).length, 2,
+      Object.keys(KNOWN_DEAD_LITERALS).length, 1,
       "KNOWN_DEAD_LITERALS must shrink toward zero, never grow — a new dead " +
         "literal is a defect to fix, not an entry to add. If you repaired one, " +
         "strike the entry AND lower this count.",

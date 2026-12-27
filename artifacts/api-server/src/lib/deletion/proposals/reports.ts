@@ -15,7 +15,7 @@ export const reports: GroupProposals = { group: {
     ],
     holds: 'Automatic warnings about suspicious patterns, such as mutual reviews, with the accounts involved.',
     why: 'A warning about you alone goes with the account. A warning about a group stays for the others, and you are taken off its list.',
-    evidence: 'measured: involved_users left, a list without keys. Written at src/compass/CompassAbuseDefenseEngine.ts:459. Five of the eight patterns name one account (:680, :896, :969, :1066, :1127), three name a group (:553, :619, :767). In the pattern of repeated bookings the Buddy stands there with the number of the Buddy page, not of the account (:619), so the first step takes that number out. The details hold numbers and dates and no account. What follows from a warning is done at once and goes with the account (:487-489). Ruling 4, COM-7.',
+    evidence: 'measured: involved_users left, a list without keys. Written at src/compass/CompassAbuseDefenseEngine.ts:442. Four of the seven patterns name one account (:671, :887, :960, :1020), three name a group (:536, :610, :758). In the pattern of repeated bookings the Buddy stands there with the number of the Buddy page, not of the account (:610), so the first step takes that number out. The details hold numbers and dates and no account. What follows from a warning is done at once and goes with the account (:470-472). Ruling 4, COM-7.',
     others: 'Other accounts in the same pattern. The warning about them stays.',
     doubt: 'src/lib/deletion/leftoverIds.ts:142 wants to keep the id while a warning is open. No code ever closes a warning, so that would mean for good.',
   },

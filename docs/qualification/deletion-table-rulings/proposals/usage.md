@@ -714,7 +714,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** The person's activity score, and their own switch for extra visibility.
 - **Why:** It is your own score and your own setting. Both go with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:354 and :460, src/compass/CompassAbuseDefenseEngine.ts:433, src/routes/adminCompass.ts:878 and :905 and src/routes/compass.ts:1020. One row per person, numbers and switches only. Ruling 1, no statement of its own (COM-9).
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:354 and :460, src/compass/CompassAbuseDefenseEngine.ts:416, src/routes/adminCompass.ts:878 and :905 and src/routes/compass.ts:1020. One row per person, numbers and switches only. Ruling 1, no statement of its own (COM-9).
 
 ## `compass_analytics`
 

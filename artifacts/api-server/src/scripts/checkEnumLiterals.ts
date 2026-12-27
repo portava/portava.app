@@ -100,17 +100,10 @@ export const MIGRATION_DIRS = [
  * fails. This list must reach zero. It must never grow.
  */
 export const KNOWN_DEAD_LITERALS: Record<string, { count: number; note: string }> = {
-  "src/compass/CompassAbuseDefenseEngine.ts:compass_active_user_events.event_type:availability_toggle": {
-    count: 1,
-    note:
-      "Abuse detector 7 (available-now abuse) counts availability toggles. The " +
-      "CHECK vocabulary is booking_completed | buddy_session_completed | " +
-      "dispute_raised | event_attended | no_show | post_published | " +
-      "report_received | review_posted | stamp_earned | trip_created — none of " +
-      "which is an availability toggle, and nothing in src/ writes one. " +
-      "Repointing this at any existing label would make the detector count a " +
-      "different behaviour and flag people for it. Needs a producer.",
-  },
+  // STRUCK OFF (2026-12-27): `src/compass/CompassAbuseDefenseEngine.ts:
+  // compass_active_user_events.event_type:availability_toggle`. The abuse detector for
+  // switching "available now" on and off read rows that nothing writes and the CHECK refuses.
+  // It is removed. Only the present value is stored, so a new one needs a record of changes.
   // TWO ENTRIES WERE STRUCK OFF HERE, and both were struck for the same reason:
   // the sites they named are repaired by other PRs in this batch, and a ratchet
   // entry whose site no longer exists fails this check exactly as loudly as a

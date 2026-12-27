@@ -337,14 +337,13 @@ describe("compass abuse scan: a detector that read nothing is not a clean detect
     assert.equal(result.flagsWritten, 0);
   });
 
-  it("every one of the seven reading detectors can report its own failure", async () => {
+  it("every one of the reading detectors can report its own failure", async () => {
     const cases: Array<[string, string]> = [
       ["rent_buddy_reviews",         "mutual_review_ring"],
       ["rent_buddy_bookings",        "booking_loop"],
       ["posts_comments",             "comment_pod"],
       ["hashtag_usage",              "hashtag_spam"],
       ["passport_stamps",            "geotag_farming"],
-      ["compass_active_user_events", "available_now_abuse"],
     ];
     for (const [table, detector] of cases) {
       const result = await runScan(scanClient(new Set([table])), null);

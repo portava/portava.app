@@ -337,15 +337,6 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "one-hour timer, so every suspended hour used to be lost outright.",
   },
   {
-    key: 'compass/CompassAbuseDefenseEngine.ts::detectAvailableNowAbuse::compass_active_user_events.gte("created_at")',
-    kind: "governed",
-    requires: ["windows.set(key, scanWindow({", 'resolveWindow(win, "available_now_abuse")', "compass_abuse_available_now_abuse"],
-    reason:
-      "ALREADY WATERMARKED, same route as detectHashtagSpam above: `scanWindow` against the durable mark " +
-      "`compass_abuse_available_now_abuse`, delivered through the DETECTORS dispatch table that the parameter " +
-      "trace cannot follow.",
-  },
-  {
     key: 'compass/CompassOutcomeEngine.ts::computeValueDelivered::compass_outcome_events.gte("occurred_at")',
     kind: "governed",
     requires: ["days?: number", "basis: \"outcome_chain\""],
