@@ -758,6 +758,7 @@ export function DiscoveryMapView({
 
       {/* ── Badge row ──────────────────────────────────────────────────────── */}
       <View testID="discovery-map-status" style={[s.badgeRow, { bottom: bottomInset + 20 }]}>
+        {onCameraUnsettled ? null : <>{/* while a point is chosen, the panel for it lies over these numbers, and they showed through */}
         <View style={s.badge}>
           <MapPin size={10} color="#fff" />
           <Text style={s.badgeText}>
@@ -799,6 +800,7 @@ export function DiscoveryMapView({
             <Text style={s.badgeText}>No travelers sharing here yet</Text>
           </View>
         )}
+        </>}
         <MapCredit />
       </View>
 

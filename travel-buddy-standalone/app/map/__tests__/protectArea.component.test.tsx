@@ -211,6 +211,8 @@ describe.each([['667 points high', 667, 0], ['852 points high', 852, 34]])('on a
     expect(screen.queryByTestId('live-pulse')).toBeNull();
     expect(screen.queryByTestId('map-unread-notice')).toBeNull();
     expect(screen.queryByLabelText('Map legend')).toBeNull(); // its panel would hang over the dot
+    expect(screen.queryByText(/^\d+ places?$/)).toBeNull(); // the numbers showed through the panel
+    expect(screen.getByLabelText('About this map')).toBeTruthy(); // the makers stay named
     await tapPin();
     expect(screen.queryByTestId('live-pulse')).toBeNull();
     expect(screen.queryByTestId('place-sheet')).toBeNull();
