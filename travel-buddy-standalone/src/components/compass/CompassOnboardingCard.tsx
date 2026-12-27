@@ -222,11 +222,11 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
-          <Pressable accessibilityRole="button"
+          <Pressable accessibilityRole="button" disabled={interests.size === 0} accessibilityState={{ disabled: interests.size === 0 }}
             style={[s.nextBtn, interests.size === 0 && s.nextBtnDisabled]}
-            onPress={() => interests.size > 0 ? setStep(1) : skipStep()}
+            onPress={() => setStep(1)}
           >
-            <Text style={s.nextText}>{interests.size > 0 ? 'Next' : 'Skip'}</Text>
+            <Text style={s.nextText}>Next</Text>
             <ArrowRight size={14} color={color.onInk} />
           </Pressable>
         </View>
@@ -264,11 +264,11 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
-          <Pressable accessibilityRole="button"
-            style={[s.nextBtn, !travelStyle && s.nextBtnMuted]}
-            onPress={() => travelStyle ? setStep(2) : skipStep()}
+          <Pressable accessibilityRole="button" disabled={!travelStyle} accessibilityState={{ disabled: !travelStyle }}
+            style={[s.nextBtn, !travelStyle && s.nextBtnDisabled]}
+            onPress={() => setStep(2)}
           >
-            <Text style={s.nextText}>{travelStyle ? 'Next' : 'Skip'}</Text>
+            <Text style={s.nextText}>Next</Text>
             <ArrowRight size={14} color={color.onInk} />
           </Pressable>
         </View>
@@ -540,9 +540,6 @@ const s = StyleSheet.create({
   },
   nextBtnDisabled: {
     opacity: 0.4,
-  },
-  nextBtnMuted: {
-    backgroundColor: color.deep,
   },
   nextText: {
     ...t.bodyStrong,

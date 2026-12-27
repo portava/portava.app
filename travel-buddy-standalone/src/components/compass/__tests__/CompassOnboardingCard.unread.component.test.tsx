@@ -91,12 +91,15 @@ it('every step is left by buttons, and those that wait for the save say so', asy
   await render(<CompassOnboardingCard />);
   await screen.findByText(FIRST);
   named(['Not now']);
-  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(2);
+  // one way to skip, and "Next" waits for an answer: the two buttons side by side both said "Skip"
+  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Next' }).props.accessibilityState).toMatchObject({ disabled: true });
   await fireEvent.press(screen.getByText('food'));
   named(['Skip', 'Next']);
   await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
   named(['Back']);
-  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Next' }).props.accessibilityState).toMatchObject({ disabled: true });
   await fireEvent.press(screen.getByText('Solo'));
   await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
   named(['Back', 'Skip', 'Not now', 'Done']);
