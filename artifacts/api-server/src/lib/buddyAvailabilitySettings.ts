@@ -13,7 +13,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /** The date of the row that carries settings and is no day. */
 export const SETTINGS_DATE = "1970-01-01";
 
-type Profile = { id: string; min_notice_hours?: number | null; buffer_minutes?: number | null; max_bookings_per_day?: number | null };
 type Range = { from: string; to: string };
 type Refused = { ok: false; kind: "invalid_payload" | "db_error"; message: string };
 
@@ -40,31 +39,19 @@ async function vacations(db: SupabaseClient, buddyId: string): Promise<{ ok: tru
   return { ok: true, rows: (data ?? []).map((v) => ({ id: v.id, from: v.exception_date, to: v.end_date ?? v.exception_date })) };
 }
 
-export async function readAvailabilitySettings(db: SupabaseClient, profile: Profile): Promise<{ ok: true; settings: Record<string, unknown> } | Refused> {
-  const [{ data: row, error }, away] = await Promise.all([
+type SettingsRow = Record<"weekly_blocks" | "one_time_blocks", unknown> & Record<(typeof SWITCHES)[keyof typeof SWITCHES], boolean>;
+
+/** The row with the settings, if there is one yet, and the vacations to come. */
+export async function readAvailabilitySettings(db: SupabaseClient, buddyId: string): Promise<{ ok: true; row: SettingsRow | null; vacationDates: Range[] } | Refused> {
+  const [{ data, error }, away] = await Promise.all([
     db.from("rent_buddy_availability")
       .select("weekly_blocks, one_time_blocks, nightlife_available, arrival_available, group_available, custom_available")
-      .eq("buddy_id", profile.id).eq("date", SETTINGS_DATE).maybeSingle(),
-    vacations(db, profile.id),
+      .eq("buddy_id", buddyId).eq("date", SETTINGS_DATE).maybeSingle(),
+    vacations(db, buddyId),
   ]);
   if (error) return unread(error);
   if (!away.ok) return away;
-  return {
-    ok: true,
-    settings: {
-      minNoticeHours: profile.min_notice_hours ?? null,
-      bufferMinutes: profile.buffer_minutes ?? null,
-      maxBookingsPerDay: profile.max_bookings_per_day ?? null,
-      weeklyBlocks: row?.weekly_blocks ?? [],
-      oneTimeBlocks: row?.one_time_blocks ?? [],
-      vacationDates: away.rows.map(({ from, to }) => ({ from, to })),
-      // Before the first save: what the columns say for a new row.
-      nightlifeAvailable: row?.nightlife_available ?? false,
-      arrivalAvailable: row?.arrival_available ?? false,
-      groupAvailable: row?.group_available ?? false,
-      customAvailable: row?.custom_available ?? true,
-    },
-  };
+  return { ok: true, row: data as SettingsRow | null, vacationDates: away.rows.map(({ from, to }) => ({ from, to })) };
 }
 
 const isDay = (v: unknown): v is string => {
