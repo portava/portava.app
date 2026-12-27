@@ -8,8 +8,14 @@
 import assert from 'node:assert/strict';
 import { after, before, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 
 const tree = process.env.TREE!;
+// Permanent deletion is off everywhere else, and the owner's rulings on single tables are not under test
+// here: both are set aside for this process only. Versions from before either have nothing to set aside.
+const helper = (name: string) => `${tree}/src/test/helpers/${name}.ts`;
+if (existsSync(helper('withoutRulings'))) await import(helper('withoutRulings'));
+if (existsSync(helper('permanentDeletionRollout'))) (await import(helper('permanentDeletionRollout'))).enableSyntheticDeletion();
 const { openPressedLayoverDb } = await import(`${tree}/src/test/db/pressedLayoverDb.ts`);
 const { interruptionHarness, nth } = await import(`${tree}/src/test/helpers/accountDeletionInterruption.ts`);
 const { executeAccountDeletion, reconcileAccountDeletion } = await import(`${tree}/src/services/accountDeletion/AccountDeletionService.ts`);
