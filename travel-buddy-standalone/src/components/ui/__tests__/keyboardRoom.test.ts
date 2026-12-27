@@ -104,7 +104,7 @@ test('no list and no sheet of the app leaves its text field under the keyboard',
 /** Text fields that stand in no list, no window and no wrapper, by file. Each stands in the upper part of its page, above an open keyboard;
  * the one of the layover card is never opened where that card stands outside the list. */
 const IN_THE_UPPER_PART: Record<string, number> = {
-  'app/(rent-a-buddy)/admin/bookings.tsx': 3, 'app/(rent-a-buddy)/admin/buddies.tsx': 2, 'app/(rent-a-buddy)/marketplace.tsx': 1,
+  'app/(rent-a-buddy)/admin/bookings.tsx': 2, 'app/(rent-a-buddy)/admin/buddies.tsx': 2, 'app/(rent-a-buddy)/marketplace.tsx': 1,
   'app/(tabs)/discovery.tsx': 2, 'app/(tabs)/events.tsx': 1, 'app/close-friends.tsx': 1, 'app/events/list.tsx': 1, 'app/gems/index.tsx': 1,
   'app/admin/feature-flags.tsx': 1, 'app/admin/geocode-cache.tsx': 3, 'app/admin/hashtags.tsx': 1, 'app/admin/stamps/queue.tsx': 1,
   'app/admin/user-moderation.tsx': 1, 'app/admin/visuals/index.tsx': 1,

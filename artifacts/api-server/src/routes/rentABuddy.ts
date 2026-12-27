@@ -49,7 +49,7 @@ import { loadTravelerIdentity, readVerifiedAgeSignal } from "../lib/travelerVeri
 import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
-  isOneOf,
+  isOneOf, BOOKING_STATUSES, PAYMENT_MODES,
 } from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
@@ -6884,7 +6884,7 @@ router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
   const paymentMode = (req.query.paymentMode as string) ?? undefined;
   const dateFrom = (req.query.dateFrom as string) ?? undefined;
   const dateTo = (req.query.dateTo as string) ?? undefined;
-
+  if ((status && !isOneOf(BOOKING_STATUSES, status)) || (paymentMode && !isOneOf(PAYMENT_MODES, paymentMode))) return sendError(res, "invalid_payload", "Unknown booking status or payment.");
   let query = serviceClient
     .from("rent_buddy_bookings")
     .select("*", { count: "exact" })
@@ -6897,7 +6897,7 @@ router.get("/rent-a-buddy/admin/bookings", async (req, res) => {
   if (dateFrom) query = query.gte("booking_date", dateFrom);
   if (dateTo) query = query.lte("booking_date", dateTo);
 
-  const [{ data, count }, own] = await Promise.all([query, ownBookingIds(req, serviceClient, admin.userId)]);
+  const [{ data, count, error }, own] = await Promise.all([query, ownBookingIds(req, serviceClient, admin.userId)]); if (error) return sendError(res, "db_error", error.message);
   return res.json({ bookings: (data ?? []).map((b: any) => mapAdminBooking(b, own)), total: count ?? 0 });
 });
 

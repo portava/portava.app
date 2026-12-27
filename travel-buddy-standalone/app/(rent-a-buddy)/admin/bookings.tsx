@@ -23,6 +23,10 @@ import { DatePickerField } from '../../../src/components/DatePickerField';
 const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'disputed'] as const;
 type StatusFilter = typeof STATUS_FILTERS[number];
 
+// The two ways a booking is paid, in the words of the offer form.
+const PAYMENT_LABELS: Record<string, string> = { full_in_app: 'Full in-app', deposit_plus_cash: 'Deposit + cash' };
+const paymentLabel = (mode: string) => PAYMENT_LABELS[mode] ?? mode;
+
 const STATUS_COLORS: Record<string, string> = {
   pending: '#F59E0B',
   confirmed: '#3B82F6',
@@ -53,7 +57,7 @@ function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void
       <Text style={row.date}>{fmtDate(item.bookingDate)}</Text>
       <View style={row.bottom}>
         <Text style={row.amount}>${item.totalUsd.toFixed(2)}</Text>
-        {item.paymentMode && <Text style={row.mode}>{item.paymentMode}</Text>}
+        {item.paymentMode && <Text style={row.mode}>{paymentLabel(item.paymentMode)}</Text>}
         {hasCashIssue && (
           <View style={row.warn}>
             <AlertTriangle size={12} color='#F59E0B' />
@@ -98,7 +102,7 @@ export default function AdminBookingsScreen() {
         status: statusFilter === 'all' ? undefined : statusFilter,
         city: cityFilter.trim() || undefined,
         category: categoryFilter.trim() || undefined,
-        paymentMode: paymentFilter.trim() || undefined,
+        paymentMode: paymentFilter || undefined,
         dateFrom: dateFrom.trim() || undefined,
         dateTo: dateTo.trim() || undefined,
         page: p,
@@ -175,15 +179,14 @@ export default function AdminBookingsScreen() {
           returnKeyType="search"
         />
       </View>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
+        {['', ...Object.keys(PAYMENT_LABELS)].map((mode) => (
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: paymentFilter === mode }} key={mode} style={[styles.tab, paymentFilter === mode && styles.tabActive]} onPress={() => setPaymentFilter(mode)}>
+            <Text style={[styles.tabText, paymentFilter === mode && styles.tabTextActive]}>{mode ? paymentLabel(mode) : 'Any payment'}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
       <View style={styles.cityRow}>
-        <TextInput
-          style={[styles.cityInput, { flex: 1 }]}
-          placeholder="Payment (cash/online)…" accessibilityLabel="Payment, cash or online"
-          placeholderTextColor={color.faint}
-          value={paymentFilter}
-          onChangeText={setPaymentFilter}
-          returnKeyType="search"
-        />
         <DatePickerField
           value={dateFrom} label="From date"
           onChange={setDateFrom}
@@ -232,7 +235,7 @@ export default function AdminBookingsScreen() {
                   <Text style={detail.label}>DATE</Text>
                   <Text style={detail.value}>{fmtDate(selected.bookingDate)}</Text>
                   <Text style={detail.label}>TOTAL</Text>
-                  <Text style={detail.value}>${selected.totalUsd.toFixed(2)} · {selected.paymentMode ?? 'unknown'}</Text>
+                  <Text style={detail.value}>${selected.totalUsd.toFixed(2)} · {selected.paymentMode ? paymentLabel(selected.paymentMode) : 'unknown'}</Text>
                   {selected.cashBalanceUsd > 0 && (<>
                     <Text style={detail.label}>CASH BALANCE</Text>
                     <Text style={detail.value}>${selected.cashBalanceUsd.toFixed(2)} · Buddy: {selected.cashBalanceConfirmedByBuddy == null ? 'pending' : selected.cashBalanceConfirmedByBuddy ? 'confirmed' : 'disputed'} · Traveler: {selected.cashBalanceConfirmedByTraveler == null ? 'pending' : selected.cashBalanceConfirmedByTraveler ? 'confirmed' : 'disputed'}</Text>
