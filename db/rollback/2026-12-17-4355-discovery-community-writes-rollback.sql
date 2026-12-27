@@ -14,5 +14,6 @@ DROP TRIGGER discovery_mute_write ON public.user_mutes;
 DROP TRIGGER discovery_block_write ON public.blocks;
 DROP FUNCTION public.discovery_community_write_guard();
 DROP FUNCTION public.discovery_exclusion_write();
+DELETE FROM public.schema_migration_ledger WHERE filename='4355_discovery_community_writes.sql';
 NOTIFY pgrst, 'reload schema';
 COMMIT;

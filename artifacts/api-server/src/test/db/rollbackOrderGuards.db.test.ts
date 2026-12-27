@@ -46,6 +46,7 @@ const ORDER: [number, string[], string[]][] = [
   [4331, ["4348"], ["trail_host_admission_current(public.roam_parties)"]],
   [4333, ["4369", "4348"], ["trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "trail_host_admission_current(public.roam_parties)"]],
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
+  [4359, ["4364"], ["event_claim_offer_withdrawal_pushes(uuid)"]],
   [4363, ["4391", "4369"], ["roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
   [4370, ["4378", "4376"], ["erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)", "remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)"]],
   [4402, ["4403"], ["account_deletion_checks_ready()"]],
@@ -65,7 +66,7 @@ it("each guard checks an object the later file creates and its rollback removes"
 
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [4325, 4326, 4327, 4328, 4329, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427]) {
+  for (const n of [4325, 4326, 4327, 4328, 4329, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -75,6 +76,9 @@ it("the digests are those of the files, and 4400 is recognised by the status its
   assert.ok(part(4372).includes(answer));
   assert.notEqual(sha256(bodyOf(migration(4374), "rab_answer_open_request")), answer);
   assert.equal(sha256(bodyOf(rollback(4374), "rab_answer_open_request")), answer, "the 4374 rollback brings 4372's body back");
+  const manager = createHash("md5").update(bodyOf(migration(4358), "event_guard_manager_decision")).digest("hex");
+  assert.ok(part(4358).includes(manager));
+  assert.equal(createHash("md5").update(bodyOf(rollback(4418), "event_guard_manager_decision")).digest("hex"), manager, "the 4418 rollback brings 4358's body back");
   for (const fn of ["event_menu_qualified_signals", "event_menu_stamp_evidence"]) assert.ok(part(4341).includes(sha256(bodyOf(migration(4341), fn))), fn);
   const committed = readFileSync(new URL("../../scripts/lib/migrationSqlBlocks.ts", import.meta.url), "utf8");
   const reviewed = [...part(4341).slice(0, part(4341).indexOf("AS patched")).matchAll(/\('(public\.[^']+)','([0-9a-f]{64})'\)/g)];
@@ -145,6 +149,15 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.script(body.replace(now, () => bodyOf(migration(4372), "rab_answer_open_request")));
       await w.script(statements(4372));
       assert.equal(await exists("rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)"), false);
+    });
+  });
+
+  it("4358 refuses the body of 4418, and goes through after its rollback", async () => {
+    await refuses(statements(4358), /Roll back 4418 before 4358/);
+    await undone(async () => {
+      await w.script(statements(4418));
+      await w.script(statements(4358));
+      assert.equal(await exists("event_guard_manager_decision()"), false);
     });
   });
 
@@ -225,8 +238,9 @@ const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
 const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
 const TIMERS = [4360, 4361];
+const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
 
-for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS]) {
+for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS]) {
   it(`the planner restores every reversed protection starting at ${chain[0]} before work resumes`, { skip: !HAVE_DB }, async () => {
     const w = await bookingOwnerWorld("restore");
     try {
@@ -250,6 +264,7 @@ for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS]) {
       const [refused, reason] = chain === DISPATCH ? [4333, /Roll back 4369 before 4333/] as const
         : chain === FILING ? [4350, /Roll back 4390 before 4350/] as const
         : chain === INVITATIONS ? [4327, /Roll back 4328 before 4327/] as const
+        : chain === EVENTS ? [4359, /Roll back 4364 before 4359/] as const
         : chain === TIMERS ? [4360, /Roll back 4361 before removing/] as const
         : [4373, /Roll back 4374 before 4373/] as const;
       await assert.rejects(w.script(rollback(refused)), reason);
@@ -380,5 +395,69 @@ it("timer rollback waits for publication and reapplication keeps the original ev
     for (const n of TIMERS) await w.script(migration(n));
     assert.deepEqual(await publish(), { published: 0, failed: 0 });
     assert.deepEqual(await receipt(), saved);
+  } finally { await w.close(); }
+});
+
+it("event attendance, decisions, queue places and live offers survive the event rollbacks and their return", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("event_rollback");
+  try {
+    const [host, moderator, guest, denied, first, second] = ["host", "moderator", "guest", "denied", "first", "second"].map(seedUser);
+    const event = await w.root.one<string>("INSERT INTO public.events(host_id,title,state,max_attendees) VALUES ($1,'Rollback rehearsal','open',4) RETURNING id", [host]);
+    await w.root.all("INSERT INTO public.event_roles(event_id,user_id,role) VALUES ($1,$2,'moderator')", [event, moderator]);
+    const api = await w.session();
+    for (const user of [guest, denied]) await w.root.all("INSERT INTO public.event_join_requests(event_id,user_id,status) VALUES ($1,$2,'pending')", [event, user]);
+    await api.rpc("event_manage_rsvp", { p_event_id: event, p_actor_id: moderator, p_user_id: guest, p_action: "status", p_status: "going" });
+    for (const [status, user] of [["approved", guest], ["denied", denied]]) {
+      await api.all("UPDATE public.event_join_requests SET status=$3,reviewed_by=$2,reviewed_at=now() WHERE event_id=$1 AND user_id=$4", [event, moderator, status, user]);
+    }
+    for (const [i, user] of [first, second].entries()) {
+      await api.all("INSERT INTO public.event_waitlist(event_id,user_id,position,offer_expires_at) VALUES ($1,$2,$3,now()+interval '1 day')", [event, user, i + 1]);
+    }
+    // One guest and two offers do not fit in two seats: 4359 withdraws the last offer and 4364 writes the notice.
+    await api.all("UPDATE public.events SET max_attendees=2 WHERE id=$1", [event]);
+    await w.root.all("UPDATE public.events SET state='started' WHERE id=$1", [event]);
+    await api.all("INSERT INTO public.event_attendee_states(event_id,user_id,confirmed_by,confirmed_at) VALUES ($1,$2,$3,clock_timestamp())", [event, guest, moderator]);
+    const kept = async () => Object.fromEntries(await Promise.all(["event_rsvps", "event_join_requests", "event_attendee_states", "event_waitlist", "event_roles"]
+      .map(async (table) => [table, await w.root.all(`SELECT to_jsonb(t) AS kept FROM public.${table} t WHERE event_id=$1 ORDER BY user_id`, [event])])));
+    const notices = () => w.root.all("SELECT to_jsonb(n) AS kept FROM public.notifications n WHERE user_id=ANY($1) ORDER BY id", [[first, second]]);
+    const before = await kept(), told = await notices();
+    assert.deepEqual(before.event_waitlist!.map((r: any) => [r.kept.user_id, r.kept.offer_expires_at !== null]).sort(), [[first, true], [second, false]].sort());
+    assert.equal(told.length, 1, "the withdrawn offer has its notice");
+    for (const n of [...EVENTS].reverse()) {
+      await w.script(rollback(n));
+      assert.deepEqual([await kept(), await notices()], [before, told], `after reversing ${n}`);
+    }
+    for (const n of EVENTS) {
+      await w.script(migration(n));
+      assert.deepEqual([await kept(), await notices()], [before, told], `after restoring ${n}`);
+    }
+    // The guards work again, on the same rows.
+    await assert.rejects(api.all("UPDATE public.event_attendee_states SET no_show_by=$2,no_show_at=clock_timestamp() WHERE event_id=$1", [event, denied]), /Attendance authority changed/);
+  } finally { await w.close(); }
+});
+
+it("the account rollbacks refuse unresolved progress and leave finished counts alone", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("account_rollback");
+  try {
+    const seed = async (label: string, status: string, counts: object) => w.root.one<string>(
+      `INSERT INTO public.user_deletion_requests(user_id,status,deleted_counts,execution_token,execution_started_at,execution_lease_expires_at)
+       SELECT $1,$2::text,$3,CASE WHEN held THEN gen_random_uuid() END,CASE WHEN held THEN now() END,CASE WHEN held THEN now()+interval '1 hour' END
+         FROM (SELECT $2::text='executing' AS held) q RETURNING deletion_request_id`, [seedUser(label), status, JSON.stringify(counts)]);
+    const requests = () => w.root.all("SELECT to_jsonb(r) AS kept FROM public.user_deletion_requests r ORDER BY deletion_request_id");
+    await seed("finished", "completed", { posts: 3 });
+    for (const n of [4378, 4376]) {
+      for (const [status, counts] of [["executing", {}], ["failed", { posts: 1 }]] as const) {
+        await w.root.all("BEGIN");
+        try {
+          await seed(`unresolved_${status}`, status, counts);
+          await assert.rejects(w.script(statements(n)), /requires reconciliation of incomplete receipts/, `${n} ${status}`);
+        } finally { await w.root.all("ROLLBACK"); }
+      }
+    }
+    const before = await requests();
+    for (const n of [4378, 4376]) await w.script(rollback(n));
+    assert.deepEqual(await requests(), before);
+    for (const n of [4376, 4378]) await w.script(migration(n));
+    assert.deepEqual(await requests(), before);
   } finally { await w.close(); }
 });
