@@ -48,13 +48,13 @@ jest.mock('../../../src/components/layover/LayoverHero', () => ({ LayoverHero: (
 jest.mock('../../../src/components/layover/CanILeaveCard', () => ({ CanILeaveCard: () => null }));
 jest.mock('../../../src/components/layover/LayoverConstraintsCard', () => ({ LayoverConstraintsCard: () => null }));
 jest.mock('../../../src/components/layover/AirportEssentialsCard', () => ({ AirportEssentialsCard: () => null }));
-jest.mock('../../../src/components/layover/AirportConditionsCard', () => ({ AirportConditionsCard: () => null }));
-jest.mock('../../../src/components/layover/LayoverPlanSection', () => ({ LayoverPlanSection: () => null }));
-jest.mock('../../../src/components/layover/LayoverRecsSection', () => ({ LayoverRecsSection: () => null }));
-jest.mock('../../../src/components/layover/LayoverMapCard', () => ({ LayoverMapCard: () => null }));
-jest.mock('../../../src/components/layover/LayoverPeopleSection', () => ({ LayoverPeopleSection: () => null }));
-jest.mock('../../../src/components/layover/LayoverCrewSection', () => ({ LayoverCrewSection: () => null }));
-jest.mock('../../../src/components/layover/LayoverDiscoveryCard', () => ({ LayoverDiscoveryCard: () => null }));
+jest.mock('../../../src/components/layover/AirportConditionsCard', () => ({ ...jest.requireActual('../../../src/components/layover/AirportConditionsCard'), AirportConditionsCard: () => null }));
+jest.mock('../../../src/components/layover/LayoverPlanSection', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverPlanSection'), LayoverPlanSection: () => null }));
+jest.mock('../../../src/components/layover/LayoverRecsSection', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverRecsSection'), LayoverRecsSection: () => null }));
+jest.mock('../../../src/components/layover/LayoverMapCard', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverMapCard'), LayoverMapCard: () => null }));
+jest.mock('../../../src/components/layover/LayoverPeopleSection', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverPeopleSection'), LayoverPeopleSection: () => null }));
+jest.mock('../../../src/components/layover/LayoverCrewSection', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverCrewSection'), LayoverCrewSection: () => null }));
+jest.mock('../../../src/components/layover/LayoverDiscoveryCard', () => ({ ...jest.requireActual('../../../src/components/layover/LayoverDiscoveryCard'), LayoverDiscoveryCard: () => null }));
 jest.mock('../../../src/services/layover', () => ({
   ...jest.requireActual('../../../src/services/layover'),
   getLayoverOverview: jest.fn(),
