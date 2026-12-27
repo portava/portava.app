@@ -18,7 +18,7 @@
  */
 
 /** The discovery visibilities that make a person invisible (server: HIDDEN_DISCOVERY_VALUES). */
-export const INVISIBLE_DISCOVERY_VALUES: readonly string[] = ['nobody', 'no_location', 'none'];
+export const INVISIBLE_DISCOVERY_VALUES: readonly string[] = ['nobody', 'no_location', 'none', 'circle', 'trip_members'];
 
 export interface InvisibleModeInputs {
   locationMode: string | null | undefined;

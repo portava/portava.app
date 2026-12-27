@@ -115,7 +115,7 @@ export interface InvisibleModeInputs {
   readonly prefsError: unknown;
 }
 
-const HIDDEN_DISCOVERY_VALUES = new Set<string>(["nobody", "no_location", "none"]);
+const HIDDEN_DISCOVERY_VALUES = new Set<string>(["nobody", "no_location", "none", "circle", "trip_members"]);
 
 /**
  * Resolve invisible mode for one person.
