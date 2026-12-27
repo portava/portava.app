@@ -29,7 +29,7 @@ export interface CallStore {
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
   /** Which of these people are on the trip now, and not only in its record. Throws when that could not be read: unread is not "not on it". */
   readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>; /** The same for the voice room of an event, by the rule that lets somebody join it. */ readEventPlaces?(eventId: string, userIds: string[]): Promise<Set<string>>; /** Whether either of the two blocked the other, by the rule that refuses a join. Throws when that could not be read. */ readBlockBetween?(userA: string, userB: string): Promise<boolean>;
-  listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
+  listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>; /** Which of these rooms belong to a call that is over. Throws when that could not be read. */ listEndedRooms?(roomNames: string[]): Promise<string[]>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
   writeCallHistoryMessage(session: CallSession & { roomName: string }): Promise<void>;
 }
@@ -151,9 +151,9 @@ export async function sweepOpenSessions(
   let missed = 0, capped = 0, ghosted = 0;
   const open = await store.listOpenSessions(); const liveGroups: typeof open = [];
 
-  // Batched ghost probe: ONE listRoomNames call per sweep, fetched lazily only
-  // when at least one active session is past the grace window (ringing
-  // sessions and fresh actives never trigger it). `null` = probe unavailable
+  // Batched room probe: ONE listRoomNames call per sweep, shared by ghost healing
+  // (active sessions past the grace window only) and by closeEndedRooms, which
+  // needs it on every sweep of the real store. `null` = probe unavailable
   // or failed → fail closed, no ghost healing this tick (4h cap backstops).
   let liveRooms: Set<string> | null | undefined; // undefined = not fetched yet
   const getLiveRooms = async (): Promise<Set<string> | null> => {
@@ -184,7 +184,7 @@ export async function sweepOpenSessions(
   }
   await disconnectRemoved(store, admin, liveGroups);
   await disconnectWithoutPlace(store, admin, liveGroups);
-  await reconcileListeners(store, admin, liveGroups);
+  await reconcileListeners(store, admin, liveGroups); await closeEndedRooms(store, admin, getLiveRooms);
   return { missed, capped, ghosted };
 }
 
@@ -316,6 +316,23 @@ async function reconcileListeners(
     } catch (err) {
       logger.warn({ err, callId: session.id }, 'listener permission read failed; retrying next sweep');
     }
+  }
+}
+
+/**
+ * A call can end while the provider cannot close its room, and the people in it still hear each other. Each sweep closes the
+ * rooms that are up although their call is over. The provider's own list bounds this: a room is asked for until it is gone.
+ */
+async function closeEndedRooms(store: CallStore, admin: RoomAdminPort, getLiveRooms: () => Promise<Set<string> | null>): Promise<void> {
+  if (!store.listEndedRooms) return;
+  const up = await getLiveRooms();
+  if (!up || up.size === 0) return;
+  try {
+    for (const roomName of await store.listEndedRooms([...up])) {
+      await admin.endRoom(roomName).catch((err) => logger.warn({ err }, 'the room of a call that is over was not closed; the next sweep tries again'));
+    }
+  } catch (err) {
+    logger.warn({ err }, 'the rooms of calls that are over could not be read; the next sweep tries again');
   }
 }
 

@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isAcceptedMembership } from "../http.js"; import { retainedAccessOf } from "../tripRetainedRecordGuard.js";
 import type { CallStore } from "./callReconciler"; import { makeCallGateway, readEventPlaces } from "./callGatewayAdapter.js";
-import { callHistoryLine, groupCallEndLine } from "./callStateMachine";
+import { callHistoryLine, groupCallEndLine, isTerminal } from "./callStateMachine";
 import type { CallModerationAction, CallParticipant, CallSession, CallStatus } from "./callTypes";
 
 export type StoredCallSession = CallSession & { roomName: string };
@@ -410,7 +410,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         throw new Error("Hand update unconfirmed");
     },
 
-    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), readEventPlaces: (eventId, userIds) => readEventPlaces(sc, eventId, userIds), readBlockBetween: (userA, userB) => readBlockBetween(sc, userA, userB), async logModerationAction(entry) {
+    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), readEventPlaces: (eventId, userIds) => readEventPlaces(sc, eventId, userIds), readBlockBetween: (userA, userB) => readBlockBetween(sc, userA, userB), listEndedRooms: (roomNames) => readEndedRooms(sc, roomNames), async logModerationAction(entry) {
       const { error } = await sc.from("call_moderation_actions").insert({
         call_id: entry.callId,
         actor_id: entry.actorId,
@@ -472,6 +472,17 @@ async function readTripPlaces(sc: SupabaseClient, tripId: string, userIds: strin
   const owner = (trip.data as { owner_id?: string | null } | null)?.owner_id;
   if (owner && userIds.includes(owner) && !rows.some((r) => r.user_id === owner)) places.add(owner);
   return places;
+}
+
+/** Which of these rooms belong to a call that is over; one that belongs to no call here is not named. Throws when it could not be read. */
+async function readEndedRooms(sc: SupabaseClient, roomNames: string[]): Promise<string[]> {
+  const ended: string[] = [];
+  for (let i = 0; i < roomNames.length; i += 100) {
+    const { data, error } = await sc.from("call_sessions").select("room_name, status").in("room_name", roomNames.slice(i, i + 100));
+    if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+    ended.push(...data.filter((r: any) => isTerminal(r.status)).map((r: any) => r.room_name as string));
+  }
+  return ended;
 }
 
 /** The block rule of the join route. Throws when it could not be read. */
