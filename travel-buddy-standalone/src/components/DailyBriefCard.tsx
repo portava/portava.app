@@ -85,7 +85,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
     return (
       <View style={s.wrap}>
         <Text style={s.errorText}>{error}</Text>
-        <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>Retry</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.retryBtn} onPress={load}><Text style={s.retryText}>Retry</Text></Pressable>
       </View>
     );
   }
@@ -395,7 +395,7 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
         </View>
       )}
       {ageLabel && <Text style={sc.ageLabel}>{ageLabel}</Text>}
-      <Pressable style={sc.btn} onPress={() => router.push(`/trip/${tripId}`)}>
+      <Pressable accessibilityRole="button" style={sc.btn} onPress={() => router.push(`/trip/${tripId}`)}>
         <Text style={sc.btnText}>Full Brief</Text>
       </Pressable>
     </View>

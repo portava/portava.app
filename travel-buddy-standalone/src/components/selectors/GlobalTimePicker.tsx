@@ -137,14 +137,14 @@ export function GlobalTimePicker({
 
           <ScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {/* Now */}
-            <Pressable style={s.row} onPress={pickNow}>
+            <Pressable accessibilityRole="button" style={s.row} onPress={pickNow}>
               <Text style={s.rowLabel}>Now</Text>
               <Text style={s.rowSub}>{formatDisplayTime(new Date())}</Text>
             </Pressable>
 
             {/* Presets */}
             {list.map((p) => (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: pendingValue === p.value }}
                 key={p.value}
                 style={[s.row, pendingValue === p.value && s.rowSelected]}
                 onPress={() => pickPreset(p)}
@@ -161,14 +161,14 @@ export function GlobalTimePicker({
             ))}
 
             {/* Custom */}
-            <Pressable style={s.row} onPress={openCustom}>
+            <Pressable accessibilityRole="button" style={s.row} onPress={openCustom}>
               <Text style={s.rowLabel}>Custom…</Text>
               <Text style={s.rowSub}>Choose any time</Text>
             </Pressable>
 
             {/* Clear */}
             {allowClear && (
-              <Pressable style={s.row} onPress={() => { onChange(null); onClose(); }}>
+              <Pressable accessibilityRole="button" style={s.row} onPress={() => { onChange(null); onClose(); }}>
                 <Text style={[s.rowLabel, { color: color.mute }]}>No time</Text>
               </Pressable>
             )}
@@ -189,7 +189,7 @@ export function GlobalTimePicker({
                 style={webInputStyle}
                 aria-label="Select time"
               />
-              <Pressable style={s.doneBtn} onPress={confirmCustom}>
+              <Pressable accessibilityRole="button" style={s.doneBtn} onPress={confirmCustom}>
                 <Text style={s.doneBtnText}>Done</Text>
               </Pressable>
             </View>
@@ -205,7 +205,7 @@ export function GlobalTimePicker({
                 onChange={handleNativeChange}
               />
               {Platform.OS === 'ios' && (
-                <Pressable style={s.doneBtn} onPress={confirmCustom}>
+                <Pressable accessibilityRole="button" style={s.doneBtn} onPress={confirmCustom}>
                   <Text style={s.doneBtnText}>Done</Text>
                 </Pressable>
               )}

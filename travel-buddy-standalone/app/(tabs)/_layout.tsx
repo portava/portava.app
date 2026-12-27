@@ -87,7 +87,7 @@ function DesktopSidebar({
         <Text style={ds.navLabel}>Notifications</Text>
       </View>
 
-      <Pressable style={ds.composeBtn} onPress={() => setHubVisible(true)}>
+      <Pressable accessibilityRole="button" style={ds.composeBtn} onPress={() => setHubVisible(true)}>
         <Plus size={18} color={color.onInk} />
         <Text style={ds.composeBtnText}>Create</Text>
       </Pressable>

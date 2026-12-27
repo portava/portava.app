@@ -522,7 +522,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
               No return time has been certified for this layover yet.
             </Text>
           )}
-          <Pressable
+          <Pressable accessibilityRole="button"
             testID="layover-map-airport-sheet-close"
             style={styles.sheetClose}
             onPress={() => setAirportSheetOpen(false)}

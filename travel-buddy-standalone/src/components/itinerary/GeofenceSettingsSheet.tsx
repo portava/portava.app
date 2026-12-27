@@ -296,7 +296,7 @@ export function GeofenceSettingsSheet({
                   ))}
 
                   {exactVisibility === 'exact_private_host_reveal' && existing?.id && !existing?.hostRevealed && (
-                    <Pressable style={[s.revealBtn, revealing && { opacity: 0.5 }]} onPress={handleReveal} disabled={revealing}>
+                    <Pressable accessibilityRole="button" style={[s.revealBtn, revealing && { opacity: 0.5 }]} onPress={handleReveal} disabled={revealing}>
                       <Text style={s.revealBtnText}>{revealing ? 'Revealing…' : 'Reveal exact location now'}</Text>
                     </Pressable>
                   )}
@@ -369,7 +369,7 @@ export function GeofenceSettingsSheet({
 
             {err ? <Text style={s.errText}>{err}</Text> : null}
 
-            <Pressable style={[s.saveBtn, saving && { opacity: 0.5 }]} onPress={handleSave} disabled={saving}>
+            <Pressable accessibilityRole="button" style={[s.saveBtn, saving && { opacity: 0.5 }]} onPress={handleSave} disabled={saving}>
               <Text style={s.saveBtnText}>{saving ? 'Saving…' : 'Save'}</Text>
             </Pressable>
           </ScrollView>

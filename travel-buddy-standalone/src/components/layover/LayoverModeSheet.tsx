@@ -260,7 +260,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.container}>
         <View style={styles.header}>
-          <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" hitSlop={8}>
             <X size={22} color={color.mute} />
           </Pressable>
           <Text style={styles.title}>Layover Mode</Text>
@@ -303,7 +303,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           {results.length > 0 && !airport && (
             <View style={styles.resultsBox}>
               {results.slice(0, 6).map((ap) => (
-                <Pressable key={`${ap.iataCode}-${ap.id ?? 'static'}`} style={styles.resultItem} onPress={() => selectAirport(ap)}>
+                <Pressable accessibilityRole="button" key={`${ap.iataCode}-${ap.id ?? 'static'}`} style={styles.resultItem} onPress={() => selectAirport(ap)}>
                   <View style={styles.iataBadge}><Text style={styles.iataBadgeText}>{ap.iataCode}</Text></View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.resultName} numberOfLines={1}>{ap.name}</Text>
@@ -327,11 +327,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           {/* Times. They rest while the layover is made: this sheet closes afterwards, and on iOS closing it under an open picker leaves the app without touches. */}
           <Text style={styles.sectionLabel}>You land</Text>
           <View style={styles.row}>
-            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('arrDate')}>
+            <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('arrDate')}>
               <CalendarDays size={14} color={arrDate ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !arrDate && styles.pickerPlaceholder]}>{fmtDateLabel(arrDate)}</Text>
             </Pressable>
-            <Pressable style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('arrTime')}>
+            <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('arrTime')}>
               <Clock size={14} color={arrTime ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !arrTime && styles.pickerPlaceholder]}>{fmtTimeLabel(arrTime)}</Text>
             </Pressable>
@@ -339,11 +339,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
 
           <Text style={styles.sectionLabel}>Your next flight leaves</Text>
           <View style={styles.row}>
-            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('depDate')}>
+            <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('depDate')}>
               <CalendarDays size={14} color={depDate ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !depDate && styles.pickerPlaceholder]}>{fmtDateLabel(depDate)}</Text>
             </Pressable>
-            <Pressable style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('depTime')}>
+            <Pressable accessibilityRole="button" style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('depTime')}>
               <Clock size={14} color={depTime ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !depTime && styles.pickerPlaceholder]}>{fmtTimeLabel(depTime)}</Text>
             </Pressable>

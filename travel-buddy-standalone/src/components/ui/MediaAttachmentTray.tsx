@@ -129,7 +129,7 @@ function MediaCardContent({
             <View style={s.progressBar}>
               <View style={[s.progressFill, { width: `${Math.round(item.uploadProgress * 100)}%` }]} testID={`progress-fill-${item.id}`} />
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.cancelBtn}
               onPress={onCancel}
               hitSlop={8}
@@ -147,7 +147,7 @@ function MediaCardContent({
             {isFormatError ? (
               /* Format errors can't be retried — the file will always fail.
                  Guide the user to remove and pick a different file. */
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.retryBtn}
                 onPress={onRemove}
                 hitSlop={8}
@@ -157,7 +157,7 @@ function MediaCardContent({
                 <Text style={s.retryText}>Remove</Text>
               </Pressable>
             ) : (
-              <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8} testID={`retry-media-${item.id}`}>
+              <Pressable accessibilityRole="button" style={s.retryBtn} onPress={onRetry} hitSlop={8} testID={`retry-media-${item.id}`}>
                 <RefreshCw size={14} color="#fff" />
                 <Text style={s.retryText}>Retry</Text>
               </Pressable>
@@ -172,7 +172,7 @@ function MediaCardContent({
 
         {/* Cover star (images only; visible when policy supports covers) */}
         {showCover && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: !!item.isCover }}
             style={[s.coverBtn, item.isCover && s.coverBtnActive]}
             onPress={onCoverPress}
             hitSlop={8}

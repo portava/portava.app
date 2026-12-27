@@ -315,14 +315,14 @@ function TripAvailability({
             </Text>
           )}
 
-          <Pressable style={s.editBtn} onPress={() => router.push('/availability')}>
+          <Pressable accessibilityRole="button" style={s.editBtn} onPress={() => router.push('/availability')}>
             <Text style={s.editBtnText}>Update my availability →</Text>
           </Pressable>
         </View>
       )}
 
       {canToggle && collapsed && (
-        <Pressable onPress={() => setCollapsed(false)}>
+        <Pressable accessibilityRole="button" onPress={() => setCollapsed(false)}>
           <Text style={s.showAll}>Show all {members.length} members →</Text>
         </Pressable>
       )}

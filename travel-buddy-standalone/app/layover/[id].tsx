@@ -662,7 +662,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable style={styles.backLink} onPress={() => router.back()}><Text style={styles.backLinkText}>Go back</Text></Pressable>
+        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable accessibilityRole="button" style={styles.backLink} onPress={() => router.back()}><Text style={styles.backLinkText}>Go back</Text></Pressable>
       </View>
     );
   }
@@ -766,11 +766,11 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
             last-certified by the card itself, through the one staleness rule. */}
         <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{allowOffline ? <LayoverCachedExperience sessionId={id} timezone={plan?.airport.timezone ?? null} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
         {retryable && (
-          <Pressable style={styles.retryBtn} onPress={() => load()} testID="layover-load-retry">
+          <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => load()} testID="layover-load-retry">
             <Text style={styles.retryBtnText}>Try again</Text>
           </Pressable>
         )}
-        <Pressable style={styles.backLink} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" style={styles.backLink} onPress={() => router.back()}>
           <Text style={styles.backLinkText}>Go back</Text>
         </Pressable>
       </FormScrollView>
@@ -959,7 +959,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               Ideas, the map and people nearby are collapsed while you return. The
               return card above has your deadline.
             </Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.collapsedBtn}
               onPress={() => setShowExploration(true)}
               testID="layover-exploration-show-anyway"
@@ -1090,7 +1090,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={[styles.footerBtnText, { color: color.signal }]}>Return to airport</Text>
             </Pressable>
           ) : (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: reminderBusy }}
               style={[styles.footerBtn, reminderBusy && styles.footerBtnDim]}
               onPress={handleReminder}
               disabled={reminderBusy}
@@ -1130,12 +1130,12 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={[styles.footerBtnText, { color: color.signal }]}>Directions</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.footerBtn} onPress={handleTelegraph} testID="layover-footer-ask-locals">
+            <Pressable accessibilityRole="button" style={styles.footerBtn} onPress={handleTelegraph} testID="layover-footer-ask-locals">
               <Send size={17} color={color.ink} />
               <Text style={styles.footerBtnText}>Ask locals</Text>
             </Pressable>
           )}
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ busy: endBusy }}
             style={[styles.footerBtn, styles.footerEnd, endBusy && styles.footerBtnDim]}
             onPress={confirmEnd}
             disabled={endBusy}

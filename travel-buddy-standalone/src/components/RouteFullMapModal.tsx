@@ -169,7 +169,7 @@ export function RouteFullMapModal({
           </View>
         )}
 
-        <Pressable style={fm.closeBtn} onPress={onClose} hitSlop={12}>
+        <Pressable accessibilityRole="button" style={fm.closeBtn} onPress={onClose} hitSlop={12}>
           <Minimize2 size={18} color={color.ink} />
           <Text style={fm.closeBtnText}>Close map</Text>
         </Pressable>

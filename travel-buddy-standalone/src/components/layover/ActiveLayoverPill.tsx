@@ -31,7 +31,7 @@ export function ActiveLayoverPill() {
 
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + LAYOVER_PILL_BOTTOM_OFFSET + floatingTabBarMetrics(fontScale).extraHeight }]} pointerEvents="box-none">
-      <Pressable style={styles.pill} onPress={() => router.push(`/layover/${session.id}` as any)}>
+      <Pressable accessibilityRole="button" style={styles.pill} onPress={() => router.push(`/layover/${session.id}` as any)}>
         <View style={styles.pulseDot} />
         <Plane size={14} color={color.onInk} />
         <Text style={styles.text} numberOfLines={1}>

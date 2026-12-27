@@ -160,7 +160,7 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       </View>
 
       {/* Breakdown accordion */}
-      <Pressable style={styles.expandRow} onPress={() => setExpanded((e) => !e)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.expandRow} onPress={() => setExpanded((e) => !e)}>
         <Text style={styles.expandText}>How we got these numbers</Text>
         {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
       </Pressable>

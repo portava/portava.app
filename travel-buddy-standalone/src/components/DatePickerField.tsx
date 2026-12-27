@@ -77,7 +77,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           </Text>
         </Pressable>
         {value ? (
-          <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear date">
+          <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear date">
             <X size={14} color={color.mute} />
           </Pressable>
         ) : null}
@@ -98,10 +98,10 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           <Pressable accessible={false} style={dp.overlay} onPress={handleIOSCancel} />
           <View style={dp.iosSheet}>
             <View style={dp.iosBar}>
-              <Pressable onPress={handleIOSCancel} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={handleIOSCancel} hitSlop={8}>
                 <Text style={dp.cancelText}>Cancel</Text>
               </Pressable>
-              <Pressable onPress={handleIOSConfirm} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={handleIOSConfirm} hitSlop={8}>
                 <Text style={dp.doneText}>Done</Text>
               </Pressable>
             </View>

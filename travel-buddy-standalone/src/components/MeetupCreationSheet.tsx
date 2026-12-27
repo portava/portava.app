@@ -443,7 +443,7 @@ export function MeetupCreationSheet({
               <MapPin size={12} color={color.mute} />
               <Text style={s.label}>Location</Text>
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[s.input, s.locationRow]}
               onPress={() => setLocationPickerVisible(true)}
             >
@@ -481,7 +481,7 @@ export function MeetupCreationSheet({
 
             {/* ── Invite people ── */}
             <View style={s.divider} />
-            <Pressable style={s.sectionToggle} onPress={() => setInviteOpen((v) => !v)}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: inviteOpen }} style={s.sectionToggle} onPress={() => setInviteOpen((v) => !v)}>
               <Users size={14} color={color.ink} />
               <Text style={s.sectionToggleText}>Invite {inviteLabel}</Text>
               {selectedIds.size > 0 && (
@@ -642,7 +642,7 @@ export function MeetupCreationSheet({
 
             {/* ── Age limit ── */}
             <View style={s.divider} />
-            <Pressable style={s.sectionToggle} onPress={() => setAgeLimitOpen((v) => !v)}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: ageLimitOpen }} style={s.sectionToggle} onPress={() => setAgeLimitOpen((v) => !v)}>
               <Users size={14} color={color.ink} />
               <Text style={s.sectionToggleText}>Age Limit</Text>
               {ageLimitEnabled && (
@@ -778,7 +778,7 @@ export function MeetupCreationSheet({
                   />
                 ))}
                 {slots.length < 5 && (
-                  <Pressable style={s.addSlotBtn} onPress={addSlot}>
+                  <Pressable accessibilityRole="button" style={s.addSlotBtn} onPress={addSlot}>
                     <Plus size={14} color={color.signal} />
                     <Text style={s.addSlotText}>Add another time ({slots.length}/5)</Text>
                   </Pressable>
@@ -789,7 +789,7 @@ export function MeetupCreationSheet({
             {/* ── Error + Submit ── */}
             {error ? <Text style={s.errText}>{error}</Text> : null}
 
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
               style={[s.createBtn, saving && { opacity: 0.6 }]}
               onPress={handleCreate}
               disabled={saving}

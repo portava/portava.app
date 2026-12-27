@@ -153,7 +153,7 @@ function InviteContent({ token, userId, configured, loading }: {
           <Text style={styles.bodyText}>
             You need a Rumazi account to accept this invite.
           </Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.primaryBtn}
             onPress={() => {
               // Bring them back to this invite once they have signed in.
@@ -170,7 +170,7 @@ function InviteContent({ token, userId, configured, loading }: {
         <View style={styles.center}>
           <Text style={styles.heading}>Link unavailable</Text>
           <Text style={styles.bodyText}>{screen.message}</Text>
-          <Pressable style={styles.ghostBtn} onPress={handleClose}>
+          <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={handleClose}>
             <Text style={styles.ghostBtnText}>Go back</Text>
           </Pressable>
         </View>
@@ -227,7 +227,7 @@ function InviteContent({ token, userId, configured, loading }: {
             </View>
           )}
 
-          <Pressable style={styles.ghostBtn} onPress={handleClose}>
+          <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={handleClose}>
             <Text style={styles.ghostBtnText}>Go back</Text>
           </Pressable>
         </ScrollView>
@@ -247,7 +247,7 @@ function InviteContent({ token, userId, configured, loading }: {
         <View style={styles.center}>
           <CheckCircle2 size={44} color={color.success} />
           <Text style={styles.heading}>You're already on this trip!</Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.primaryBtn}
             onPress={() =>
               router.replace(`/trip/${screen.tripId}` as Parameters<typeof router.replace>[0])
@@ -316,7 +316,7 @@ function InviteContent({ token, userId, configured, loading }: {
             <Text style={styles.primaryBtnText}>Trip Is Full</Text>
           </Pressable>
 
-          <Pressable style={styles.ghostBtn} onPress={handleClose}>
+          <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={handleClose}>
             <Text style={styles.ghostBtnText}>Go back</Text>
           </Pressable>
         </ScrollView>
@@ -379,7 +379,7 @@ function InviteContent({ token, userId, configured, loading }: {
               : <Text style={styles.primaryBtnText}>Accept Invite</Text>}
           </Pressable>
 
-          <Pressable style={styles.ghostBtn} onPress={handleClose}>
+          <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={handleClose}>
             <Text style={styles.ghostBtnText}>Not now</Text>
           </Pressable>
         </ScrollView>

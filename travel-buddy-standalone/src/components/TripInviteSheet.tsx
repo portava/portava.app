@@ -251,7 +251,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         ) : loadError ? (
           <View style={s.center}>
             <Text style={s.errorText}>{loadError}</Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.retryBtn}
               onPress={() => {
                 setLoaded(false);
@@ -284,7 +284,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                         </Text>
                       ) : null}
                     </View>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ busy: invitingId === user.id }}
                       style={[
                         s.inviteBtn,
                         invitingId === user.id && s.inviteBtnBusy,

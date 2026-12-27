@@ -217,10 +217,10 @@ function AgeGateErrorScreen({ onRetry }: { onRetry: () => void }) {
         <Text style={st.body}>
           We could not verify your account eligibility. Please check your connection and try again.
         </Text>
-        <TouchableOpacity style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
+        <TouchableOpacity accessibilityRole="button" style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
           <Text style={st.primaryBtnLabel}>Try again</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={st.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
+        <TouchableOpacity accessibilityRole="button" style={st.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={st.secondaryBtnLabel}>Sign out</Text>
         </TouchableOpacity>
       </View>
@@ -302,7 +302,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={st.secondaryBtn}
           onPress={() => {
             Alert.alert(

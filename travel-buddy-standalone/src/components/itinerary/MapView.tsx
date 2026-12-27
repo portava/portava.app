@@ -63,7 +63,7 @@ function computeViewport(items: { lat: number | null; lng: number | null }[]) {
 function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => void }) {
   const pinColor = CAT_PIN[item.category] ?? '#888';
   return (
-    <Pressable style={pl.card} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={pl.card} onPress={onPress}>
       <View style={[pl.pinDot, { backgroundColor: pinColor }]}>
         <MapPin size={10} color="#fff" />
       </View>

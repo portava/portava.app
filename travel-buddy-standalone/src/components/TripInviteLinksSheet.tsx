@@ -38,7 +38,7 @@ function Avatar({ user, size = 30, onPress }: { user: InviteLinkJoiner; size?: n
     />
   );
   if (onPress) {
-    return <Pressable onPress={onPress} hitSlop={4}>{inner}</Pressable>;
+    return <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4}>{inner}</Pressable>;
   }
   return inner;
 }
@@ -145,7 +145,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
             {visible.map((j, i) => (
               <React.Fragment key={j.id}>
                 {i > 0 && <Text style={s.joinersLabel}>, </Text>}
-                <Pressable
+                <Pressable accessibilityRole={j.handle ? 'button' : undefined}
                   onPress={j.handle ? () => onPressJoiner(j) : undefined}
                   disabled={!j.handle}
                 >
@@ -263,7 +263,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
         )}
 
         {!loading && loadError && (
-          <Pressable style={s.center} onPress={load}>
+          <Pressable accessibilityRole="button" style={s.center} onPress={load}>
             <Text style={s.errorText}>{loadError}</Text>
           </Pressable>
         )}

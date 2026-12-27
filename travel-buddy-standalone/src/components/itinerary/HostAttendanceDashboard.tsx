@@ -102,7 +102,7 @@ function AttendeeRow({
           {OVERRIDE_OPTIONS.filter((s) => s !== attendee.status).map((s) => {
             const c = STATUS_CONFIG[s];
             return (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={s}
                 style={[ar.overrideOption, { backgroundColor: c.bg }]}
                 onPress={() => handleOverride(s)}
@@ -227,7 +227,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
               ))
             )}
 
-            <Pressable style={d.refreshBtn} onPress={load} disabled={loading}>
+            <Pressable accessibilityRole="button" style={d.refreshBtn} onPress={load} disabled={loading}>
               <Text style={d.refreshText}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
             </Pressable>
           </ScrollView>

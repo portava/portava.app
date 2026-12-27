@@ -188,14 +188,14 @@ function Pulse() {
             </>
           )
         ) : (
-          <Pressable style={styles.cityCta} onPress={openCityPicker}>
+          <Pressable accessibilityRole="button" style={styles.cityCta} onPress={openCityPicker}>
             <MapPin size={16} color={color.signal} />
             <Text style={styles.cityCtaText}>Choose a city to see local events</Text>
           </Pressable>
         )}
 
         {/* Layover Mode entry point */}
-        <Pressable style={styles.layoverBanner} onPress={() => setLayoverSheetOpen(true)}>
+        <Pressable accessibilityRole="button" style={styles.layoverBanner} onPress={() => setLayoverSheetOpen(true)}>
           <View style={styles.layoverBannerIcon}>
             <Plane size={18} color="#1565C0" />
           </View>
@@ -225,14 +225,14 @@ function Pulse() {
                       : `No buddies online right now in ${activeCity} — check back soon`}
                 </Text>
               </View>
-              <Pressable onPress={() => router.push((buddySearch + '&mode=results') as any)}>
+              <Pressable accessibilityRole="button" onPress={() => router.push((buddySearch + '&mode=results') as any)}>
                 <Text style={styles.buddyModuleViewAll}>View all →</Text>
               </Pressable>
             </View>
             {/* Top category chips */}
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyCategoryRow}>
               {buddyCategories.map(([label, category]) => (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   key={category}
                   style={styles.buddyCategoryChip}
                   onPress={() => router.push(`${buddySearch}&category=${category}` as any)}
@@ -242,7 +242,7 @@ function Pulse() {
               ))}
             </ScrollView>
             {/* Browse all buddies CTA */}
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.buddyBrowseBtn}
               onPress={() => router.push(buddySearch as any)}
             >

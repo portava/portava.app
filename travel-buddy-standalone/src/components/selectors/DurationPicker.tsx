@@ -84,7 +84,7 @@ export function DurationPicker({
     return (
       <View style={chips.container}>
         {list.map((o) => (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: selected === o.seconds }}
             key={o.seconds}
             style={[chips.chip, selected === o.seconds && chips.chipSelected]}
             onPress={() => pick(o.seconds)}
@@ -100,7 +100,7 @@ export function DurationPicker({
           </Pressable>
         ))}
         {allowClear && selected !== null && (
-          <Pressable style={chips.chip} onPress={() => { setSelected(null); onChange(null); onClose(); }}>
+          <Pressable accessibilityRole="button" style={chips.chip} onPress={() => { setSelected(null); onChange(null); onClose(); }}>
             <Text style={chips.chipText}>Clear</Text>
           </Pressable>
         )}
@@ -126,7 +126,7 @@ export function DurationPicker({
 
           <ScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {list.map((o) => (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: selected === o.seconds }}
                 key={o.seconds}
                 style={[s.row, selected === o.seconds && s.rowSelected]}
                 onPress={() => pick(o.seconds)}
@@ -143,7 +143,7 @@ export function DurationPicker({
             ))}
 
             {allowClear && (
-              <Pressable style={s.row} onPress={() => { onChange(null); onClose(); }}>
+              <Pressable accessibilityRole="button" style={s.row} onPress={() => { onChange(null); onClose(); }}>
                 <Text style={[s.rowLabel, { color: color.mute }]}>No duration</Text>
               </Pressable>
             )}

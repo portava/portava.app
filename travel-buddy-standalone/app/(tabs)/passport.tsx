@@ -714,7 +714,7 @@ function PassportContent({
         <View style={s.compactBarInner}>
           <Text style={s.compactBarTitle}>Passport</Text>
           <View style={s.compactBarActions}>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: sharing }}
               style={s.compactBarBtn}
               onPress={share}
               disabled={sharing}

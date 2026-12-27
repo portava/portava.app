@@ -711,7 +711,7 @@ export function GlobalPlacePicker({
                       <Text style={s.errorTitle}>Couldn't load suggestions</Text>
                       <Text style={s.rowSub}>You can retry, or add your location as text below.</Text>
                     </View>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={s.retryBtn}
                       onPress={() => setSearchRetry((n) => n + 1)}
                       hitSlop={8}
@@ -725,7 +725,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'gps') {
                 return (
-                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: gpsState === 'loading' }} style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null}>
                     <View style={[s.iconCircle, { backgroundColor: `${color.signal}20` }]}>
                       {gpsState === 'loading'
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
@@ -740,7 +740,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'zero-action') {
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={s.row}
                     testID={`place-zero-${item.act}`}
                     disabled={resolvingId != null}
@@ -764,7 +764,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'area') {
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={s.row}
                     testID={`place-area-${item.area.cityId}`}
                     disabled={resolvingId != null}
@@ -788,7 +788,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'custom') {
                 return (
-                  <Pressable style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: resolvingId != null }} style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
                     <View style={[s.iconCircle, { backgroundColor: `${color.signal}15` }]}>
                       {resolvingId != null
                         ? <ActivityIndicator size="small" color={color.signalStrong} />

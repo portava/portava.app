@@ -149,11 +149,11 @@ export default function AvailabilityScreen() {
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.presets}>
             {PRESETS.map((p) => (
-              <Pressable key={p.label} style={s.preset} onPress={() => applyWeekly(p.build())}>
+              <Pressable accessibilityRole="button" key={p.label} style={s.preset} onPress={() => applyWeekly(p.build())}>
                 <Text style={s.presetText}>{p.label}</Text>
               </Pressable>
             ))}
-            <Pressable style={[s.preset, s.presetClear]} onPress={clearWeekly}>
+            <Pressable accessibilityRole="button" style={[s.preset, s.presetClear]} onPress={clearWeekly}>
               <Text style={[s.presetText, { color: color.signal }]}>Clear</Text>
             </Pressable>
           </ScrollView>
@@ -190,7 +190,7 @@ export default function AvailabilityScreen() {
           <View style={s.tripHead}>
             <Text style={s.h2}>Trip windows</Text>
             <View style={{ flex: 1 }} />
-            <Pressable style={s.addTrip} onPress={() => router.push('/trip/new')}>
+            <Pressable accessibilityRole="button" style={s.addTrip} onPress={() => router.push('/trip/new')}>
               <Plus size={14} color={color.signal} /><Text style={s.addTripText}>Add</Text>
             </Pressable>
           </View>
@@ -219,8 +219,8 @@ export default function AvailabilityScreen() {
         {/* Save */}
         {saveError ? <Text style={s.errorText}>{saveError}</Text> : null}
         <View style={s.saveRow}>
-          <Pressable style={s.cancel} onPress={() => router.back()}><Text style={s.cancelText}>Cancel</Text></Pressable>
-          <Pressable style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
+          <Pressable accessibilityRole="button" style={s.cancel} onPress={() => router.back()}><Text style={s.cancelText}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }} style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
             {saving
               ? <ActivityIndicator size="small" color={color.onInk} />
               : saved ? <Check size={16} color={color.onInk} /> : null

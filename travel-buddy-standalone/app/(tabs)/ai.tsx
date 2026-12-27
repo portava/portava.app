@@ -447,7 +447,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                   <Text style={styles.aiHeadText}>AI BUDDY</Text>
                 </View>
                 <Text style={styles.aiText}>{e.text}</Text>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => send(e.prompt, e.mediaId, e.id, e.plan)}
                   disabled={loading}
                   style={({ pressed }) => [styles.retryButton, pressed && { opacity: 0.7 }]}
@@ -692,7 +692,7 @@ function RecCard({
       {quickActions.length > 0 ? (
         <View style={styles.actions}>
           {quickActions.map((a) => (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={a.actionType}
               style={styles.actionBtn}
               onPress={() => onAction(a.actionType)}

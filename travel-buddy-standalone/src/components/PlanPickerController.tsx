@@ -369,7 +369,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.sm }}>
                 <Text style={s.pickerLabel}>Pick a trip</Text>
                 {trips.map((trip) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={trip.id}
                     style={({ pressed }) => [s.tripRow, pressed && { opacity: layout.pressedOpacity }]}
                     onPress={() => handlePickTrip(trip)}
@@ -384,7 +384,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
                   </Pressable>
                 ))}
 
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleCreateTrip}
                 >

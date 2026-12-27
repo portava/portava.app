@@ -122,7 +122,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             />
 
             <Text style={sh.label}>Category</Text>
-            <Pressable style={sh.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: catPickerOpen }} style={sh.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
               <Text style={sh.pickerText}>{selectedCat.label}</Text>
               <ChevronDown size={16} color={color.mute} />
             </Pressable>
@@ -187,7 +187,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
 
             {error ? <Text style={sh.error}>{error}</Text> : null}
 
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[sh.submitBtn, submitting && sh.submitBtnDisabled]}
               onPress={handleSubmit}
               disabled={submitting}

@@ -56,7 +56,7 @@ export function LayoverRecsSection({
       {!error && (
       <View style={styles.filterRow}>
         {(['all', 'inside', 'outside'] as Filter[]).map((f) => (
-          <Pressable key={f} style={[styles.filterChip, filter === f && styles.filterChipActive]} onPress={() => setFilter(f)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === f }} key={f} style={[styles.filterChip, filter === f && styles.filterChipActive]} onPress={() => setFilter(f)}>
             <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>
               {f === 'all' ? 'All' : f === 'inside' ? 'In airport' : 'Out in the city'}
             </Text>
@@ -146,7 +146,7 @@ export function LayoverRecsSection({
               added ? (
                 <View style={styles.addedBadge} testID={`layover-rec-added-${idx}`}><Check size={15} color={color.success} /></View>
               ) : rec.available === false ? null /* census L38/L50/L97: the server served this card as unavailable (BLOCKED, STALE, EXPIRED, SUPERSEDED) and refuses its add; never offer it */ : (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: addingRecId === recId }}
                   style={styles.addBtn}
                   disabled={addingRecId === recId}
                   onPress={() => { holdRecommendationSnapshot(recId, rec.snapshotId); onAddToPlan(recId); }}

@@ -64,7 +64,7 @@ function TripCard({ trip }: { trip: TripRow }) {
   const statusColor = tripStatusColor(displayStatus);
   const dates = fmtDates(trip);
   return (
-    <Pressable key={trip.id} style={tr.card} onPress={() => router.push(`/trip/${trip.id}` as any)}>
+    <Pressable accessibilityRole="button" key={trip.id} style={tr.card} onPress={() => router.push(`/trip/${trip.id}` as any)}>
       <View style={tr.top}>
         <View style={tr.dest}>
           <MapPin size={14} color={color.deep} />
@@ -169,7 +169,7 @@ export function TripsTab({
           {isOwner ? 'Create your first trip to see it here.' : 'No public trips to show.'}
         </Text>
         {isOwner && (
-          <Pressable style={tr.newBtn} onPress={() => router.push('/trip/new' as any)}>
+          <Pressable accessibilityRole="button" style={tr.newBtn} onPress={() => router.push('/trip/new' as any)}>
             <Text style={tr.newBtnText}>Plan a trip</Text>
           </Pressable>
         )}

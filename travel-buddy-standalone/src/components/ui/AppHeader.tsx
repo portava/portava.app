@@ -126,7 +126,7 @@ export function AppHeader({
       <Pressable accessible={false} style={s.scrim} onPress={() => setOverflowOpen(false)}>
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
           {overflowActions.map((item, i) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={i}
               style={[s.sheetItem, i < overflowActions.length - 1 && s.sheetItemBorder]}
               onPress={() => { setOverflowOpen(false); item.onPress(); }}
@@ -136,7 +136,7 @@ export function AppHeader({
               </Text>
             </TouchableOpacity>
           ))}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[s.sheetItem, s.sheetCancel]}
             onPress={() => setOverflowOpen(false)}
           >
@@ -261,7 +261,7 @@ export function AppHeader({
             autoFocus={searchProps?.autoFocus ?? true}
             clearButtonMode="while-editing"
           />
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.cancelBtn}
             onPress={searchProps?.onCancel}
             accessibilityLabel="Cancel search"

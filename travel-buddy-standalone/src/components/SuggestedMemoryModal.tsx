@@ -147,7 +147,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
               autoFocus
             />
           ) : (
-            <Pressable style={s.titleDisplay} onPress={() => setEditing(true)}>
+            <Pressable accessibilityRole="button" style={s.titleDisplay} onPress={() => setEditing(true)}>
               <Text style={s.titleText}>{title || suggestion.title || 'Untitled memory'}</Text>
               <Text style={s.editHint}>Tap to edit</Text>
             </Pressable>

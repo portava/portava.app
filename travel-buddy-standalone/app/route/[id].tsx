@@ -341,7 +341,7 @@ function ActiveRoute() {
       <View style={styles.centered}>
         <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>Go back</Text>
         </Pressable>
       </View>
@@ -408,7 +408,7 @@ function ActiveRoute() {
           {/* Compass explanation + actionable chips */}
           {plan.compassExplanation ? (
             <View style={styles.compassCard}>
-              <Pressable style={styles.compassHeader} onPress={() => setCompassExpanded((v) => !v)}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: compassExpanded }} style={styles.compassHeader} onPress={() => setCompassExpanded((v) => !v)}>
                 <Compass size={15} color={color.deep} />
                 <Text style={styles.compassTitle}>Why this order?</Text>
                 {compassExpanded ? <ChevronUp size={14} color={color.mute} /> : <ChevronDown size={14} color={color.mute} />}
@@ -419,7 +419,7 @@ function ActiveRoute() {
               {/* Actionable Compass chips — driven by Compass pipeline response */}
               <View style={styles.compassChips}>
                 {(compassActions ?? STATIC_COMPASS_FALLBACK).map((action) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={action.kind + action.label}
                     style={styles.compassChip}
                     onPress={() => handleCompassAction(action.kind, action.label)}
@@ -440,7 +440,7 @@ function ActiveRoute() {
             const isJoined   = selfMember != null;
             return (
               <View style={styles.membersCard}>
-                <Pressable style={styles.membersHeader} onPress={() => setMembersExpanded((v) => !v)}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: membersExpanded }} style={styles.membersHeader} onPress={() => setMembersExpanded((v) => !v)}>
                   <Users size={14} color={color.deep} />
                   <Text style={styles.membersTitle}>
                     {memberProgress.members.length > 0
@@ -469,7 +469,7 @@ function ActiveRoute() {
                 )}
                 {/* Join / Leave toggle for non-owner trip members */}
                 {!isOwner && currentUserId && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel={isJoined ? 'Leave Route' : 'Join Route'} accessibilityState={{ busy: membershipLoading }}
                     style={[styles.memberToggleBtn, isJoined && styles.memberToggleBtnLeave]}
                     onPress={isJoined ? handleLeaveRoute : handleJoinRoute}
                     disabled={membershipLoading}
@@ -524,7 +524,7 @@ function ActiveRoute() {
                       </Text>
                     ) : null}
                     {loc?.lat != null && loc?.lng != null ? (
-                      <Pressable
+                      <Pressable accessibilityRole="link"
                         onPress={() => Linking.openURL(`https://maps.google.com/?q=${loc.lat},${loc.lng}`)}
                         style={styles.openMapsBtn}
                       >
@@ -535,10 +535,10 @@ function ActiveRoute() {
                   </View>
                   {!isDone && !isSkipped && routeStarted ? (
                     <View style={styles.stopCardActions}>
-                      <Pressable style={styles.arrivedBtn} onPress={() => setStopStatus(stop.id, 'arrived')}>
+                      <Pressable accessibilityRole="button" style={styles.arrivedBtn} onPress={() => setStopStatus(stop.id, 'arrived')}>
                         <Text style={styles.arrivedBtnText}>Arrived</Text>
                       </Pressable>
-                      <Pressable style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={8} accessibilityLabel="Skip stop">
+                      <Pressable accessibilityRole="button" style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={8} accessibilityLabel="Skip stop">
                         <SkipForward size={13} color={color.mute} />
                       </Pressable>
                     </View>
@@ -581,7 +581,7 @@ function ActiveRoute() {
         {/* Action bar */}
         <View style={styles.actionBar} onLayout={onBarLayout}>
           {!routeStarted ? (
-            <Pressable style={styles.startBtn} onPress={handleStartRoute}>
+            <Pressable accessibilityRole="button" style={styles.startBtn} onPress={handleStartRoute}>
               <Route size={16} color="#fff" />
               <Text style={styles.startBtnText}>Start Route</Text>
             </Pressable>
@@ -601,7 +601,7 @@ function ActiveRoute() {
                   {safeReturnChecking ? 'Checking…' : 'Safe Return'}
                 </Text>
               </Pressable>
-              <Pressable style={styles.endBtn} onPress={handleEndSession}>
+              <Pressable accessibilityRole="button" style={styles.endBtn} onPress={handleEndSession}>
                 <StopCircle size={15} color={color.signal} />
                 <Text style={styles.endBtnText}>End</Text>
               </Pressable>

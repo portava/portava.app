@@ -133,7 +133,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         </View>
       )}
       <View style={styles.inviteBody}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.inviteInviterRow}
           onPress={() => {
             if (!invite.inviter?.handle) return;
@@ -380,7 +380,7 @@ function TripsScreen() {
               <Text style={styles.compactBarTitle}>Trips</Text>
               <View style={styles.compactBarActions}>
                 <NotificationBell />
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.compactBarBtn}
                   onPress={() => router.push('/trip/new')}
                   accessibilityLabel="New trip"
@@ -436,7 +436,7 @@ function TripsScreen() {
               <MeetupsShortcut count={meetupCount} />
 
               {/* Layover Mode quick-access banner */}
-              <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
+              <Pressable accessibilityRole="button" style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
                 <View style={styles.layoverBannerIcon}>
                   <Plane size={18} color="#1565C0" />
                 </View>
@@ -462,7 +462,7 @@ function TripsScreen() {
                   {addBusy
                     ? <ActivityIndicator size="small" color={color.signal} />
                     : (
-                      <Pressable onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel="Cancel adding event">
+                      <Pressable accessibilityRole="button" onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel="Cancel adding event">
                         <X size={16} color={color.mute} />
                       </Pressable>
                     )}
@@ -476,12 +476,12 @@ function TripsScreen() {
                   onPickTrip={addTarget ? handlePickTripForEvent : undefined}
                 />
               ) : (
-                <Pressable style={styles.signInCta} onPress={() => router.push('/(auth)/sign-in' as any)}>
+                <Pressable accessibilityRole="button" style={styles.signInCta} onPress={() => router.push('/(auth)/sign-in' as any)}>
                   <Text style={styles.signInCtaTitle}>Sign in to see your trips</Text>
                   <Text style={styles.signInCtaSub}>Log or plan a trip, track destinations, and share your travel story.</Text>
                 </Pressable>
               )}
-              <Pressable style={styles.empty} onPress={() => router.push('/trip/new')}>
+              <Pressable accessibilityRole="button" style={styles.empty} onPress={() => router.push('/trip/new')}>
                 <Plus size={20} color={color.deep} />
                 <Text style={styles.emptyText}>Start a new trip</Text>
               </Pressable>

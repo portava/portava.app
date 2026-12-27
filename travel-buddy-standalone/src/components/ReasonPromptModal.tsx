@@ -94,10 +94,10 @@ export function ReasonPromptModal({
             testID="reason-input"
           />
           <View style={styles.btnRow}>
-            <Pressable style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
+            <Pressable accessibilityRole="button" style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
               <Text style={styles.btnCancelText}>Cancel</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[styles.btn, destructive ? styles.btnDestructive : styles.btnConfirm, disabled && styles.btnDisabled]}
               onPress={() => {
                 if (disabled || submittedRef.current) return;

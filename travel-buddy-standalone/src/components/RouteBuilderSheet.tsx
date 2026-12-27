@@ -296,7 +296,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
             {/* Start / End pins */}
             <Text style={styles.sectionLabel}>Start point (optional)</Text>
-            <Pressable style={styles.pinRow} disabled={generating} onPress={() => setStartPickerOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.pinRow} disabled={generating} onPress={() => setStartPickerOpen(true)}>
               <MapPin size={15} color={startPin ? color.deep : color.mute} />
               <Text style={[styles.pinLabel, !startPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
                 {startPin ? startPin.label : 'Set starting location'}
@@ -310,7 +310,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ) : null}
 
             <Text style={styles.sectionLabel}>End point (optional)</Text>
-            <Pressable style={styles.pinRow} disabled={generating} onPress={() => setEndPickerOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.pinRow} disabled={generating} onPress={() => setEndPickerOpen(true)}>
               <MapPin size={15} color={endPin ? color.signal : color.mute} />
               <Text style={[styles.pinLabel, !endPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
                 {endPin ? endPin.label : 'Set ending location'}
@@ -387,7 +387,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ))}
 
             {/* Add a stop from search */}
-            <Pressable style={styles.addStopBtn} disabled={generating} onPress={() => setAddStopPickerOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.addStopBtn} disabled={generating} onPress={() => setAddStopPickerOpen(true)}>
               <Plus size={15} color={color.deep} />
               <Text style={styles.addStopBtnText}>Add a stop</Text>
             </Pressable>

@@ -44,7 +44,7 @@ export function TravelSectionHeader({
         <Text style={sh.title}>{title}</Text>
       </View>
       {onAction && (
-        <Pressable style={({ pressed }) => [sh.action, pressed && { opacity: layout.pressedOpacity }]} onPress={onAction} hitSlop={layout.hitSlop}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [sh.action, pressed && { opacity: layout.pressedOpacity }]} onPress={onAction} hitSlop={layout.hitSlop}>
           <Text style={sh.actionText}>{actionLabel}</Text>
           <ChevronRight size={icon.s14} color={color.signal} />
         </Pressable>
@@ -57,7 +57,7 @@ export function TravelSectionHeader({
 export function TravelCard({ children, style, onPress, padded = true }: { children: React.ReactNode; style?: ViewStyle; onPress?: () => void; padded?: boolean }) {
   const body = <View style={[card.base, padded && { padding: space.lg }, style]}>{children}</View>;
   if (onPress) {
-    return <Pressable onPress={onPress} style={({ pressed }) => pressed && { opacity: layout.pressedOpacity }}>{body}</Pressable>;
+    return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => pressed && { opacity: layout.pressedOpacity }}>{body}</Pressable>;
   }
   return body;
 }
@@ -112,7 +112,7 @@ export function TravelIconButton({ icon: glyph, onPress, accessibilityLabel }: {
 /* ── Filter button with active count badge ── */
 export function TravelFilterButton({ count = 0, onPress, label = 'Filter' }: { count?: number; onPress?: () => void; label?: string }) {
   return (
-    <Pressable style={({ pressed }) => [fb.box, pressed && { opacity: layout.pressedOpacity }]} onPress={onPress} hitSlop={layout.hitSlop}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [fb.box, pressed && { opacity: layout.pressedOpacity }]} onPress={onPress} hitSlop={layout.hitSlop}>
       <SlidersHorizontal size={icon.s18} color={color.ink} />
       <Text style={fb.text}>{label}</Text>
       {count > 0 && <View style={fb.badge}><Text style={fb.badgeText}>{count}</Text></View>}
@@ -151,7 +151,7 @@ export function TravelErrorState({ title = 'Something went wrong', sub, onRetry 
       <Text style={st.emptyTitle}>{title}</Text>
       {sub ? <Text style={st.emptySub}>{sub}</Text> : null}
       {onRetry ? (
-        <Pressable style={({ pressed }) => [st.emptyBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onRetry}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [st.emptyBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onRetry}>
           <RefreshCw size={14} color={color.onInk} />
           <Text style={st.emptyBtnText}>Try again</Text>
         </Pressable>

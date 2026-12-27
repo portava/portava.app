@@ -232,7 +232,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
               </View>
             )}
             {canInvite && !pickerOpen && !guests.uncertain && (
-              <Pressable style={s.inviteBtn} onPress={() => setPickerOpen(true)}>
+              <Pressable accessibilityRole="button" style={s.inviteBtn} onPress={() => setPickerOpen(true)}>
                 <UserPlus size={16} color={color.onInk} />
                 <Text style={s.inviteBtnText}>Invite a friend</Text>
               </Pressable>
@@ -250,7 +250,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                     onChangeText={setSearch}
                     autoCorrect={false}
                   />
-                  <Pressable onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={8}>
+                  <Pressable accessibilityRole="button" onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={8}>
                     <X size={16} color={color.mute} />
                   </Pressable>
                 </View>

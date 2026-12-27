@@ -216,7 +216,7 @@ function LayoverPlanEditor({
 
       {/* Add stop */}
       {canEdit && !adding && (
-        <Pressable style={styles.addBtn} onPress={() => updateDraft(() => setAdding(true))}>
+        <Pressable accessibilityRole="button" style={styles.addBtn} onPress={() => updateDraft(() => setAdding(true))}>
           <Plus size={15} color={color.deep} />
           <Text style={styles.addBtnText}>Add a stop</Text>
         </Pressable>
@@ -238,7 +238,7 @@ function LayoverPlanEditor({
           <Text style={styles.formLabel}>How long there?</Text>
           <View style={styles.chipRow}>
             {DUR_CHOICES.map((d) => (
-              <Pressable key={d} style={[styles.chip, durationMin === d && styles.chipActive]} onPress={() => updateDraft(() => setDurationMin(d))}>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: durationMin === d }} key={d} style={[styles.chip, durationMin === d && styles.chipActive]} onPress={() => updateDraft(() => setDurationMin(d))}>
                 <Text style={[styles.chipText, durationMin === d && styles.chipTextActive]}>{fmtDur(d)}</Text>
               </Pressable>
             ))}
@@ -248,7 +248,7 @@ function LayoverPlanEditor({
               <Text style={styles.formLabel}>Travel time (one way)</Text>
               <View style={styles.chipRow}>
                 {TRAVEL_CHOICES.map((d) => (
-                  <Pressable key={d} style={[styles.chip, travelMin === d && styles.chipActive]} onPress={() => updateDraft(() => setTravelMin(d))}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: travelMin === d }} key={d} style={[styles.chip, travelMin === d && styles.chipActive]} onPress={() => updateDraft(() => setTravelMin(d))}>
                     <Text style={[styles.chipText, travelMin === d && styles.chipTextActive]}>{`${d}m`}</Text>
                   </Pressable>
                 ))}
@@ -259,7 +259,7 @@ function LayoverPlanEditor({
             <Text style={styles.formLabel}>Inside the airport</Text>
             <Switch accessibilityLabel="Inside the airport" value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} trackColor={{ true: color.deep, false: color.haze }} />
           </View>
-          <Pressable style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
+          <Pressable accessibilityRole="button" accessibilityState={{ busy }} style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
             <Text style={styles.saveBtnText}>Add to plan</Text>
           </Pressable>
         </View>

@@ -110,7 +110,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
           <Text style={s.successLabel}>Location pinned</Text>
           <Text style={s.successValue} numberOfLines={2}>{label}</Text>
         </View>
-        <TouchableOpacity onPress={reset} hitSlop={8}>
+        <TouchableOpacity accessibilityRole="button" onPress={reset} hitSlop={8}>
           <Text style={s.changeLink}>Change</Text>
         </TouchableOpacity>
         <MapLocationPicker
@@ -135,12 +135,12 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
               : 'Location permission is off. Enable it in device Settings, or pick on the map instead.'}
           </Text>
           <View style={s.deniedActions}>
-            {IN_BROWSER ? <TouchableOpacity onPress={capture} hitSlop={4}>
+            {IN_BROWSER ? <TouchableOpacity accessibilityRole="button" onPress={capture} hitSlop={4}>
               <Text style={s.retryLink}>Try again</Text>
-            </TouchableOpacity> : <><TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
+            </TouchableOpacity> : <><TouchableOpacity accessibilityRole="button" onPress={() => Linking.openSettings()} hitSlop={4}>
               <Text style={s.settingsLink}>Open Settings</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setPickerOpen(true)} hitSlop={4}>
               <Text style={s.settingsLink}>Pick on map</Text>
             </TouchableOpacity></>}
           </View>
@@ -167,10 +167,10 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
               : "Couldn't get your location. Check that GPS is enabled and try again, or pick on the map."}
           </Text>
           <View style={s.deniedActions}>
-            <TouchableOpacity onPress={capture} hitSlop={4}>
+            <TouchableOpacity accessibilityRole="button" onPress={capture} hitSlop={4}>
               <Text style={s.retryLink}>Try again</Text>
             </TouchableOpacity>
-            {IN_BROWSER ? null : <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
+            {IN_BROWSER ? null : <TouchableOpacity accessibilityRole="button" onPress={() => setPickerOpen(true)} hitSlop={4}>
               <Text style={s.retryLink}>Pick on map</Text>
             </TouchableOpacity>}
           </View>

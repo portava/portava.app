@@ -354,7 +354,7 @@ function SignedInOnboarding() {
             <View style={{ gap: space.md }}>
               <View>
                 <Text style={styles.label}>Home city (optional)</Text>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={[styles.input, styles.locationDisplay]}
                   onPress={() => setShowHomePicker(true)}
                 >
@@ -376,7 +376,7 @@ function SignedInOnboarding() {
                       : <Text style={styles.locationBtnText}>⊕ Use my current location</Text>
                     }
                   </Pressable>
-                  <Pressable style={styles.locationBtn} onPress={() => setShowHomePicker(true)}>
+                  <Pressable accessibilityRole="button" style={styles.locationBtn} onPress={() => setShowHomePicker(true)}>
                     <Text style={styles.locationBtnText}>≡ Choose from list</Text>
                   </Pressable>
                 </View>
@@ -424,7 +424,7 @@ function SignedInOnboarding() {
 
       <View style={styles.navRow}>
         {step > 0 ? (
-          <Pressable style={styles.backBtn} onPress={handleBack}>
+          <Pressable accessibilityRole="button" style={styles.backBtn} onPress={handleBack}>
             <Text style={styles.backBtnText}>Back</Text>
           </Pressable>
         ) : (

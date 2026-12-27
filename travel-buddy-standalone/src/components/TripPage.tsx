@@ -137,7 +137,7 @@ export function TripHero({ trip, timezone, shownStatus, underHead }: { trip: Tri
 
 function Action({ icon, label, onPress }: { icon: React.ReactNode; label: string; onPress: () => void }) {
   return (
-    <Pressable style={hero.action} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={hero.action} onPress={onPress}>
       {icon}
       <Text style={hero.actionText}>{label}</Text>
     </Pressable>
@@ -180,15 +180,15 @@ export function TodayNextUp({ nextUp, tripId, action, onViewPlan }: {
               <View style={nx.metaRow}><Text style={nx.meta}>{action.detail}</Text></View>
             ) : null}
             <View style={nx.btns}>
-              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
-              <Pressable style={nx.ghost} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.ghostText}>Ask Compass</Text></Pressable>
+              {onViewPlan ? <Pressable accessibilityRole="button" style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
+              <Pressable accessibilityRole="button" style={nx.ghost} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.ghostText}>Ask Compass</Text></Pressable>
             </View>
           </View>
         </View>
       ) : !nextUp ? (
         <View style={nx.empty}>
           <Text style={nx.emptyText}>Nothing planned yet. Add a plan or ask Compass to build your first night.</Text>
-          <Pressable style={nx.emptyBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.emptyBtnText}>Ask Compass</Text></Pressable>
+          <Pressable accessibilityRole="button" style={nx.emptyBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.emptyBtnText}>Ask Compass</Text></Pressable>
         </View>
       ) : (
         <View style={nx.card}>
@@ -209,8 +209,8 @@ export function TodayNextUp({ nextUp, tripId, action, onViewPlan }: {
               <Text style={nx.going}>{nextUp.attendeeCount} going</Text>
             </View>
             <View style={nx.btns}>
-              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
-              <Pressable
+              {onViewPlan ? <Pressable accessibilityRole="button" style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
+              <Pressable accessibilityRole="button"
                 style={nx.ghost}
                 onPress={async () => {
                   if (!tripId) { router.push('/(tabs)/messages' as any); return; }
@@ -251,7 +251,7 @@ export function TripTimeline({ days }: { days: TimelineDay[] }) {
       <SectionHead title="Trip Timeline" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tl.dayRow}>
         {days.map((d, i) => (
-          <Pressable key={d.iso} style={[tl.dayTab, i === active && tl.dayTabOn]} onPress={() => setActive(i)}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: i === active }} key={d.iso} style={[tl.dayTab, i === active && tl.dayTabOn]} onPress={() => setActive(i)}>
             <Text style={[tl.dayLabel, i === active && tl.dayLabelOn]}>{d.dateLabel}</Text>
             <Text style={[tl.daySub, i === active && tl.dayLabelOn]}>{d.dateSub}</Text>
           </Pressable>
@@ -274,7 +274,7 @@ export function TripTimeline({ days }: { days: TimelineDay[] }) {
           </View>
         ))}
       </View>
-      <Pressable style={tl.viewFull} onPress={() => router.push('/(tabs)/trips')}>
+      <Pressable accessibilityRole="button" style={tl.viewFull} onPress={() => router.push('/(tabs)/trips')}>
         <Text style={tl.viewFullText}>View full itinerary</Text>
         <ChevronRight size={15} color={color.signal} />
       </Pressable>
@@ -397,7 +397,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                   <Text style={tsp.address} numberOfLines={1}>Saved by a crewmate</Text>
                 ) : null}
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 testID={`saved-place-remind-${place.id}`}
                 style={tsp.removeBtn}
                 hitSlop={8}
@@ -514,12 +514,12 @@ export function SectionHead({
       <Text style={section.title}>{title}</Text>
       <View style={{ flex: 1 }} />
       {onClearAll && (
-        <Pressable style={section.clearAll} onPress={onClearAll} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={section.clearAll} onPress={onClearAll} hitSlop={6}>
           <Text style={section.clearAllText}>Clear all</Text>
         </Pressable>
       )}
       {onViewAll && (
-        <Pressable style={section.viewAll} onPress={onViewAll} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={section.viewAll} onPress={onViewAll} hitSlop={6}>
           <Text style={section.viewAllText}>View all</Text>
           <ChevronRight size={15} color={color.signal} />
         </Pressable>
@@ -555,7 +555,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
       <TravelSectionHeader title="Plans" onAction={() => router.push('/(tabs)/trips')} actionLabel="View all" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={pl.tabs}>
         {PLAN_TABS.map((tb) => (
-          <Pressable key={tb.key} style={[pl.tab, tab === tb.key && pl.tabOn]} onPress={() => setTab(tb.key)}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === tb.key }} key={tb.key} style={[pl.tab, tab === tb.key && pl.tabOn]} onPress={() => setTab(tb.key)}>
             <Text style={[pl.tabText, tab === tb.key && pl.tabTextOn]}>{tb.label}</Text>
           </Pressable>
         ))}
@@ -589,7 +589,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
                 <Text style={pl.going}>{plan.attendeeCount} going</Text>
               </View>
               <View style={pl.actions}>
-                <Pressable style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>View Plan</Text></Pressable>
+                <Pressable accessibilityRole="button" style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>View Plan</Text></Pressable>
                 {plan.hasGroup ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Open chat"
                     style={pl.msgBtn}
@@ -670,14 +670,14 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
             <UserPlus size={16} color={color.signal} />
           </Pressable>
         </View>
-        <Pressable style={cr.inviteRow} onPress={goToCircle}>
+        <Pressable accessibilityRole="button" style={cr.inviteRow} onPress={goToCircle}>
           <Plus size={14} color={color.signal} /><Text style={cr.inviteText}>Invite more buddies</Text>
         </Pressable>
         <View style={cr.divider} />
         <Text style={cr.suggestLabel}>People you may want to connect with</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cr.suggestRow}>
           {suggested.map((u) => (
-            <Pressable key={u.id} onPress={() => router.push(`/profile/${u.handle}`)}>
+            <Pressable accessibilityRole="button" key={u.id} onPress={() => router.push(`/profile/${u.handle}`)}>
               <Avatar uri={u.avatarUrl} name={u.name} size={40} />
             </Pressable>
           ))}
@@ -787,7 +787,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
       })()}
       <Text style={cb.itemReason} numberOfLines={2}>{item.reason}</Text>
       <View style={cb.itemBtnRow}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[cb.itemBtn, cb.itemBtnView]}
           onPress={() => {
             // Fire-and-forget "viewed" outcome — the recommendation was opened.
@@ -963,13 +963,13 @@ export function TripSafety({ tripId }: { tripId?: string }) {
           </View>
         </View>
         <View style={sf.btns}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sf.btn}
             onPress={() => router.push('/safety-history' as any)}
           >
             <Text style={sf.btnText}>Safe Return</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sf.btn}
             onPress={() => router.push('/profile/edit/emergency-contacts' as any)}
           >
@@ -1022,7 +1022,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
           {posts.map((post) => {
             const still = postTileStill(post);
             return (
-              <ImagePressable key={post.id} style={tp.tile} onPress={() => router.push(`/post/${post.id}` as any)}>
+              <ImagePressable accessibilityRole="button" key={post.id} style={tp.tile} onPress={() => router.push(`/post/${post.id}` as any)}>
                 {still.uri ? (
                   <View>
                     <DisplayMediaImage uri={still.uri} width={140} height={100} style={tp.media} alt={post.content || 'Trip post'} />
@@ -1036,7 +1036,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
             );
           })}
           {isMember ? (
-            <Pressable style={tp.addTile} onPress={addPost}>
+            <Pressable accessibilityRole="button" style={tp.addTile} onPress={addPost}>
               <ImagePlus size={20} color={color.signal} /><Text style={tp.addText}>Add Post</Text>
             </Pressable>
           ) : null}

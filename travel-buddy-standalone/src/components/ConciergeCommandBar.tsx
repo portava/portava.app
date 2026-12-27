@@ -206,7 +206,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false, o
         {!response && !loading && (
           <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
-              <Pressable key={chip} style={s.chip} onPress={() => submit(chip)}>
+              <Pressable accessibilityRole="button" key={chip} style={s.chip} onPress={() => submit(chip)}>
                 <Text style={s.chipText}>{chip}</Text>
               </Pressable>
             ))}
@@ -217,7 +217,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false, o
         {error && !loading && (
           <View style={s.errorBox}>
             <Text style={s.errorText}>{error}</Text>
-            <Pressable onPress={() => setError(null)}><Text style={s.retryText}>Dismiss</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setError(null)}><Text style={s.retryText}>Dismiss</Text></Pressable>
           </View>
         )}
 

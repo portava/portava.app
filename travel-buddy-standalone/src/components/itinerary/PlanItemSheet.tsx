@@ -218,7 +218,7 @@ function EditForm({
       {whenNote ? <Text style={ef.opt}>{whenNote}</Text> : null}
 
       <Text style={ef.label}>Location <Text style={ef.opt}>(optional)</Text></Text>
-      <Pressable style={[ef.input, ef.locationRow]} onPress={() => setLocationPickerOpen(true)}>
+      <Pressable accessibilityRole="button" style={[ef.input, ef.locationRow]} onPress={() => setLocationPickerOpen(true)}>
         <Text style={locationName ? ef.locationText : ef.locationPlaceholder} numberOfLines={1}>
           {locationName || 'e.g. Ayala Mall, Cebu'}
         </Text>
@@ -348,12 +348,12 @@ export function PlanItemSheet({
             </Pressable>
             {canAct && !formOpen && (
               <View style={sh.actionBtns}>
-                {mayEdit && <Pressable style={sh.editBtn} onPress={() => setEditing(true)}>
+                {mayEdit && <Pressable accessibilityRole="button" style={sh.editBtn} onPress={() => setEditing(true)}>
                   <Pencil size={14} color={color.deep} />
                   <Text style={sh.editBtnText}>Edit</Text>
                 </Pressable>}
                 {!follows && (
-                  <Pressable style={sh.removeBtn} onPress={handleRemove}>
+                  <Pressable accessibilityRole="button" style={sh.removeBtn} onPress={handleRemove}>
                     <Trash2 size={14} color={color.signal} />
                     <Text style={sh.removeBtnText}>Remove</Text>
                   </Pressable>
@@ -490,7 +490,7 @@ export function PlanItemSheet({
                       {STATUS_OPTIONS.filter((s) => s !== item.status).map((s) => {
                         const sc = STATUS_COLOR[s];
                         return (
-                          <Pressable
+                          <Pressable accessibilityRole="button"
                             key={s}
                             style={[sh.statusChip, { backgroundColor: sc.bg }]}
                             onPress={async () => {
@@ -513,7 +513,7 @@ export function PlanItemSheet({
 
                 {/* Safe Return entry point — visible when a callback is wired */}
                 {onSetupSafeReturn && (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={sh.safeReturnBtn}
                     onPress={() => { close(); onSetupSafeReturn(item); }}
                   >

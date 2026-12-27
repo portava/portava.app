@@ -123,7 +123,7 @@ export function DatePickerField({
             onChange={handleChange}
           />
           {Platform.OS === 'ios' && (
-            <Pressable style={s.doneBtn} onPress={() => { setShow(false); if (!value) onChange(start); }}>
+            <Pressable accessibilityRole="button" style={s.doneBtn} onPress={() => { setShow(false); if (!value) onChange(start); }}>
               <Text style={s.doneBtnText}>Done</Text>
             </Pressable>
           )}
