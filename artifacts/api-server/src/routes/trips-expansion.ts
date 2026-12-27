@@ -1039,10 +1039,10 @@ router.post("/trips/:tripId/join-request", async (req, res) => {
       const requesterName = truncateDisplayName(requesterNameAllowed
         ? ((requesterRow as any)?.display_name ?? ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : "Someone"))
         : ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : "Someone"));
-      await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, {
-        title: "New join request",
-        body:  `${requesterName} wants to join ${(tripRow as any)?.title ?? "your trip"}`,
-        data:  { type: "trip_join_request_received", tripId },
+      const asked = Date.parse((newReq as any).created_at), requestId = (newReq as any).id as string; // the inbox entry first: a phone without push heard nothing. A request made again after it was withdrawn is a new one.
+      const { NotificationService } = await import("../services/notifications/NotificationService.js"); const row = await new NotificationService(sc2).create({ userId: ownerId, eventType: "trip.join_requested", sourceType: "trip_join_request", sourceId: `${requestId}:${asked}`, causalEventId: tripJoinRequestEventId(requestId, `asked:${asked}`), params: { actor: requesterName, tripId } });
+      if (row) await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, { title: "New join request",
+        body: `${requesterName} wants to join ${(tripRow as any)?.title ?? "your trip"}`, data: { type: "trip_join_request_received", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
       });
     } catch { /* best-effort */ }
   })();

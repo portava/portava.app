@@ -1427,6 +1427,10 @@ for (const approval of [
   }),
 ]) { TEMPLATES.push(approval); TEMPLATE_MAP.set(approval.eventType, approval); }
 
+// Somebody asked to join a trip: the owner heard of it only by push. Names the person and never the trip. Appended to preserve all existing template indexes.
+const joinRequestedTemplate = tpl({ eventType: 'trip.join_requested', category: 'trips', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} wants to join your trip`, body: () => 'Have a look at the request and answer it.', actionUrl: ({ tripId }) => detailUrl('/trip/', tripId) });
+TEMPLATES.push(joinRequestedTemplate); TEMPLATE_MAP.set(joinRequestedTemplate.eventType, joinRequestedTemplate);
+
 // A stored notification outlives its producer. A missing target must never
 // be interpolated as a path segment, especially on routes that accept handles.
 function detailUrl(prefix: string, id: string | null | undefined): string {

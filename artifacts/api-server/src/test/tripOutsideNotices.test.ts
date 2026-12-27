@@ -60,6 +60,37 @@ describe("after the organizer blocked somebody", () => {
   });
 });
 
+describe("somebody asks to join a trip", () => {
+  // Only a push went out: with push off, or without a token, the owner never heard of the request in the Activity Center.
+  it("the owner finds it in the Activity Center, once for each time it is asked", async () => {
+    const { w, trip } = world({ allow_join_requests: true });
+    w.tables.notifications = [];
+    const client = w.client as any, rpc = client.rpc.bind(client); // the database's own writer of notices
+    client.rpc = (fn: string, args: any) => {
+      if (fn !== "notification_insert_unless_duplicate") return rpc(fn, args);
+      const row = { id: thing(700 + w.tables.notifications!.length), created_at: new Date().toISOString(), ...args.p_row };
+      w.tables.notifications!.push(row);
+      return Promise.resolve({ data: { outcome: "created", row }, error: null });
+    };
+    const mine = () => w.tables.notifications!.filter((n) => n.event_type === "trip.join_requested");
+    const settled = async (n: number) => { for (let i = 0; i < 100 && mine().length < n; i++) await new Promise((r) => setTimeout(r, 10)); await new Promise((r) => setTimeout(r, 30)); return mine().length; };
+    const ask = () => doors.ask("stranger", `/trips/${trip.id}/join-request`, { message: "hello" });
+    const first = await ask();
+    assert.equal(first.status, 201, first.text);
+    assert.equal(await settled(1), 1);
+    const [row] = mine();
+    assert.equal(row!.user_id, PEOPLE.host);
+    assert.equal(row!.action_url, `/trip/${trip.id}`);
+    assert.doesNotMatch(`${row!.title} ${row!.body}`, /Harvest|Kyoto/, "the kept notice does not name the trip");
+    assert.equal((await ask()).status, 200, "a pending request is not made twice");
+    assert.equal(await settled(1), 1);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal((await doors.ask("stranger", `/trips/${trip.id}/join-requests/${first.body.requestId}/cancel`, {})).status, 200);
+    assert.equal((await ask()).status, 201);
+    assert.equal(await settled(2), 2, "a request made again after it was withdrawn is a new one");
+  });
+});
+
 describe("an old reminder to enter one's free days", () => {
   const reminded = async (seats: Array<[Who, Row]>) => {
     const { w, trip } = world({}, seats);
