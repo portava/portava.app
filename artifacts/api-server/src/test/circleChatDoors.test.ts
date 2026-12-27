@@ -428,7 +428,7 @@ describe("the list of the doors", () => {
     "domain/telegraph/policies/restrictionSendPolicy.ts": [1, 0, "who else is there, after the send gate", "decideRestrictedSendInThread"],
     "domain/telegraph/policies/sendRateLimit.ts": [1, 0, "how many are there, for the allowance", "resolveSendTier"],
     "lib/calls/callGatewayAdapter.ts": [1, 1],
-    "lib/chatSync.ts": [6, 0, "writes the rows; seats nobody across a block (circleConsent.ts)", "syncTripChatMembers", "syncTripChatMembers (2)", "syncTripChatMembers (3)", "syncTripChatMembers (4)", "seats", "closeCircleChatSeat"],
+    "lib/chatSync.ts": [7, 0, "writes the rows; seats nobody across a block (circleConsent.ts); and whether a removal from a trip closed a place in the trip's chat", "syncTripChatMembers", "syncTripChatMembers (2)", "syncTripChatMembers (3)", "syncTripChatMembers (4)", "seats", "closeCircleChatSeat", "hasOpenSeat"],
     "lib/circleSeat.ts": [1, 1, "the gate itself, and the owner's own row", "ownCircleChatWithoutSync"],
     "lib/inputAssistance/socialIdentity.ts": [2, 0, "people met in conversations; leaves out blocked people itself", "fetchRecipientCandidateIds", "fetchRecipientCandidateIds (2)"],
     "lib/liveReferenceMessages.ts": [1, 1],

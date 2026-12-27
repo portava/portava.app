@@ -479,3 +479,28 @@ export async function announceDeparture(sc: SupabaseClient, threadId: string, us
   publishToUsers([userId], { type: 'member.left', threadId, payload: { userId } });
   await publishToThread(sc, threadId, { type: 'member.left', payload: { userId } }, { excludeUserId: userId });
 }
+
+/**
+ * The trip's chat in which this person has an open place, asked before they are removed from the trip: the database closes
+ * the place together with the membership, so nobody can say afterwards who closed it. Null: there is none, or it could
+ * not be read, which is logged and never stops the removal.
+ */
+export async function openTripChatSeat(sc: SupabaseClient, tripId: string, userId: string): Promise<string | null> {
+  try {
+    const { data: thread, error: threadErr } = await sc.from('message_threads').select('id').eq('trip_id', tripId).eq('thread_type', 'trip').maybeSingle();
+    if (threadErr) throw threadErr;
+    return thread && (await hasOpenSeat(sc, (thread as { id: string }).id, userId)) ? (thread as { id: string }).id : null;
+  } catch (err) { console.error(`openTripChatSeat: trip ${tripId}: ${errorText(err)} — open phones will not be told`); return null; }
+}
+
+/** After the removal and its sync: tells the open phones (announceDeparture) if the place that was open is closed now. Never rejects. */
+export async function announceClosedSeat(sc: SupabaseClient, threadId: string | null, userId: string): Promise<void> {
+  try { if (threadId && !(await hasOpenSeat(sc, threadId, userId))) await announceDeparture(sc, threadId, userId); }
+  catch (err) { console.error(`announceClosedSeat: thread ${threadId}: ${errorText(err)} — open phones were not told`); }
+}
+
+async function hasOpenSeat(sc: SupabaseClient, threadId: string, userId: string): Promise<boolean> {
+  const { data, error } = await sc.from('message_thread_members').select('user_id').eq('thread_id', threadId).eq('user_id', userId).is('left_at', null).maybeSingle();
+  if (error) throw error;
+  return !!data;
+}

@@ -30,7 +30,7 @@ import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import tripsRouter from "../routes/trips.js";
-import routePlanRouter from "../routes/routePlan.js";
+import routePlanRouter from "../routes/routePlan.js"; import { subscribe } from "../lib/telegraphEvents.js";
 import {
   planCommandTypeForPatch,
   readCommandEnvelope,
@@ -1182,6 +1182,29 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
       "INVITE_PARTICIPANT", "SET_PARTICIPANT_ROLE", "REMOVE_PARTICIPANT", "ADD_PARTICIPANT",
     ]);
     assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
+    await srv.close();
+  });
+
+  it("REMOVE_PARTICIPANT: the open phones of the removed member and of the chat are told once; a refused command tells nobody", async () => {
+    const { port, state } = srv, heard: string[] = [];
+    Object.assign(state, {
+      message_threads: [{ id: "chat", thread_type: "trip", trip_id: TRIP_ID }],
+      message_thread_members: [[ALICE_ID, "admin"], [BOB_ID, "member"]].map(([user_id, role]) => ({ thread_id: "chat", user_id, role, joined_at: "2026-01-01T00:00:00Z", left_at: null })),
+    });
+    const stops = [["alice", ALICE_ID], ["bob", BOB_ID]].map(([name, id]) => subscribe(id!, (e) => { if (e.type === "member.left") heard.push(`${name} ${e.threadId} ${e.payload?.userId === BOB_ID}`); }));
+    const remove = async (headers: Record<string, string> = {}) => {
+      const { status } = await call(port, "DELETE", `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok", undefined, headers);
+      await new Promise((later) => setTimeout(later, 30));
+      return { status, heard: heard.splice(0).sort() };
+    };
+    state.rpcFail = true;
+    const refused = await remove();
+    assert.ok(refused.status >= 400 && refused.heard.length === 0, JSON.stringify(refused));
+    state.rpcFail = false;
+    assert.deepEqual(await remove(), { status: 200, heard: ["alice chat true", "bob chat true"] });
+    assert.equal(state.rpcCalls.at(-1)!.args.p_command.type, "REMOVE_PARTICIPANT");
+    assert.deepEqual(await remove(), { status: 404, heard: [] });
+    for (const stop of stops) stop();
     await srv.close();
   });
 

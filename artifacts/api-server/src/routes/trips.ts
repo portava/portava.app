@@ -32,7 +32,7 @@ import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
-import { syncTripChatMembers } from "../lib/chatSync.js";
+import { announceClosedSeat, openTripChatSeat, syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
 import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
@@ -2432,7 +2432,7 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   // Trip Kernel path (REMOVE_PARTICIPANT, contract v2). The owner check above
   // is the authorization; the kernel re-checks owner, refuses removing the
   // owner's row, and records the role at removal. Off => the direct delete.
-  const kernelRemove = await tripKernel();
+  const kernelRemove = await tripKernel(); const chatSeat = await openTripChatSeat(client, tripId, userId); // the removal closes it
   let kernelRemoved = false;
   if (kernelRemove) {
     const env = readCommandEnvelope(req);
@@ -2463,7 +2463,7 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
     if (error) { req.log.error({ err: error }, "trip member remove: delete failed"); sendError(res, "db_error", error.message); return; }
   }
 
-  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
+  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed")).then(() => announceClosedSeat(client, chatSeat, userId)); // open phones are told, as when somebody leaves
 
   const [{ revokeAccessForMember }, { endLiveShares }] = await Promise.all([import("../domain/trips/services/TripCrewLiveShareService.js"), import("../domain/trips/services/TripCrewSharingStanding.js")]); if (!(await endLiveShares(client, { tripId, userId }, "removed_from_trip"))) req.log?.error({ tripId, userId }, "removed from the trip, but their own live share was not stopped"); // they are told that it ended; left on, it would show again if they came back before its end
   const accessRevoked = await revokeAccessForMember(client, tripId, userId).then(() => true, (e: unknown) => { req.log?.error({ err: e }, "revokeAccessForMember failed"); return false; }); // the sweep tries again

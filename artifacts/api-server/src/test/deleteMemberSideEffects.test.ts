@@ -24,6 +24,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { gate } from "./helpers/crewStore.js";
 import tripsRouter from "../routes/trips.js";
+import { subscribe } from "../lib/telegraphEvents.js";
 
 // ── ID constants ──────────────────────────────────────────────────────────────
 
@@ -420,5 +421,58 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
       await flushMicrotasks();
       await close();
     }
+  });
+
+  /**
+   * Who hears that Bob is out of the trip's chat when `token` removes him, `times` times. `atRemoval`: what else happens
+   * with the row of the membership (the database closes his place in the chat in the same transaction). `unread`: this
+   * table gives no answer, from the start or from the removal on.
+   */
+  async function told(o: { change?: (s: State) => void; atRemoval?: (s: State) => void; unread?: { table: string; from: "start" | "removal" }; token?: string; times?: number } = {}) {
+    const s = baseState(), heard: string[] = [], statuses: number[] = [];
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "member" });
+    s.message_thread_members.push({ thread_id: THREAD_ID, user_id: CAROL_ID, role: "member", left_at: null });
+    s.message_thread_members[0]!.role = "admin";
+    o.change?.(s);
+    const app = makeApp(s), real = makeFakeClient(s);
+    let removed = false;
+    _setTestClient({ ...real, from: (table: string) => {
+      const b = real.from(table), erase = b.delete;
+      if (table === "trip_members") b.delete = () => { erase(); const run = b.then; b.then = (yes: any, no: any) => { removed = true; o.atRemoval?.(s); return run(yes, no); }; return b; };
+      if (table === o.unread?.table && (o.unread.from === "start" || removed)) {
+        const none = { data: null, error: { code: "57014", message: "no answer" } };
+        b.maybeSingle = async () => none; b.then = (yes: any, no: any) => Promise.resolve(none).then(yes, no);
+      }
+      return b;
+    } }, true);
+    const { port, close } = await listen(app, s);
+    const stops = Object.entries({ alice: ALICE_ID, bob: BOB_ID, carol: CAROL_ID }).map(([name, id]) => subscribe(id, (e) => {
+      if (e.type === "member.left") heard.push(`${name} ${e.threadId === THREAD_ID && e.payload?.userId === BOB_ID && !s.trip_members.some((m) => m.user_id === BOB_ID)}`);
+    }));
+    for (let n = 0; n < (o.times ?? 1); n++) statuses.push((await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, o.token ?? "alice-tok")).status);
+    await new Promise((later) => setTimeout(later, 30));
+    for (const stop of stops) stop();
+    await close();
+    return { statuses, heard: heard.sort() };
+  }
+  const EVERYBODY = ["alice true", "bob true", "carol true"];
+  const closed = (s: State) => { s.message_thread_members.find((m) => m.user_id === BOB_ID)!.left_at = "2026-12-01T00:00:00Z"; };
+
+  it("9. the open phones of the removed person and of those still in the chat are told once, whoever closed the place", async () => {
+    assert.deepEqual(await told(), { statuses: [200], heard: EVERYBODY }, "closed by the sync");
+    assert.deepEqual(await told({ atRemoval: closed }), { statuses: [200], heard: EVERYBODY }, "closed by the database");
+    assert.deepEqual(await told({ atRemoval: closed, unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: EVERYBODY }, "closed by the database, and the sync fails");
+    assert.deepEqual(await told({ times: 2 }), { statuses: [200, 404], heard: EVERYBODY }, "a second removal");
+  });
+
+  it("10. nobody is told of a place that was not open, or that is still open", async () => {
+    assert.deepEqual(await told({ change: closed }), { statuses: [200], heard: [] }, "they had left the chat before");
+    assert.deepEqual(await told({ change: (s) => { s.message_threads = []; s.message_thread_members = []; } }), { statuses: [200], heard: [] }, "the trip had no chat");
+    assert.deepEqual(await told({ token: "carol-tok" }), { statuses: [403], heard: [] }, "refused");
+    assert.deepEqual(await told({ unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: [] }, "the sync fails, so the place is still open");
+  });
+
+  it("11. a chat that cannot be read does not stop the removal", async () => {
+    for (const table of ["message_threads", "message_thread_members"]) assert.deepEqual(await told({ unread: { table, from: "start" } }), { statuses: [200], heard: [] }, table);
   });
 });
