@@ -147,6 +147,19 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     catch (e) { if (n === 100 || !/being accessed by other users/.test(String(e))) throw e; await new Promise((r) => setTimeout(r, 100)); }
   }
   const db = new pg.Client({ connectionString: urlFor(name) });
+  const workers: Worker[] = [];
+  const close = async () => {
+    for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();
+    await db.end();
+    admin(`DROP DATABASE ${name} WITH (FORCE)`);
+    useDatabase(null);
+  };
+  // A world that could not be set up leaves an open connection and its database behind, and the run would wait for it for ever.
+  try { return await setUp(opts, { name, urlFor, db, workers, close }); } catch (e) { await close(); throw e; }
+}
+
+interface Base { name: string; urlFor: (db: string) => string; db: pg.Client; workers: Worker[]; close: () => Promise<void> }
+async function setUp(opts: { processor?: FakePaymentProvider; payoutsOff?: boolean }, { name, urlFor, db, workers, close }: Base) {
   await db.connect();
   await db.query("SET TIME ZONE 'UTC'");
   // As the database owner does once, before any worker may send a payout (4394).
@@ -222,7 +235,6 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     if (interrupt || how === "reply lost") { child.kill("SIGKILL"); return null; }
     return result;
   };
-  const workers: Worker[] = [];
   const worker = async (script = WORKER, env: Record<string, string> = {}) => { const w = await Worker.start(urlFor(name), answer, script, env); workers.push(w); return w; };
 
   // ── itineraries ──────────────────────────────────────────────────────────
@@ -626,12 +638,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     },
     /** Returns a way to take it back, for a `method` that was never called. Says whether it still had to be. */
     loseReply: (method: string, when: "before" | "after") => { const mine = { method, when }; lost = mine; return () => { const unused = lost === mine; if (unused) lost = null; return unused; }; },
-    async close() {
-      for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();
-      await db.end();
-      admin(`DROP DATABASE ${name} WITH (FORCE)`);
-      useDatabase(null);
-    } };
+    close };
 }
 export type World = Awaited<ReturnType<typeof paidChangeWorld>>;
 
