@@ -105,7 +105,7 @@ export function CachedImage({
   thumbnailWidth,
 }: CachedImageProps) {
   const contentFit: ImageContentFit = CONTENT_FIT_MAP[resizeMode] ?? 'cover';
-  const uri = thumbnailWidth && source?.uri && !isPrivateMediaRefOf(source.uri)
+  const address = thumbnailWidth && source?.uri && !isPrivateMediaRefOf(source.uri)
     ? withStorageParams(source.uri, `width=${thumbnailWidth}&quality=80`)
     : source?.uri;
 
@@ -123,7 +123,8 @@ export function CachedImage({
     Platform.OS === 'web' ? 'web' : 'native',
   );
 
-  const { resolved: hydrated, sources, recover, requestKey: identity } = useSizedMedia(uri, thumbnailWidth);
+  // `uri` is the address, or the poster of a video file: an image never gets the video.
+  const { uri, resolved: hydrated, sources, recover, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
   const [failed, setFailed] = useState(false);
 
   // Latest onError, held in a ref so the hydration effect below can call it
@@ -168,7 +169,8 @@ export function CachedImage({
   //     final and unrecoverable, so the parent IS notified (below).
   //   • absent uri — the caller simply has no image to show. Nothing failed,
   //     so nobody is notified; the fallback renders and that is the whole
-  //     story.
+  //     story. (An address that names a video without a poster is the first
+  //     kind: there was one, and no picture will come of it.)
   //
   // DisplayMediaImage's null-uri case is the SECOND kind, which is why it
   // deliberately does not call its consumer's onError — see its `phase`
@@ -177,7 +179,7 @@ export function CachedImage({
   // ("does NOT call onError when uri is null"). The two components agree on
   // the rule; they differ because they are handling different events.
   useEffect(() => {
-    if (!uri) { setResolvedSource(null); return; }
+    if (!uri) { setResolvedSource(null); if (address) onErrorRef.current?.(); return; }
     const next = hydrated[uri];
     if (typeof next === 'string') {
       // Hydration resolved to a valid URL — apply it AND clear any prior error
@@ -195,7 +197,7 @@ export function CachedImage({
       onErrorRef.current?.();
     }
     // undefined = still resolving; keep the plain URI.
-  }, [uri, hydrated, sources, recover]);
+  }, [address, uri, hydrated, sources, recover]);
 
   const privateSource = !!uri && isPrivateMediaRefOf(uri);
   if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {

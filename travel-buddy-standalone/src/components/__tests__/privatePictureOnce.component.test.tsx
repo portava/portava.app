@@ -85,12 +85,16 @@ import { EventDiscoveryCard } from '../EventDiscoveryCard.tsx';
 import { EventCard } from '../cards/EventCard.tsx';
 import { PostcardList } from '../PassportSections.tsx';
 import { _setTestSignTokenProvider } from '../../lib/batchSignMedia.ts';
-import { noteDiscoveryViewer, viewerKeyForToken } from '../../services/discoveryViewerScope.ts';
+import { notifyMediaCredentialsChanged } from '../../hooks/useMediaScopeKey.ts';
+import { invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken } from '../../services/discoveryViewerScope.ts';
 
 const REF = 'post-media/u-1/1.jpg';
+/** A cover that is a video file, and the poster the server stores beside it. */
+const CLIP = 'post-media/u-1/clip.mp4';
+const POSTER = `${CLIP}.poster.jpg`;
 const PUBLIC = 'https://project.supabase.co/storage/v1/object/public/covers/1.jpg';
-const address = (width: number | 'original', viewer = 'one', turn = 1) =>
-  `https://storage.example.test/signed/${viewer}/${turn}/${REF}?w=${width}`;
+const address = (width: number | 'original', viewer = 'one', turn = 1, ref = REF) =>
+  `https://storage.example.test/signed/${viewer}/${turn}/${ref}?w=${width}`;
 
 const event = (coverUrl: string, coverMediaType: 'image' | 'video') => ({
   id: 'evt-1', hostId: 'host-1', hostName: 'Jane', hostHandle: 'jane', hostAvatarUrl: null, title: 'Night market',
@@ -116,6 +120,8 @@ let token: string | null;
 let requests: { urls: string[]; width: number | 'original' }[];
 /** How the signer answers a size: an address, or a refusal. */
 let refused: (width: number | 'original') => boolean;
+/** The signer gives no answer: no connection, or this status for the whole request. */
+let down: 'no connection' | number | null;
 const originalFetch = globalThis.fetch;
 const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 
@@ -134,6 +140,7 @@ beforeEach(async () => {
   mockLoads.length = 0;
   requests = [];
   refused = () => false;
+  down = null;
   _setTestSignTokenProvider(async () => token);
   await viewer('one');
   globalThis.fetch = (async (_url, init) => {
@@ -141,9 +148,12 @@ beforeEach(async () => {
     const width = body.transform?.width ?? 'original';
     requests.push({ urls: body.urls, width });
     const turn = requests.filter(request => request.width === width).length;
-    const answer = refused(width) ? null : address(width, String(token), turn);
+    const failure = down;
+    const answer = (url: string) => refused(width) || ![REF, CLIP, POSTER].includes(url) ? null : address(width, String(token), turn, url);
     await new Promise(resolve => setTimeout(resolve, width === 'original' ? 10 : 40));
-    return { ok: true, status: 200, json: async () => ({ signed: Object.fromEntries(body.urls.map(url => [url, url === REF ? answer : null])), ttlSeconds: 3600 }) } as Response;
+    if (failure === 'no connection') throw new TypeError('Network request failed');
+    if (failure) return { ok: false, status: failure } as Response;
+    return { ok: true, status: 200, json: async () => ({ signed: Object.fromEntries(body.urls.map(url => [url, answer(url)])), ttlSeconds: 3600 }) } as Response;
   }) as typeof fetch;
 });
 afterEach(async () => {
@@ -217,3 +227,30 @@ it.each([['a feed post', 400], ['a Passport postcard', 400], ['an event in Disco
     await settle();
     expect(mockLoads).toEqual([`${PUBLIC}?width=${width}&quality=80`]);
   });
+
+describe.each([
+  ['the video cover of an event in Discovery', (uri: string) => <EventDiscoveryCard event={event(uri, 'video')} onPress={() => {}} />],
+  ['an event card with a video cover', (uri: string) => <EventCard id="evt-1" title="Night market" startsAt={null} coverUrl={uri} goingCount={4} onPress={() => {}} />],
+] as const)('%s that is a video file', (_name, card) => {
+  it('draws the poster stored beside the video, and never the video', async () => {
+    await render(card(CLIP));
+    await settle();
+    expect(requests).toEqual([{ urls: [POSTER], width: 600 }]);
+    expect(mockLoads).toEqual([address(600, 'one', 1, POSTER)]);
+    expect(shown()).toEqual(mockLoads);
+  });
+
+  it('keeps the placeholder after one signature and one load when there is no poster', async () => {
+    await render(card(CLIP));
+    await settle();
+    await act(async () => { mockFail.load?.(); });
+    await settle();
+    expect({ signatures: requests.length, loads: mockLoads.length, shown: shown() }).toEqual({ signatures: 1, loads: 1, shown: [] });
+  });
+
+  it('asks for nothing when a public video has no poster', async () => {
+    await render(card('https://cdn.example.test/covers/clip.mp4?v=2'));
+    await settle();
+    expect({ requests, loads: mockLoads }).toEqual({ requests: [], loads: [] });
+  });
+});

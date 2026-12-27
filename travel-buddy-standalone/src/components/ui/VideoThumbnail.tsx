@@ -25,6 +25,7 @@ import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
 export interface VideoThumbnailProps {
+  /** The poster. A video file is not drawn; the poster stored beside a private one is. */
   posterUri?: string | null;
   /** Video duration in seconds — renders a badge in the bottom-right corner. */
   duration?: number | null;
@@ -48,10 +49,10 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
   // Hydrate the poster URL through the signed-URL layer.
   // undefined = still loading: a public poster shows its plain URI, a private
   // one the placeholder, because its reference is no address. null = refused.
-  const { resolved: hydratedMap, sources, recover } = useSizedMedia(posterUri, thumbnailWidth);
-  const hydratedPoster = posterUri ? hydratedMap[posterUri] : null;
+  const { uri: poster, resolved: hydratedMap, sources, recover } = useSizedMedia(posterUri, thumbnailWidth);
+  const hydratedPoster = poster ? hydratedMap[poster] : null;
   const effectivePosterUri = hydratedPoster !== undefined ? hydratedPoster
-    : posterUri && !isPrivateMediaRefOf(posterUri) ? posterUri : null;
+    : poster && !isPrivateMediaRefOf(poster) ? poster : null;
   useEffect(() => { if (hydratedPoster === null) recover(); }, [hydratedPoster, recover]);
 
   // QA round 2, bug 11: a poster that fails to decode — most often because the
