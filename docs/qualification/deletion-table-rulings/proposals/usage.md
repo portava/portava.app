@@ -423,7 +423,7 @@ Would go.
 - **Why:** Records of how you used the app only concern you. Where others opened your passport, your number goes with the record.
 - **What is done:** The rows go where `payload` has the person somewhere inside.
 - **Not certain:** An app that is still open can send an event with the number after the deletion. media_events has a guard against that, this table has none.
-- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1848 and src/services/passport/StampAwardEngine.ts:780. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
+- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1848 and src/services/passport/StampAwardEngine.ts:804. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
 
 ## `post_bucket_ledger`
 

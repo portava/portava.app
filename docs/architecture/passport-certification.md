@@ -94,7 +94,7 @@ All file paths are under
 2. **Exact location never ordinary Passport data; My World coarse (§5/§23/TABLE 25).**
    - `mapStamp`/`buildUpcomingPlans`/`buildTravelerState` expose only city/country; no lat/lng on any read.
    - `PassportMapService.buildStats` selects `country, city, visibility` only (`:127`); `buildMapPayload` city/neighborhood only.
-   - `user_stamps` stores `lat`/`lng` as provenance (`StampAwardEngine.ts:333`) but **no read/projection/map path selects them** (grep confirmed).
+   - `user_stamps` stores `lat`/`lng` as provenance (`StampAwardEngine.ts:355`) but **no read/projection/map path selects them** (grep confirmed).
    - **DEFECT FIXED (D1):** traveler-state `label` embedded the city even when the viewer lacked location context — see §5.
 
 3. **Trust domain-specific + confidence-aware; capability projection not a universal auth number; no private report counts/moderation/safety history (§9–§11).**

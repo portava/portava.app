@@ -579,9 +579,9 @@ Three rows: `post_media_storage_owner_insert`, `post_media_storage_owner_delete`
 
 ### Step 6 — Seed the `@portava` account
 
-`checkWritePathColumns.ts:952` runs `select handle, is_official from profiles where
+`checkWritePathColumns.ts:837` runs `select handle, is_official from profiles where
 handle = 'portava' limit 1` and **fails the whole `api-server-check-all` job** if the
-row is absent (`:947`) or has `is_official = false` (`:957`). This is a data check
+row is absent (`:832`) or has `is_official = false` (`:842`). This is a data check
 inside a schema check, and a schema-only restore does not satisfy it.
 
 From `artifacts/api-server`, with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set

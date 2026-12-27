@@ -151,7 +151,7 @@ The distinction that matters operationally is **who writes the row**.
 |---|---|---|---|---|---|
 | 0 | Contribution level L1–L5 | **earned, derived on read** | nobody — computed from `passport_contribution_events` | recomputes | `passport_contribution_events_enabled`, seeded **TRUE** (`2084:60`) |
 | 1 | CreatorActivityScore | **earned, recomputed** | the scheduler only | falls freely | `ACTIVITY_DISCOVERY_BOOST_ENABLED`, **OFF** |
-| 2 | Passport stamp (`user_stamps`) | **earned, minted** | `StampAwardEngine.awardStamp`, server-side only, idempotent on `(user, def, source_type, source_id)` (`services/passport/StampAwardEngine.ts:1-11`, `:266-270`) | revoke/restore, each requiring a successful audit write (`:8`, `:714`, `:798`) | per-definition criteria |
+| 2 | Passport stamp (`user_stamps`) | **earned, minted** | `StampAwardEngine.awardStamp`, server-side only, idempotent on `(user, def, source_type, source_id)` (`services/passport/StampAwardEngine.ts:1-11`, `:288-292`) | revoke/restore, each requiring a successful audit write (`:8`, `:736`, `:822`) | per-definition criteria |
 | 3 | Non-cash credits (`intel_reward_ledger`) | **earned, booked** | `RewardService.recordEarnedReward` via `lib/intelRewardScheduler` | **never** — INSERT+SELECT grant only (`2170:55-56`) | `intel_rewards`, **OFF** (`2170:59-65`) |
 | — | Featured by Portava | **granted** | an admin, plus the creator's own permission for video (`routes/adminFeatured.ts:12-19`, `:303-325`) | revoke decrements the count (`:551-565`) | admin role |
 | — | `profiles.is_official` | **granted** | privileged writers only; a BEFORE trigger rejects non-privileged writes in both directions (`migrations/2079_is_official_privileged_both_directions.sql:123`, `:168`) | admin | none on the grant; the boost it triggers is gated by `PORTAVA_PUBLISHER_BOOST_ENABLED` (`services/ranking/MediaFeedRankingService.ts:904`) |
@@ -235,7 +235,7 @@ id**, so one contribution is booked once, forever, on an append-only ledger
 (`lib/intelRewardScheduler.ts:66-72`; replay detected via the 23505 and returned as the original
 entry, `services/intel/RewardService.ts:75-91`). Rung 2 keys on
 `(user, definition, source_type, source_id)` and downgrades anything self-reported to the
-`reported` tier rather than `verified` (`StampAwardEngine.ts:22-33`). Any Impact-derived reward
+`reported` tier rather than `verified` (`stampPresenceView.ts:120`, asked in `StampAwardEngine.ts:795`). Any Impact-derived reward
 must be keyed the same way.
 
 **D8. Enabling `ACTIVITY_DISCOVERY_BOOST_ENABLED` is a Sybil decision, not a flag flip.** The

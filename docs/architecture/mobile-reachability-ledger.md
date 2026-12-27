@@ -466,7 +466,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/trips/:tripId/join-requests/:requestId/approve` | `artifacts/api-server/src/routes/trips-expansion.ts:843` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/cancel` | `artifacts/api-server/src/routes/trips-expansion.ts:1043` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/decline` | `artifacts/api-server/src/routes/trips-expansion.ts:965` |
-| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:523` |
+| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:524` |
 | GET | `/api/trips/:tripId/nearby-places` | `artifacts/api-server/src/routes/trips-expansion.ts:1612` |
 | GET, POST | `/api/trips/:tripId/notes` | `artifacts/api-server/src/routes/trips-expansion.ts:2166` |
 | DELETE, PATCH | `/api/trips/:tripId/notes/:noteId` | `artifacts/api-server/src/routes/trips-expansion.ts:2238` |
@@ -480,8 +480,8 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/users/:userId/restrict-status` | `artifacts/api-server/src/routes/restrict.ts:170` |
 | GET | `/api/users/:username/circles` | `artifacts/api-server/src/routes/profileTabs.ts:461` |
 | GET | `/api/users/:username/og-image.png` | `artifacts/api-server/src/routes/passport.ts:1274` |
-| GET | `/api/users/:username/passport/memories` | `artifacts/api-server/src/routes/passportStamps.ts:660` |
-| GET | `/api/users/:username/passport/stamps` | `artifacts/api-server/src/routes/passportStamps.ts:734` |
+| GET | `/api/users/:username/passport/memories` | `artifacts/api-server/src/routes/passportStamps.ts:662` |
+| GET | `/api/users/:username/passport/stamps` | `artifacts/api-server/src/routes/passportStamps.ts:736` |
 | GET | `/api/users/:username/posts` | `artifacts/api-server/src/routes/profileTabs.ts:130` |
 | GET | `/api/users/:username/stamps` | `artifacts/api-server/src/routes/profileTabs.ts:197` |
 | GET | `/api/users/:username/stamps/:stampId/preview` | `artifacts/api-server/src/routes/passport.ts:1227` |
@@ -572,7 +572,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/admin/notification-delivery-attempts` | `artifacts/api-server/src/routes/notifications.ts:609` |
 | GET | `/api/admin/notification-templates` | `artifacts/api-server/src/routes/notifications.ts:512` |
 | POST | `/api/admin/notifications/account-notice` | `artifacts/api-server/src/routes/notifications.ts:526` |
-| GET | `/api/admin/passport/stamps/preview` | `artifacts/api-server/src/routes/passportStamps.ts:817` |
+| GET | `/api/admin/passport/stamps/preview` | `artifacts/api-server/src/routes/passportStamps.ts:819` |
 | POST | `/api/admin/places/:id/merge` | `artifacts/api-server/src/routes/placesCanonical.ts:94` |
 | POST | `/api/admin/places/:id/unmerge` | `artifacts/api-server/src/routes/placesCanonical.ts:125` |
 | POST | `/api/admin/places/ingest` | `artifacts/api-server/src/routes/placesCanonical.ts:63` |

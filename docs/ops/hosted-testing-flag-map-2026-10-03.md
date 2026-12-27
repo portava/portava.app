@@ -1275,7 +1275,7 @@ and propose no change to it.**
   helper (`routes/passportStamps.ts:58` — `async function isFlagEnabled(flag: string)`,
   deliberately fail-CLOSED *"to match the shared lib/featureFlags isFlagEnabled"*,
   `:65`). Seven gate sites: `:239` (`GET /me/passport/memories` — "Passport memories
-  are not enabled"), `:280`, `:328`, `:373`, `:413`, `:446`, `:660`.
+  are not enabled"), `:280`, `:328`, `:373`, `:413`, `:446`, `:662`.
 - **Production**: `true`.
 - **To turn on**: already on.
 - **Note**: the single-argument calls are **not** a bug — the local wrapper at
@@ -4677,7 +4677,7 @@ do.
 **`push_notifications_enabled` — TRUE.** Capability flag, and the one flag in the
 notification family that genuinely gates delivery. Read at
 `src/services/notifications/NotificationRouter.ts:183` and
-`src/services/passport/StampAwardEngine.ts:683` — gates Expo push delivery via
+`src/services/passport/StampAwardEngine.ts:705` — gates Expo push delivery via
 `notification_devices`. Seeded TRUE by `src/migrations/0117_beta_feature_flags.sql:38`
 and `src/migrations/0062_notifications_schema.sql:345`.
 `src/migrations/2080_retire_inert_seeded_flags.sql:178-196` asserts its **survival**
@@ -5055,7 +5055,7 @@ prevent. Same applies to `passport_contribution_enabled` (B.2),
 
 | flag | prod | read via | gate site(s) | gates |
 |---|---|---|---|---|
-| `passport_stamps_enabled` | `true` | local shadow `isFlagEnabled` (`routes/passportStamps.ts:58-76`), shared helper elsewhere | `routes/passportStamps.ts:133,210`, `routes/airport.ts:3732`, `services/passport/StampAwardEngine.ts:200` (direct), `routes/safeReturn.ts:587` (direct), `routes/geofence.ts:828` (direct) | READ + WRITE + the award engine |
+| `passport_stamps_enabled` | `true` | local shadow `isFlagEnabled` (`routes/passportStamps.ts:58-76`), shared helper elsewhere | `routes/passportStamps.ts:133,210`, `routes/airport.ts:3732`, `services/passport/StampAwardEngine.ts:222` (direct), `routes/safeReturn.ts:587` (direct), `routes/geofence.ts:828` (direct) | READ + WRITE + the award engine |
 | `passport_memories_enabled` | `true` | same | `routes/passportStamps.ts:241,314,362`, `routes/safeReturn.ts:615`, `routes/geofence.ts:857`, `routes/hiddenGems.ts:1010` (all direct) | READ + WRITE |
 | `passport_map_enabled` | `true` | local shadow | `routes/passportStamps.ts:506` | READ (the passport map) |
 | `passport_contribution_events_enabled` | `true` | `isFlagEnabled` | `services/passport/PassportContributionService.ts:113`, `routes/passportStamps.ts:345` | WRITE (contribution event emission) |
@@ -5106,11 +5106,11 @@ All eight are **`true` in production** and all are fail-closed capability flags.
 
 | flag | prod | read via | gate site(s) | gates |
 |---|---|---|---|---|
-| `stamp_system_v2_enabled` | `true` | direct read | `routes/stamps.ts:61`, `services/passport/StampAwardEngine.ts:166` | READ + the award engine. The v2 master. |
+| `stamp_system_v2_enabled` | `true` | direct read | `routes/stamps.ts:63`, `services/passport/StampAwardEngine.ts:185` | READ + the award engine. The v2 master. |
 | `stamp_criteria_engine_enabled` | `true` | `isFlagEnabled` via `CRITERIA_FLAG` (`lib/stamps/criteria/index.ts:23`) | criteria evaluation | background evaluation |
-| `stamp_unified_view_enabled` | `true` | `isFlagEnabled` via `UNIFIED_FLAG` (`services/passport/UnifiedStampService.ts:30`) | the unified stamp projection | READ |
-| `stamp_showcase_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampShowcase.ts:27`); mobile `StampsTab.tsx:391,495`, `app/passport/[username].tsx:530`, `portavaRoutes.ts:612` | READ + WRITE + UI | the showcase shelf |
-| `stamp_admire_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampAdmire.ts:27`); mobile `app/stamp/[stampId].tsx:159` | WRITE + UI | admiring a stamp |
+| `stamp_unified_view_enabled` | `true` | `isFlagEnabled` via `UNIFIED_FLAG` (`services/passport/UnifiedStampService.ts:31`) | the unified stamp projection | READ |
+| `stamp_showcase_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampShowcase.ts:27`); mobile `StampsTab.tsx:412,524`, `app/passport/[username].tsx:530`, `portavaRoutes.ts:612` | READ + WRITE + UI | the showcase shelf |
+| `stamp_admire_enabled` | `true` | `isFlagEnabled` via `FLAG` (`routes/stampAdmire.ts:27`); mobile `app/stamp/[stampId].tsx:155` | WRITE + UI | admiring a stamp |
 | `stamp_premium_rendering_enabled` | `true` | direct read | `lib/stamps/generationWorker.ts:727` | background job (artwork generation path) |
 | `stamp_auto_approve_artwork` | `true` | direct read | `lib/stamps/generationWorker.ts:615` | background job |
 | `stamp_admin_award_enabled` | `true` | — | **none (inert)** | nothing |
