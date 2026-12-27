@@ -661,6 +661,8 @@ describe("Events — attendance confirmation and no-show", () => {
       const r = await apiReq(port, "POST", `/api/events/${ID.ev1}/attendance/${ID.attendee1}`, null, ID.host1);
       assert.equal(r.status, 200);
       assert.ok(r.body.confirmedAt);
+      assert.equal(r.body.eventId, ID.ev1);
+      assert.equal(r.body.userId, ID.attendee1);
       const state = c._db.event_attendee_states.rows.find((r: any) => r.user_id === ID.attendee1);
       assert.ok(state?.confirmed_at);
     } finally { await close(); }
@@ -683,6 +685,8 @@ describe("Events — attendance confirmation and no-show", () => {
       const r = await apiReq(port, "POST", `/api/events/${ID.ev1}/noshow/${ID.attendee1}`, null, ID.host1);
       assert.equal(r.status, 200);
       assert.ok(r.body.noShowAt);
+      assert.equal(r.body.eventId, ID.ev1);
+      assert.equal(r.body.userId, ID.attendee1);
       const state = c._db.event_attendee_states.rows.find((r: any) => r.user_id === ID.attendee1);
       assert.ok(state?.no_show_at);
     } finally { await close(); }

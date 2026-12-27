@@ -42,6 +42,11 @@ function clock(iso: string | null): string {
 }
 
 export function EventAttendancePanel({ event }: Props) {
+  // A late response for the previous event must never update the new roster.
+  return <AttendanceRoster key={event.id} event={event} />;
+}
+
+function AttendanceRoster({ event }: Props) {
   const [rows, setRows] = useState<EventAttendanceRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +79,9 @@ export function EventAttendancePanel({ event }: Props) {
       if (message === UNCONFIRMED_CHANGE) await load(); return; // no answer: the mark may stand, and the list says so
     }
     const stamp = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
-    if (res.data?.ok !== true || !stamp) { // the recorded time is the receipt; without it the list says what was kept
+    // An older server may omit the identifiers. Read the saved state without repeating the write.
+    if (res.data?.ok !== true || res.data.eventId !== event.id || res.data.userId !== row.userId ||
+        typeof stamp !== 'string' || !Number.isFinite(Date.parse(stamp))) {
       setRowError({ userId: row.userId, message: UNCONFIRMED_CHANGE });
       await load();
       return;

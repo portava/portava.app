@@ -621,14 +621,14 @@ export async function selfCheckIn(
 export async function confirmAttendance(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; confirmedAt: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId: string; userId: string; confirmedAt: string }>> {
   return apiCall(`/api/events/${eventId}/attendance/${userId}`, { method: 'POST' });
 }
 
 export async function markNoShow(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; noShowAt: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId: string; userId: string; noShowAt: string }>> {
   return apiCall(`/api/events/${eventId}/noshow/${userId}`, { method: 'POST' });
 }
 
