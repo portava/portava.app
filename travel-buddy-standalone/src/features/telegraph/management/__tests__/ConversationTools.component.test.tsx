@@ -45,6 +45,19 @@ it('creates a separate group only with explicitly selected people and never tran
   await waitFor(() => expect(api.formConversationGroup).toHaveBeenCalledWith('source', { userIds: ['new'], title: undefined }, mockOwner));
   expect(router.replace).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ id: 'new-group', threadType: 'group' }) }));
 });
+it.each([
+  ['the bare handle in the place of the name', { label: 'lab_ana', subtitle: '@lab_ana' }, '@lab_ana'],
+  ['a name that is shown', { label: 'Ana Real', subtitle: '@lab_ana' }, 'Ana Real'],
+  ['nothing at all', { label: '' }, 'traveler'],
+])('a person to add, %s: one way to say them, before and after the choice', async (_what, sent, said) => {
+  jest.mocked(useInputAssistance).mockImplementation((opts) => ({ suggestions: opts.enabled && opts.text ? [{ entityType: 'user', entityId: 'new', ...sent }] : [], loading: false, unavailable: false } as any));
+  await render(<ConversationTools threadId="source" mode="add" />);
+  await waitFor(() => expect(screen.getByLabelText('Search people')).toBeTruthy());
+  await fireEvent.changeText(screen.getByLabelText('Search people'), 'new');
+  await waitFor(() => expect(screen.getByText(`Add ${said}`)).toBeTruthy());
+  await fireEvent.press(screen.getByText(`Add ${said}`));
+  expect(screen.getByText(`Remove ${said}`)).toBeTruthy();
+});
 it('shows forwarding refusal and stays on the picker', async () => {
   jest.mocked(api.forwardThreadMessage).mockResolvedValue({ ok: false, data: null, message: 'The author does not allow forwarding.' });
   await render(<ConversationTools threadId="source" messageId="message" mode="forward" />);

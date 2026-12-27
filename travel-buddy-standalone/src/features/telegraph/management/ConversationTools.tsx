@@ -11,7 +11,7 @@ import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadCon
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
 import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
-import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { personLines, primaryIdentityText } from '../../../lib/displayIdentity.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -55,7 +55,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   const searching = recipientSearch.loading;
   const searchError = recipientSearch.unavailable ? 'People could not be loaded. Try your search again.' : null;
   const people = recipientSearch.suggestions.filter((person) => person.entityType === 'user' && !!person.entityId && person.entityId !== userId && !currentThread?.otherMembers.some((member) => member.id === person.entityId))
-    .map((suggestion) => ({ id: suggestion.entityId!, displayName: suggestion.label, username: null, suggestion }));
+    .map((suggestion) => ({ id: suggestion.entityId!, displayName: personLines(suggestion.label, suggestion.subtitle, 'traveler').title, username: null, suggestion }));
   const load = useCallback(async () => {
     const owner = ownerRef.current;
     if (!owner?.isCurrent()) { setError('Sign in again to manage this conversation.'); setLoading(false); return; }
@@ -133,11 +133,11 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         <Text style={[s.body, secondary]}>Create a new group with the people in this chat. Your direct conversation and its messages stay private.</Text>
         <TextInput accessibilityLabel="Group name" value={title} onChangeText={setTitle} maxLength={80} placeholder="Group name (optional)" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
         <TextInput accessibilityLabel="Search people" value={query} onChangeText={setQuery} autoCapitalize="none" placeholder="Search by name or username" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
-        {selected.map((person) => button(`Remove ${person.displayName ?? person.username ?? 'traveler'}`, () => setSelected((items) => items.filter((item) => item.id !== person.id)), false, person.id))}
+        {selected.map((person) => button(`Remove ${primaryIdentityText(person, 'traveler')}`, () => setSelected((items) => items.filter((item) => item.id !== person.id)), false, person.id))}
         {searching && <ActivityIndicator accessible accessibilityLabel="Searching people" color={p.operational} />}
         {searchError && <Text accessibilityRole="alert" style={text}>{searchError}</Text>}
         {!searching && query.trim().length >= 2 && !people.length && !searchError && <Text style={secondary}>No matching people.</Text>}
-        {people.filter((person) => !selected.some((item) => item.id === person.id)).map((person) => button(`Add ${person.displayName ?? person.username ?? 'traveler'}`, () => {
+        {people.filter((person) => !selected.some((item) => item.id === person.id)).map((person) => button(`Add ${primaryIdentityText(person, 'traveler')}`, () => {
           recordSuggestionSelection(person.suggestion, { policy: recipientSearch.policy, query });
           setSelected(items => [...items, { id: person.id, displayName: person.displayName, username: person.username }]);
         }, selected.length >= 10, person.id))}

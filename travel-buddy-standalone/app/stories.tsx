@@ -129,7 +129,7 @@ function StoriesForViewer() {
             <View style={s.header}>
               <Pressable style={s.row} onPress={openMine} accessibilityRole="button" testID="stories-mine">
                 <View style={[s.ring, state.mine && state.mine.stories.length > 0 ? s.ringOn : s.ringOff]}>
-                  <AvatarImage uri={state.mine?.avatarUrl ?? null} size={avatar.s36} />
+                  <AvatarImage uri={state.mine?.avatarUrl ?? null} user={state.mine && { name: state.mine.name, handle: state.mine.handle }} size={avatar.s36} />
                 </View>
                 <View style={s.rowText}>
                   <Text style={s.strong}>Your story</Text>
@@ -154,7 +154,7 @@ function StoriesForViewer() {
               accessibilityLabel={`${primaryIdentityText({ name: item.name, handle: item.handle })}, ${item.stories.length === 1 ? '1 story' : item.stories.length + ' stories'}, ${item.hasUnviewed ? 'unseen' : 'all seen'}`}
               accessibilityHint="The author can see your profile in the viewer list.">
               <View style={[s.ring, item.hasUnviewed ? s.ringOn : s.ringOff]}>
-                <AvatarImage uri={item.avatarUrl} size={avatar.s36} />
+                <AvatarImage uri={item.avatarUrl} user={{ name: primaryIdentityText({ name: item.name, handle: item.handle }) }} size={avatar.s36} />
               </View>
               <View style={s.rowText}>
                 <Text style={s.strong} numberOfLines={1}>{primaryIdentityText({ name: item.name, handle: item.handle })}</Text>

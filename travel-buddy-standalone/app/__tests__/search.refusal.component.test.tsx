@@ -252,6 +252,19 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
     },
   );
 
+  it('a suggested traveler who shows no name is @handle, and one of whom nothing is said is a Traveler', async () => {
+    mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null, timeLabel: null } });
+    mockFetchCompass.mockResolvedValueOnce({ ok: true, data: { recommendations: [
+      { id: 'a', type: 'traveler', category: 'Handle', title: 'lab_ana', data: { username: 'lab_ana' } },
+      { id: 'b', type: 'traveler', category: 'Name', title: 'Ana Real', data: { username: 'lab_ana' } },
+      { id: 'c', type: 'traveler', category: 'Nobody', title: null, data: {} },
+      { id: 'd', type: 'place', category: 'Place', title: 'lab_ana' },
+    ] } });
+    const view = await render(<SearchScreen />);
+    await view.findByText('@lab_ana', undefined, PAST_DEBOUNCE);
+    for (const line of ['Ana Real', 'Traveler', 'lab_ana']) expect(view.getAllByText(line)).toHaveLength(1);
+  });
+
   it('OUTAGE: does NOT fire the Compass "no results" fallback for a search that never ran', async () => {
     mockSearchUnified.mockResolvedValue({
       ok: true,

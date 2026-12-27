@@ -36,7 +36,7 @@ import type { InputSuggestion } from '../src/platform/input-assistance/types/inp
 import { TripWishlistPicker, type AddToTripPayload } from '../src/components/discovery/TripWishlistPicker';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
 import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav';
-import { color, space, radius, type as t } from '../src/theme/tokens'; import { errorCopy } from '../src/lib/errorCopy.ts';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, withoutHandleAsName } from '../src/lib/displayIdentity.ts';
 
 type TabKey = 'all' | 'travelers' | 'events' | 'trips' | 'places' | 'hashtags';
 
@@ -783,7 +783,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                       <Text style={styles.compassFallbackType}>{rec.category || rec.type}</Text>
                     </View>
                     <Text style={styles.compassFallbackCardTitle} numberOfLines={2}>
-                      {rec.title ?? rec.type}
+                      {rec.type === 'traveler' ? primaryIdentityText(withoutHandleAsName({ name: rec.title, handle: rec.data?.username as string | undefined })) : rec.title ?? rec.type}
                     </Text>
                     {rec.reason ? (
                       <Text style={styles.compassFallbackReason} numberOfLines={2}>{rec.reason}</Text>

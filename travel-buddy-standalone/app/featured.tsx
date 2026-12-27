@@ -17,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy'; import { spokenValue } from '../src/lib/spokenValue.ts';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy'; import { spokenValue } from '../src/lib/spokenValue.ts'; import { primaryIdentityText, withoutHandleAsName } from '../src/lib/displayIdentity.ts';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -66,7 +66,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.winnerCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Featured post by ${post.author.displayName}`} accessibilityValue={{ text: [post.categoryLabel, `@${post.author.username}`, post.locationCity, post.locationCountry].filter(Boolean).join(', ') }}
+      accessibilityLabel={`Featured post by ${primaryIdentityText(withoutHandleAsName(post.author))}`} accessibilityValue={{ text: [post.categoryLabel, post.locationCity, post.locationCountry].filter(Boolean).join(', ') }}
     >
       {/* Thumbnail */}
       <View style={styles.winnerImageWrap}>
@@ -86,7 +86,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
       {/* Author */}
       <View style={styles.winnerMeta}>
         <Text style={styles.winnerAuthor} numberOfLines={1}>
-          @{post.author.username}
+          {primaryIdentityText(withoutHandleAsName(post.author))}
         </Text>
         {(post.locationCity || post.locationCountry) && (
           <View style={styles.winnerLocation}>
@@ -137,7 +137,7 @@ function CategoryCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.categoryCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Post by ${post.author.displayName}`} accessibilityValue={spokenValue([post.mediaType === 'video' && 'Video', `@${post.author.username}`, post.locationCity].filter(Boolean).join(', '))}
+      accessibilityLabel={`Post by ${primaryIdentityText(withoutHandleAsName(post.author))}`} accessibilityValue={spokenValue([post.mediaType === 'video' && 'Video', post.locationCity].filter(Boolean).join(', '))}
     >
       {/* Image */}
       <View style={styles.categoryImageWrap}>
@@ -157,7 +157,7 @@ function CategoryCard({ post }: { post: FeaturedPost }) {
 
       {/* Author + location */}
       <View style={styles.categoryMeta}>
-        <Text style={styles.categoryAuthor} numberOfLines={1}>@{post.author.username}</Text>
+        <Text style={styles.categoryAuthor} numberOfLines={1}>{primaryIdentityText(withoutHandleAsName(post.author))}</Text>
         {post.locationCity ? (
           <Text style={styles.categoryLocation} numberOfLines={1}>{post.locationCity}</Text>
         ) : null}
