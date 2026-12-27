@@ -1288,7 +1288,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
  * is both `approved` (an admin act) and `is_active` (the buddy's own switch) —
  * and a listing that has lost either is exactly §5.3's case: the card in the
  * thread must stop offering it. So must one whose OFFER is not open to this viewer: `buddy_id` names the offer, not the
- * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. */
+ * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. Whoever once booked the Buddy, and staff, may open that page even then: they keep the card, which says "closed" and offers no action (actionLiveness.ts). */
 const loadBuddyService: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("buddy_services")
@@ -1305,7 +1305,7 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
   }
   const rate = r.hourly_rate_usd == null ? null : `$${r.hourly_rate_usd}/hr`;
   return {
-    state: AVAILABLE(r.is_active === true ? "active" : "paused"),
+    state: AVAILABLE(audience === "guest" || audience === "admin" ? "closed" : r.is_active === true ? "active" : "paused"),
     projection: proj(
       "BUDDY_SERVICE",
       id,

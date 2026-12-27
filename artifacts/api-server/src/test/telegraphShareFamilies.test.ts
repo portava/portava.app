@@ -815,6 +815,32 @@ describe("a Buddy's service in a chat follows the offer it belongs to", () => {
     const r = await resolveOne({ errorTable: table }, "BUDDY_SERVICE", SVC_LIVE, ALICE);
     assert.deepEqual([r.available, r.available === false && r.reason], [false, "unknown"]);
   });
+
+  const STAFF = "a0000000-0000-4000-8000-0000000000ad";
+  const stopped: Array<[string, Record<string, any[]>]> = [
+    ["the offer is paused", offer({ status: "paused" }).tables],
+    ["staff stopped the offer", offer({ admin_status: "disabled", risk_hold: true }).tables],
+    ...CLOSED_ACCOUNTS.map(([what, account]) => [`the Buddy is ${what}`, { profiles: owner(account) }] as [string, Record<string, any[]>]),
+  ];
+  const seenBy = async (viewer: string, tables: Record<string, any[]>, id = SVC_LIVE) => {
+    const r = await resolveOne({ tables: { ...tables,
+      profiles: [...(tables.profiles ?? owner()), { id: STAFF, role: "admin", account_status: "active", user_account_states: [] }],
+      rent_buddy_bookings: [{ id: "bk-1", buddy_id: OFFER, traveler_id: ALICE, status: "cancelled" }] } }, "BUDDY_SERVICE", id, viewer);
+    return [r.available, r.status, r.projection?.title, r.actions];
+  };
+  for (const [who, viewer] of [["somebody who once booked the Buddy", ALICE], ["an administrator", STAFF]] as const) {
+    it(`${who} still sees with whom, but no card says "active" or offers an action, while the offer is stopped or the account closed`, async () => {
+      for (const [what, tables] of stopped) assert.deepEqual(await seenBy(viewer, tables), [true, "closed", "Street-food crawl", []], what);
+    });
+
+    it(`${who} sees an open offer as anybody does`, async () => {
+      assert.deepEqual(await seenBy(viewer, {}), [true, "active", "Street-food crawl", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+    });
+  }
+
+  it("a booking opens neither a service that is switched off nor one that was never approved", async () => {
+    for (const id of [SVC_PAUSED, SVC_UNAPPROVED]) assert.equal((await seenBy(ALICE, offer({ status: "paused" }).tables, id))[0], false);
+  });
 });
 
 describe("the hour of a shared reservation", () => {
