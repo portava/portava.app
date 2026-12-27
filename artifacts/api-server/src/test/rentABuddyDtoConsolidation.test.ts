@@ -151,7 +151,6 @@ function buddyRow(id: string, userId: string, over: Record<string, unknown> = {}
     nightlife_approved: true,
     arrival_approved: true,
     energy_type: "calm",
-    risk_hold: false,
     ...PRIVATE_SENTINELS,
     ...over,
   };

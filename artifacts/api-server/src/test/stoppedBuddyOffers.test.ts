@@ -172,7 +172,7 @@ describe("a Buddy's offer that was stopped", () => {
   });
 
   for (const [door, path, asked] of [
-    ["a package", `/api/rent-a-buddy/packages/${PACKAGE}/book`, { bookingDate: day(5), groupSize: 1, paymentMode: "full_in_app" }],
+    ["a package", `/api/rent-a-buddy/packages/${PACKAGE}/book`, { bookingDate: day(7), groupSize: 1, paymentMode: "full_in_app" }],
     ["a request", `/api/rent-a-buddy/buddies/${OFFER}/request`, { bookingDate: day(7), durationH: 3, city: "Oslo", category: "city_guide", groupSize: 1, paymentMode: "full_in_app" }],
   ] as const) it(`nor can a Buddy be booked by ${door} whose account is closed, or could not be read (roadmap 291)`, async () => {
     const booking = async (account: Row, broken = false) => {

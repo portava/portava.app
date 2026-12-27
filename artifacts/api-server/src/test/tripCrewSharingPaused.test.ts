@@ -321,7 +321,7 @@ describe("the other doors", () => {
     const { body } = await ask(world(states), "bob", "GET", `/trips/${TRIP}/presence`);
     assert.deepEqual([body.presence.length, body.sharingPaused], [2, false]);
   });
-  const BLOCKED = [{ blocker_id: ALICE, blocked_id: BOB }, { blocker_id: BOB, blocked_id: ALICE }].map((row) => ["across a block", { blocks: [row] }] as const);
+  const BLOCKED = [{ blocker_id: ALICE, blocked_id: BOB }, { blocker_id: BOB, blocked_id: ALICE }].map((row): readonly [string, Record<string, any[]>] => ["across a block", { blocks: [row] }]);
   const GONE: Array<readonly [string, Record<string, any[]>]> = [...BLOCKED,
     ["who left the trip", { trip_members: [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "left" }, { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }] }],
     ["who was removed", { trip_members: [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }] }],

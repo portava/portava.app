@@ -931,7 +931,7 @@ describe("match display cards — completed_count takes precedence over complete
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
@@ -1555,7 +1555,7 @@ describe("available-now — completed_count takes precedence over completed_book
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
@@ -1670,7 +1670,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
       group_approved: false, nightlife_approved: false,
       arrival_approved: false, category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
@@ -1916,7 +1916,7 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
