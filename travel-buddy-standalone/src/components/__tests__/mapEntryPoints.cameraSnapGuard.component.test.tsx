@@ -121,10 +121,9 @@ jest.mock('../../services/passportStamps', () => ({
   getPassportMap: jest.fn().mockResolvedValue({ ok: false }),
 }));
 
-// Services used by MapTab + FullScreenMapScreen
+// Services used by FullScreenMapScreen
 jest.mock('../../services/map', () => ({
   ...jest.requireActual('../../services/map'),
-  listNearbyUsers:            jest.fn().mockResolvedValue([]),
   listVisibleCircleLocations: jest.fn().mockResolvedValue([]),
 }));
 

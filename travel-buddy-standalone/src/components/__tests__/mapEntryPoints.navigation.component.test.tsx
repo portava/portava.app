@@ -110,10 +110,9 @@ jest.mock('../../services/passportStamps', () => ({
   getPassportMap: jest.fn().mockResolvedValue({ ok: false }),
 }));
 
-// Services used by MapTab + FullScreenMapScreen
+// Services used by FullScreenMapScreen
 jest.mock('../../services/map', () => ({
   ...jest.requireActual('../../services/map'),
-  listNearbyUsers:            jest.fn().mockResolvedValue([]),
   listVisibleCircleLocations: jest.fn().mockResolvedValue([]),
 }));
 
@@ -315,7 +314,7 @@ describe('TripMapPreview — View map entry point', () => {
 describe('MapTab — Open full map entry point', () => {
   it('calls router.push with /map?entityTypes=stamps&mode=passport', async () => {
     await render(
-      <MapTab postcards={[]} currentCity={null} currentUserId={null} />,
+      <MapTab postcards={[]} />,
     );
 
     fireEvent.press(screen.getByText('Open full map'));

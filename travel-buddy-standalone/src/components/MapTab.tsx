@@ -9,10 +9,9 @@
  */
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  View, Text, Pressable, ScrollView,
+  View, Text, Pressable,
   StyleSheet, ActivityIndicator,
 } from 'react-native';
-import { Avatar } from './ui/Avatar.tsx';
 import { router } from 'expo-router';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
@@ -25,17 +24,13 @@ import type { PostcardsWallNotice } from '../services/profile.ts';
 import { getPassportMap } from '../services/passportStamps.ts';
 import { Lock, Ban, EyeOff, CloudOff } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { HighlightRing } from './HighlightRing.tsx';
-import { HighlightViewer } from './HighlightViewer.tsx';
-import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { listNearbyUsers, type NearbyUser } from '../services/map.ts';
 import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
 import { SpokenMarker } from './map/SpokenMarker.tsx';
 import { countryPinName } from './map/pinName.ts';
 
 // ── Map style ──────────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { spokenValue } from '../lib/spokenValue.ts';
+import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts';
 const MAP_STYLE = MAP_STYLE_URL;
 
 // ── Country-level aggregation ─────────────────────────────────────────────────
@@ -49,43 +44,6 @@ interface CountryPinData {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-
-function NearbyUserChip({ user }: { user: NearbyUser }) {
-  const ringState = useHighlightRingState(user.id);
-  const [viewerOpen, setViewerOpen] = useState(false);
-
-  return (
-    <>
-      <Pressable
-        style={mp.chip}
-        accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name} accessibilityValue={spokenValue(ringState?.hasActive && (ringState.allViewed ? 'All viewed' : 'New highlights'))}
-        disabled={!ringState?.hasActive}
-        onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
-      >
-        <HighlightRing
-          hasActive={ringState?.hasActive ?? false}
-          allViewed={ringState?.allViewed ?? false}
-          size={44}
-          ringWidth={2}
-          gap={2}
-        >
-          <Avatar uri={user.avatarUrl} name={user.name} size={44} />
-        </HighlightRing>
-        <Text style={mp.chipName} numberOfLines={1}>
-          {user.name.split(' ')[0]}
-        </Text>
-      </Pressable>
-      {ringState?.highlights && (
-        <HighlightViewer
-          visible={viewerOpen}
-          highlights={ringState.highlights}
-          onClose={() => setViewerOpen(false)}
-        />
-      )}
-    </>
-  );
-}
 
 interface CountryPinBadgeProps {
   country: string;
@@ -156,21 +114,17 @@ function MapSentinelView({ kind }: { kind: PostcardsWallNotice }) {
 
 export interface MapTabProps {
   postcards: PassportPostcard[];
-  currentCity?: string | null;
-  currentUserId?: string | null;
   /** Sentinel returned by the postcards endpoint — renders a graceful state instead of the map. */
   sentinel?: PostcardsWallNotice;
 }
 
-/** Passport travel map — country-level markers, nearby travellers, stamp city list. */
-export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapTabProps) {
+/** Passport travel map — country-level markers and the stamp city list. */
+export function MapTab({ postcards, sentinel }: MapTabProps) {
   const cameraRef = useRef<CameraRef>(null);
   const [mapPayload, setMapPayload] = useState<PassportMapPayload | null>(null);
   const [mapLoading, setMapLoading] = useState(true);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
 
-  const [nearbyUsers, setNearbyUsers] = useState<NearbyUser[]>([]);
-  const [loadingNearby, setLoadingNearby] = useState(false);
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
 
   // Load stamp-based map markers
@@ -181,16 +135,6 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
       .catch(() => {})
       .finally(() => setMapLoading(false));
   }, []);
-
-  // Load nearby users
-  useEffect(() => {
-    if (!currentCity || !currentUserId) return;
-    setLoadingNearby(true);
-    listNearbyUsers(currentCity, currentUserId)
-      .then(setNearbyUsers)
-      .catch(() => setNearbyUsers([]))
-      .finally(() => setLoadingNearby(false));
-  }, [currentCity, currentUserId]);
 
   // Aggregate markers into one pin per country (with centroid lookup)
   const countryPins = useMemo<CountryPinData[]>(() => {
@@ -237,7 +181,6 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
   }, [countryPins]);
 
   const selectedPin = countryPins.find((p) => p.country === selectedCountry) ?? null;
-  const showNearby = loadingNearby || nearbyUsers.length > 0;
   const hasMarkers = countryPins.length > 0;
 
   // Sentinel takes precedence — show a graceful state instead of the map.
@@ -344,30 +287,6 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
             </Text>
           </View>
         </View>
-      )}
-
-      {/* ── Nearby Travelers strip ─────────────────────────────────────────── */}
-      {showNearby && (
-        <>
-          <Text style={mp.sectionLabel}>
-            Nearby Travelers{currentCity ? ` in ${currentCity}` : ''}
-          </Text>
-          {loadingNearby ? (
-            <View style={mp.loadingRow}>
-              <ActivityIndicator size="small" color={color.deep} />
-            </View>
-          ) : (
-            <ScrollView keyboardShouldPersistTaps="handled"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={mp.nearbyStrip}
-            >
-              {nearbyUsers.map((u) => (
-                <NearbyUserChip key={u.id} user={u} />
-              ))}
-            </ScrollView>
-          )}
-        </>
       )}
 
       {/* ── Stamp city list ───────────────────────────────────────────────── */}
@@ -549,13 +468,6 @@ const mp = StyleSheet.create({
   statNum: { ...t.heading, color: color.ink, fontSize: 20 },
   statLabel: { ...t.small, color: color.mute, textTransform: 'uppercase', letterSpacing: 0.5 },
   statDivider: { width: 1, height: 28, backgroundColor: color.haze },
-
-  // Nearby strip
-  sectionLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },
-  loadingRow: { height: 72, justifyContent: 'center', alignItems: 'center', marginBottom: space.lg },
-  nearbyStrip: { gap: space.md, paddingBottom: space.lg, paddingRight: space.md },
-  chip: { alignItems: 'center', gap: 4, width: 60 },
-  chipName: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 10, textAlign: 'center' },
 
   // City chips
   citiesLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },

@@ -31,8 +31,6 @@ jest.mock('../../../services/passportStamps.ts', () => ({
   ...jest.requireActual('../../../services/passportStamps.ts'),
   getPassportMap: async () => ({ ok: true, data: { markers: [{ country: 'Japan', city: 'Kyoto', stampCount: 1 }], countries: ['Japan'], cities: ['Kyoto'] } }),
 }));
-// NOTE: intentional stub — nobody is near.
-jest.mock('../../../services/map.ts', () => ({ listNearbyUsers: async () => [] }));
 
 const saved = [{ id: 'a', name: 'Belém Tower', category: 'sights', lat: 38.6, lng: -9.2 }, { id: 'b', name: 'Time Out', category: 'food', lat: 38.7, lng: -9.1 }] as never;
 const stop = (id: string, title: string, checkpointStatus: string) => ({ id, title, checkpointStatus, structuredLocation: { lat: 38.7, lng: -9.1 } });
@@ -79,7 +77,7 @@ describe('on iOS a pin that is tapped says that it is selected', () => {
     ['a saved place', <SavedPlacesMapView places={saved} onPlanRoute={nothing} />, 'Belém Tower', 2],
     ['a place to check in', <LocationCheckMapPicker places={saved} selectedId={null} onSelect={nothing} />, 'Belém Tower', 2],
     ['a city with memories', <MemoriesMapView memories={memories} />, 'Bangkok, 1 memory', 1],
-    ['a country of the travel map', <MapTab postcards={[]} currentCity={null} currentUserId={null} />, 'Japan, 1 stamp', 1],
+    ['a country of the travel map', <MapTab postcards={[]} />, 'Japan, 1 stamp', 1],
   ] as Array<[string, React.ReactElement, string, number]>)('%s', async (_what, drawn, name, count) => {
     await render(<View>{drawn}</View>);
     await waitFor(() => expect(pins()).toHaveLength(count));

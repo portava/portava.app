@@ -13,12 +13,6 @@ jest.mock('../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigured
 jest.mock('../../services/passportStamps.ts', () => ({
   getPassportMap: async () => ({ ok: true, data: { countries: ['Japan'], cities: ['Tokyo'], markers: [{ country: 'Japan', city: 'Tokyo', stampCount: 2, verificationLevel: 'gps' }] } }),
 }));
-// NOTE: intentionally exhaustive — the two people behind the rings.
-jest.mock('../../services/map.ts', () => ({ listNearbyUsers: async () => [{ id: 'new', name: 'Ana Costa', avatarUrl: null }, { id: 'seen', name: 'Ben Ito', avatarUrl: null }] }));
-// NOTE: intentionally exhaustive — one ring that is new and one that was seen.
-jest.mock('../../hooks/useHighlightRingState.ts', () => ({ useHighlightRingState: (id: string) => ({ hasActive: true, allViewed: id === 'seen', highlights: null }) }));
-// NOTE: intentional stub — the viewer behind the ring is not under test.
-jest.mock('../HighlightViewer.tsx', () => ({ HighlightViewer: () => null }));
 
 async function show(page: React.ReactElement) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -32,10 +26,8 @@ const button = (name: string) => {
 };
 const press = (name: string) => act(async () => { button(name).click(); });
 
-it('tells new highlights from those already seen, and which country is chosen', async () => {
-  const root = await show(<MapTab postcards={[]} currentCity="Tokyo" currentUserId="me" />);
-  expect(button('Open highlights for Ana Costa, new')).toBeTruthy();
-  expect(button('Open highlights for Ben Ito, all viewed')).toBeTruthy();
+it('tells which country is chosen', async () => {
+  const root = await show(<MapTab postcards={[]} />);
   expect(button('Japan, 2 stamps').getAttribute('aria-pressed')).toBe('false');
   await press('Japan, 2 stamps');
   expect(button('Japan, 2 stamps').getAttribute('aria-pressed')).toBe('true');

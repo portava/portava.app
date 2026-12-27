@@ -9,7 +9,7 @@
  * map_pins and user_locations tables do not exist in the DB; those functions
  * have been removed pending proper migrations.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -128,39 +128,6 @@ export async function showMyLocationAgain(patch: Partial<LocationPrivacy>): Prom
     const shares = ((await res.json().catch(() => null)) as { crewSharesInView?: unknown } | null)?.crewSharesInView;
     return { saved: true, shares: Array.isArray(shares) ? shares as CrewShareInView[] : null };
   }, { saved: false, shares: null });
-}
-
-/* ---------- Nearby users --------------------------------------------------- */
-
-export interface NearbyUser {
-  id: string;
-  name: string;
-  avatarUrl: string | null;
-}
-
-/**
- * Profiles of other non-private users who have `current_city` matching the
- * given city string (case-insensitive). Excludes the requesting user and
- * private profiles. Returns up to 20 results; empty array on any error.
- */
-export async function listNearbyUsers(city: string, excludeUserId: string): Promise<NearbyUser[]> {
-  if (!isSupabaseConfigured || !city.trim()) return [];
-  // Universal display-name rule: this is a direct-Supabase read, so other
-  // users' opt-in flags aren't checkable here (RLS). Never select real names —
-  // render @handle only.
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('id, handle, avatar_url')
-    .ilike('current_city', city.trim())
-    .eq('is_private', false)
-    .neq('id', excludeUserId)
-    .limit(20);
-  if (error || !data) return [];
-  return (data as any[]).map((r) => ({
-    id: r.id as string,
-    name: r.handle ? `@${r.handle as string}` : 'Traveler',
-    avatarUrl: (r.avatar_url as string | null) ?? null,
-  }));
 }
 
 /* ---------- Circle member locations ---------------------------------------- */

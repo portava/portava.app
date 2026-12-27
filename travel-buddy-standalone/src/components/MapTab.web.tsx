@@ -2,25 +2,20 @@
  * MapTab.web — Web-safe version of the Passport travel map.
  *
  * MapLibre React Native is native-only, so the web build renders a flat
- * country-pin grid with the same callout, stats, nearby travellers, and
+ * country-pin grid with the same callout, stats and
  * stamp-city chips as the native version.  The data layer and styles are
  * identical; only the map canvas is replaced by a web placeholder.
  */
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
-import { Avatar } from './ui/Avatar.tsx';
 import type { PassportPostcard } from '../types/models.ts';
 import type { PassportMapPayload } from '../services/passportStamps.ts';
 import type { PostcardsWallNotice } from '../services/profile.ts';
 import { getPassportMap } from '../services/passportStamps.ts';
 import { Lock, Ban, EyeOff, CloudOff } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { HighlightRing } from './HighlightRing.tsx';
-import { HighlightViewer } from './HighlightViewer.tsx';
-import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { listNearbyUsers, type NearbyUser } from '../services/map.ts';
 import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
 
 interface CountryPinData {
@@ -29,43 +24,6 @@ interface CountryPinData {
   lng: number;
   stampCount: number;
   cities: string[];
-}
-
-function NearbyUserChip({ user }: { user: NearbyUser }) {
-  const ringState = useHighlightRingState(user.id);
-  const [viewerOpen, setViewerOpen] = useState(false);
-
-  return (
-    <>
-      <Pressable
-        style={mp.chip}
-        accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}, ${ringState.allViewed ? 'all viewed' : 'new'}` : user.name /* react-native-web drops accessibilityValue, and a button may have no aria-valuetext */}
-        disabled={!ringState?.hasActive}
-        onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
-      >
-        <HighlightRing
-          hasActive={ringState?.hasActive ?? false}
-          allViewed={ringState?.allViewed ?? false}
-          size={44}
-          ringWidth={2}
-          gap={2}
-        >
-          <Avatar uri={user.avatarUrl} name={user.name} size={44} />
-        </HighlightRing>
-        <Text style={mp.chipName} numberOfLines={1}>
-          {user.name.split(' ')[0]}
-        </Text>
-      </Pressable>
-      {ringState?.highlights && (
-        <HighlightViewer
-          visible={viewerOpen}
-          highlights={ringState.highlights}
-          onClose={() => setViewerOpen(false)}
-        />
-      )}
-    </>
-  );
 }
 
 interface CountryPinBadgeProps {
@@ -130,19 +88,14 @@ function MapSentinelView({ kind }: { kind: PostcardsWallNotice }) {
 
 interface MapTabProps {
   postcards: PassportPostcard[];
-  currentCity?: string | null;
-  currentUserId?: string | null;
   /** Sentinel returned by the postcards endpoint — renders a graceful state instead of the map. */
   sentinel?: PostcardsWallNotice;
 }
 
-export function MapTab({ postcards: _postcards, currentCity, currentUserId, sentinel }: MapTabProps) {
+export function MapTab({ postcards: _postcards, sentinel }: MapTabProps) {
   const [mapPayload, setMapPayload] = useState<PassportMapPayload | null>(null);
   const [mapLoading, setMapLoading] = useState(true);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
-
-  const [nearbyUsers, setNearbyUsers] = useState<NearbyUser[]>([]);
-  const [loadingNearby, setLoadingNearby] = useState(false);
 
   useEffect(() => {
     setMapLoading(true);
@@ -151,15 +104,6 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
       .catch(() => {})
       .finally(() => setMapLoading(false));
   }, []);
-
-  useEffect(() => {
-    if (!currentCity || !currentUserId) return;
-    setLoadingNearby(true);
-    listNearbyUsers(currentCity, currentUserId)
-      .then(setNearbyUsers)
-      .catch(() => setNearbyUsers([]))
-      .finally(() => setLoadingNearby(false));
-  }, [currentCity, currentUserId]);
 
   const countryPins = useMemo<CountryPinData[]>(() => {
     if (!mapPayload) return [];
@@ -186,7 +130,6 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
   }, [mapPayload]);
 
   const selectedPin = countryPins.find((p) => p.country === selectedCountry) ?? null;
-  const showNearby = loadingNearby || nearbyUsers.length > 0;
   const hasMarkers = countryPins.length > 0;
 
   // Sentinel takes precedence — show a graceful state instead of the map.
@@ -267,29 +210,6 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
             </Text>
           </View>
         </View>
-      )}
-
-      {showNearby && (
-        <>
-          <Text style={mp.sectionLabel}>
-            Nearby Travelers{currentCity ? ` in ${currentCity}` : ''}
-          </Text>
-          {loadingNearby ? (
-            <View style={mp.loadingRow}>
-              <ActivityIndicator size="small" color={color.deep} />
-            </View>
-          ) : (
-            <ScrollView keyboardShouldPersistTaps="handled"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={mp.nearbyStrip}
-            >
-              {nearbyUsers.map((u) => (
-                <NearbyUserChip key={u.id} user={u} />
-              ))}
-            </ScrollView>
-          )}
-        </>
       )}
 
       {(mapPayload?.markers.length ?? 0) > 0 && (
@@ -459,11 +379,6 @@ const mp = StyleSheet.create({
   statNum: { ...t.heading, color: color.ink, fontSize: 20 },
   statLabel: { ...t.small, color: color.mute, textTransform: 'uppercase', letterSpacing: 0.5 },
   statDivider: { width: 1, height: 28, backgroundColor: color.haze },
-  sectionLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },
-  loadingRow: { height: 72, justifyContent: 'center', alignItems: 'center', marginBottom: space.lg },
-  nearbyStrip: { gap: space.md, paddingBottom: space.lg, paddingRight: space.md },
-  chip: { alignItems: 'center', gap: 4, width: 60 },
-  chipName: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 10, textAlign: 'center' },
   citiesLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cityChip: {

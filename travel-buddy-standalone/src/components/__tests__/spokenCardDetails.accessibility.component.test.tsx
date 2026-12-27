@@ -5,11 +5,10 @@
  */
 import React from 'react';
 import { Text } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { NotificationCard } from '../cards/NotificationCard.tsx';
 import { EventCard } from '../cards/EventCard.tsx';
 import { HighlightRing } from '../HighlightRing.tsx';
-import { MapTab } from '../MapTab';
 import { TripsTab } from '../TripsTab.tsx';
 import { TripCircle } from '../TripPage.tsx';
 import { SettingsRow } from '../settings/SettingsUI.tsx';
@@ -24,22 +23,15 @@ jest.mock('../../services/mediaUrl.ts', () => ({ ...jest.requireActual('../../se
 jest.mock('../../hooks/useEntityHeaderImage.ts', () => ({ useEntityHeaderImage: () => null }));
 // NOTE: intentionally exhaustive — the real hook runs reanimated at module scope.
 jest.mock('../../hooks/useBottomInset.ts', () => ({ useBottomInset: () => 0, usePlainBottomInset: () => 0, PlainBottomFiller: () => null }));
-let mockViewed = false;
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({
-  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => ({ hasActive: true, allViewed: mockViewed, highlights: [] }),
+  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => ({ hasActive: true, allViewed: false, highlights: [] }),
 }));
-jest.mock('../../services/map.ts', () => ({
-  ...jest.requireActual('../../services/map.ts'), listNearbyUsers: async () => [{ id: 'u', name: 'Rae Moss', handle: 'rae', avatarUrl: null }],
-}));
-jest.mock('../../services/passportStamps.ts', () => ({ ...jest.requireActual('../../services/passportStamps.ts'), getPassportMap: async () => ({ ok: true, data: { markers: [], countries: [], cities: [] } }) }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 // NOTE: stubs, native date and place pickers belong to the edit form of a trip only.
 jest.mock('../DateTimePickerField', () => ({ DatePickerField: () => null }));
 jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
-
-beforeEach(() => { mockViewed = false; });
 
 const notification = (more: object) => ({
   id: 'n', userId: 'u', category: 'trips', eventType: 'invite', priority: 'normal', title: 'Trip invitation', body: 'A new invite',
@@ -71,13 +63,6 @@ it('a ring says whether there is something new in it, and nothing when it has no
 it('a ring in the circle of a trip says whose highlights it opens', async () => {
   await render(<TripCircle cityCount={1} inCity={[{ id: 'u', name: 'Rae Moss', handle: 'rae', avatarUrl: null } as never]} suggested={[]} />);
   expect(screen.getByRole('button', { name: 'Open highlights for Rae Moss' })).toBeTruthy();
-});
-
-it('a person in the strip of the passport map: the colour of the ring is spoken', async () => {
-  mockViewed = true;
-  await render(<MapTab postcards={[]} currentCity="Lisbon" currentUserId="me" />);
-  await act(async () => {});
-  expect(screen.getByRole('button', { name: 'Open highlights for Rae Moss', value: { text: 'All viewed' } })).toBeTruthy();
 });
 
 it('a trip says its dates in the big card and in the timeline', async () => {

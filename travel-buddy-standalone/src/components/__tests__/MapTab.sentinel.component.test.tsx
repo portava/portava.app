@@ -19,18 +19,11 @@ jest.mock('../../services/passportStamps.ts', () => ({
   getPassportMap: jest.fn(() => new Promise(() => {})), // never-resolving stub
 }));
 
-// NOTE: intentional exhaustive stub — MapTab only uses listNearbyUsers from
-// map.ts; the sentinel path skips the nearby-users effect entirely, but
-// mocking avoids real network calls if the effect ever does run.
-jest.mock('../../services/map.ts', () => ({
-  listNearbyUsers: jest.fn(() => Promise.resolve([])),
-}));
-
-// NOTE: intentional exhaustive stub — useHighlightRingState is only called
-// inside NearbyUserChip, which is never rendered when nearbyUsers is empty
-// (the sentinel path returns before the nearby strip renders).
-jest.mock('../../hooks/useHighlightRingState.ts', () => ({
-  useHighlightRingState: jest.fn(() => null),
+// A database that writes down which table is asked.
+const mockAsked: string[] = [];
+jest.mock('../../lib/supabase.ts', () => ({
+  ...jest.requireActual('../../lib/supabase.ts'), isSupabaseConfigured: true,
+  supabase: { from: (table: string) => { mockAsked.push(table); throw new Error('no database in this test'); } },
 }));
 
 // ── Component under test ──────────────────────────────────────────────────────
@@ -44,8 +37,6 @@ import type { MapTabProps } from '../MapTab';
 // which is not assignable to MapTabProps' `PassportPostcard[]`.
 const BASE_PROPS: Omit<MapTabProps, 'sentinel'> = {
   postcards: [],
-  currentCity: null,
-  currentUserId: null,
 };
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -132,6 +123,15 @@ describe('MapTab sentinel states', () => {
       });
       expect(screen.queryByTestId('maplibre-map')).toBeNull();
     });
+  });
+
+  // The list went by the town in the profile, past the location settings of the people in it.
+  it('asks the database for no list of other travelers, also with a town', async () => {
+    await act(async () => {
+      render(<MapTab {...BASE_PROPS} {...({ currentCity: 'Lisbon', currentUserId: 'me' } as object)} />);
+    });
+    expect(mockAsked).toEqual([]);
+    expect(screen.queryByText(/Nearby Travelers/)).toBeNull();
   });
 
   // ── no sentinel — sanity check ────────────────────────────────────────────────
