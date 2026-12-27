@@ -115,4 +115,41 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | The checker calls `MapEntityActionRow.tsx:648` broken. It is right: "Book" is offered only for a buddy, never for the place whose id the checker follows into it | Read at both ends |
 | The checker calls `stampShareUtils.ts:66` broken. It is right: `/passport/@name?stamp=…` opens the stamp | `src/services/__tests__/stampShare.test.ts` |
 
-Still open: the device checks of line 313. A Compass card in a chat shows an event but has no button to open it.
+Still open: the device checks of line 313. A Compass card in a chat shows an event but has no button to open it. A trip, circle or group chat opened by its id alone has no name (`chat-id-only` below).
+
+## The 30 findings of the manual review
+
+An earlier review of `216ba2797` read both ends of each link and confirmed 30 faults: 2 high, 20 medium and 8 low. Each was looked up again in this tree. **29 are repaired. One, `chat-id-only`, is repaired for chats between two people only.** The tests named here passed together on December 27; one result was only read. Nothing here was seen on a device.
+
+| Finding | Severity | Result | Now | Evidence |
+|---|---|---|---|---|
+| `protect-area` | High | Repaired | Protected places uses the live centre of the map | `mapActionDispatch.component.test.tsx` |
+| `chat-id-only` | High | **Partly** | The kind of chat and the other person come from the server. A trip, circle or group chat opened by its id alone, as from saved messages or message search, is still called "Chat" and has no bar to its trip or circle | `threadEntry.component.test.tsx`, for two people |
+| `layover-alert` | Medium | Repaired | A tapped alert may carry its page as `url` | `useNotificationHandler.component.test.tsx` |
+| `event-reminder` | Medium | Repaired | As above | `useNotificationHandler.component.test.tsx` |
+| `trip-reminder` | Medium | Repaired | The reminder names its trip, and older ones are understood | `tripSharedContent.test.ts`, `useNotificationHandler.component.test.tsx` |
+| `recovery-new-link` | Medium | Repaired | The reset form opens, also when signed in | `sign-in.component.test.tsx` |
+| `cold-back-trip` | Medium | Repaired | Back opens Trips when no page is below | `TripDetail.readinessRefresh.component.test.tsx` |
+| `stamp-back` | Medium | Repaired | Back returns to the page before; else the Passport | `stampLink.component.test.tsx` |
+| `trip-edit-return` | Medium | Repaired | One copy of the saved trip stays | `tripEdit.joinAndDiscovery.component.test.tsx` |
+| `map-permission` | Medium | Repaired | "Browse without location" opens the map, "Open location settings" the settings | `mapActionDispatch.component.test.tsx` |
+| `reminder-place` | Medium | Repaired | The place or the gem opens by its kind | `ReminderDetail.targetNavigation.component.test.tsx` |
+| `saved-places` | Medium | Repaired | The same rule; a place without a page cannot be tapped | `savedPlaces.component.test.tsx` |
+| `search-create-event` | Medium | Repaired | The event wizard | `search.refusal.component.test.tsx` |
+| `search-post-pulse` | Medium | Repaired | The post composer | `search.refusal.component.test.tsx` |
+| `pulse-people` | Medium | Repaired | Find Travelers | `PulseLiveButtons.component.test.tsx` |
+| `brief-same-trip` | Medium | Repaired | The trip page answers the buttons itself | `TripDetail.scrollArchitecture.component.test.tsx` |
+| `trip-city` | Medium | Repaired | Discovery opens for the city of the trip | `discovery.cityFallback.component.test.tsx` |
+| `compass-place` | Medium | Repaired | The place opens by its id | `CompassPicksSection.buttons.component.test.tsx`, `CompassPassportSuggestions.owner.component.test.tsx` |
+| `shared-discovery-card` | Medium | Repaired | The current place or gem, or a notice that it is unavailable | `legacyCardLive.component.test.tsx` |
+| `map-passport-country` | Medium | Repaired | The stamps of that country | `stamps.countryTap.component.test.tsx` |
+| `roam-find-here` | Medium | Repaired | A search for the place by name | `WatchFeedList.component.test.tsx` |
+| `chat-drawer` | Medium | Repaired | The message | `contentDrawer.component.test.tsx` |
+| `passport-notfound-back` | Low | Repaired | The page before; else Pulse | `username.anonMenuAbsent.component.test.tsx` |
+| `gem-submit-return` | Low | Repaired | One Hidden Gems list stays | `submit.zeroStateActions.component.test.tsx` |
+| `explore-passport-tabs` | Low | Repaired | The tab that was tapped | `explore-portava.liveRoutes.component.test.tsx`, `passport.deepLinkTab.component.test.tsx` |
+| `chat-rail` | Low | Repaired | The trip chat that a layover opens no longer draws this strip | Read only: `src/components/GroupChatScreen.tsx` |
+| `event-add-trip` | Low | Repaired | Trips reads the name of the event itself. The link carries none, on purpose | `trips.headerDeduplication.component.test.tsx` |
+| `share-stamp` | Low | Repaired | The Passport link with a stamp opens the stamp | `username.flagGate.component.test.tsx`, `stampShare.test.ts` |
+| `visitor-destinations-tab` | Low | Repaired | A visitor is not offered the tab | `username.flagGate.component.test.tsx` |
+| `stamp-journey` | Low | Repaired | Journeys opens at that trip | `StampDetailModal.links.component.test.tsx`, `viewerRouteWrappers.component.test.tsx` |
