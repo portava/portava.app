@@ -79,4 +79,5 @@ BEGIN
     OR NOT has_function_privilege('service_role',owner_oid,'EXECUTE')
  THEN RAISE EXCEPTION 'Roam coordinator body or permissions changed'; END IF;
 END $post$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4323_roam_coordinator_expiry.sql';
 COMMIT;

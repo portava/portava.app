@@ -15,4 +15,5 @@ BEGIN
  EXECUTE replace(definition,original,replacement);
 END $calendar$;
 DROP FUNCTION public.trip_cancel_reviewed_reservation(uuid,uuid,uuid,bigint,uuid,bigint);
+DELETE FROM public.schema_migration_ledger WHERE filename='4371_trip_reservation_plan_cancellation.sql';
 COMMIT;

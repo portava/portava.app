@@ -28,4 +28,5 @@ $fn$;
 DROP FUNCTION public.remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text),
   public.erase_media_events_for_actor(uuid,integer,uuid,uuid,uuid,uuid,text,text),
   public.lock_account_media_claim(uuid,uuid,uuid,uuid,uuid,text,text);
+DELETE FROM public.schema_migration_ledger WHERE filename='4376_account_media_progress.sql';
 COMMIT;

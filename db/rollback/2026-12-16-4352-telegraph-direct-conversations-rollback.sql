@@ -36,4 +36,5 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (one_direct_conversation v2 rollback): something is left';
   END IF;
 END $post$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4352_telegraph_direct_conversations.sql';
 COMMIT;

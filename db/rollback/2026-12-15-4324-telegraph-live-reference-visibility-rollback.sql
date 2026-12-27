@@ -15,4 +15,5 @@ END $guard$;
 
 DROP POLICY messages_live_reference_service_read ON public.messages;
 
+DELETE FROM public.schema_migration_ledger WHERE filename='4324_telegraph_live_reference_visibility.sql';
 COMMIT;

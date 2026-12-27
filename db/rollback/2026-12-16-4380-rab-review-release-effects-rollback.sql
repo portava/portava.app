@@ -13,4 +13,5 @@ DROP FUNCTION IF EXISTS public.rab_claim_review_effects(uuid);
 DROP FUNCTION IF EXISTS public.rab_review_effect_eligible(public.rent_buddy_reviews);
 DROP INDEX IF EXISTS public.trust_events_rab_review_once;
 DROP TABLE IF EXISTS public.rab_review_effects;
+DELETE FROM public.schema_migration_ledger WHERE filename='4380_rab_review_release_effects.sql';
 COMMIT;

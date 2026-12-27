@@ -64,9 +64,13 @@ it("each guard checks an object the later file creates and its rollback removes"
   }
 });
 
+/** Scripts that no other script waits for. Each is undone and restored on its own below. */
+const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384];
+
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
+// 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [4325, 4326, 4327, 4328, 4329, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -133,6 +137,20 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       assert.equal(await exists("rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)"), false);
     });
   });
+
+  for (const n of ALONE) it(`the planner restores ${n} after its own rollback`, () => undone(async () => {
+    const filename = fileOf(n), sql = migration(n);
+    const plan = async () => planApply([{ filename, sql }], await w.root.all<LedgerRow>(
+      "SELECT filename, checksum, applied_by FROM public.schema_migration_ledger WHERE filename=$1", [filename]));
+    await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+      ON CONFLICT(flag) DO UPDATE SET enabled=false`);
+    await w.root.all(`INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by)
+      VALUES ($1,$2,'ci') ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by='ci'`, [filename, checksumOf(sql)]);
+    assert.deepEqual((await plan()).pending, []);
+    await w.script(statements(n));
+    assert.deepEqual((await plan()).pending, [filename]);
+    await w.script(inside(sql)[1]);
+  }));
 
   it("4342 then 4340 goes through", () => undone(async () => {
     await w.script(statements(4342));
@@ -233,14 +251,16 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391];
 const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
 const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
 const TIMERS = [4360, 4361];
 const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
+const OPTIONS = [4319, 4335, 4340, 4342];
+const ACCOUNTS = [4370, 4376, 4378];
 
-for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS]) {
+for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS, OPTIONS, ACCOUNTS]) {
   it(`the planner restores every reversed protection starting at ${chain[0]} before work resumes`, { skip: !HAVE_DB }, async () => {
     const w = await bookingOwnerWorld("restore");
     try {
@@ -264,6 +284,8 @@ for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS]) 
       const [refused, reason] = chain === DISPATCH ? [4333, /Roll back 4369 before 4333/] as const
         : chain === FILING ? [4350, /Roll back 4390 before 4350/] as const
         : chain === INVITATIONS ? [4327, /Roll back 4328 before 4327/] as const
+        : chain === OPTIONS ? [4340, /Roll back 4342 before 4340/] as const
+        : chain === ACCOUNTS ? [4370, /Roll back 4378 before 4370/] as const
         : chain === EVENTS ? [4359, /Roll back 4364 before 4359/] as const
         : chain === TIMERS ? [4360, /Roll back 4361 before removing/] as const
         : [4373, /Roll back 4374 before 4373/] as const;

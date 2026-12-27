@@ -24,4 +24,5 @@ END;$rollback$;
 DROP FUNCTION public.account_deletion_terminal_ready(integer);
 DROP FUNCTION public.finish_account_deletion_attempt(uuid,uuid,boolean,uuid,uuid,jsonb,jsonb,text,text);
 DROP FUNCTION public.account_deletion_totals(jsonb,jsonb);
+DELETE FROM public.schema_migration_ledger WHERE filename='4370_account_deletion_progress.sql';
 COMMIT;

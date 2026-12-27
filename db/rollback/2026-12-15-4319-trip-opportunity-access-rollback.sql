@@ -12,4 +12,5 @@ DROP FUNCTION public.revoke_trip_opportunity_access();
 DROP FUNCTION public.publish_trip_access_session(text,uuid,uuid,uuid,jsonb);
 -- A later rollout requires renewed opt-in. Preserve the sessions and their original terms.
 ALTER TABLE public.event_menu_contexts DROP COLUMN share_access;
+DELETE FROM public.schema_migration_ledger WHERE filename='4319_trip_opportunity_access.sql';
 COMMIT;

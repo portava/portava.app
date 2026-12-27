@@ -16,4 +16,5 @@ BEGIN
 END $patch$;
 REVOKE ALL ON FUNCTION public.compass_note_visible(uuid,text,text) FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.compass_note_visible(uuid,text,text) FROM service_role;
+DELETE FROM public.schema_migration_ledger WHERE filename='4345_compass_visible_withdrawal.sql';
 COMMIT;

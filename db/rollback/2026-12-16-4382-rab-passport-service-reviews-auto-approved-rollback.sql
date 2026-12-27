@@ -11,4 +11,5 @@ CREATE OR REPLACE FUNCTION public.rab_passport_service_reviews(p_subject uuid) R
 $$;
 REVOKE ALL ON FUNCTION public.rab_passport_service_reviews(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.rab_passport_service_reviews(uuid) TO service_role;
+DELETE FROM public.schema_migration_ledger WHERE filename='4382_rab_passport_service_reviews_auto_approved.sql';
 COMMIT;

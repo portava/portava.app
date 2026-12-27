@@ -39,4 +39,5 @@ BEGIN
     RAISE EXCEPTION 'unexpected account cleanup protocol';
   END IF;
 END;$verify$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4378_account_post_progress.sql';
 COMMIT;

@@ -27,4 +27,5 @@ DROP TRIGGER roam_retire_alternates ON public.roam_parties;
 DROP FUNCTION public.roam_release_review_authority();
 DROP FUNCTION public.roam_retire_competing_reviews(uuid,uuid,uuid);
 -- Keep writers paused until the migration has been reapplied and verified.
+DELETE FROM public.schema_migration_ledger WHERE filename='4330_roam_trip_replacement_consent.sql';
 COMMIT;
