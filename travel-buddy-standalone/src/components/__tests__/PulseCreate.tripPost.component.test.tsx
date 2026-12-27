@@ -49,6 +49,8 @@ jest.mock('../../services/media.ts', () => ({
   validateMedia: jest.fn(() => ({ ok: true })),
 }));
 
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { composerDraftKey } from '../../services/localComposerDraft.ts';
 import { UnifiedPostComposer } from '../PulseCreate.tsx';
@@ -198,6 +200,46 @@ describe('a trip draft that is still on the phone', () => {
     expect(view.getByLabelText('Visibility, Trip only').props.accessibilityState).toMatchObject({ selected: true });
     // Still the same publication: if the older app's request did arrive, the server answers with that post and makes no second one.
     expect(await send(view)).toMatchObject({ tripId: 'trip-old', content: 'Ferry at 9', visibility: 'trip_only', composerPublicationOperationId: publication });
+  });
+
+  // The older app's request did arrive and its answer was lost: the server answers the retry with that post, which is public.
+  describe('whose earlier request did arrive', () => {
+    const answered = async (tripId: string, post: Record<string, unknown>) => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}), close = jest.fn();
+      try {
+        await AsyncStorage.setItem(key(tripId), JSON.stringify({ ...older, publicationOperation: '44444444-4444-4444-8444-000000000002' }));
+        mockCreate.mockResolvedValueOnce({ ok: true, data: { id: 'post-old', tripId, status: 'active', ...post } } as any);
+        const view = await render(<UnifiedPostComposer onClose={close} tripId={tripId} />);
+        await waitFor(() => expect(view.getByPlaceholderText('Share a tip, story, or update…').props.value).toBe('Ferry at 9'));
+        expect(await send(view)).toMatchObject({ visibility: 'trip_only' });
+        await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+        return [...alert.mock.calls];
+      } finally { alert.mockRestore(); }
+    };
+
+    it('says that everybody can see the post, and opens it', async () => {
+      const notices = await answered('trip-lost', { visibility: 'public', postStatus: 'published' });
+      expect(notices.map(([title, words]) => [title, words])).toEqual([['Already posted as Public', "Everybody can see it: in the trip's Trip Posts, in Pulse and in Media."]]);
+      const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+      try {
+        notices[0]![2]!.find((b) => b.text === 'View post')!.onPress!();
+        expect(push).toHaveBeenCalledWith('/post/post-old');
+      } finally { push.mockRestore(); }
+    });
+
+    it('says it in the one notice of a post that waits', async () => {
+      const notices = await answered('trip-waits', { visibility: 'public', postStatus: 'pending_location_exit' });
+      expect(notices).toHaveLength(1);
+      expect(notices[0]![0]).toBe('Posted — not live yet');
+      expect(notices[0]![1]).toContain('It was already sent as Public, not as Trip only.');
+    });
+
+    it.each([
+      ['is for those it was sent for', { visibility: 'trip_only' }],
+      ['is deleted by now, so that nobody can see it', { visibility: 'public', status: 'deleted' }],
+    ])('control: says nothing about a post that %s', async (_what, post) => {
+      expect(await answered(`trip-quiet-${post.visibility}`, post)).toEqual([]);
+    });
   });
 
   it('control: from the older app and private stays private', async () => {

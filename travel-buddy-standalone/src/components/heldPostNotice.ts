@@ -13,3 +13,11 @@ export function notifyHeldPost(postStatus: string, also?: string): void {
     { text: 'OK', style: 'cancel' },
   ]);
 }
+
+/** The post had already arrived with another request, for other people than now asked for: say who can see it, and open it. */
+export function notifyEarlierPost(postId: string, visibility: string, whoSeesIt: string): void {
+  Alert.alert(`Already posted as ${visibility}`, whoSeesIt, [
+    { text: 'View post', onPress: () => router.push(`/post/${postId}` as never) },
+    { text: 'OK', style: 'cancel' },
+  ]);
+}

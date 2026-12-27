@@ -30,7 +30,7 @@
  * that the component depends on. If either contract changes, the tests catch it.
  */
 import type { PostCategory } from '../types/models.ts';
-import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import type { PostVisibility } from '../services/posts.ts';
 // ── Submit lock ───────────────────────────────────────────────────────────────
 
 /**
@@ -154,7 +154,7 @@ export function createComposerDismissHandlers(onClose: () => void): ComposerDism
 
 /** Shape returned by the `create()` service call in handleSubmit(). */
 export interface CreateResult {
-  ok: boolean; data?: { postStatus?: string | null } | null; // the created post, when the server says how it was stored
+  ok: boolean; data?: { postStatus?: string | null; visibility?: PostVisibility; status?: string } | null; // the created post, when the server says how it was stored
   errorKind?: string;
   message?: string;
 }
@@ -165,7 +165,7 @@ export interface CreateResult {
  */
 export interface SubmitResultHandlers {
   /** Called before onClose() when the post was created successfully. */
-  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. */ onHeld?: (postStatus: string) => void;
+  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void;
   /** Closes the composer sheet. Called on success AND on unauthenticated error. */
   onClose: () => void;
   /** Clears the session when the server returns unauthenticated. */
@@ -217,7 +217,7 @@ export async function handleSubmitResult(
 ): Promise<void> {
   if (result.ok) {
     handlers.onSuccess?.();
-    handlers.onClose(); const held = result.data?.postStatus; if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held);
+    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor); if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier);
     return;
   }
 
@@ -532,3 +532,7 @@ export function handleFilterApplyResult(
   handlers.setFilterEditorPending(null);
   return { continue: true };
 }
+
+/** A retry is answered with the post that an earlier request made, as it is now. Who can see it, when that is not what was sent; a deleted post is seen by nobody. */
+const earlierAudience = (post: CreateResult['data'], sentFor?: PostVisibility): PostVisibility | undefined =>
+  sentFor && post?.visibility && post.visibility !== sentFor && (post.status ?? 'active') === 'active' ? post.visibility : undefined;

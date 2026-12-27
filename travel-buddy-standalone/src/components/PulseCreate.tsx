@@ -41,7 +41,7 @@ import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { normaliz
 import { uploadMedia, validateMedia, type PickedMedia } from '../services/media.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyHeldPost } from './heldPostNotice.ts';
+import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyEarlierPost, notifyHeldPost } from './heldPostNotice.ts';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { DatePickerField } from './DateTimePickerField';
@@ -591,7 +591,7 @@ function PostDraft({
       }
       await handleSubmitResult(res, {
         onSuccess,
-        onClose: closeOnce, onHeld: notifyHeldPost, // a post with a live location is held until you leave, and the sheet just closed: on the owner's iPhone camera posts "never showed" (2026-10-23)
+        onClose: closeOnce, sentFor: vis, onHeld: (held, earlier) => notifyHeldPost(held, earlier && `It was already sent as ${VISIBILITY_LABELS[earlier]}, not as ${VISIBILITY_LABELS[vis]}.`), onEarlier: now => { if (res.data) notifyEarlierPost(res.data.id, VISIBILITY_LABELS[now], tripId || now === 'private' ? TRIP_POST_AUDIENCE[now] : 'Everybody can see it.'); }, // a post with a live location is held until you leave, and the sheet just closed: on the owner's iPhone camera posts "never showed" (2026-10-23)
         signOut,
         navigate: router.replace as (path: string) => void,
         setError,
