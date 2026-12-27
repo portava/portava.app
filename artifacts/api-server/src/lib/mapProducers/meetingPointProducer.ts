@@ -79,8 +79,8 @@ export const MEETING_POINT_PRIVACY_CLASS: PrivacyClass = "place_level";
 /** How long after `starts_at` a meeting point with no `ends_at` stays on the map. */
 export const MEETING_POINT_GRACE_MINUTES = 60;
 
-/** Roles that may read a trip's plan items (0010 plan_items_select). */
-export const MEETING_POINT_MEMBER_ROLES: readonly string[] = ["owner", "member"];
+/** Roles that may read a trip's plan items (plan_items_select, which asks authz.is_trip_crew). */
+export const MEETING_POINT_MEMBER_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"];
 
 /** Bounded: a viewer with more meeting points in one viewport than this has a different problem. */
 const MAX_MEETING_POINT_ROWS = 200;

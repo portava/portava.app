@@ -14,11 +14,11 @@ import { canMessage } from "../lib/messagingPermissions.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions.js";
 import { fetchRecipientCandidateIds } from "../lib/inputAssistance/socialIdentity.js";
 import { readCrewScope } from "../lib/inputAssistance/searchScope.js";
+import { readMeetingPoints } from "../lib/mapProducers/meetingPointProducer.js";
 
 const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: person(4), invited: person(5), record: person(6), stranger: person(7) };
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
-const THREAD = thing(50);
 let doors: Doors;
 before(async () => { doors = await openDoors([]); });
 after(() => doors.close());
@@ -58,3 +58,25 @@ describe("people of one trip may write to each other and find each other", () =>
   "whom to write to": async (who, other, { client }) => (await fetchRecipientCandidateIds(client, PEOPLE[who]))!.has(PEOPLE[other]),
   "the crew to search among": async (who, other, { client }) => (await readCrewScope(client, PEOPLE[who], null, new Set()))!.ids.includes(PEOPLE[other]),
 }));
+
+/** The question of a place that is about one person: is `who` on this trip? */
+function countsEverybody(place: string, asks: (who: Who, world: World) => Promise<boolean>, notOnIt: readonly Who[] = NOT_ON_IT): void {
+  it(place, async () => {
+    const answers: Record<string, boolean> = {}, right: Record<string, boolean> = {};
+    for (const who of ON_IT) { right[who] = true; answers[who] = await asks(who, world()); }
+    for (const who of notOnIt) { right[who] = false; answers[who] = await asks(who, world()); }
+    assert.deepEqual(answers, right);
+  });
+}
+
+describe("the meeting points on the map", () => {
+  countsEverybody("are those of everybody on the trip", async (who, { w, trip, client }) => {
+    const on = day(1);
+    w.tables.trip_plan_items = [{ id: thing(54), trip_id: trip.id, category: "meeting_point", title: "Meet at the chapel", location_name: "Chapel door", lat: 35.01, lng: 135.76, creator_id: PEOPLE.host, location_is_private: false, privacy_scope: "crew",
+      status: "confirmed", source_type: null, source_id: null, day_date: on, starts_at: `${on}T10:00:00Z`, ends_at: `${on}T11:00:00Z`, removed_at: null, lock_type: null, sort_order: 1 }];
+    for (const t of ["trip_stages", "trip_proposals", "trip_destinations", "meetups", "hidden_gems"]) w.tables[t] ??= [];
+    const r = await readMeetingPoints(client, PEOPLE[who], { bbox: { west: 135, south: 34, east: 136, north: 36 }, now: Date.now() });
+    assert.ok(r.ok, JSON.stringify(r));
+    return r.ok && r.points.length === 1;
+  });
+});

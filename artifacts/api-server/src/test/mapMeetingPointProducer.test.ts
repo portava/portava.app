@@ -291,8 +291,9 @@ function client(state: FakeState) {
 }
 
 describe("readMeetingPoints — participants only", () => {
-  it("the roles it scopes to are the plan_items_select roles (0010)", () => {
-    assert.deepEqual([...MEETING_POINT_MEMBER_ROLES], ["owner", "member"]);
+  // 0010 knew two roles. The policy asks authz.is_trip_crew now, which counts a co-host and a viewer as well.
+  it("the roles it scopes to are the plan_items_select roles", () => {
+    assert.deepEqual([...MEETING_POINT_MEMBER_ROLES], ["owner", "co_host", "member", "viewer"]);
   });
 
   it("an accepted member reads the trip's meeting point", async () => {
@@ -326,15 +327,19 @@ describe("readMeetingPoints — participants only", () => {
     assert.equal(r.points.length, 0);
   });
 
-  it("a viewer-role member cannot read plan items and gets nothing", async () => {
-    const r = await readMeetingPoints(
-      client(world({ trip_members: [{ trip_id: "trip-1", user_id: VIEWER, role: "viewer", status: "accepted" }] })),
-      VIEWER,
-      { bbox: BBOX, now: NOW },
-    );
-    assert.ok(r.ok);
-    if (!r.ok) return;
-    assert.equal(r.points.length, 0);
+  // Until 2337 the database kept plan items from a co-host and a viewer, and this suite said that a viewer gets
+  // nothing. Since then the policy counts both, and GET /trips/:tripId/plan serves them the same item.
+  it("a co-host and a viewer read plan items and get it; who was only invited gets nothing", async () => {
+    for (const [role, count] of [["co_host", 1], ["viewer", 1], ["invited", 0]] as const) {
+      const r = await readMeetingPoints(
+        client(world({ trip_members: [{ trip_id: "trip-1", user_id: VIEWER, role, status: "accepted" }] })),
+        VIEWER,
+        { bbox: BBOX, now: NOW },
+      );
+      assert.ok(r.ok);
+      if (!r.ok) return;
+      assert.equal(r.points.length, count, role);
+    }
   });
 
   it("the trip owner is a participant even without a trip_members row", async () => {
