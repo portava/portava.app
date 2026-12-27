@@ -10,8 +10,7 @@ import { HideCardMenu } from './compass/HideCardMenu.tsx';
 import { fromEvent } from '../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
+import { CachedImage } from './CachedImage.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
 import {
   CalendarClock, MapPin, Users, ChevronRight,
@@ -91,11 +90,6 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   const stateLabel = STATE_LABEL[displayState] ?? displayState;
   const catColor = event.category ? (CATEGORY_COLORS[event.category] ?? color.signal) : color.signal;
   const [imgFailed, setImgFailed] = useState(false);
-  // Route cover URLs through signed-URL hydration.  Passing transform causes
-  // the server to issue a /render/image/sign/ URL resized to 600 px wide —
-  // the only resize path that works for private-bucket media.
-  const { resolved: coverResolved } = useHydratedMedia(event.coverUrl && !imgFailed ? [event.coverUrl] : [], { width: 600, quality: 80 });
-  const hydratedCoverUrl = (event.coverUrl && coverResolved[event.coverUrl]) ?? event.coverUrl ?? undefined;
 
   // QA round 2, minor D: an ended event must not still offer RSVP. `displayState`
   // (line 94) is `effectiveEventState(...)`, which returns 'completed' once endsAt
@@ -107,7 +101,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
   // Centralised cover image provenance — consistent label, disclaimer, and accessibility text.
   const coverPlaceImage = usePlaceImage({
-    url: hydratedCoverUrl ?? null,
+    url: event.coverUrl ?? null,
     imageSourceType: event.coverImageSourceType ?? null,
     disclaimerRequired: event.coverDisclaimerRequired ?? null,
     disclaimerText: event.coverDisclaimerText ?? null,
@@ -125,18 +119,19 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
       <View style={[styles.stripe, { backgroundColor: stateColor }]} />
 
       {/* Cover thumbnail */}
-      {hydratedCoverUrl && !imgFailed && event.coverMediaType === 'video' ? (
+      {event.coverUrl && !imgFailed && event.coverMediaType === 'video' ? (
         <VideoThumbnail
-          posterUri={hydratedCoverUrl}
+          posterUri={event.coverUrl}
+          thumbnailWidth={600}
           style={styles.thumb}
           onPress={onPress}
         />
-      ) : hydratedCoverUrl && !imgFailed ? (
+      ) : event.coverUrl && !imgFailed ? (
         <View
           style={{ position: 'relative' }}
           accessibilityLabel={coverPlaceImage.accessibilityLabel ?? undefined}
         >
-          <CachedImage source={{ uri: withStorageParams(hydratedCoverUrl, 'width=600&quality=80') }} style={styles.thumb} resizeMode="cover" onError={() => setImgFailed(true)} />
+          <CachedImage source={{ uri: event.coverUrl }} thumbnailWidth={600} style={styles.thumb} resizeMode="cover" onError={() => setImgFailed(true)} />
           <ImageSourceBadge
             sourceLabel={coverPlaceImage.sourceLabel}
             disclaimerRequired={coverPlaceImage.disclaimerRequired}

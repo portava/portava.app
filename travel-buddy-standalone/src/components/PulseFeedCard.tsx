@@ -2,9 +2,8 @@ import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.t
 import { Maximize2 } from 'lucide-react-native';
 import React, { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, Share, useWindowDimensions } from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx';
+import { CachedImage } from './CachedImage.tsx';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
-import { batchSignUrls } from '../lib/batchSignMedia.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -31,7 +30,8 @@ import type { LocationChipVariant } from './LocationChip.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { deletePost } from '../services/postEngagement.ts';
-import { hidePost } from '../services/posts.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { hidePost } from '../services/posts.ts';
+import { forThisAccount } from '../services/forThisAccount.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { OfficialBadge } from './OfficialBadge.tsx';
@@ -292,10 +292,6 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
     handleDoubleTapStamp,
   );
 
-  // Batch-sign the main media URL so list renders share a single POST
-  // /api/media/sign call (45-min cache) rather than one redirect per image.
-  // When the private-bucket flag is OFF this resolves immediately with the
-  // original URL (zero network overhead).
   // A post whose only media is a video FILE (no media row says so) is still a video: drawing its .mov in an <Image>
   // failed, and the card fell back to text — the owner's camera videos showed no picture (2026-10-23).
   const firstMediaUrl = item.media?.[0]?.url ?? item.mediaUrl ?? undefined;
@@ -304,18 +300,6 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const rawMediaUrl: string | undefined = showsVideo
     ? undefined
     : (item.media?.[0]?.thumbnail_url ?? firstMediaUrl);
-  const [signedMediaUrl, setSignedMediaUrl] = useState<string | undefined>(rawMediaUrl);
-
-  useEffect(() => {
-    if (!rawMediaUrl) return;
-    let cancelled = false;
-    // Pass transform so the server issues a /render/image/sign/ URL resized to
-    // 400 px wide — the only resize path that works for private-bucket media.
-    batchSignUrls([rawMediaUrl], { width: 400, quality: 80 }).then((signed) => {
-      if (!cancelled) setSignedMediaUrl(signed.get(rawMediaUrl) ?? rawMediaUrl);
-    });
-    return () => { cancelled = true; };
-  }, [rawMediaUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (dismissed) return null;
 
@@ -458,11 +442,10 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             {autoplayVideo && firstMediaUrl && !videoOpen ? <FeedAutoplayVideo ref={inlineVideo} uri={firstMediaUrl} initialPositionMillis={videoPosition.current} onPositionChange={noteVideoPosition} /> : null}
           </>
         ) : (
-          // signedMediaUrl is pre-resolved via batchSignUrls (relay URL when flag
-          // is ON, original URL when OFF). withStorageParams passes relay URLs
-          // through unchanged and adds Supabase transform params to original URLs.
+          // CachedImage signs a private photo once, at this width.
           <CachedImage
-            source={{ uri: withStorageParams(signedMediaUrl, 'width=400&quality=80') }}
+            source={{ uri: rawMediaUrl }}
+            thumbnailWidth={400}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             onError={() => setMediaFailed(true)}

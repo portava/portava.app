@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
 import { ShieldCheck, Lock, ChevronRight } from 'lucide-react-native';
 import type { TrustValue, TravelStats, Plan, Perk, User } from '../types/models.ts';
@@ -87,11 +86,6 @@ export function BuddyPreview({ buddies }: { buddies: User[] }) {
 
 /* Postcards/Posts tab — user's posted content with media, caption, location, date. */
 export function PostcardList({ posts }: { posts: import('../types/models').Post[] }) {
-  // Collect all first-media URLs so signed-URL hydration can be batched in one
-  // hook call — keeps the SEC-02 private-buckets gate working when it's toggled ON.
-  const mediaUrls = posts.map((p) => p.media[0]?.url).filter((u): u is string => !!u);
-  const { resolved } = useHydratedMedia(mediaUrls);
-
   if (posts.length === 0) {
     return (
       <View style={styles.pcEmpty}>
@@ -102,20 +96,16 @@ export function PostcardList({ posts }: { posts: import('../types/models').Post[
   }
   return (
     <View style={{ gap: space.md }}>
-      {posts.map((p) => {
-        const rawUrl = p.media[0]?.url ?? null;
-        const thumbnailUrl = rawUrl ? (resolved[rawUrl] ?? rawUrl) : null;
-        return (
-          <MediaCard
-            key={p.id}
-            id={p.id}
-            thumbnailUrl={thumbnailUrl}
-            mediaType={p.media[0]?.kind ?? null}
-            title={p.title ?? p.caption ?? null}
-            onPress={() => router.push(`/post/${p.id}`)}
-          />
-        );
-      })}
+      {posts.map((p) => (
+        <MediaCard
+          key={p.id}
+          id={p.id}
+          thumbnailUrl={p.media[0]?.url ?? null}
+          mediaType={p.media[0]?.kind ?? null}
+          title={p.title ?? p.caption ?? null}
+          onPress={() => router.push(`/post/${p.id}`)}
+        />
+      ))}
     </View>
   );
 }

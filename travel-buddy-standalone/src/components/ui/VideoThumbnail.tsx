@@ -4,7 +4,7 @@
  * Used in grids/feeds so the full video is never auto-loaded during scroll.
  * Fire onPress to open the actual player.
  *
- * The poster URL is resolved through useHydratedMedia() so that when
+ * The poster URL is resolved through useSizedMedia() so that when
  * `post-media` / `profile-media` buckets go private the thumbnail still loads.
  */
 import React, { useEffect, useState } from 'react';
@@ -20,7 +20,8 @@ import { Image } from 'expo-image';
 import { Play } from 'lucide-react-native';
 import { color, radius, avatar, icon } from '../../theme/tokens.ts';
 import { spokenValue } from '../../lib/spokenValue.ts';
-import { useHydratedMedia } from '../../services/mediaUrl.ts';
+import { useSizedMedia } from '../../hooks/useSizedMedia.ts';
+import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
 export interface VideoThumbnailProps {
@@ -33,6 +34,8 @@ export interface VideoThumbnailProps {
   accessibilityLabel?: string;
   /** A smaller play mark, for a tile of about 64 points or less. */
   small?: boolean;
+  /** Pixel width to request for a private poster. Absent: the original. A public poster is unchanged. */
+  thumbnailWidth?: number;
 }
 
 function formatDuration(seconds: number): string {
@@ -41,13 +44,15 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function VideoThumbnail({ posterUri, duration, style, onPress, accessibilityLabel = 'Play video', small = false }: VideoThumbnailProps) {
+export function VideoThumbnail({ posterUri, duration, style, onPress, accessibilityLabel = 'Play video', small = false, thumbnailWidth }: VideoThumbnailProps) {
   // Hydrate the poster URL through the signed-URL layer.
-  // undefined = still loading (show image with plain URI); null = server rejected
-  const { resolved: hydratedMap, sources } = useHydratedMedia(posterUri ? [posterUri] : []);
-  const effectivePosterUri = posterUri
-    ? (hydratedMap[posterUri] === null ? null : (hydratedMap[posterUri] ?? posterUri))
-    : null;
+  // undefined = still loading: a public poster shows its plain URI, a private
+  // one the placeholder, because its reference is no address. null = refused.
+  const { resolved: hydratedMap, sources, recover } = useSizedMedia(posterUri, thumbnailWidth);
+  const hydratedPoster = posterUri ? hydratedMap[posterUri] : null;
+  const effectivePosterUri = hydratedPoster !== undefined ? hydratedPoster
+    : posterUri && !isPrivateMediaRefOf(posterUri) ? posterUri : null;
+  useEffect(() => { if (hydratedPoster === null) recover(); }, [hydratedPoster, recover]);
 
   // QA round 2, bug 11: a poster that fails to decode — most often because the
   // caller passed the .mp4 URL itself as the poster — left expo-image rendering
@@ -92,7 +97,7 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
           contentFit="cover"
           transition={150}
           pointerEvents="none"
-          onError={() => setPosterFailed(true)}
+          onError={() => { if (!recover()) setPosterFailed(true); }}
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, s.placeholder]} />

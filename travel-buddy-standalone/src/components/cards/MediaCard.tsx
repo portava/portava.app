@@ -11,6 +11,8 @@ import { color, space, radius, shadow, typography, layout } from '../../theme/to
 export interface MediaCardProps {
   id: string;
   thumbnailUrl?: string | null;
+  /** Pixel width to request for the thumbnail (see CachedImage). Absent: the original. */
+  thumbnailWidth?: number;
   mediaType?: 'image' | 'video' | null;
   durationSeconds?: number | null;
   creatorName?: string | null;
@@ -29,7 +31,7 @@ function formatDuration(seconds: number): string {
 }
 
 export function MediaCard({
-  thumbnailUrl, mediaType, durationSeconds, creatorName, creatorHandle, title, onPress, onLongPress, hideBadge,
+  thumbnailUrl, thumbnailWidth, mediaType, durationSeconds, creatorName, creatorHandle, title, onPress, onLongPress, hideBadge,
 }: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -72,6 +74,7 @@ export function MediaCard({
         {thumbnailUrl && !imgFailed ? (
           <CachedImage
             source={{ uri: thumbnailUrl }}
+            thumbnailWidth={thumbnailWidth}
             style={styles.thumb}
             resizeMode="cover"
             onError={() => setImgFailed(true)}

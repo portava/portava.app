@@ -11,9 +11,8 @@ import type { HideableCard } from '../../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock, MapPin, Users, Bookmark } from 'lucide-react-native';
-import { CachedImage, withStorageParams } from '../CachedImage.tsx';
+import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
@@ -76,22 +75,17 @@ export function EventCard({
   const isOpen = state === 'open' || state === 'started';
   const location = locationName ?? city ?? null;
 
-  // Signed-URL hydration: ensures cover images still render when the
-  // media_private_buckets_enabled flag is toggled ON (SEC-02 gate).
-  const { resolved: coverResolved } = useHydratedMedia([coverUrl ?? null]);
-  const hydratedCoverUrl = (coverUrl && coverResolved[coverUrl]) ?? coverUrl ?? undefined;
-
-  // Resolves: hydratedCoverUrl → event-category fallback (concert, meetup, …)
-  // → generic-event. Never returns null.
+  // Resolves: coverUrl → event-category fallback (concert, meetup, …)
+  // → generic-event. Never returns null. CachedImage signs a private cover.
   const resolvedImageUrl = useEntityHeaderImage({
-    url: hydratedCoverUrl,
+    url: coverUrl,
     entityType: 'event',
     category: category ?? undefined,
   });
 
   // Provenance metadata — drives ImageSourceBadge and disclaimer display.
   const coverPlaceImage = usePlaceImage({
-    url: hydratedCoverUrl ?? null,
+    url: coverUrl ?? null,
     disclaimerRequired: coverDisclaimerRequired ?? null,
     disclaimerText: coverDisclaimerText ?? null,
   });
@@ -105,7 +99,8 @@ export function EventCard({
       {resolvedImageUrl && !imgFailed ? (
         <View style={styles.thumbWrap}>
           <CachedImage
-            source={{ uri: withStorageParams(resolvedImageUrl, 'width=600&quality=80') }}
+            source={{ uri: resolvedImageUrl }}
+            thumbnailWidth={600}
             style={styles.thumb}
             resizeMode="cover"
             onError={() => setImgFailed(true)}

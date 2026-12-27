@@ -3,12 +3,12 @@ import {
   View, Text, Pressable, Modal, TextInput, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
 } from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx'; import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
 import { MapPin, Pin, MoreHorizontal, Plus, Clock, AlertCircle, Layers, ChevronDown, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon } from 'lucide-react-native';
+
 import type { PassportPostcard } from '../types/models.ts';
 import { MediaStampOverlay } from './StampOverlayBadge.tsx';
+import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { MediaCard } from './cards/MediaCard.tsx';
 import { MediaGridSkeleton } from './loading/MediaGridSkeleton.tsx';
 import { EmptyState } from './ui/EmptyState.tsx';
@@ -229,17 +229,6 @@ function PostcardTile({
   const hasFailed = allMedia.length > 0 && !firstReady && allMedia.every((m) => m.processing_status === 'failed');
   const isCarousel = allMedia.length > 1;
 
-  // Route post-media URLs through the signed-URL hydration layer.  Passing
-  // transform here causes the server to call createSignedUrl with a transform
-  // block, producing a /render/image/sign/ URL that Supabase resizes to 400 px
-  // wide at delivery time.  This is the only resize path that works for private
-  // buckets — withStorageParams on an already-signed URL has no effect.
-  const { resolved: mediaResolved } = useHydratedMedia(displayUri ? [displayUri] : [], { width: 400, quality: 80 });
-  const hydratedUri = (displayUri && mediaResolved[displayUri]) ?? displayUri;
-  const hydratedWithParams = hydratedUri
-    ? withStorageParams(hydratedUri, 'width=400&quality=80')
-    : null;
-
   const location = [card.locationCity ?? card.locationName, card.locationCountry]
     .filter(Boolean).join(', ');
 
@@ -250,7 +239,8 @@ function PostcardTile({
     <View style={{ width }}>
       <MediaCard
         id={card.id}
-        thumbnailUrl={hydratedWithParams}
+        thumbnailUrl={displayUri}
+        thumbnailWidth={400}
         mediaType={isVideo ? 'video' : 'image'}
         onPress={() => card.postId && router.push(`/post/${card.postId}` as any)}
         onLongPress={isOwner && actions ? () => setMenuOpen(true) : undefined}
