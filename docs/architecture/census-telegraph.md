@@ -16241,7 +16241,7 @@ row in `notification_dispatch_pending` (migration 4362). It does not hold for th
   exists, and the person learns of the answer from the trip. The answer and the seat are stored in both cases.
 - **What is not lost.** A push that the push service refused for the moment is queued and tried again.
 - **The same holds** for every trip push that a route sends itself. "New join request" to the owner
-  (`artifacts/api-server/src/routes/trips-expansion.ts:1042#await sendTripPush(`) has no notice either, like the other
+  (`artifacts/api-server/src/routes/trips-expansion.ts:1044#await sendTripPush(`) has no notice either, like the other
   push-only ones listed in W5N.1; the request is in the owner's list of join requests.
 
 **Why these two do not go through the handoff.** It delivers a notice about a trip only to a person who is on that trip

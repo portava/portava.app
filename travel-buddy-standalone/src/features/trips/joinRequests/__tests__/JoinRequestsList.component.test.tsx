@@ -35,13 +35,17 @@ it('an approval that got no answer is retried with the same key, so the member c
   expect(approve.mock.calls[0][2]).toBe(approve.mock.calls[1][2]);
 });
 
-it('decline, and a refusal stays visible with the request still actionable', async () => {
+it('a refusal is said and the request can still be answered, but not one that was answered or withdrawn before', async () => {
   const load = jest.fn().mockResolvedValue({ state: 'ok', data: [req('r1', 't1', '2026-09-01')] });
-  const decline = jest.fn().mockResolvedValueOnce({ state: 'refused', status: 409, reason: 'invalid_state_transition', detail: 'Request is already cancelled' });
+  const decline = jest.fn().mockResolvedValueOnce({ state: 'refused', status: 409, reason: 'invalid_state_transition', detail: 'Someone is answering it right now' })
+    .mockResolvedValueOnce({ state: 'refused', status: 409, reason: 'invalid_state_transition', detail: 'Request is already cancelled' });
   await render(<JoinRequestsList tripId="t1" load={load} decline={decline} />);
   await waitFor(() => screen.getByTestId('join-request-decline-r1'));
   await fireEvent.press(screen.getByTestId('join-request-decline-r1'));
+  await waitFor(() => screen.getByText('Someone is answering it right now'));
+  await fireEvent.press(screen.getByTestId('join-request-decline-r1'));
   await waitFor(() => screen.getByText('Request is already cancelled'));
+  expect([screen.queryByTestId('join-request-approve-r1'), screen.queryByTestId('join-request-decline-r1')]).toEqual([null, null]);
 });
 
 it('the review screen groups by trip, says when nobody is waiting, and never shows a failed read as empty', async () => {

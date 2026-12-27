@@ -15,7 +15,7 @@ import { UserPlus, UserCheck, UserX, CloudOff } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import {
-  fetchJoinRequests, approveJoinRequest, declineJoinRequest, requestsForTrip, requesterLabel,
+  fetchJoinRequests, approveJoinRequest, declineJoinRequest, requestsForTrip, requesterLabel, answeredBefore,
   type JoinRequest,
 } from './tripJoinRequests.ts';
 
@@ -114,7 +114,7 @@ export function JoinRequestsList({
         lastTrip = r.tripId;
         const o = outcomes[r.id];
         const busy = o?.result === 'pending';
-        const res = o && o.result !== 'pending' ? o.result : null;
+        const res = o && o.result !== 'pending' ? o.result : null, over = !!res && answeredBefore(res);
         return (
           <View key={r.id}>
             {header ? <Text style={s.group} testID={`join-requests-trip-${r.tripId}`}>{header}</Text> : null}
@@ -130,7 +130,7 @@ export function JoinRequestsList({
                       {o!.decision === 'approve' ? 'Approved — they are on the crew' : 'Declined'}
                     </Text>
                   </View>
-                ) : (
+                ) : over ? null : (
                   <View style={s.buttons}>
                     <Pressable disabled={busy} onPress={() => void decide(r, 'approve')} style={[s.button, s.approve, busy && { opacity: 0.5 }]} testID={`join-request-approve-${r.id}`} accessibilityRole="button">
                       <Text style={[s.buttonText, { color: '#fff' }]}>{res?.state === 'unavailable' && o!.decision === 'approve' ? 'Try approving again' : 'Approve'}</Text>
@@ -142,7 +142,7 @@ export function JoinRequestsList({
                   </View>
                 )}
                 {res && res.state !== 'done' ? (
-                  <Text style={[s.detail, { color: color.signalStrong }]} testID={`join-request-failed-${r.id}`}>{writeFailureText(res)}</Text>
+                  <Text style={[s.detail, { color: over ? color.mute : color.signalStrong }]} testID={`join-request-failed-${r.id}`}>{writeFailureText(res)}</Text>
                 ) : null}
               </View>
             </View>
