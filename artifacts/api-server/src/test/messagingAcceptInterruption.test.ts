@@ -19,8 +19,9 @@
  */
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import { SIGN_IN_CHECK_LIMIT_MS } from "../lib/signInCheckLimit.js";
 import { SCHEDULES, runSchedule, type Record_ } from "./helpers/acceptRecoverySchedules.ts";
-import { PREVIEW, type Picture, type Reply } from "./helpers/acceptRecoveryWorld.ts";
+import { makeWorld, PREVIEW, type Picture, type Reply } from "./helpers/acceptRecoveryWorld.ts";
 
 const records = new Map<string, Record_>();
 before(async () => {
@@ -71,3 +72,15 @@ for (const s of SCHEDULES) {
     });
   });
 }
+
+describe("a process that starts slowly", () => {
+  it("takes the accept only once it can check a sign-in", async () => {
+    const w = await makeWorld();
+    try {
+      w.gw.signInDelays.push(SIGN_IN_CHECK_LIMIT_MS + 200); // a cold process on a busy machine
+      const reply = await (await w.api()).accept();
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      assert.equal((await w.picture()).request, "accepted");
+    } finally { await w.close(); }
+  });
+});

@@ -135,6 +135,14 @@ export async function makeWorld(open: (dir: string) => Store | Promise<Store> = 
         r.on("error", () => resolve({ status: 0, body: null, lost: true }));
         r.end(body === undefined ? undefined : JSON.stringify(body));
       });
+      // The first sign-in check of a process also loads the client, and the product
+      // gives every check four seconds. A process takes requests only once a check
+      // has been answered. The unknown person is refused before any statement.
+      for (const from = performance.now(); ;) {
+        const { status } = await call("nobody", "GET", "/me/message-requests");
+        if (status === 401) break;
+        if (performance.now() - from > 60_000) throw new Error(`${name} never checked a sign-in (${status}): ${stderr}`);
+      }
       const tell = (message: Record<string, unknown>) => new Promise<void>((resolve) => { child.once("message", () => resolve()); child.send(message); });
       return {
         name, port, call,

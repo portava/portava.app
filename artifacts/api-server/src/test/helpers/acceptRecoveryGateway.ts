@@ -275,6 +275,8 @@ export interface Gateway {
   /** PostgREST's db-max-rows. Supabase ships 1000. */
   maxRows: number;
   users: Map<string, string>;
+  /** How long the next sign-in checks wait for their answer, in milliseconds. */
+  signInDelays: number[];
   rows(table: string, where?: Row): Promise<Row[]>;
   insert(table: string, ...rows: Row[]): Promise<void>;
   sql(text: string, ...params: unknown[]): Promise<Row[]>;
@@ -371,6 +373,8 @@ export async function startGateway(store: Store): Promise<Gateway> {
     try {
       const url = new URL(req.url ?? "/", "http://gateway");
       if (url.pathname === "/auth/v1/user") {
+        const delay = gateway.signInDelays.shift();
+        if (delay) await new Promise((r) => setTimeout(r, delay));
         const id = gateway.users.get(String(req.headers.authorization ?? "").replace(/^Bearer /, ""));
         answer(id ? 200 : 401, id ? { id, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" } : { message: "invalid token" });
         return;
@@ -448,7 +452,7 @@ export async function startGateway(store: Store): Promise<Gateway> {
 
   const gateway: Gateway = {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    store, ops: [], unmodelled: new Set(), before: null, after: null, maxRows: 1000, users: new Map(),
+    store, ops: [], unmodelled: new Set(), before: null, after: null, maxRows: 1000, users: new Map(), signInDelays: [],
     async rows(table, where = {}) {
       const w = new Where(store, table);
       const cond = Object.entries(where).map(([c, v]) => v === null ? w.condition(c, "is.null") : w.condition(c, `eq.${v}`));
