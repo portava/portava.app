@@ -349,6 +349,29 @@ describe('reviewed deletion receipts', () => {
     expect((await api.recoverDeletionRequest(userId,generation,reason,session())).ok).toBe(true);
   });
 
+  it('tells a released attempt from a finished deletion, and takes no answer that is both or neither', async () => {
+    const released = {ok:true,completed:false,released:true,alreadyReleased:false,deletionRequestId,generation};
+    for (const alreadyReleased of [false,true]) {
+      respond(200,{...released,alreadyReleased});
+      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toEqual({ok:true,data:{released:true,alreadyReleased}});
+    }
+    for (const wrong of [{completed:true},{completed:undefined},{released:false},{released:'yes'},{alreadyReleased:undefined},{generation:userId},{deletionRequestId:userId},{ok:false}]) {
+      respond(200,{...released,...wrong});
+      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toMatchObject({ok:false,uncertain:true});
+    }
+  });
+
+  it('takes the offer to release only for an attempt with an account and no dispatch', async () => {
+    const row = {id:deletionRequestId,deletion_request_id:deletionRequestId,user_id:userId,status:'executing',
+      requested_at:receipt.executedAt,scheduled_at:null,recovery_generation:generation,recovery_verified:true,execution_started_at:receipt.executedAt,can_reconcile:false};
+    for (const can_release of [true,false,undefined]) {
+      respond(200,{requests:[{...row,can_release}]}); expect((await api.listDeletionRequests(session())).ok).toBe(true);
+    }
+    for (const wrong of [{status:'failed'},{status:'pending'},{can_reconcile:true},{can_reconcile:true,user_id:null},{can_release:'yes'}]) {
+      respond(200,{requests:[{...row,can_release:true,...wrong}]}); expect((await api.listDeletionRequests(session())).ok).toBe(false);
+    }
+  });
+
   it('rejects ambiguous queues but keeps separate anonymous terminal receipts', async () => {
     const row = {id:deletionRequestId,deletion_request_id:deletionRequestId,user_id:userId,status:'pending',
       requested_at:receipt.executedAt,scheduled_at:null,recovery_generation:generation,recovery_verified:true,execution_started_at:null,can_reconcile:false};

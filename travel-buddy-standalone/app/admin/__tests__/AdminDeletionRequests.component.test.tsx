@@ -278,6 +278,37 @@ describe('Account deletions', () => {
   });
 
 });
+describe('An attempt that never reported back', () => {
+  const stuck = { ...REQ, id: 'stuck-1', deletion_request_id: 'stuck-1', status: 'executing', execution_started_at: '2026-10-01T01:00:00Z', can_reconcile: false, can_release: true };
+  const after = { ...stuck, status: 'failed', can_release: false };
+  async function press() {
+    await render(<AdminDeletionRequestsScreen />);
+    const button = await screen.findByTestId('deletion-release-stuck-1');
+    await fireEvent.press(button); expect(m.reconcileDeletionRequest).not.toHaveBeenCalled(); // no reason yet
+    await fireEvent.changeText(screen.getByTestId('deletion-reason-stuck-1'), 'The worker was stopped');
+    await fireEvent.press(button);
+  }
+  it('is released with a reason, also while deletion is switched off, and stays in the queue as it now is', async () => {
+    m.listDeletionRequests.mockResolvedValueOnce({ ok: true, data: [stuck], switchedOff: true }).mockResolvedValue({ ok: true, data: [after], switchedOff: true });
+    m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { released: true, alreadyReleased: false } });
+    await press();
+    await screen.findByText('The interrupted attempt was released. Nothing was deleted. Permanent deletion needs a new review.');
+    expect(m.reconcileDeletionRequest).toHaveBeenCalledWith('stuck-1', REQ.recovery_generation, 'The worker was stopped', session);
+    expect(screen.getByText(/Permanent deletion incomplete/)).toBeTruthy(); expect(screen.queryByTestId('deletion-release-stuck-1')).toBeNull();
+    expect(m.executeDeletionRequest).not.toHaveBeenCalled(); expect(alertSpy).not.toHaveBeenCalled(); expect(m.listDeletionRequests).toHaveBeenCalledTimes(2);
+  });
+  it('says why it is not released yet, and keeps the request', async () => {
+    m.listDeletionRequests.mockResolvedValue({ ok: true, data: [stuck] });
+    m.reconcileDeletionRequest.mockResolvedValue({ ok: false, error: 'This attempt began less than 15 minutes ago and may still be at work.' });
+    await press(); await screen.findByText(/Action not completed: This attempt began less than 15 minutes ago/);
+    expect(screen.getByTestId('deletion-stuck-1')).toBeTruthy();
+  });
+  it('has no such button on an older server', async () => {
+    m.listDeletionRequests.mockResolvedValue({ ok: true, data: [{ ...stuck, can_release: undefined }] });
+    await render(<AdminDeletionRequestsScreen />); await screen.findByTestId('deletion-stuck-1');
+    expect(screen.queryByTestId('deletion-release-stuck-1')).toBeNull(); expect(screen.getByText(/Permanent deletion in progress/)).toBeTruthy();
+  });
+});
 it('does not carry a private review reason to a new operator', async () => {
   m.listDeletionRequests.mockResolvedValue({ ok: true, data: [REQ] });
   const view = await render(<AdminDeletionRequestsScreen />);

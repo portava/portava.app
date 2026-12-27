@@ -1,11 +1,22 @@
--- PROPOSAL, UNNUMBERED. Not a migration and not applied anywhere. See README.md.
+-- An administrator can release an account deletion that never reported back, and unknown earlier counts stay marked.
+--
+-- Owner decision, 27 December 2026: an administrator may release a stuck deletion after 15 minutes, and one is enough.
+-- It turns nothing on. Permanent deletion has its own setting of the server, which nothing here reads or changes. The
+-- release only gives the claim back. It erases nothing, and a new attempt still needs the reviewed claim.
 -- Requires 4040, 4043, 4370, 4376 and 4378. Extends the existing receipt only.
+-- Server and database can go in either order. The server offers the release only where the ledger has exactly this file;
+-- an older server goes on holding such a request.
+-- Rollback: db/rollback/2026-12-27-4455-release-interrupted-account-deletion-rollback.sql. It refuses while a marker is set.
+-- How it was tested: docs/qualification/account-deletion-recovery/README.md.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $check$
 BEGIN
   IF public.account_deletion_terminal_ready(4) IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'interrupted deletion release requires the protocol 4 receipt writers';
+  END IF;
+  IF to_regprocedure('public.release_interrupted_account_deletion(uuid,uuid,uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'release_interrupted_account_deletion is already installed';
   END IF;
 END;$check$;
 
@@ -62,4 +73,29 @@ UPDATE public.user_deletion_requests SET earlier_counts_unknown=true
     AND (retry_count>0 OR execution_started_at IS NOT NULL OR NOT recovery_verified OR status IN ('executed','completed'));
 COMMENT ON COLUMN public.user_deletion_requests.earlier_counts_unknown IS
   'True when an attempt ran before counts were recorded. deleted_counts and tombstoned_counts are then a lower bound, not a total.';
+
+-- 3. The claim marks such a receipt from now on, before its attempt can stamp it.
+--    Every erasing step follows the fence. Without one, an attempt that stopped
+--    removed nothing, and there is nothing unknown. The service reads it the same way.
+CREATE FUNCTION public.mark_unknown_deletion_counts() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+  IF NOT OLD.recovery_verified OR ((OLD.retry_count>0 OR OLD.execution_started_at IS NOT NULL)
+    AND EXISTS(SELECT 1 FROM public.media_event_erasure_fences WHERE user_id=OLD.user_id)) THEN
+    NEW.earlier_counts_unknown:=true; END IF;
+  RETURN NEW;
+END;$fn$;
+REVOKE ALL ON FUNCTION public.mark_unknown_deletion_counts() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER mark_unknown_deletion_counts BEFORE UPDATE OF status ON public.user_deletion_requests
+  FOR EACH ROW WHEN (NEW.status='executing' AND OLD.status IS DISTINCT FROM 'executing' AND OLD.worker_version IS NULL)
+  EXECUTE FUNCTION public.mark_unknown_deletion_counts();
+DO $post$
+DECLARE release text:='public.release_interrupted_account_deletion(uuid,uuid,uuid,text)';
+BEGIN
+  IF has_function_privilege('anon',release,'EXECUTE') OR has_function_privilege('authenticated',release,'EXECUTE')
+     OR NOT has_function_privilege('service_role',release,'EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4455): only the server may release an interrupted deletion';
+  END IF;
+END $post$;
+NOTIFY pgrst, 'reload schema';
 COMMIT;

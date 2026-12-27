@@ -197,6 +197,7 @@ describe("v2 migration checks on the service client", () => {
     ['4420', ['rpc/account_table_rulings_ready','rpc/apply_account_table_ruling']],
     ['4421', ['rpc/account_table_doors_ready']],
     ['4452', ['rpc/safe_return_start_live_share']],
+    ['4455', ['rpc/release_interrupted_account_deletion']],
     ['4460', ['rpc/trail_departure_facts']],
     ['4461', ['rpc/assign_event_menu_community','event_menu_community_assignments?select=command_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],

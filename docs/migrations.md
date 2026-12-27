@@ -7587,6 +7587,22 @@ an older server answers a refusal with a failed save.
 
 **Proofs.** `src/test/db/telegraphCardOnce.db.test.ts`, and the answers of the routes in
 `src/test/telegraphChatOutageHonesty.test.ts`.
+## Pending: 4455 release of an interrupted account deletion (December 27)
+
+`4455_release_interrupted_account_deletion.sql` is applied nowhere. An administrator can give back the claim of a
+deletion whose worker never reported back, 15 minutes after the attempt began. It erases nothing, is stored in
+`moderation_actions`, and a new attempt still needs the reviewed claim. The receipt gets `earlier_counts_unknown`, set
+where an attempt ran before counts were recorded; no number is made up. **It turns nothing on:** permanent deletion has
+its own setting of the server, which this neither reads nor changes.
+
+**Needs** 4040, 4043, 4370, 4376 and 4378. Server and database can go in either order: the server offers the release only
+where the ledger has exactly this file.
+
+**Rollback.** `db/rollback/2026-12-27-4455-release-interrupted-account-deletion-rollback.sql`. It refuses while a receipt
+carries the marker, because that would be lost. Released requests stay as they are.
+
+**Proofs.** `src/test/db/accountDeletionRelease.db.test.ts`; how it is used is in
+`docs/qualification/account-deletion-recovery/README.md`.
 
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 

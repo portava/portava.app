@@ -350,6 +350,8 @@ export interface DeletionRequest {
   user_id: string | null;
   deletion_request_id?: string;
   can_reconcile?: boolean;
+  /** An attempt that never got to the sign-in identity can be given back. An older server does not say. */
+  can_release?: boolean;
   requested_at: string | null;
   scheduled_at: string | null;
   status: string;
@@ -399,6 +401,7 @@ function validDeletionRow(row: DeletionRequest): boolean {
     && typeof row.recovery_verified === 'boolean' && typeof row.can_reconcile === 'boolean'
     && ['pending', 'failed', 'executing'].includes(row.status)
     && (!row.can_reconcile || row.status === 'executing')
+    && [undefined, false, true].includes(row.can_release) && (!row.can_release || (row.status === 'executing' && !row.can_reconcile))
     && (row.user_id === null ? row.can_reconcile : typeof row.user_id === 'string' && UUID_RE.test(row.user_id))
     && validTime(row.requested_at) && (row.scheduled_at === null || validTime(row.scheduled_at))
     && (row.execution_started_at === null || validTime(row.execution_started_at));
@@ -472,14 +475,16 @@ export async function executeDeletionRequest(userId: string, generation: string,
   return { ok: true, data: { ...receipt, clean: nothingLeftOpen(receipt.marks) } };
 }
 
-/** Verify an existing dispatch result without sending another erase. */
-export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true; clean: boolean; marks?: string[] | null }>> {
-  const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted: boolean; deletionRequestId: string; generation: string; marks?: string[] | null }>(
+/** Verify an existing dispatch result without sending another erase. An attempt that never
+ * got that far is released instead: it erases nothing, and the request waits again. */
+export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true; clean: boolean; marks?: string[] | null } | { released: true; alreadyReleased: boolean }>> {
+  const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted?: boolean; released?: boolean; alreadyReleased?: boolean; deletionRequestId: string; generation: string; marks?: string[] | null }>(
     `/api/admin/deletion-requests/${encodeURIComponent(requestId)}/reconcile`, { generation, reason }, { session });
   if (!result.ok) return result;
   const receipt = result.data;
-  if (receipt?.ok !== true || receipt.completed !== true || typeof receipt.alreadyCompleted !== 'boolean'
-      || receipt.deletionRequestId !== requestId || receipt.generation !== generation) return unconfirmedReceipt();
+  if (receipt?.ok !== true || receipt.deletionRequestId !== requestId || receipt.generation !== generation) return unconfirmedReceipt();
+  if (receipt.completed === false && receipt.released === true && typeof receipt.alreadyReleased === 'boolean') return { ok: true, data: { released: true, alreadyReleased: receipt.alreadyReleased } };
+  if (receipt.completed !== true || receipt.released !== undefined || typeof receipt.alreadyCompleted !== 'boolean') return unconfirmedReceipt();
   return { ok: true, data: { completed: true, clean: nothingLeftOpen(receipt.marks), marks: receipt.marks } };
 }
 

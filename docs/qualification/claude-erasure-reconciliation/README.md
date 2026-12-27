@@ -14,7 +14,7 @@ The owner decided on 22 December 2026 to build it. Until then no setting kept de
 - **On:** exactly `true`. Not set, empty, `TRUE`, `1` or `true` with a space are all off. A change counts from the next start of the server.
 - **Off:** `executeAccountDeletion` refuses before its first call to the database, also an erasure that keeps the account and an attempt that goes on after an interruption. The request, its claim and its report stay as they are. `POST /admin/deletion-requests/:id/execute` answers 409: "Permanent deletion is switched off on this server, for every account. It cannot be turned on in the app: whoever runs the server does that with the setting ACCOUNT_DELETION_ENABLED. A deletion that had already started stays as it is until then. This attempt erased nothing. [...]"
 - **How to see it:** the list of requests says so on the admin screen and takes the button away, and the report of a request that could go on names it. The server writes a warning when it starts with deletion on. An app that talks to an older server sees nothing, and there the button works.
-- **Goes on while it is off:** asking for a deletion, the list and the report, recovering an account, confirming the result of an identity deletion that was sent, closing a receipt, and the clean-up jobs for files and vendor copies that were already due.
+- **Goes on while it is off:** asking for a deletion, the list and the report, recovering an account, confirming the result of an identity deletion that was sent, releasing an attempt that never reported back (it erases nothing), closing a receipt, and the clean-up jobs for files and vendor copies that were already due.
 
 It is not a feature flag. Those are turned on in the app, sometimes many at once, by the same administrators who may delete an account. The retired flag `account_deletion_worker_enabled` is still read by nothing.
 
@@ -403,13 +403,13 @@ It stops, with the identity still there, when a folder or the question who needs
 | Identity deletion: recorded, or about to be sent | held, identity present | Never sent (decision 2) |
 | Identity deletion: sent, before or after settlement, at the finish | confirm the result | Two confirmations, one completion |
 
-"Until released" matters. The product cannot release a claim. The suite does it by hand, to prove that a replay would be safe if it could.
+"Until released" matters. With [4455](../account-deletion-recovery/README.md) an administrator can release a claim 15 minutes after the attempt began, and the suite uses that. Without 4455 the product cannot release one.
 
 A worker holding an old request, or waking after another finished, changes nothing. An old token cannot finish or release a newer claim. The original token, replayed, counts nothing twice and gets no second dispatch.
 
 ## Decisions for the owner
 
-1. **Releasing a claim that never reported back.** Who may do it, one administrator or two, and on what proof that the worker has stopped? The earlier [proposal](../account-deletion-recovery/README.md) waits 15 minutes. It should also name the single attempt it releases, not only the request. The report shows when an attempt started and whether anything was erased, which is enough to decide one case by hand. A claim also closes recovery for good, even where nothing was erased. Should a release that proves nothing was erased open it again? That needs a migration.
+1. **Releasing a claim that never reported back.** **Decided, 27 December:** one administrator may, 15 minutes after the attempt began ([4455](../account-deletion-recovery/README.md)). It names the request and its generation; which attempt it released is in the audit record, not in the command. Still open: a claim also closes recovery for good, even where nothing was erased. Should a release that proves nothing was erased open it again? That needs a migration.
 2. **An identity deletion that was sent and did not happen.** It is never sent again. May an administrator send it again, and on what proof that the first has finished? Accounts already stuck by the Saved collection need this answer.
 3. **A canonical object whose removal was never confirmed.** It may have been sent, refused or lost. May an operator send it again after checking that the object is still there?
 4. **A refused removal of post and story objects.** **Decided:** the deletion may finish only if the name of every file that may remain was stored. A list of files that cannot be read stops it, see [above](#two-more-reasons-to-stop). Still open: who closes a finished deletion that carries such a mark, and who looks at those files?

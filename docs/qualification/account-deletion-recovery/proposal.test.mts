@@ -1,26 +1,25 @@
-/** Evidence for the unapplied proposal beside this file. Not part of the API
+/** Evidence for migration 4455, which was the proposal of this folder. Not part of the API
  * suite. Runs the real executor against a disposable local database: stop it
  * before and after every write it makes, release the interrupted claim, retry
  * once, and require the original receipt with exact totals. README.md has the command. */
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test'; import '../../../artifacts/api-server/src/test/helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../../artifacts/api-server/src/services/accountDeletion/AccountDeletionService.js';
 import { interruptionHarness, nth, type Mode, type Row } from '../../../artifacts/api-server/src/test/helpers/accountDeletionInterruption.js';
-// As in accountDeletionRecovery.db.test.ts: the owner's rulings on single tables are not under test here.
-import '../../../artifacts/api-server/src/test/helpers/withoutRulings.js';
-import { enableSyntheticDeletion } from '../../../artifacts/api-server/src/test/helpers/permanentDeletionRollout.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from '../../../artifacts/api-server/src/test/db/pressedLayoverDb.js';
-const sql = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
+import { migration, rollback } from '../../../artifacts/api-server/src/test/db/proposalFixtures.js';
+import { enableSyntheticDeletion } from '../../../artifacts/api-server/src/test/helpers/permanentDeletionRollout.js';
+const sql = (name: 'up.sql' | 'down.sql') => name === 'up.sql' ? migration(4455) : rollback(4455);
 
-describe('proposed release of an interrupted deletion', { skip: PRESSED_SKIP_REASON }, () => {
-  enableSyntheticDeletion(); // Permanent deletion is off everywhere else. This opts in for this process only.
+describe('release of an interrupted deletion', { skip: PRESSED_SKIP_REASON }, () => {
+  enableSyntheticDeletion();
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string, bystander: string, untouched: Row;
   before(async () => {
     db = await openPressedLayoverDb(); admin = (await db.seedUser('release-operator')).id;
     await db.exec(`UPDATE profiles SET role='admin' WHERE id='${admin}'`);
     h = interruptionHarness(db, admin); bystander = (await h.account()).user; untouched = await h.content(bystander);
+    await db.exec(sql('down.sql')); // A migrated database has 4455. The first case needs one from before it.
   });
   after(async () => { await db?.close(); });
   const release = async (s: { generation: string }, patch: Row = {}) => (await db.client.rpc('release_interrupted_account_deletion', {

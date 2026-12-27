@@ -128,7 +128,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   async function submit(action: Action, row: DeletionRequest) {
     const reason = reasons[row.id]?.trim() ?? '';
     if (!current(reviewed) || submitting.current || reason.length < 3 || !row.recovery_generation) return;
-    if (action === 'reconcile' ? !row.deletion_request_id || !row.can_reconcile : !row.user_id) return;
+    if (action === 'reconcile' ? !row.deletion_request_id || !(row.can_reconcile || row.can_release) : !row.user_id) return;
     if (action === 'recover' && (row.status !== 'pending' || !row.recovery_verified || row.execution_started_at)) return;
     if (action === 'execute' && row.status === 'executing') return;
     const version = ++revision.current;
@@ -157,6 +157,11 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           if (!current(version + 1)) return;
         }
         setActionError({ id: row.id, message: staffErrorCopy(r.error, 'This was not done.'), uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
+        return;
+      }
+      if ('released' in r.data) { // The request is still there, and waits for a new review.
+        await load();
+        if (current(version + 1)) setRecoveredNotice('The interrupted attempt was released. Nothing was deleted. Permanent deletion needs a new review.');
         return;
       }
       if (action !== 'recover') setFinished(old => old + 1);
@@ -231,7 +236,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           return (
             <View key={r.id} style={a.card} testID={`deletion-${r.id}`}>
               <Text style={a.mono} selectable>{r.user_id ?? `Deletion receipt ${r.id}`}</Text>
-              <Text style={a.meta}>Deleted {day(r.requested_at)} · {canRecover ? 'Recoverable by an admin' : r.status === 'executing' ? 'Permanent deletion in progress; reconcile an interrupted attempt before retrying' : r.status === 'failed' ? 'Permanent deletion incomplete; recovery is unavailable' : 'Recovery requires an integrity review'}</Text>
+              <Text style={a.meta}>Deleted {day(r.requested_at)} · {canRecover ? 'Recoverable by an admin' : r.can_release ? 'Permanent deletion in progress; an attempt that never reported back can be released after 15 minutes' : r.status === 'executing' ? 'Permanent deletion in progress; reconcile an interrupted attempt before retrying' : r.status === 'failed' ? 'Permanent deletion incomplete; recovery is unavailable' : 'Recovery requires an integrity review'}</Text>
               {r.deletion_request_id && r.recovery_generation && (
                 <AdminButton label={!selected ? 'View deletion evidence' : selected.state === 'unavailable'
                   ? 'Retry evidence' : 'Close evidence'} disabled={busyId !== null}
@@ -255,6 +260,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
                 <AdminButton label="Permanently delete" tone="danger" disabled={disabled || data.switchedOff || !r.user_id || r.status === 'executing'} testID={`deletion-run-${r.id}`}
                   onPress={() => confirmRun(r)} />
                 {r.can_reconcile && <AdminButton label="Check deletion result" disabled={disabled || !r.deletion_request_id} testID={`deletion-reconcile-${r.id}`} onPress={() => void submit('reconcile', r)} />}
+                {r.can_release && <AdminButton label="Release interrupted attempt" disabled={disabled} testID={`deletion-release-${r.id}`} onPress={() => void submit('reconcile', r)} />}
               </View>
               {actionError?.id === r.id && !actionError.uncertain && (
                 <>
