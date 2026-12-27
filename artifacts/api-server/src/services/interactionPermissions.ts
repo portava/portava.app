@@ -642,11 +642,11 @@ export async function resolveInteractionPermissions(
   const [sharedTrip, sharedCircle, rabPreBooking] = await Promise.all([
     // shared trip: two-step (viewer's trips → check if target is also member)
     (async (): Promise<boolean> => {
-      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).in("role", ["owner", "member"]).eq("status", "accepted");
+      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
       if (vTripsErr) { noteContextFailure("trip_members(viewer)", vTripsErr); return false; }
       const ids = (vTrips ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.trip_id as string); // both on it now: a restored record of an ended trip is no shared trip
       if (ids.length === 0) return false;
-      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", targetUserId).in("role", ["owner", "member"]).eq("status", "accepted").in("trip_id", ids);
+      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", targetUserId).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted").in("trip_id", ids);
       if (sharedErr) { noteContextFailure("trip_members(target)", sharedErr); return false; }
       return (shared ?? []).some((m) => retainedAccessOf(m) !== "retained_record_only");
     })().catch((err) => { noteContextFailure("trip_members", err, true); return false; }),

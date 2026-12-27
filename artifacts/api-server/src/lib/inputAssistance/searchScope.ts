@@ -194,7 +194,7 @@ export async function readFollowScope(
   }
 }
 
-const CREW_ROLES = ['owner', 'member'];
+const CREW_ROLES = ['owner', 'co_host', 'member', 'viewer']; // everybody on the trip; an unanswered invitation is stored as accepted and is none
 const accepted = (r: any) => (r.status == null || r.status === 'accepted') && r.permissions?.access !== 'retained_record_only';
 
 /**

@@ -213,7 +213,7 @@ export async function canMessage(
         .from('trip_members')
         .select('trip_id, permissions')
         .eq('user_id', senderId)
-        .in('role', ['owner', 'member']).eq('status', 'accepted')
+        .in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted')
         .limit(TRIP_SCAN_CAP);
       if (senderTripsErr) return { shared: false, degraded: true };
       const ids = (senderTrips ?? []).filter((m) => retainedAccessOf(m) !== 'retained_record_only').map((m: any) => m.trip_id);
@@ -222,7 +222,7 @@ export async function canMessage(
         .from('trip_members')
         .select('trip_id, permissions')
         .eq('user_id', recipientId)
-        .in('role', ['owner', 'member']).eq('status', 'accepted')
+        .in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted')
         .in('trip_id', ids)
         .limit(TRIP_SCAN_CAP); // one row per trip, and the first one could be a restored record
       const both = (shared ?? []).some((m) => retainedAccessOf(m) !== 'retained_record_only');

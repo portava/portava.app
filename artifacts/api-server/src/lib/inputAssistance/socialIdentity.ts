@@ -113,7 +113,7 @@ export async function fetchRecipientCandidateIds(
       sc.from('user_friendships').select('user_b').eq('user_a', userId),
       sc.from('user_friendships').select('user_a').eq('user_b', userId),
       sc.from('message_thread_members').select('thread_id').eq('user_id', userId),
-      sc.from('trip_members').select('trip_id, permissions').eq('user_id', userId).in('role', ['owner', 'member']).eq('status', 'accepted'),
+      sc.from('trip_members').select('trip_id, permissions').eq('user_id', userId).in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted'),
     ]);
 
     if (follows.error || friendsA.error || friendsB.error || myThreads.error || myTrips.error) {
@@ -143,7 +143,7 @@ export async function fetchRecipientCandidateIds(
         .from('trip_members')
         .select('user_id, trip_id, permissions')
         .in('trip_id', tripIds)
-        .in('role', ['owner', 'member']).eq('status', 'accepted')
+        .in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted')
         .neq('user_id', userId);
       if (crew.error) return null;
       for (const r of (crew.data ?? []) as any[]) if (retainedAccessOf(r) !== 'retained_record_only') ids.add(r.user_id as string);
