@@ -309,7 +309,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         style={({ pressed }) => [
           s.followBtn,
           relationship && s.followedBtn,
-          (inFlight || btnDisabled) && { opacity: 0.7 },
+          inFlight && { opacity: 0.7 },
           pressed && !btnDisabled && { opacity: 0.6 },
         ]}
         onPress={handleFollow}

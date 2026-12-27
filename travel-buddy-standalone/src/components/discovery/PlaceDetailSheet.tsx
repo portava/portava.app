@@ -198,7 +198,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, city, r
   if (!place) return null;
 
   const accent = categoryColor(place.category);
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
 
   const openWeb = () => {
     const site = openablePlaceWebsite(place.website); if (site) Linking.openURL(site).catch(() => {});

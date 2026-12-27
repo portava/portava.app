@@ -233,7 +233,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   };
 
   const openPlace = () => { reportTap(place.id, place.recommendationId); onPress(); };
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
 
   const placeImage = usePlaceImage({
     url: resolved?.url ?? null,

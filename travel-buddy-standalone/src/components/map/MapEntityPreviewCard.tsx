@@ -475,7 +475,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
   const detailRoute = entity.detailRoute ?? '/(tabs)/discovery';
 
   // Category fallback descriptor — used when no real cover image is available.
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
   // Use specific sub-type label (e.g. "café") if available, otherwise category.
   const typeLabel = (place.type ?? place.category).replace(/_/g, ' ');
   // When AI-generated, fetch FSQ independently — a real photo can override the AI candidate.

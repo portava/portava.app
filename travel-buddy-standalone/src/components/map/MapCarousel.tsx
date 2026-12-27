@@ -580,7 +580,7 @@ function PlaceCardBody({ place }: { place: DiscoveryPlace }) {
     ? (place as any).attribution as string[]
     : [];
   // Category fallback — never show a plain MapPin icon; use themed emoji instead.
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
   // Specific sub-type label (e.g. "café") if available, otherwise category.
   const typeLabel = (place.type ?? place.category).replace(/_/g, ' ');
   // When AI-generated, fetch FSQ independently — a real photo can override the AI candidate.
