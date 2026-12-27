@@ -94,3 +94,30 @@ At the restored position, all seven posts were loaded at 1,712 ms, down from 2,6
 At `720f21944` and combined `3f81fc769`, the [Grid reader](../../travel-buddy-standalone/src/hooks/useGridFeed.ts) preserves the existing [feed contract](../../artifacts/api-server/src/routes/mediaFeed.ts) when a whole window is filtered. Short or empty batches can continue manually. A failed append retains checked rows for a retry using the same cursor, session and nearby selection. Empty or duplicate-only batches pause automatic loading. A repeated or expired cursor offers a fresh read. The [service](../../travel-buddy-standalone/src/services/mediaFeed.ts) rejects an unexpected session and failed eligibility reads even on HTTP 200. The reader retires visible rows and queued viewer data on refusal.
 
 [44 focused Grid checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-mode-return-dec17/paging-suite.log), [10 service checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-mode-return-dec17/paging-node.log) and the [combined reader cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/grid-mode-return-dec17/paging-combined-transport.log) passed. The normal catalog trace matched the previous combined run in all 644 samples and 527 events. The combined reader cases overlap the Grid suite. Native footer focus and actual scrolling remain open.
+
+## Loads for 200 pictures
+
+A run in the iPhone simulator on December 27 at `c6d783a7d3` reported 14 loads after opening, 200 after a slow pass and 486 after a fast pass over 200 local pictures. The counter was never set back, and the fast part went up the list and then down again. So 486 is the sum of three ways through the list, not the cost of one.
+
+[The mounted test](../../travel-buddy-standalone/src/components/media/__tests__/MasonryGrid.imageRequests.component.test.tsx) repeats the same fixture, viewport and scroll steps and gets the same totals:
+
+| Part | Loads | Most for one picture | Counter after it |
+| --- | ---: | ---: | ---: |
+| Opening | 14 | 1 | 14 |
+| Slow, down | 186 | 1 | 200 |
+| Fast, up | 142 | 1 | 342 |
+| Fast, down | 144 | 1 | 486 |
+| Jump to the top | 0 | 0 | 486 |
+
+All 200 tiles were mounted once and stayed mounted. No picture was asked for twice on one way, and no tile on screen was empty at any step. At the bottom the grid still held 58 pictures. The other 142 had been released to limit memory, and these are the 142 that loaded on the way up. The first rows stay held, so a jump to the top costs nothing. An earlier trial of narrower bands raised duplicate downloads, so the bands are unchanged.
+
+A repeated load is not always a repeated download. Public pictures can come from the memory or disk cache. Private pictures are kept in neither, so each return to a released private picture downloads it again. Its signature is reused while valid. The transfer on a real phone and service is not measured.
+
+The search found two faults that do not add to the 486, because on a phone the grid is as wide as the window:
+
+- A public picture was loaded again when only the size of its box changed, although its address holds no size. This also hit the public headers of place cards when the window changed. [DisplayMediaImage](../../travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx) now starts again for a new size only when the picture is private.
+- On a tablet and the web the grid first drew itself as wide as the window, then as wide as its column. Private pictures were signed and requested at both sizes. [MasonryGrid](../../travel-buddy-standalone/src/components/media/MasonryGrid.tsx) now waits there for its own layout before the first request. Phones do not wait.
+
+The code of the other long lists was read for the same cause. Only the grid tile, the place card header and the profile card pass a size with the picture, and the profile card's size is fixed. Feed posts and Passport stamps bind one address that does not depend on the layout. Their loads during a fast scroll were not counted.
+
+The [release limits](release-device-limits.md) set no limit for the number of loads or image bytes. Their scrolling limit needs a real phone and stays NOT RUN.
