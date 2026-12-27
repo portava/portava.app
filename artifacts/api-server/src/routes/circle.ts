@@ -20,7 +20,7 @@ import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals, type ApiErrorCode } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { errorText, logger } from "../lib/logger.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
   canViewCirclePresence,
@@ -283,9 +283,9 @@ async function writeAuditEvent(
       event_type:     opts.eventType,
       metadata:       opts.metadata     ?? null,
     });
-    if (error) console.warn("circle audit insert failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("circle audit insert failed (non-fatal):", errorText(error));
   } catch (err) {
-    console.warn("circle audit insert threw (non-fatal):", err);
+    console.warn("circle audit insert threw (non-fatal):", errorText(err));
   }
 }
 
@@ -373,7 +373,7 @@ async function postCircleStatusCard(
       subtype:   cardSubtype,
       body:      JSON.stringify(bodyObj),
     });
-    if (cardErr) console.warn("circle status card insert failed (non-fatal):", cardErr.message ?? cardErr);
+    if (cardErr) console.warn("circle status card insert failed (non-fatal):", errorText(cardErr));
   } catch { /* non-fatal — card delivery must never block Circle operations */ }
 }
 
@@ -1721,7 +1721,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
     checkin_type: "needs_help",
     note:         (req.body as any)?.note ?? null,
   });
-  if (checkinErr) console.warn("needs-help check-in insert failed (non-fatal):", checkinErr.message ?? checkinErr);
+  if (checkinErr) console.warn("needs-help check-in insert failed (non-fatal):", errorText(checkinErr));
 
   // Audit event
   void writeAuditEvent(sc, {

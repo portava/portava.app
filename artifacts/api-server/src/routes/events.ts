@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { errorText, logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -4892,10 +4892,10 @@ async function logEventActivity(
       action,
       metadata,
     });
-    if (error) console.warn("logEventActivity insert failed (non-fatal):", error.message ?? error); return !error;
+    if (error) console.warn("logEventActivity insert failed (non-fatal):", errorText(error)); return !error;
   } catch (err) {
     // partial/fake clients may throw on missing methods
-    console.warn("logEventActivity threw (non-fatal):", err); return false;
+    console.warn("logEventActivity threw (non-fatal):", errorText(err)); return false;
   }
 }
 
@@ -7160,18 +7160,18 @@ async function addUserToChatThread(sc: any, threadId: string, userId: string): P
       { thread_id: threadId, user_id: userId },
       { onConflict: "thread_id,user_id", ignoreDuplicates: true },
     );
-    if (error) console.warn("addUserToChatThread upsert failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("addUserToChatThread upsert failed (non-fatal):", errorText(error));
   } catch (err) {
-    console.warn("addUserToChatThread threw (non-fatal):", err);
+    console.warn("addUserToChatThread threw (non-fatal):", errorText(err));
   }
 }
 
 async function removeUserFromChatThread(sc: any, threadId: string, userId: string): Promise<void> {
   try {
     const { error } = await sc.from("message_thread_members").delete().eq("thread_id", threadId).eq("user_id", userId);
-    if (error) console.warn("removeUserFromChatThread delete failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("removeUserFromChatThread delete failed (non-fatal):", errorText(error));
   } catch (err) {
-    console.warn("removeUserFromChatThread threw (non-fatal):", err);
+    console.warn("removeUserFromChatThread threw (non-fatal):", errorText(err));
   }
 }
 
@@ -7691,7 +7691,7 @@ async function offerFreedSeatToQueue(sc: any, eventId: string): Promise<"reopen"
  */
 function freedSeatAfterPromotion(promotion: PromoteOutcome, eventId: string, req?: any): true | "offered" {
   if (promotion.outcome !== "unreadable" && promotion.outcome !== "write_failed") return "offered";
-  (req?.log ?? logger).warn({ eventId, outcome: promotion.outcome, reason: promotion.message }, "freed seat: the offer to the waitlist could not be made (a read or write failed) — the seat is HELD for the queue, not reopened to walk-ins");
+  (req?.log ?? logger).warn({ eventId, outcome: promotion.outcome, detail: promotion.message }, "freed seat: the offer to the waitlist could not be made (a read or write failed) — the seat is HELD for the queue, not reopened to walk-ins");
   return true;
 }
 

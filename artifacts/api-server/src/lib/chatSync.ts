@@ -22,7 +22,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // Telegraph §13.2 `member.joined` — census T185 measured both sync paths as
 // silent to open clients.
-import { publishToThread } from './telegraphEvents.js'; import { erasureStarted } from './accountErasureGate.js';
+import { errorText } from './logger.js'; import { publishToThread } from './telegraphEvents.js'; import { erasureStarted } from './accountErasureGate.js';
 
 export async function syncTripChatMembers(
   tripId: string,
@@ -46,7 +46,7 @@ export async function syncTripChatMembers(
     .maybeSingle();
 
   if (existingErr) {
-    console.error(`syncTripChatMembers: thread lookup failed for trip ${tripId}: ${existingErr.message}`);
+    console.error(`syncTripChatMembers: thread lookup failed for trip ${tripId}: ${errorText(existingErr)}`);
     return null;
   }
 
@@ -76,7 +76,7 @@ export async function syncTripChatMembers(
 
     if (tripErr) {
       console.error(
-        `syncTripChatMembers: trip read failed for trip ${tripId}: ${tripErr.message} ` +
+        `syncTripChatMembers: trip read failed for trip ${tripId}: ${errorText(tripErr)} ` +
           `— refusing to create a thread whose DURABLE title would be a generic guess`,
       );
       return null;
@@ -116,7 +116,7 @@ export async function syncTripChatMembers(
 
   if (currentErr) {
     console.error(
-      `syncTripChatMembers: thread roster read failed for trip ${tripId}: ${currentErr.message} ` +
+      `syncTripChatMembers: thread roster read failed for trip ${tripId}: ${errorText(currentErr)} ` +
         `— refusing to reconcile against a roster this read could not see`,
     );
     return null;
@@ -150,13 +150,13 @@ export async function syncTripChatMembers(
 
   if (acceptedErr) {
     console.error(
-      `syncTripChatMembers: accepted-member read failed for trip ${tripId}: ${acceptedErr.message} ` +
+      `syncTripChatMembers: accepted-member read failed for trip ${tripId}: ${errorText(acceptedErr)} ` +
         `— refusing to reconcile rather than evicting a crew this read could not see`,
     );
     return null;
   }
 
-  const { data: ownerRow, error: ownerErr } = await sc.from('trips').select('owner_id').eq('id', tripId).maybeSingle(); if (ownerErr) { console.error(`syncTripChatMembers: trip owner read failed for trip ${tripId}: ${ownerErr.message} — refusing to reconcile without the owner`); return null; } /* fix to #803 (verifier finding 4): the OWNER is crew with or without a trip_members row (see withTripOwner at the foot); an unreadable owner is refused like an unreadable roster, since reconciling without it could evict the owner from their own chat */ const accepted = withTripOwner(((acceptedRows ?? []) as Array<{ user_id: string; role: string; status?: string | null }>).filter(isAcceptedTripRow).map((r) => ({ user_id: r.user_id, role: tripChatThreadRole(r.role) })), (ownerRow as any)?.owner_id ?? null); // follow-up hotfix 2026-10-24: an invited, declined, removed or left row is not crew, and the owner is the thread's admin (the CHECK allows member | admin)
+  const { data: ownerRow, error: ownerErr } = await sc.from('trips').select('owner_id').eq('id', tripId).maybeSingle(); if (ownerErr) { console.error(`syncTripChatMembers: trip owner read failed for trip ${tripId}: ${errorText(ownerErr)} — refusing to reconcile without the owner`); return null; } /* fix to #803 (verifier finding 4): the OWNER is crew with or without a trip_members row (see withTripOwner at the foot); an unreadable owner is refused like an unreadable roster, since reconciling without it could evict the owner from their own chat */ const accepted = withTripOwner(((acceptedRows ?? []) as Array<{ user_id: string; role: string; status?: string | null }>).filter(isAcceptedTripRow).map((r) => ({ user_id: r.user_id, role: tripChatThreadRole(r.role) })), (ownerRow as any)?.owner_id ?? null); // follow-up hotfix 2026-10-24: an invited, declined, removed or left row is not crew, and the owner is the thread's admin (the CHECK allows member | admin)
   const acceptedIds = new Set(accepted.map((r) => r.user_id));
 
   const currentById = new Map(
@@ -183,7 +183,7 @@ export async function syncTripChatMembers(
         left_at: null,
       }, { onConflict: 'thread_id,user_id', ignoreDuplicates: true }).select('user_id'); // its row stays as it is
       if (insErr) {
-        console.error(`syncTripChatMembers: member insert failed for trip ${tripId}: ${insErr.message}`);
+        console.error(`syncTripChatMembers: member insert failed for trip ${tripId}: ${errorText(insErr)}`);
         return null;
       }
       if ((added ?? []).some((row) => row.user_id === user_id)) void publishToThread(sc, threadId, {
@@ -199,7 +199,7 @@ export async function syncTripChatMembers(
         .eq('user_id', user_id)
         .is('left_at', null);
       if (updErr) {
-        console.error(`syncTripChatMembers: role update failed for trip ${tripId}: ${updErr.message}`);
+        console.error(`syncTripChatMembers: role update failed for trip ${tripId}: ${errorText(updErr)}`);
         return null;
       }
     }
@@ -215,7 +215,7 @@ export async function syncTripChatMembers(
         .eq('user_id', user_id).eq('joined_at', m.joined_at)
         .is('left_at', null);
       if (leaveErr) {
-        console.error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${leaveErr.message}`);
+        console.error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${errorText(leaveErr)}`);
         return null;
       }
     }
@@ -241,7 +241,7 @@ export async function syncCircleChatMembers(
     .maybeSingle();
 
   if (existingErr) {
-    console.error(`syncCircleChatMembers: thread lookup failed for circle ${circleOwnerId}: ${existingErr.message}`);
+    console.error(`syncCircleChatMembers: thread lookup failed for circle ${circleOwnerId}: ${errorText(existingErr)}`);
     return null;
   }
 
@@ -265,7 +265,7 @@ export async function syncCircleChatMembers(
     if (ownerProfileErr) {
       console.error(
         `syncCircleChatMembers: owner profile read failed for circle ${circleOwnerId}: ` +
-          `${ownerProfileErr.message} — refusing to create a thread whose DURABLE title would be a generic guess`,
+          `${errorText(ownerProfileErr)} — refusing to create a thread whose DURABLE title would be a generic guess`,
       );
       return null;
     }
@@ -286,7 +286,7 @@ export async function syncCircleChatMembers(
       .select('id')
       .single();
 
-    if (cErr || !created) { console.error(`syncCircleChatMembers: thread create failed for circle ${circleOwnerId}: ${cErr?.message ?? 'no row'}`); return null; }
+    if (cErr || !created) { console.error(`syncCircleChatMembers: thread create failed for circle ${circleOwnerId}: ${cErr ? errorText(cErr) : 'no row'}`); return null; }
     threadId = (created as any).id;
   }
 
@@ -305,7 +305,7 @@ export async function syncCircleChatMembers(
 
   if (memberErr) {
     console.error(
-      `syncCircleChatMembers: circle member read failed for circle ${circleOwnerId}: ${memberErr.message} ` +
+      `syncCircleChatMembers: circle member read failed for circle ${circleOwnerId}: ${errorText(memberErr)} ` +
         `— refusing to reconcile rather than evicting members this read could not see`,
     );
     return null;
@@ -331,7 +331,7 @@ export async function syncCircleChatMembers(
 export async function settleCircleSeats(
   sc: SupabaseClient, circleOwnerId: string, threadId: string, memberIds: readonly string[], openedBy: string | null,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const failed = (what: string, error: { message: string }) => ({ ok: false as const, message: `${what} failed: ${error.message}` });
+  const failed = (what: string, error: { message: string }) => ({ ok: false as const, message: `${what} failed: ${errorText(error)}` });
   const seats = () => sc.from('message_thread_members');
 
   const { data: rows, error: rowsErr } = await seats().select('user_id, left_at, role, joined_at').eq('thread_id', threadId);

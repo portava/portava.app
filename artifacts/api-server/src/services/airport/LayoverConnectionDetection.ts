@@ -433,7 +433,7 @@ export async function startConnectionSession(
     // A concurrent tap may have won the unique pair; its session is the answer.
     const again = await readLiveSessionForConnection(db, args.userId, args.arrivalSegmentId, args.departureSegmentId);
     if (again.ok && again.session) return { ok: true, session: again.session, existed: true, connection: c, facts, airport };
-    logger.warn({ tripId: args.tripId, reason: created.ok ? "no row" : created.message }, "connection session insert failed");
+    logger.warn({ tripId: args.tripId, detail: created.ok ? "no_row" : created.message }, "connection session insert failed");
     return REFUSE("write_failed", "Your layover could not be started. Please try again.");
   }
   return { ok: true, session: created.session, existed: false, connection: c, facts, airport };

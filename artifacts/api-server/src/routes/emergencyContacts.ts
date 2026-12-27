@@ -101,7 +101,7 @@ router.post("/me/emergency-contacts", asyncHandler(async (req, res) => {
   // Neither fact is in evidence.
   if (countError) {
     (req as any).log?.error?.(
-      { userId: user.id, reason: countError.message ?? countError.code ?? "db_error" },
+      { userId: user.id, err: countError },
       "emergency-contact cap unreadable — refusing to create an uncapped contact",
     );
     sendError(res, "degraded_unavailable", "Could not verify your contact limit. Please try again.");

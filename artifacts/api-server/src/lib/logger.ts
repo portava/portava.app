@@ -46,6 +46,50 @@ function errorFields(input: unknown) {
   }
 }
 
+/** For a line that is not written by this logger: the code of an error, and the rule that refused the row. */
+export function errorText(error: unknown): string {
+  const fields = errorFields(error);
+  return [fields?.code ?? fields?.type ?? "no error", fields?.constraint].filter(Boolean).join(" ");
+}
+
+// The same text also arrives under other names, as `detail: error.message` or
+// `undoError: ...`. Such a field keeps a code, the read that failed, and the names
+// of the table and rule in a database message; the rest of the text is withheld.
+const textKey = /^(?:details?|message|hint|cause|stack|errs|errors)$|(?:Err|Errors?|Details?|Message|Hint)$|_(?:errors?|details?|message|hint)$/;
+const plainWord = /^(?:Error|[A-Z][0-9][0-9A-Z]{3}|[0-9]{2}[0-9A-Z]{3}|PGRST[0-9]{3}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/;
+
+function withheldText(text: string): string {
+  if (!text || plainWord.test(text) || systemCodes.has(text) || errorTypes.has(text)) return text;
+  const read = /^(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z_]+ unreadable): /.exec(text)?.[0] ?? "";
+  const names = ["relation", "table", "column", "constraint"].flatMap((kind) => {
+    const name = new RegExp(`\\b${kind} ["'](?:public\\.)?([a-z_][a-z0-9_]{0,62})["']`).exec(text)?.[1];
+    return name ? [`${kind} ${name}`] : [];
+  });
+  return `${read}withheld${names.length ? ` (${names.join(", ")})` : ""}`;
+}
+
+const isPlain = (value: object) => [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+// Copies plain objects and arrays, the caller's stay as they are. Requests and
+// other instances are left to their own serializers and to `redact`.
+function withoutRawText(value: unknown, key: string, raw: boolean, depth: number): unknown {
+  if (key === "err" || key === "error" || value instanceof Error) return errorFields(value);
+  raw ||= textKey.test(key);
+  if (typeof value === "string") return raw ? withheldText(value) : value;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return depth > 5 ? "nested" : value.map((one) => withoutRawText(one, "", raw, depth + 1));
+  if (!isPlain(value)) return value;
+  if (depth > 5) return "nested";
+  if (raw && "message" in value) return errorFields(value);
+  return fieldsWithoutRawText(value, raw, depth + 1);
+}
+
+function fieldsWithoutRawText(value: object, raw: boolean, depth: number): Record<string, unknown> {
+  const fields: Record<string, unknown> = { ...value };
+  for (const key of Object.keys(fields)) fields[key] = withoutRawText(fields[key], key, raw, depth);
+  return fields;
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 
 export const logger = pino({
@@ -54,12 +98,8 @@ export const logger = pino({
     logMethod(args, method) {
       const first = args[0];
       if (first instanceof Error) args[0] = { err: errorFields(first) };
-      else if (first && typeof first === "object" && ("err" in first || "error" in first)) {
-        args[0] = {
-          ...first,
-          ...("err" in first && { err: errorFields(first.err) }),
-          ...("error" in first && { error: errorFields(first.error) }),
-        };
+      else if (first && typeof first === "object" && (isPlain(first) || "err" in first || "error" in first)) {
+        try { args[0] = fieldsWithoutRawText(first, false, 0); } catch { args[0] = { err: { type: "Error" } }; }
       }
       method.apply(this, args);
     },

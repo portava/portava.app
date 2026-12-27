@@ -239,7 +239,7 @@ router.get("/admin/trust/users/:userId", async (req, res) => {
   // The PostgREST message is logged, never sent.
   if (restrictionsRes.error) {
     req.log?.error?.(
-      { reason: restrictionsRes.error.message, subjectUserId: userId },
+      { err: restrictionsRes.error, subjectUserId: userId },
       "trust_restrictions unreadable — refusing rather than showing an admin a clean record",
     );
     sendError(res, "degraded_unavailable", "Trust restrictions could not be read. Please try again.");

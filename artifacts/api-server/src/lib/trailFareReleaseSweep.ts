@@ -26,7 +26,7 @@ export function getTrailFareReleaseStatus() { return { ...state }; }
 export async function runTrailFareReleaseTick(owners: TrailFareOwners | undefined) {
   state.lastAttemptAt = new Date().toISOString();
   try {
-    const said = (message: string) => (instruction: string, why: unknown) => logger.warn({ instruction, why: why instanceof Error ? why.message : why }, message);
+    const said = (message: string) => (instruction: string, why: unknown) => logger.warn({ instruction, ...(why instanceof Error ? { err: why } : { why }) }, message);
     const run = await releaseDueHolds(owners, { unfinished: said("Trail payment hold not released yet") });
     state.waiting = run.waiting; state.waitingSince = run.since;
     await readWaitingPayments(owners, { unfinished: said("Trail payment not read again yet") });

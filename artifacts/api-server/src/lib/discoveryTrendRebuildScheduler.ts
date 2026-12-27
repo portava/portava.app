@@ -72,7 +72,7 @@ async function pruneTrendSnapshots(sc: any, pNow: string): Promise<TrendSnapshot
   const places = await sc.from("place_momentum").delete().lt("computed_at", before);
   const areas = await sc.from("area_momentum").delete().lt("computed_at", before);
   if (places?.error || areas?.error) {
-    logger.warn({ place: places?.error?.message, area: areas?.error?.message, before }, "DiscoveryTrendRebuildScheduler: retention prune failed");
+    logger.warn({ placeError: places?.error, areaError: areas?.error, before }, "DiscoveryTrendRebuildScheduler: retention prune failed");
     return "prune_failed";
   }
   return "pruned";

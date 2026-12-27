@@ -1028,7 +1028,7 @@ export async function attachFlightTerminalContext(db: SupabaseClient, session: L
   if (!await isFlagEnabled(db, "layover_flight_connections_enabled")) return session;
   const ids = [links.arrival, links.departure].filter((id): id is string => typeof id === "string" && id.length > 0);
   const read = await readFlightSegmentsByIds(db, ids);
-  if (!read.ok) logger.warn({ sessionId: session.id, tripId: session.tripId, reason: read.message }, "linked flight terminals unreadable; terminal context remains unknown");
+  if (!read.ok) logger.warn({ sessionId: session.id, tripId: session.tripId, detail: read.message }, "linked flight terminals unreadable; terminal context remains unknown");
   const segments = read.ok ? read.segments.filter(segment => segment.tripId === session.tripId && segment.createdBy === session.userId) : [];
   const arrival = segments.find(segment => segment.id === links.arrival);
   const departure = segments.find(segment => segment.id === links.departure);

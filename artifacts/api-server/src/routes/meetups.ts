@@ -17,7 +17,7 @@
  *  - creator_id always set from JWT
  *  - Visibility enforcement on every GET
  */
-import { createHash } from "node:crypto"; import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto"; import { Router, type Request, type Response } from "express"; import { errorText } from "../lib/logger.js";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
@@ -1029,7 +1029,7 @@ async function postCancelSystemMessage(
     subtype: "meetup_cancelled",
   });
   // Best-effort: the cancel itself already succeeded — only log delivery failure.
-  if (msgErr) console.warn("meetup cancel system message insert failed (best-effort):", msgErr.message ?? msgErr);
+  if (msgErr) console.warn("meetup cancel system message insert failed (best-effort):", errorText(msgErr));
 }
 
 async function postConfirmTimeSystemMessage(
@@ -1099,7 +1099,7 @@ async function postConfirmTimeSystemMessage(
     .from("messages")
     .insert({ thread_id: threadId, sender_id: creatorId, body, msg_type: "system", subtype: "meetup_confirmed" });
   // Best-effort: the confirm itself already succeeded — only log delivery failure.
-  if (confirmMsgErr) console.warn("meetup confirm system message insert failed (best-effort):", confirmMsgErr.message ?? confirmMsgErr);
+  if (confirmMsgErr) console.warn("meetup confirm system message insert failed (best-effort):", errorText(confirmMsgErr));
 }
 
 async function postMeetupSystemMessage(
@@ -1164,14 +1164,14 @@ async function postMeetupSystemMessage(
     .insert({ thread_id: threadId, sender_id: creatorId, body, msg_type: "system", subtype: "meetup", ...(cardId ? { id: cardId } : {}) })
     .select("id")
     .single(); const msg = written ?? (cardId && cardErr?.code === "23505" ? { id: cardId } : null);
-  if (cardErr && !msg) console.warn("meetup chat card was not posted:", cardErr.message ?? cardErr);
+  if (cardErr && !msg) console.warn("meetup chat card was not posted:", errorText(cardErr));
   if (msg) {
     const { error: linkErr } = await client
       .from("meetups")
       .update({ chat_thread_id: threadId, chat_message_id: (msg as any).id })
       .eq("id", meetupId);
     // Best-effort backlink: the card is posted — only log a failed pointer write.
-    if (linkErr) console.warn("meetup chat backlink update failed (best-effort):", linkErr.message ?? linkErr);
+    if (linkErr) console.warn("meetup chat backlink update failed (best-effort):", errorText(linkErr));
   }
 }
 
@@ -1547,7 +1547,7 @@ async function circleChatOpenTo(client: any, chat: { data: { id: string } | null
   const threadId = chat.data?.id;
   const seat = chat.error || !threadId ? { data: null, error: chat.error } : await withoutBlockedSeats<any>(client, { threadId, userId }, client
     .from("message_thread_members").select("user_id").eq("thread_id", threadId).eq("user_id", userId).is("left_at", null).maybeSingle());
-  if (seat.error) console.warn("meetup message not posted: whether its author is in the circle's chat is unreadable:", (seat.error as any).message ?? seat.error);
+  if (seat.error) console.warn("meetup message not posted: whether its author is in the circle's chat is unreadable:", errorText(seat.error));
   return seat.data && threadId ? threadId : null;
 }
 

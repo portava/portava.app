@@ -6094,7 +6094,7 @@ export async function remirrorSyncedSessions(sc: any, outcome: { sessions: Reado
   if (ids.length === 0) return;
   const read = await readSessionsByIds(sc, ids, ids.length);
   if (!read.ok) {
-    logger.warn({ sessions: ids, reason: read.message }, "layover trip mirror: the layovers a flight moved could not be read — their timeline rows keep the old times");
+    logger.warn({ sessions: ids, detail: read.message }, "layover trip mirror: the layovers a flight moved could not be read — their timeline rows keep the old times");
     return;
   }
   for (const session of read.sessions) {

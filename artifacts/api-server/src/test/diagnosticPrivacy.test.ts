@@ -52,6 +52,14 @@ function capture() {
 
     const subject = 'aaaaaaaa-1111-4111-8111-111111111111';
     logger.info({path:requestLogPath('/api/admin/deletion-requests/' + subject + '/execute?reason=' + secret)}, 'manual deletion path');
+
+    // The raw text of a database under other names than err and error.
+    const raw = 'new row for relation "trip_notes" violates check constraint "trip_notes_len": ' + secret;
+    const text = { conversationId: subject, reason: 'write_failed', attempts: 3, ok: false, code: '23514', detail: raw, details: row.details, message: raw, hint: secret };
+    logger.error(text, 'text fields');
+    req.log.warn({ undoError: raw, errs: [null, raw], outcome: { status: 503, detail: raw, items: [{ message: raw }] }, cause: outer, last: local }, 'text fields below');
+    logger.warn({ detail: 'memories unreadable: ' + secret, message: 'schema_missing', messageId: subject, messages: 4, detailCount: 2, details: null, lastError: row }, 'text fields kept');
+    if (text.detail !== raw) throw Error('changed the caller\\'s fields');
   `], {
     cwd: fileURLToPath(new URL("../..", import.meta.url)),
     env: { NODE_ENV: "production", PATH: process.env.PATH, GOOGLE_MAPS_API_KEY: "synthetic-key" }, encoding: "utf8",
@@ -107,6 +115,28 @@ test("autocomplete logs the upstream status without the provider echo or activat
   assert.equal(reports.length, 1);
   assert.equal(reports[0].httpStatus, 403);
   assert.equal(JSON.stringify(reports).toUpperCase().includes("SYNTHETIC_ROW_CONTENT"), false);
+});
+
+test("raw text under detail, message, hint and the like is withheld, at any level of the entry", () => {
+  const rows = entries.filter(e => /^text fields/.test(e.msg ?? "") || e.reason === "write_failed" || "undoError" in e);
+  assert.equal(rows.length, 3);
+  assert.equal(JSON.stringify(rows).includes("SYNTHETIC_ROW_CONTENT"), false);
+});
+
+test("and what is not personal in such an entry stays useful", () => {
+  const [flat, below, kept] = ["text fields", "text fields below", "text fields kept"].map(msg => entries.find(e => e.msg === msg));
+  assert.deepEqual([flat.conversationId, flat.reason, flat.attempts, flat.ok, flat.code],
+    ["aaaaaaaa-1111-4111-8111-111111111111", "write_failed", 3, false, "23514"]);
+  assert.equal(flat.detail, "withheld (relation trip_notes, constraint trip_notes_len)");
+  assert.equal(flat.details, "withheld");
+  assert.equal(below.outcome.status, 503);
+  assert.match(below.outcome.items[0].message, /constraint trip_notes_len/);
+  assert.equal(below.errs[0], null);
+  assert.equal(below.last.code, "23514");
+  assert.equal(kept.detail, "memories unreadable: withheld");
+  assert.deepEqual([kept.message, kept.messages, kept.detailCount, kept.details], ["schema_missing", 4, 2, null]);
+  assert.equal(kept.messageId, "aaaaaaaa-1111-4111-8111-111111111111");
+  assert.equal(kept.lastError.constraint, "trip_notes_len");
 });
 
 test("manual deletion log path keeps the action without the account or query", () => {
