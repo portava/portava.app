@@ -900,11 +900,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const { blockedIds, blockerIds, isLoading: checkingBlocks, loadFailed } = useBlockedIds();
   const isDmBlocked = !!otherUserId && (blockedIds.has(otherUserId) || blockerIds.has(otherUserId));
   const dmProfile = isDmBlocked ? null : telegraphHeader.other?.identity ?? null;
-  // Never fall back to a stale URL name when a direct identity is withheld.
-  const sameContext = !!threadType && threadType === params.threadType;
-  const contextId = sameContext ? params.contextId : undefined;
+  // Never fall back to a stale URL name when a direct identity is withheld, nor to the link where the server names the chat.
+  const sameContext = !!threadType && threadType === params.threadType; const named = telegraphHeader.response?.title !== undefined, belongsTo = telegraphHeader.response?.context;
+  const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
-    : sameContext ? params.title : undefined;
+    : named ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined;
   const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
@@ -1666,7 +1666,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     );
   }
 
-  // Quick-action bar shown below the header for trip / circle threads
+  // Quick-action bar shown below the header for trip / circle / event threads
   function quickActionBar() {
     if (threadType === 'trip' && contextId) {
       return (
@@ -1693,7 +1693,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           {/* Share Discovery hidden until the picker flow is built (beta-audit) */}
         </View>
       );
-    }
+    } if (threadType === 'event' && contextId) return <View style={styles.quickBar}><Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push(`/event/${contextId}` as any)}><CalendarClock size={12} color={palette.operational} /><Text style={styles.quickBtnText}>View Event</Text></Pressable></View>;
     return null;
   }
 

@@ -624,3 +624,96 @@ describe.each(['direct', 'trip'] as const)('the message field of a %s chat', kin
     expect([field().props.value, mockRetrySend.mock.calls.length]).toEqual(['Thanks', 0]);
   });
 });
+
+// ── A chat that was opened by its id alone: from an event, a saved message or a search ──
+describe('what a chat is called and what it belongs to', () => {
+  type Belongs = { title?: string | null; context?: { kind: 'trip' | 'circle' | 'event'; id: string | null } | null };
+  /** An event chat is stored as a direct one, with everybody who is going in it. */
+  function answer(threadType: string, belongs: Belongs, others = 2, threadId = 'thread') {
+    const value = header(threadId, threadType);
+    value.data.participants = Array.from({ length: others }, (_, n) => ({ ...value.data.participants[0]!, userId: `other-${n}` }));
+    return { ok: true as const, data: { ...value.data, ...belongs } };
+  }
+  const BARS = ['View Trip', 'View Circle', 'View Event'];
+
+  it.each([
+    ['trip', 'trip', { title: 'Hue in spring', context: { kind: 'trip', id: 'trip-1' } }, 'View Trip', '/trip/trip-1'],
+    ['circle', 'circle', { title: "Ben's Circle", context: { kind: 'circle', id: 'ben' } }, 'View Circle', '/circle'],
+    ['event', 'direct', { title: 'Rooftop night', context: { kind: 'event', id: 'event-1' } }, 'View Event', '/event/event-1'],
+  ] as const)('a %s chat has its name and the way back to it', async (_kind, stored, belongs, bar, path) => {
+    read.mockResolvedValue(answer(stored, belongs));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText(belongs.title)).toBeTruthy();
+    expect(view.queryByText('Chat')).toBeNull();
+    expect(BARS.filter(name => view.queryByText(name))).toEqual([bar]);
+    await fireEvent.press(view.getByRole('button', { name: bar }));
+    expect(router.push).toHaveBeenLastCalledWith(path);
+  });
+
+  it('a group has its name and no way to anything else', async () => {
+    read.mockResolvedValue(answer('group', { title: 'Climbers', context: null }));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText('Climbers')).toBeTruthy();
+    expect(BARS.filter(name => view.queryByText(name))).toEqual([]);
+  });
+
+  it('an event chat with one other person in it is not a chat with that person', async () => {
+    read.mockResolvedValue(answer('direct', { title: 'Rooftop night', context: { kind: 'event', id: 'event-1' } }, 1));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText('Rooftop night')).toBeTruthy();
+    expect(view.queryByText('Jo')).toBeNull();
+    expect(view.queryByLabelText('Start voice call')).toBeNull();
+  });
+
+  it('the answer of the server wins over the link', async () => {
+    Object.assign(mockParams, { threadType: 'trip', title: 'Old trip name', contextId: 'trip-old' });
+    read.mockResolvedValue(answer('trip', { title: 'Hue in spring', context: { kind: 'trip', id: 'trip-1' } }));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText('Hue in spring')).toBeTruthy();
+    expect(view.queryByText('Old trip name')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'View Trip' }));
+    expect(router.push).toHaveBeenLastCalledWith('/trip/trip-1');
+  });
+
+  it('a trip that is closed to the person has no name and no bar, also when the link has both', async () => {
+    Object.assign(mockParams, { threadType: 'trip', title: 'Hue in spring', contextId: 'trip-1' });
+    read.mockResolvedValue(answer('trip', { title: null, context: { kind: 'trip', id: null } }));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText('Chat')).toBeTruthy();
+    expect(view.queryByText('Hue in spring')).toBeNull();
+    expect(view.queryByText('View Trip')).toBeNull();
+  });
+
+  it('a removed member sees nothing of it', async () => {
+    Object.assign(mockParams, { threadType: 'trip', title: 'Hue in spring', contextId: 'trip-1' });
+    read.mockResolvedValue({ ok: false, error: 'forbidden' });
+    const view = await render(<TelegraphThread />);
+    expect(view.queryByText('Hue in spring')).toBeNull();
+    expect(view.queryByText('View Trip')).toBeNull();
+  });
+
+  it('a server that does not say it leaves the link as it was', async () => {
+    Object.assign(mockParams, { threadType: 'trip', title: 'Hue in spring', contextId: 'trip-1' });
+    read.mockResolvedValue(answer('trip', {}));
+    const view = await render(<TelegraphThread />);
+    expect(view.getByText('Hue in spring')).toBeTruthy();
+    expect(view.getByRole('button', { name: 'View Trip' })).toBeTruthy();
+  });
+
+  it('an answer for the account before, which arrives late, names nothing', async () => {
+    let finish!: (r: ReturnType<typeof answer>) => void;
+    read.mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    const view = await render(<TelegraphThread />);
+    mockSession.userId = 'new-owner';
+    mockSession.sessionRevision++;
+    read.mockResolvedValue({ ok: false, error: 'forbidden' });
+    await act(async () => {
+      setDiscoveryViewerFromSession('new-owner');
+      seedObservedOwnerSession('new-owner', 'replacement');
+    });
+    await view.rerender(<TelegraphThread />);
+    await act(async () => { finish(answer('trip', { title: 'Hue in spring', context: { kind: 'trip', id: 'trip-1' } })); });
+    expect(view.queryByText('Hue in spring')).toBeNull();
+    expect(view.queryByText('View Trip')).toBeNull();
+  });
+});

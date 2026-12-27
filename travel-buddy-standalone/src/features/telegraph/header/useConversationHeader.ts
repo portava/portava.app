@@ -38,7 +38,9 @@ interface Details {
 
 function resolveHeader(data: ConversationHeaderResponse, threadId: string, viewerId: string): Details | null {
   if (data?.threadId !== threadId || !Array.isArray(data.participants)) return null;
-  const { threadType, participants } = data;
+  const { participants } = data;
+  // An event's chat is stored as a direct one, with everybody who is going in it.
+  const threadType = data.threadType === 'direct' && data.context?.kind === 'event' ? 'event' : data.threadType;
   if (threadType !== 'direct' && threadType !== 'rent_buddy_booking' &&
       threadType !== 'group' && threadType !== 'trip' && threadType !== 'circle' && threadType !== 'event') return null;
 

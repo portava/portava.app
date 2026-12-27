@@ -136,4 +136,10 @@ export interface ConversationHeaderResponse {
   threadType: string;
   participants: ConversationHeaderParticipant[];
   availabilityEnabled: boolean;
+  /**
+   * What the chat is called and the trip, circle or event it belongs to. Null, or without an id, where that is closed to the
+   * viewer. Both are absent for a chat of two people, for a booking and from an older server: then the link says it.
+   */
+  title?: string | null;
+  context?: { kind: 'trip' | 'circle' | 'event'; id: string | null } | null;
 }
