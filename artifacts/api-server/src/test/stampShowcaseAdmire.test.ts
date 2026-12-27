@@ -58,7 +58,7 @@ function makeClient(db: Db, userId: string) {
     const matching = () =>
       (db[table] ?? []).filter(
         (r) =>
-          filters.every(([k, v]) => r[k] === v) &&
+          filters.every(([k, v]) => (r[k] ?? null) === v) &&
           (!inFilter || inFilter.vals.includes(r[inFilter.key])),
       );
 
@@ -66,6 +66,7 @@ function makeClient(db: Db, userId: string) {
       select: () => api,
       eq: (k: string, v: any) => { filters.push([k, v]); return api; },
       in: (k: string, vals: any[]) => { inFilter = { key: k, vals }; return api; },
+      is: (k: string, v: any) => { filters.push([k, v]); return api; }, // a column the row does not name is null
       or: () => api, // asked only of the tables of the two people's relation (blocks, friends), which are empty here
       order: () => api,
       limit: (n: number) => { limitN = n; return api; },
