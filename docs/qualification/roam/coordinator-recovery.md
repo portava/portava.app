@@ -8,6 +8,37 @@ A coordinator's permission was current when the database read it. A competing tr
 
 The v2 master requires the owner to recheck authority when acting and to reconcile uncertain results before trying again. See the Core coordination and recovery rules in the [master](/Users/areyouok/Desktop/architecture%20update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v2_0.md#L2366).
 
+## Present rollback order
+
+This order replaces every shorter one in the older sections below. Pause Roam (`shared_moments_enabled` off), stop the workers and stop new submissions before the first file, and keep it so until everything is installed again.
+Skip a file that is not installed. Each file checks what it can and refuses if its turn has not come; the dates below do not matter, only the order.
+
+| | Take back | What it asks for |
+| --- | --- | --- |
+| 1 | [4441](../../../db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql) | No departure notice may be left: let the worker send them first. |
+| 2 | [4440](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) | Nobody who left may have an unfinished Trail payment. An older server may need the [optional step](../../../db/rollback/2026-12-27-4440-return-to-previous-server.sql) after it. |
+| 3 | [4434](../../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql) | Roam workers stopped for 30 seconds. A request that was sent has to be recorded on its job. It also refuses while the function `roam_notice_unsent_job` exists. |
+| 4 | [4432](../../../db/rollback/2026-12-27-4432-roam-fresh-handover-rollback.sql) | Roam stays paused from here until it is installed again. |
+| 5 | [4431](../../../db/rollback/2026-12-27-4431-trail-two-stop-admission-rollback.sql) | No paired request may still wait for its host. |
+| 6 | [4430](../../../db/rollback/2026-12-27-4430-roam-approval-restart-rollback.sql) | It gives no approval back. |
+| 7 | [4429](../../../db/rollback/2026-12-27-4429-trail-paired-reapproval-rollback.sql) | 4434 first. |
+| 8 | [4428](../../../db/rollback/2026-12-27-4428-roam-retirement-reconciliation-rollback.sql) | Roam stays paused from here until it is installed again. |
+| 9 | [4391](../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql) | 4434 and 4429 first. No withdrawal hold may still run. |
+| 10 | [4369](../../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql) | 4429 and 4391 first. |
+| 11 | [4368](../../../db/rollback/2026-12-17-4368-trail-confirmed-generation-rollback.sql) | Mixed dispatch, host admission and departure stopped. |
+| 12 | [4363](../../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql) | 4434, 4432, 4391 and 4369 first. |
+| 13 | [4353](../../../db/rollback/2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql) | Mixed registration, dispatch and host admission stopped. |
+| 14 | [4348](../../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql) | 4391 first. |
+| 15 | [4346](../../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql) | Before 4343. The database test below does not cover this file. |
+| 16 | [4343](../../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql) | 4440 first. |
+| 17 | [4334](../../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql) | After 4343. |
+| 18 | [4333](../../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql) | 4431, 4369, 4348 and 4334 first. No paired request may still wait for its host. |
+
+4332, 4331, 4330 and 4323 come after 4333, in that order. To install again, apply the files in ascending order and verify each before Roam resumes.
+
+`rollbackOrderGuards.db.test.ts` takes back the files of this table, except 4346, and lets the planner install them again on a local test database. No target has been through it.
+A request for a Trail with several stops that waits for its host stops 4431 and 4333 until it is answered or withdrawn. What to do when nobody answers is not decided.
+
 ## Repair and evidence
 
 [Migration 4323](../../../artifacts/api-server/src/migrations/4323_roam_coordinator_expiry.sql) updates the existing coordinator function and keeps its signature, owner and grants. It rechecks the exclusive deadline after waits and after the last write. A late write rolls back the call, including any nested admission. An earlier successful reservation remains intact. The migration rejects an unexpected prior function body.
@@ -36,7 +67,7 @@ At `b4f3aeee5`, a local process interruption reproduced a mismatch between the c
 
 [Commands, inputs and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/core-admission-receipts/README.md) include 18 real Roam recovery checks, the 15 PostgreSQL race and service cases and an independent replay of 198 Core reference tests. The mounted mixed test runs two independent stores and a simulated acceptance owner. Service and carrier lookup interfaces provide read-only evidence. Device, deployment and provider qualification remain open.
 
-Before rollback, pause the owner, drain writers and stop mixed status and departure reads. Revert [4332](../../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql) before [4331](../../../db/rollback/2026-12-16-4331-roam-request-receipt-rollback.sql). Preserve original evidence and keep dispatch paused until the checks are reapplied in ascending order and verified. The rehearsal rejected both live rollback and reversed dependency order. Both scripts refuse beside a queued or leased request and leave it unchanged. A job in `needs_review` is final once its own native operation is fenced without a receipt and no seats of its link are open. Then it does not stop the rollback. A completed pair does not stop it either, although the lease of its last claim stays on the row. Every other pair does. 4331 also comes off an installation that has Roam without paired recoveries.
+Before rollback, pause the owner, drain writers and stop mixed status and departure reads. Take back everything in the [present order](#present-rollback-order) first. Then revert [4332](../../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql) before [4331](../../../db/rollback/2026-12-16-4331-roam-request-receipt-rollback.sql). Preserve original evidence and keep dispatch paused until the checks are reapplied in ascending order and verified. The rehearsal rejected both live rollback and reversed dependency order. Both scripts refuse beside a queued or leased request and leave it unchanged. A job in `needs_review` is final once its own native operation is fenced without a receipt and no seats of its link are open. Then it does not stop the rollback. A completed pair does not stop it either, although the lease of its last claim stays on the row. Every other pair does. 4331 also comes off an installation that has Roam without paired recoveries.
 
 ## December 16 · Recheck authority at admission
 
@@ -48,7 +79,7 @@ On the candidate at `c94c47cf9`, a stale request without the new worker's claim 
 
 The [mounted regression](exercise_mixed_dispatch.mjs) used a fixture review and preceding confirmation in a disposable database. The installed Roam owner refused a stale worker, direct submit, substitute operation, wrong phase, changed receipt and closed, expired or changed funding. Withdrawal committed while the real calendar lock was held. The link and party remained unsubmitted with all three seats free and zero new receipts. A fresh claim reconciled a deliberately discarded reply. Only the two attendees received a calendar entry after approval. Repeating withdrawal restored all three seats, removed both entries and preserved one original request receipt. The [separate worker suite](../../../artifacts/api-server/src/test/helpers/trailMixedRecoveryFixture.ts) used actual Trips review and funding reads with a simulated independent service and admission store. These complementary exercises do not prove an end-to-end provider transaction.
 
-Apply 4333 then 4334 before enabling the updated dispatch worker. Missing or mismatched checksums prevent new effects. Reconciliation, fencing, revocation and withdrawal stay available. For rollback, pause Roam, drain workers and stop new submissions. Revert [4334](../../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql), then [4333](../../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql) before earlier migrations. Only the temporary permit digest is discarded. Keep dispatch paused until protections are restored. Reconcile existing operations by their original keys and issue fresh permits. The local rollback exercised pending work, rejected reversal with Roam enabled and rejected reversed dependency order. Deployment and provider verification remain open.
+Apply 4333 then 4334 before enabling the updated dispatch worker. Missing or mismatched checksums prevent new effects. Reconciliation, fencing, revocation and withdrawal stay available. For rollback, follow the [present order](#present-rollback-order): 4334 and 4333 are its last two files. Only the temporary permit digest is discarded. Keep dispatch paused until protections are restored. Reconcile existing operations by their original keys and issue fresh permits. The local rollback exercised pending work, rejected reversal with Roam enabled and rejected reversed dependency order. Deployment and provider verification remain open.
 
 ## December 16 · Trip access and late host approval
 
@@ -65,6 +96,8 @@ The [mounted replay](exercise_roster.mjs) proved the worker and host reached the
 ### Rollout boundary
 
 Apply 4343 after verifying 4304, 4307 and the integrated dispatch owners through 4334. Pause admissions, drain workers and check the installed function definitions and grants. Rehearse the backfill on representative data. It cancels outstanding authority for currently inaccessible members. Where access had already returned before installation, a current membership row alone cannot establish prior consent continuity. Check that history before permitting old pending work. Verify the private helpers are inaccessible to public clients and the service role, the membership trigger is enabled, and direct service access to the link table stays denied. The existing service grant on the Trips predicate comes from 4307.
+
+Since December 27, 4440 has to come off before 4343. Follow the [present order](#present-rollback-order).
 
 For [rollback](../../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql), pause the owner first and reverse 4343 before 4334. The reversal retains the revision, audience and admission protections. It never recreates an approval, delegation, seat or receipt. Reapply the preceding owners in order and then 4343 before resuming. Confirm old requests cannot execute while a valid pending operation can resume once. The [populated rehearsal](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-roles/roam-roles-current-rollout.log) and two-worker test were local. Target verification, physical phones, carrier execution and Claude’s Payments work remain open.
 
@@ -93,6 +126,8 @@ Local commit `f8ede8667`. The v2 connected booking flow checks fresh authority w
 - [The mounted replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-mixed-admission/admit-combined.log) returned 409 after withdrawal during the lock wait. The single submitted request survived. No host receipt, seats or private calendar entries were created. Six subsequent changes to funding, confirmation, generation, worker evidence or publication also prevented approval. With the exact facts restored, retrying the same key admitted both travelers once. Replaying the acknowledgement after withdrawal of authority returned the original outcome. Two withdrawals released capacity once.
 - [The upgrade rehearsal](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-mixed-admission/admit-upgrade.log) started with the earlier 4323 template and installed the guard with a pending submission. [Rollback](../../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql) refused while enabled. Pause and drain admission and mixed dispatch before reverting. The rollback keeps receipts, leases and the stored dispatch key. Reinstallation preserved the outstanding request after worker rotation. Neither helper was executable by client or service roles.
 - The v2 reference passed 50 change tests and 37 connected itinerary tests. The separate native trace matched all 28 seat transitions. Local checks passed 568 API tests and 514 component tests. The test type baseline still has 859 diagnostics. The drift report retains 130 previously recorded unapplied tables.
+
+Today 4391 has to come off before 4348. Follow the [present order](#present-rollback-order).
 
 [Commands, traces and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/roam-mixed-admission/README.md). The mixed example uses a fixture for the independent reviewed plan and preceding confirmation. It exercises the real local coordinator, admission, receipt and Compass paths. This leaves combined provider execution, target schema, devices and shared CI open.
 

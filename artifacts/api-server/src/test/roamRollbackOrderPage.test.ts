@@ -1,0 +1,25 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+
+// docs/qualification/roam/coordinator-recovery.md names the order in which the Roam and Trail protections come off.
+const root = new URL("../../../../", import.meta.url);
+const section = readFileSync(new URL("docs/qualification/roam/coordinator-recovery.md", root), "utf8").split("\n## Present rollback order\n")[1]?.split("\n## ")[0] ?? "";
+const order = [...section.matchAll(/^\| \d+ \| \[(\d{4})\]/gm)].map(m => Number(m[1]));
+
+it("the page follows every order that a rollback file demands, and names each file that has to come off first", () => {
+  assert.equal(order.at(-1), 4333);
+  const dir = new URL("db/rollback/", root);
+  const demands = readdirSync(dir).filter(f => f.endsWith(".sql")).flatMap(f =>
+    [...readFileSync(new URL(f, dir), "utf8").matchAll(/Roll back (\d{4}) before (\d{4})/g)].map(m => [Number(m[1]), Number(m[2])] as const));
+  const among = demands.filter(([, later]) => order.includes(later));
+  assert.ok(among.length >= 13, String(among.length));
+  for (const [first, later] of among) assert.ok(order.includes(first) && order.indexOf(first) < order.indexOf(later), `${first} before ${later}`);
+});
+
+it("the page names every step of the order that the database test takes back", () => {
+  const chain = readFileSync(new URL("./db/rollbackOrderGuards.db.test.ts", import.meta.url), "utf8").match(/^const DISPATCH = \[([\d, ]+)\]/m)![1]!
+    .split(",").map(Number).filter(n => n >= 4333).sort((a, b) => b - a);
+  // 4346 is not in that test. Its own file asks to come off before 4343.
+  assert.deepEqual(order.filter(n => n !== 4346), chain);
+});
