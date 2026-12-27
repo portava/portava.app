@@ -114,8 +114,9 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | The Back of every other page, about 45 more, needed a page below it. Each now opens the page that it belongs to. A guard finds a new one | `src/components/ui/__tests__/waysBack.test.ts` |
 | The checker calls `MapEntityActionRow.tsx:648` broken. It is right: "Book" is offered only for a buddy, never for the place whose id the checker follows into it | Read at both ends |
 | The checker calls `stampShareUtils.ts:66` broken. It is right: `/passport/@name?stamp=…` opens the stamp | `src/services/__tests__/stampShare.test.ts` |
+| A Compass card in a chat showed an event without a way to open it. It has a button now, to the page the server names | `src/features/telegraph/__tests__/sharedCardTruth.component.test.tsx` |
 
-Still open: the device checks of line 313. A Compass card in a chat shows an event but has no button to open it. A trip, circle or group chat opened by its id alone has no name (`chat-id-only` below).
+Still open: the device checks of line 313. A trip, circle or group chat opened by its id alone has no name (`chat-id-only` below).
 
 ## The 30 findings of the manual review
 
