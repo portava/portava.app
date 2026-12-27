@@ -96,16 +96,26 @@ END $cutover$;
 
 CREATE OR REPLACE FUNCTION public.roam_core_claim(worker_principal uuid, claim uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $claim$
-DECLARE j public.roam_core_jobs;
+DECLARE j public.roam_core_jobs; spent uuid;
 BEGIN
+ -- Close what ran out, then take a handover that still counts, so that none waits behind the old ones. '{}' tells the
+ -- worker that nothing is left to do now, and it rests. After a long outage each claim closes a hundred. A request that
+ -- was sent stays for the worker, however old it is.
+ FOREACH spent IN ARRAY ARRAY(SELECT c.operation FROM public.roam_core_jobs c JOIN public.roam_trip_links l ON l.id=c.link
+  WHERE NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=c.operation)
+  AND NOT EXISTS(SELECT FROM public.roam_coord_operations z WHERE z.principal=c.principal AND z.operation=c.operation AND z.state='submitted')
+  AND c.principal=worker_principal AND c.state='queued' AND c.due<=clock_timestamp()
+  AND (c.enqueued_at IS NULL OR c.enqueued_at+interval '15 minutes'<=clock_timestamp())
+  ORDER BY c.due,c.operation LIMIT 100 FOR UPDATE OF l,c SKIP LOCKED) LOOP
+   PERFORM public.roam_end_unsubmitted(spent,(SELECT 'expired' FROM public.roam_core_jobs WHERE operation=spent AND enqueued_at IS NOT NULL));
+ END LOOP;
  SELECT c.* INTO j FROM public.roam_core_jobs c JOIN public.roam_trip_links l ON l.id=c.link
  WHERE NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=c.operation)
  AND c.principal=worker_principal AND c.state='queued' AND c.due<=clock_timestamp()
+ AND (c.enqueued_at+interval '15 minutes'>clock_timestamp()
+  OR EXISTS(SELECT FROM public.roam_coord_operations z WHERE z.principal=c.principal AND z.operation=c.operation AND z.state='submitted'))
  ORDER BY c.due,c.operation LIMIT 1 FOR UPDATE OF l,c SKIP LOCKED;
  IF NOT FOUND OR EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=j.operation) THEN RETURN '{}'; END IF;
- IF j.enqueued_at IS NULL OR j.enqueued_at+interval '15 minutes'<=clock_timestamp() THEN
-   IF public.roam_end_unsubmitted(j.operation,CASE WHEN j.enqueued_at IS NOT NULL THEN 'expired' END) THEN RETURN '{}'; END IF;
- END IF;
  UPDATE public.roam_core_jobs SET lease=claim,due=clock_timestamp()+interval '30 seconds' WHERE operation=j.operation;
  RETURN jsonb_build_object('operation',j.operation,'review',j.review,'link',j.link);
 END $claim$;
@@ -246,7 +256,7 @@ CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam
 DO $post$
 DECLARE f text; t text;
 BEGIN
-  FOR f,t IN VALUES ('public.roam_core_claim(uuid,uuid)','aaccac320fc047c485e2b1efc2e3ea1c'),
+  FOR f,t IN VALUES ('public.roam_core_claim(uuid,uuid)','3eeb68acbdda5521d09a18d4cf08e776'),
       ('public.roam_core_enqueue(uuid,uuid,jsonb)','dfceb6764838dc79edc0b9d3372f4823') LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef AND md5(prosrc)=t)
        OR NOT has_function_privilege('service_role',f,'EXECUTE') OR has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE') THEN

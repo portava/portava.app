@@ -215,6 +215,35 @@ describe("4434: unsent Roam requests run out, in an isolated clone", { skip: !HA
     assert.deepEqual(await s.enqueue(), { error: "party_review_required" });
   });
 
+  it("decision 4: a fresh handover does not wait behind the ones that ran out while the worker was away", async () => {
+    const fresh = await r.stop(), gone: Stop[] = [];
+    for (let n = 0; n < 3; n++) {
+      const s = await r.stop({ enqueue: false });
+      // The same coordinator as the fresh one, since before anybody approved.
+      await w.script(`SET session_replication_role=replica; UPDATE public.roam_trip_coordinators SET principal='${fresh.principal}' WHERE trip='${s.trip}'; RESET session_replication_role`);
+      const { operation } = await s.enqueue();
+      await age(w, "roam_core_jobs", "operation=$1", [operation], 16 * MINUTE);
+      gone.push(s);
+    }
+    // The worker's drain (server/trips/roamCoordinator.ts) stops at the first "idle" and rests five seconds.
+    assert.equal(await dispatch(fresh), "submitted", "the claim closed one that ran out and told the worker that there is nothing to do");
+    for (const s of gone) {
+      const d = await s.durable();
+      assert.deepEqual([(await states(s)).map((j) => [j.state, j.reason]), d.delegations, d.consented.length, d.requests], [[["needs_review", "expired"]], 0, 2, []]);
+    }
+    assert.equal(await dispatch(fresh), "idle");
+  });
+
+  it("decision 4: also hundreds that ran out hold nobody back, and each claim closes a limited number of them", async () => {
+    const old = await r.stop({ enqueue: false }), fresh = await r.stop();
+    await w.root.all(`INSERT INTO public.roam_core_jobs(link,principal,review,enqueued_at,due)
+      SELECT $1,$2,'synthetic-'||n,clock_timestamp()-interval '16 minutes',clock_timestamp()-interval '16 minutes' FROM generate_series(1,250) n`, [old.link, fresh.principal]);
+    const left = () => w.root.one<number>("SELECT count(*)::int FROM public.roam_core_jobs WHERE link=$1 AND state='queued'", [old.link]);
+    assert.equal(await dispatch(fresh), "submitted");
+    assert.equal(await left(), 150);
+    for (const rest of [50, 0, 0]) { assert.equal(await dispatch(fresh), "idle"); assert.equal(await left(), rest); }
+  });
+
   it("the install expires an existing queued job without guessing its age", async () => {
     assert.deepEqual((await queued.durable()).jobs.map(j => j.state), ["needs_review"]);
     await expired(queued, await dispatch(queued));
