@@ -172,7 +172,7 @@ function fixture() {
     ],
     user_follows: [],
     circle_memberships: [],
-    discovery_places: [{ id: PLACE_ID, name: "Dragon Bridge", city: "Da Nang" }],
+    discovery_places: [{ id: PLACE_ID, name: "Dragon Bridge", city: "Da Nang", status: "active" }],
   } as Record<string, any[]>;
 }
 

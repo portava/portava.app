@@ -80,7 +80,7 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { wrapUgc } from "./CompassStructuredContext.js";
 import { getLiveVenueStatus, liveVenueAnchorOf } from "../lib/liveIntelligence.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js";
-import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js";
+import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js";
 import { publicationPrecision } from "../lib/memoryLocationPrecision.js";
 import {
   canCompassReadMemory,
@@ -584,7 +584,7 @@ async function toolMemoryGetPlaceHistory(sc: SupabaseClient, viewerId: string, a
   );
   let placeName: string | null = null;
   if (placeId && UUID_RE.test(placeId)) {
-    const { data: place, error: placeError } = await sc.from("discovery_places").select("id, name, lat, lng").eq("id", placeId).maybeSingle();
+    const { data: place, error: placeError } = await placeOfOpenAuthor(sc, viewerId, placeId, "id, name, lat, lng"); // one that is taken down, or whose author is closed to this person, is not named; the visits above stay, they are the traveler's own
     if (placeError) current = currentWorldUnknown("The catalog place could not be read, so nothing may be said about its current status."); // a failed read is not "no place"
     if (place) {
       placeName = String((place as any).name ?? "");

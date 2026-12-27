@@ -178,6 +178,42 @@ describe("places that Compass suggests in a conversation", () => {
       assert.equal(idIn(await ask(NOBODYS)), NOBODYS, "nobody has to be asked about");
     });
   }
+  // The history of a place is the traveler's own Memories there, and beside them what the catalog says of the place now.
+  describe("the history that the traveler has with a place", () => {
+    const visited = (placeId: string) => asked("memory_get_place_history", { placeId, city: undefined });
+    const been = () => all.forEach((place_id, n) => w.add("memories", {
+      id: idOf("a", 70 + n), owner_id: BEN, title: "Our lunch", caption: null, visibility: "private", allowed_user_ids: [], hidden_user_ids: [], state: "published", trip_id: null, event_id: null, place_id,
+      canonical_location_id: null, starts_at: at(-50), ends_at: at(-49), created_at: at(-48), updated_at: at(-48), location_city: "Lisbon", location_country: "Portugal",
+    }));
+    const NOT_THERE = /^No catalog place was resolved/, THERE = /^No live record could be confirmed as this place/;
+    /** The visits are there whatever became of the place; the name and what is known of it now only while it is open to them. */
+    const named = async (id: string): Promise<string | null> => {
+      if (!w.tables.memories?.length) been();
+      const r = await visited(id);
+      assert.deepEqual([r.visit_count, r.visits[0].title.includes("Our lunch")], [1, true], JSON.stringify(r));
+      assert.match(r.current_world.reason, r.place_name === null ? NOT_THERE : THERE);
+      assert.ok(!JSON.stringify(r).includes("submitted_by") && !JSON.stringify(r).includes(ANNA), JSON.stringify(r));
+      return r.place_name;
+    };
+    it("by who added it: the visits stay, the place is not named", () => holds(async () => {
+      const got: string[] = [];
+      for (const id of all) { const name = await named(id); if (name) got.push(name); }
+      return got.sort();
+    }, ["Harbour hers", "Harbour his", "Harbour nobodys"], ["Harbour his", "Harbour nobodys"], ["Harbour hers", "Harbour his", "Harbour nobodys"]));
+    it("one that was taken down or waits for review: the visits stay, the place is not named", async () => {
+      for (const status of ["removed", "pending", "flagged"]) {
+        world(); w.tables.discovery_places!.find((p) => p.id === NOBODYS)!.status = status;
+        assert.equal(await named(NOBODYS), null, status);
+      }
+    });
+    it("a question that could not be asked is said, and is no \"no such place\"", async () => {
+      world(); been(); w.readErrors.blocks = { code: "57014", message: "timeout" };
+      const r = await visited(HERS);
+      assert.deepEqual([r.place_name, r.visit_count], [null, 1]);
+      assert.match(r.current_world.reason, /could not be read/);
+      assert.equal(await named(NOBODYS), "Harbour nobodys", "nobody has to be asked about");
+    });
+  });
   it("for the group: not a place of somebody whom another member blocked", async () => {
     world(); w.block(CARL, ANNA);
     assert.deepEqual(ids(await tools[1]![1]()), [NOBODYS, HIS].sort());
