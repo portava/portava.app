@@ -462,6 +462,7 @@ describe("the list of the doors", () => {
     "server/telegraph/conversationFacts.ts": [2, 0, "after the capability policy", "readConversationFacts", "readConversationFacts (2)"],
     "server/telegraph/readReceiptsRoute.ts": [3, 0, "after the capability policy", "GET /threads/:threadId/read-receipts", "GET /threads/:threadId/read-receipts (2)", "GET /threads/:threadId/read-receipts (3)"],
     "services/groupChatSync.ts": [5, 0, "writes the rows; seats nobody across a block (circleConsent.ts)", "syncTripChatMembers", "syncTripChatMembers (2)", "syncTripChatMembers (3)", "syncTripChatMembers (4)", "syncTripChatMembers (5)"],
+    "services/memory/memoryReadPolicy.ts": [1, 0, "chats of trips, never of a circle: whether the maker of a memory was on its trip; shows nobody a chat", "hadPlaceInTripChat"],
     "services/messageTranslation.ts": [2, 1, "the recipients, each of whom then passes the gate", "translateMessageForThread", "readTranslationRecipient"],
     "services/passport/PassportConsumerAccess.ts": [1, 1],
     "services/tagging/TaggingService.ts": [3, 1, "have the two ever shared a conversation", "processMentions (2)", "processMentions (3)"],

@@ -463,8 +463,10 @@ function wasEverOnTrip(r: { role?: string | null; status?: string | null }): boo
 const SEATS_AT_ONCE = 30;
 
 /**
- * These Memories, without the trip on those whose maker never was on it (`everOn` of acceptedCrewOfTrip): anybody could
- * once name any trip. Null when it could not be read.
+ * These Memories, without the trip on those whose maker never was on it: anybody could once name any trip. The trip's own
+ * people tell it, and for whoever has no such row the trip's chat (hadPlaceInTripChat). `everOn` of acceptedCrewOfTrip
+ * asks only the first: the assistant no longer tells the trip of somebody the organizer took off it. Null when it could
+ * not be read.
  */
 export async function withoutForeignTrips<T extends { owner_id?: string | null; trip_id?: string | null }>(sc: any, memories: readonly T[]): Promise<T[] | null> {
   const seatOf = (m: T) => `${m.trip_id} ${m.owner_id}`;
@@ -480,6 +482,26 @@ export async function withoutForeignTrips<T extends { owner_id?: string | null; 
     if (error) { logger.warn({ err: error }, "memories: who is or was on their trips could not be read"); return null; }
     for (const t of (organized.data ?? []) as any[]) theirs.add(`${t.id} ${t.owner_id}`);
     for (const r of ((seats.data ?? []) as any[]).filter(wasEverOnTrip)) theirs.add(`${r.trip_id} ${r.user_id}`);
+    const left = part.filter((m) => !theirs.has(seatOf(m)));
+    const chat = await hadPlaceInTripChat(sc, left.map((m) => m.trip_id!), left.map((m) => m.owner_id!));
+    if (chat.error) { logger.warn({ err: chat.error }, "memories: who was in the chat of their trips could not be read"); return null; }
+    for (const seat of chat.seats) theirs.add(seat);
   }
   return memories.map((m) => (!m.trip_id || theirs.has(seatOf(m)) ? m : { ...m, trip_id: null }));
+}
+
+/**
+ * Who has or had a place in the chat of these trips, as "trip person". The organizer's removal deletes the row of the
+ * trip, and somebody who left and is asked back holds an invitation in its place. The place in the chat is closed and
+ * stays, and only somebody who was on the trip got one. A trip without a chat has no such trace.
+ */
+async function hadPlaceInTripChat(sc: any, tripIds: readonly string[], people: readonly string[]): Promise<{ seats: string[]; error?: unknown }> {
+  if (people.length === 0) return { seats: [] };
+  const chats = await sc.from("message_threads").select("id, trip_id").eq("thread_type", "trip").in("trip_id", [...new Set(tripIds)]);
+  if (chats.error) return { seats: [], error: chats.error };
+  const tripOf = new Map(((chats.data ?? []) as any[]).map((t) => [t.id as string, t.trip_id as string]));
+  if (tripOf.size === 0) return { seats: [] };
+  const places = await sc.from("message_thread_members").select("thread_id, user_id").in("thread_id", [...tripOf.keys()]).in("user_id", [...new Set(people)]);
+  if (places.error) return { seats: [], error: places.error };
+  return { seats: ((places.data ?? []) as any[]).map((p) => `${tripOf.get(p.thread_id)} ${p.user_id}`) };
 }

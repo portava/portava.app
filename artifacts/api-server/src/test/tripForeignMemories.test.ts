@@ -3,7 +3,10 @@
  * assistant's answers about a trip tell only memories of people who are on it or
  * were. Rows stored before this rule are left out by the read itself. A memory
  * of somebody who left was made while they were on the trip, so it stays. The
- * graph of what people experienced says "during this trip" by the same rule.
+ * graph of what people experienced says "during this trip" by the same rule, and
+ * also of somebody the organizer took off the trip: that deletes their row, and
+ * the closed place in the trip's chat still says that they were there. The
+ * assistant tells their memories no more when it is asked about the trip.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/tripForeignMemories.test.ts
@@ -14,7 +17,8 @@ import { day, freshWorld, openDoors, person, seatRow, thing, tripRow, RECORD, ty
 import { executeMemoryCompassTool } from "../compass/MemoryCompassTools.js";
 import { buildGraphFromSources, reconcileEdgeSupport } from "../compass/CompassGraphEngine.js";
 
-const PEOPLE = { host: person(1), crew: person(2), invited: person(3), stranger: person(4), record: person(5), left: person(6), removed: person(7), declined: person(8) };
+const PEOPLE = { host: person(1), crew: person(2), invited: person(3), stranger: person(4), record: person(5), left: person(6), removed: person(7), declined: person(8),
+  /** Taken off by the organizer: no row is left. */ takenOff: person(9), /** Left, and invited back: until they answer, the row is an invitation. */ askedBack: person(10) };
 type Who = keyof typeof PEOPLE;
 let doors: Doors;
 before(async () => { doors = await openDoors(["routes/memories"]); });
@@ -26,7 +30,11 @@ function world() {
   const trip = tripRow({ owner_id: PEOPLE.host, visibility: "public", title: "Lima", destination_city: "Lima", status: "active", start_date: day(-1), end_date: day(12) });
   w.tables.trips = [trip];
   w.tables.trip_members = [seatRow(trip, PEOPLE.host, "owner"), seatRow(trip, PEOPLE.crew), seatRow(trip, PEOPLE.invited, "invited"), seatRow(trip, PEOPLE.record, "member", { permissions: RECORD }),
-    seatRow(trip, PEOPLE.left, "member", { status: "left" }), seatRow(trip, PEOPLE.removed, "member", { status: "removed" }), seatRow(trip, PEOPLE.declined, "member", { status: "declined" })];
+    seatRow(trip, PEOPLE.left, "member", { status: "left" }), seatRow(trip, PEOPLE.removed, "member", { status: "removed" }), seatRow(trip, PEOPLE.declined, "member", { status: "declined" }),
+    seatRow(trip, PEOPLE.askedBack, "invited", { status: "invited" })];
+  w.tables.message_threads = [{ id: thing(50), thread_type: "trip", trip_id: trip.id }];
+  w.tables.message_thread_members = [["host", null], ["crew", null], ["takenOff", "2026-01-03T00:00:00Z"], ["askedBack", "2026-01-03T00:00:00Z"]]
+    .map(([who, left_at]) => ({ thread_id: thing(50), user_id: PEOPLE[who as Who], role: "member", joined_at: "2026-01-01T00:00:00Z", left_at }));
   return { w, trip };
 }
 type World = ReturnType<typeof world>;
@@ -119,7 +127,7 @@ describe("the assistant, asked about a trip", () => {
 });
 
 describe("the graph of what people experienced", () => {
-  const EVERYBODY = Object.keys(PEOPLE) as Who[];
+  const EVERYBODY = Object.keys(PEOPLE) as Who[], DURING = [...EVER_ON_IT, "takenOff", "askedBack"];
   const graphWorld = () => {
     const at = world();
     at.w.tables.memories = EVERYBODY.map((who, n) => memory(at, who, n, { location_city: "Lima" }));
@@ -135,7 +143,7 @@ describe("the graph of what people experienced", () => {
     const at = graphWorld();
     await buildGraphFromSources(at.w.client);
     assert.deepEqual(edges(at, "in_city"), sorted(EVERYBODY));
-    assert.deepEqual({ during: edges(at, "during_trip"), named: withTrip(at) }, { during: sorted(EVER_ON_IT), named: sorted(EVER_ON_IT) });
+    assert.deepEqual({ during: edges(at, "during_trip"), named: withTrip(at) }, { during: sorted(DURING), named: sorted(DURING) });
   });
   it("such an edge from before is taken off, and those of the trip's people stay", async () => {
     const at = graphWorld();
@@ -143,10 +151,17 @@ describe("the graph of what people experienced", () => {
     at.w.tables.compass_graph_edges = EVERYBODY.map((who, n) => ({ id: thing(300 + n), src_type: "experience", src_key: thing(100 + n), dst_type: "trip", dst_key: at.trip.id, edge_type: "during_trip", weight: 1 }));
     const report = await reconcileEdgeSupport(at.w.client, { decay: null });
     assert.equal(report.undecided, 0, JSON.stringify(report));
-    assert.deepEqual(edges(at, "during_trip"), sorted(EVER_ON_IT));
+    assert.deepEqual(edges(at, "during_trip"), sorted(DURING));
+  });
+  it("a place in the chat of another trip says nothing of this one", async () => {
+    const at = graphWorld();
+    at.w.tables.message_threads!.push({ id: thing(51), thread_type: "trip", trip_id: thing(2) }, { id: thing(52), thread_type: "group", trip_id: null });
+    for (const id of [thing(51), thing(52)]) at.w.tables.message_thread_members!.push({ thread_id: id, user_id: PEOPLE.stranger, role: "member", joined_at: "2026-01-01T00:00:00Z", left_at: null });
+    await buildGraphFromSources(at.w.client);
+    assert.deepEqual(edges(at, "during_trip"), sorted(DURING));
   });
   it("while it cannot be read who is on the trip, nothing is written of any memory and nothing is taken off", async () => {
-    for (const table of ["trip_members", "trips"]) {
+    for (const table of ["trip_members", "trips", "message_threads", "message_thread_members"]) {
       const at = graphWorld();
       at.w.readErrors[table] = { code: "57014", message: "canceling statement due to statement timeout" };
       await buildGraphFromSources(at.w.client);
