@@ -9,5 +9,14 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
   if (/^(?:travelbuddy|exps?):\/\//i.test(path) && routeOf(path) === 'auth/callback') {
     return initial ? '/' : '';
   }
-  return path;
+  return withTextOnce(path);
+}
+
+/**
+ * For a link of the app's own scheme the router decodes the query a second time and joins it again unescaped. "100%" then
+ * stops the start of the app, and an "&" in a text cuts it. A path that starts with "/" is taken as it stands.
+ */
+function withTextOnce(link: string): string {
+  const own = /^(?:travelbuddy|com\.passporttravelbuddy\.app):\/\/\/*([^?#]*\?[^#]*%[^#]*)/i.exec(link)?.[1];
+  return own && !/^expo-development-client\b/i.test(own) ? `/${own}` : link;
 }
