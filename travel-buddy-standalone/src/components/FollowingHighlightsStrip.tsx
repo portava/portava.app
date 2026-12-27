@@ -20,7 +20,7 @@ import {
 import { HighlightRing } from './HighlightRing.tsx';
 import { viewedHighlightIds } from '../hooks/useHighlightRingState.ts';
 import { HighlightViewer } from './HighlightViewer.tsx';
-import { color, space } from '../theme/tokens.ts';
+import { color, space } from '../theme/tokens.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import type { HighlightFeedUser, HighlightErrorKind } from '../services/highlights.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
@@ -128,7 +128,7 @@ export function FollowingHighlightsStrip({
           const allViewed = u.highlights.every(
             (h) => h.viewedByMe || sessionViewedIds.has(h.id),
           );
-          const label = u.handle ?? u.name ?? '';
+          const label = u.name?.trim() && u.handle ? u.handle : primaryIdentityText(u, '');
           const firstHighlight = u.highlights[0];
           const mediaType = firstHighlight?.mediaType;
           const posterUri = resolveRingPosterUri(u);

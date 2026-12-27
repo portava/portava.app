@@ -54,6 +54,13 @@ const SHEETS: [string, string, unknown[], () => Promise<unknown>][] = [
 
 beforeEach(() => { mockThreads.mockReset(); });
 
+it('sharing a memory: a chat without a title is named after its people, as @handle without a shown name (291)', async () => {
+  mockThreads.mockResolvedValue(answer([chat('a', { title: null, otherMembers: [{ id: 'u-1', name: null, handle: 'lab_ana' }, { id: 'u-2', name: 'Ben', handle: 'ben' }] })]));
+  await render(<MemoryShareSheet memoryId="m" access={access} onClose={jest.fn()} />);
+  expect(await screen.findByText('@lab_ana, Ben')).toBeTruthy();
+  expect(screen.getByLabelText('@lab_ana, Ben, Send')).toBeTruthy();
+});
+
 describe.each(SHEETS)('%s', (_name, none, hidden, open) => {
   it('shows the chats that came, says that some are missing, and a complete answer clears that', async () => {
     mockThreads.mockResolvedValueOnce(answer([chat('a')], MISSING)).mockResolvedValue(answer([chat('a'), chat('b')]));

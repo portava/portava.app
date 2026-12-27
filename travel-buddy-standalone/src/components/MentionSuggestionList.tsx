@@ -96,7 +96,7 @@ function EntityRow({
         <Text style={styles.rowName} numberOfLines={1}>
           {item.type === 'user' && item.handle ? `@${item.handle}` : item.name}
         </Text>
-        {item.subtitle ? (
+        {item.subtitle && !(item.type === 'user' && item.subtitle === `@${item.handle}`) ? (
           <Text style={styles.rowSub} numberOfLines={1}>{item.subtitle}</Text>
         ) : null}
       </View>

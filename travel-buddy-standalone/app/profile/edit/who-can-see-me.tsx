@@ -25,7 +25,7 @@ import {
   patchCircleContextSettings,
   type CircleWatcher,
 } from '../../../src/services/circle';
-import { useSession } from '../../../src/context/SessionContext';
+import { useSession } from '../../../src/context/SessionContext'; import { handleUnderName, primaryIdentityText } from '../../../src/lib/displayIdentity';
 import { useNavBarScrollHandler } from '../../../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../../../src/hooks/useBottomInset';
 
@@ -45,10 +45,10 @@ function WatcherRow({ watcher }: { watcher: CircleWatcher }) {
   return (
     <Pressable style={s.watcherRow} disabled={!watcher.username} accessibilityRole="button" accessibilityHint="Opens the profile"
       onPress={() => router.push(`/u/${encodeURIComponent(watcher.username!)}` as any)}>
-      <Avatar uri={watcher.avatarUrl} name={watcher.displayName || watcher.username} size={36} />
+      <Avatar uri={watcher.avatarUrl} name={primaryIdentityText(watcher)} size={36} />
       <View style={{ flex: 1 }}>
-        <Text style={s.watcherName}>{watcher.displayName || watcher.username}</Text>
-        {watcher.username ? <Text style={s.watcherHandle}>@{watcher.username}</Text> : null}
+        <Text style={s.watcherName}>{primaryIdentityText(watcher)}</Text>
+        {handleUnderName(watcher) ? <Text style={s.watcherHandle}>{handleUnderName(watcher)}</Text> : null}
       </View>
     </Pressable>
   );

@@ -28,7 +28,7 @@ import { router, useLocalSearchParams } from 'expo-router'; import { returnToPre
 import { useSession } from '../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { primaryIdentityText } from '../../src/lib/displayIdentity';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   lookupUser,
@@ -325,8 +325,8 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             <View style={s.card}>
               <View style={s.cardTop}>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.name}>{profile.display_name || profile.name || profile.handle || profile.id}</Text>
-                  <Text style={s.handle}>@{profile.handle ?? profile.username ?? '—'}</Text>
+                  <Text style={s.name}>{profile.display_name || profile.name || primaryIdentityText({ handle: profile.handle, username: profile.username }, profile.id)}</Text>
+                  {profile.display_name || profile.name || !(profile.handle || profile.username) ? <Text style={s.handle}>@{profile.handle ?? profile.username ?? '—'}</Text> : null}
                 </View>
                 <View style={[s.statusBadge, { backgroundColor: `${STATUS_COLORS[currentStatus] ?? '#6B7280'}22` }]}>
                   <Text style={[s.statusText, { color: STATUS_COLORS[currentStatus] ?? '#6B7280' }]}>{currentStatus}</Text>

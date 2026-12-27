@@ -60,6 +60,14 @@ it('opens the profile of who can see', async () => {
   expect(router.push).toHaveBeenCalledWith('/u/ana');
 });
 
+it('names somebody without a shown name as @handle, once in each list (291)', async () => {
+  mockWatchers.mockResolvedValue({ ok: true, data: { members: [{ userId: 'w1', displayName: null, username: 'lab_ana', avatarUrl: null }] } });
+  await render(<WhoCanSeeMeScreen />);
+  await screen.findByText('Beach walk');
+  expect(await screen.findAllByText('@lab_ana')).toHaveLength(2); // the trip and the event
+  expect(screen.queryByText('lab_ana')).toBeNull();
+});
+
 it('reads every page of events', async () => {
   mockEventPage.mockImplementation((page: string) => (page === '1'
     ? Array.from({ length: 50 }, (_, i) => ({ id: `old${i}`, title: 'Past', endsAt: '2020-01-01T00:00:00Z' })) : [{ id: 'e51', title: 'Page two', endsAt: null }]));

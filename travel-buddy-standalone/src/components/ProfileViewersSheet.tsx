@@ -12,7 +12,7 @@ import { Avatar } from './ui/Avatar.tsx';
 import { X, Eye } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchProfileViewers, type ProfileViewer } from '../services/postViewers.ts';
+import { fetchProfileViewers, type ProfileViewer } from '../services/postViewers.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
 
 interface Props {
   visible: boolean;
@@ -61,10 +61,10 @@ export function ProfileViewersSheet({ visible, onClose }: Props) {
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {viewers.map((v) => (
               <View key={v.userId} style={s.row}>
-                <Avatar uri={v.avatarUrl} name={v.name ?? v.handle} size={40} />
+                <Avatar uri={v.avatarUrl} name={primaryIdentityText(v)} size={40} />
                 <View style={s.info}>
-                  <Text style={s.name}>{v.name ?? v.handle}</Text>
-                  <Text style={s.handle}>@{v.handle}</Text>
+                  <Text style={s.name}>{primaryIdentityText(v)}</Text>
+                  {handleUnderName(v) ? <Text style={s.handle}>{handleUnderName(v)}</Text> : null}
                 </View>
                 <Text style={s.time}>{fmtTime(v.viewedAt)}</Text>
               </View>

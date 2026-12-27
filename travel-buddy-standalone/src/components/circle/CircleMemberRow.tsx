@@ -9,7 +9,7 @@ import { blockUser } from '../../services/blocks.ts';
 import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import { color, radius, type as t, dot } from '../../theme/tokens.ts';
-import { errorCopy } from '../../lib/errorCopy.ts';
+import { errorCopy } from '../../lib/errorCopy.ts'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; textColor: string }> = {
   active:     { label: 'Available',   bg: '#E8F5E9', textColor: '#2E7D32' },
@@ -34,7 +34,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
   const [messaging, setMessaging] = useState(false);
 
   if (hidden) return null;
-
+  const who = primaryIdentityText(member);
   // Stale overrides the status chip with an amber "Stale" indicator
   const statusCfg = member.isStale
     ? STALE_CHIP
@@ -63,7 +63,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       if (res.ok && res.data) {
         const params = new URLSearchParams({
           threadType: 'direct',
-          title: member.displayName || member.username,
+          title: who,
           otherUserId: member.userId,
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
@@ -79,7 +79,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
 
   function handleBlock() {
     Alert.alert(
-      `Block ${member.displayName || member.username}?`,
+      `Block ${who}?`,
       'They won\'t be able to message you or see your content.',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -115,7 +115,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
   }
 
   function handleOverflow() {
-    Alert.alert(member.displayName || member.username, undefined, [
+    Alert.alert(who, undefined, [
       { text: 'View profile', onPress: handleProfile },
       { text: 'Hide from my Circle', onPress: () => setHidden(true) },
       {
@@ -139,7 +139,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
     <View style={[s.row, isViewerRow && s.viewerRow]}>
       <Pressable accessibilityRole={member.canViewProfile || isViewerRow ? 'button' : undefined} onPress={handleProfile}>
         <View style={s.avatarWrap}>
-          <Avatar uri={member.avatarUrl} name={member.displayName || member.username} size={44} />
+          <Avatar uri={member.avatarUrl} name={who} size={44} />
           {member.isStale && <View style={s.staleDot} />}
         </View>
       </Pressable>
@@ -147,7 +147,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       <View style={s.info}>
         <View style={s.nameRow}>
           <Text style={s.displayName} numberOfLines={1}>
-            {member.displayName || member.username}
+            {who}
           </Text>
           {member.verified ? <VerifiedStamp size="sm" /> : null}
           {isViewerRow && <Text style={s.youBadge}> (you)</Text>}
@@ -158,8 +158,8 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
           )}
         </View>
 
-        {member.username ? (
-          <Text style={s.username} numberOfLines={1}>@{member.username}</Text>
+        {handleUnderName(member) ? (
+          <Text style={s.username} numberOfLines={1}>{handleUnderName(member)}</Text>
         ) : null}
 
         {locationLabel ? (
@@ -176,13 +176,13 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       {!isViewerRow && (
         <View style={s.actions}>
           {member.canMessage && (
-            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${member.displayName || member.username}`} accessibilityState={{ busy: messaging }} onPress={handleMessage} disabled={messaging} hitSlop={8}>
+            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${who}`} accessibilityState={{ busy: messaging }} onPress={handleMessage} disabled={messaging} hitSlop={8}>
               {messaging
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <MessageCircle size={18} color={color.signal} />}
             </Pressable>
           )}
-          <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`More actions for ${member.displayName || member.username}`} onPress={handleOverflow} hitSlop={8}>
+          <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`More actions for ${who}`} onPress={handleOverflow} hitSlop={8}>
             <MoreHorizontal size={18} color={color.mute} />
           </Pressable>
         </View>

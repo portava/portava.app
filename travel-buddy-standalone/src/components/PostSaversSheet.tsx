@@ -12,7 +12,7 @@ import { Avatar } from './ui/Avatar.tsx';
 import { X, Bookmark } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchPostSavers, type PostSaver } from '../services/postViewers.ts';
+import { fetchPostSavers, type PostSaver } from '../services/postViewers.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
 
 interface Props {
   visible: boolean;
@@ -64,10 +64,10 @@ export function PostSaversSheet({ visible, postId, onClose }: Props) {
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {savers.map((sv) => (
               <View key={sv.userId} style={s.row}>
-                <Avatar uri={sv.avatarUrl} name={sv.name ?? sv.handle} size={40} />
+                <Avatar uri={sv.avatarUrl} name={primaryIdentityText(sv)} size={40} />
                 <View style={s.info}>
-                  <Text style={s.name}>{sv.name ?? sv.handle}</Text>
-                  <Text style={s.handle}>@{sv.handle}</Text>
+                  <Text style={s.name}>{primaryIdentityText(sv)}</Text>
+                  {handleUnderName(sv) ? <Text style={s.handle}>{handleUnderName(sv)}</Text> : null}
                 </View>
                 <Text style={s.time}>{fmtTime(sv.savedAt)}</Text>
               </View>

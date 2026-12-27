@@ -25,7 +25,7 @@ import {
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { forThisAccount } from '../services/forThisAccount.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -198,10 +198,10 @@ function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => v
   return (
     <View style={s.card}>
       <View style={s.userRow}>
-        <Avatar uri={data.avatarUrl} name={data.name ?? data.handle} size={56} />
+        <Avatar uri={data.avatarUrl} name={primaryIdentityText(data)} size={56} />
         <View style={s.userInfo}>
-          <Text style={s.userName}>{data.name ?? data.handle}</Text>
-          <Text style={s.userHandle}>@{data.handle}</Text>
+          <Text style={s.userName}>{primaryIdentityText(data)}</Text>
+          {handleUnderName(data) ? <Text style={s.userHandle}>{handleUnderName(data)}</Text> : null}
           {data.followersCount != null && (
             <Text style={s.entitySub}>{data.followersCount.toLocaleString()} followers</Text>
           )}

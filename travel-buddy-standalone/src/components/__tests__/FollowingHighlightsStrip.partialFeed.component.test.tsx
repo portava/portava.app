@@ -83,6 +83,16 @@ describe('the Explore highlights tray, read in part', () => {
     act(() => { tree.unmount(); });
   });
 
+  it('names somebody without a shown name as @handle, seen and spoken (291)', () => {
+    user.name = null;
+    try {
+      const tree = render(null);
+      expect(tree.root.findAllByProps({ accessibilityLabel: "View @owner's highlights" }).length).toBeGreaterThan(0);
+      expect(allText(tree)).toMatch(/@owner/);
+      act(() => { tree.unmount(); });
+    } finally { user.name = 'Owner'; }
+  });
+
   it('offers no retry that cannot work', () => {
     const tree = render('feature_disabled', jest.fn());
     expect(allText(tree)).toMatch(/could not load all/i);

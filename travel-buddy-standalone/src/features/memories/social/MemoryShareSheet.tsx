@@ -20,7 +20,7 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
 import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellAlreadyThere, tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import { canonicalUrl } from '../../../constants/canonicalUrl.ts'; import { withLink } from '../../../lib/shareLink.ts';
+import { canonicalUrl } from '../../../constants/canonicalUrl.ts'; import { withLink } from '../../../lib/shareLink.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 
 type Phase =
   | { kind: 'loading' }
@@ -29,7 +29,7 @@ type Phase =
 
 function threadLabel(th: ThreadSummary): string {
   if (th.title) return th.title;
-  const names = th.otherMembers.map((m) => m.name || m.handle).filter(Boolean);
+  const names = th.otherMembers.map((m) => primaryIdentityText(m, '')).filter(Boolean);
   return names.length ? names.join(', ') : 'Chat';
 }
 

@@ -12,7 +12,7 @@ import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchHighlightViewers, type HighlightViewer } from '../services/highlights.ts';
+import { fetchHighlightViewers, type HighlightViewer } from '../services/highlights.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 
 interface Props {
   visible: boolean;
@@ -85,9 +85,9 @@ export function HighlightViewersSheet({ visible, highlightId, onClose }: Props) 
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {viewers.map((v) => (
               <View key={v.userId} style={s.row}>
-                <Avatar uri={v.avatarUrl} name={v.name ?? v.handle} size={40} />
+                <Avatar uri={v.avatarUrl} name={primaryIdentityText(v)} size={40} />
                 <View style={s.info}>
-                  <Text style={s.name}>{v.name ?? v.handle}</Text>
+                  <Text style={s.name}>{primaryIdentityText(v)}</Text>
                   <Text style={s.time}>{fmtTime(v.viewedAt)}</Text>
                 </View>
                 {v.likedByMe && (

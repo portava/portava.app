@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime'; import { handleUnderName, primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -124,10 +124,10 @@ function UserRow({ item }: { item: FeedUserItem }) {
       style={fr.row}
       onPress={() => router.push(`/u/${item.handle}` as any)}
     >
-      <Avatar uri={item.avatarUrl} name={item.name ?? item.handle} size={44} />
+      <Avatar uri={item.avatarUrl} name={primaryIdentityText(item)} size={44} />
       <View style={fr.rowInfo}>
-        <Text style={fr.rowTitle}>{item.name ?? item.handle}</Text>
-        <Text style={fr.rowSub}>@{item.handle}</Text>
+        <Text style={fr.rowTitle}>{primaryIdentityText(item)}</Text>
+        {handleUnderName(item) ? <Text style={fr.rowSub}>{handleUnderName(item)}</Text> : null}
       </View>
     </Pressable>
   );

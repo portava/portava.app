@@ -616,6 +616,16 @@ it('removes the account after the API denies the operator admin access', async (
   expect(posts()).toHaveLength(1);
 });
 
+it('an account without any name is @handle, once (291)', async () => {
+  respond = async call => {
+    const reply = await defaultReply(call), found = (reply.body as { profile?: object }).profile;
+    return found ? { ...reply, body: { ...(reply.body as object), profile: { ...found, display_name: null, handle: 'lab_ana' } } } : reply;
+  };
+  await linkedScreen();
+  expect(await screen.findAllByText('@lab_ana')).toHaveLength(1);
+  expect(screen.queryByText('lab_ana')).toBeNull();
+});
+
 it('names a partial restore and reloads only the summary after a failed unlock', async () => {
   respond = call => call.init?.method === 'POST'
     ? { status: 502, body: { error: 'upstream_error', reason: 'restriction_lifted_unlock_failed' } } : defaultReply(call);

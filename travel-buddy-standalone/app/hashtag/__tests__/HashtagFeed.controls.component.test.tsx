@@ -367,4 +367,12 @@ describe('Hashtag feed — what the other tabs list', () => {
     await fireEvent.press(await screen.findByRole('button', { name }));
     expect(pushes()).toEqual([to]);
   });
+
+  it('names one of the People without a shown name as @handle, once (291)', async () => {
+    await openFeed([]);
+    jest.mocked(getHashtagFeed).mockResolvedValue({ ok: true, data: { items: [{ id: 'u-1', type: 'user', handle: 'lab_ana', name: null, avatarUrl: null } as never], hasMore: false, nextCursor: null, tab: 'people', scope: 'global' } });
+    await fireEvent.press(screen.getByRole('tab', { name: 'People' }));
+    expect(await screen.findAllByText('@lab_ana')).toHaveLength(1);
+    expect(screen.queryByText('lab_ana')).toBeNull();
+  });
 });
