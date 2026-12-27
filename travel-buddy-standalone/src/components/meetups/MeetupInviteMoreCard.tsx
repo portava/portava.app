@@ -99,7 +99,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
 
   return (
     <View style={s.card} testID="meetup-invite-more">
-      <Pressable style={s.head} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel="Invite more people">
+      <Pressable style={s.head} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel="Invite more people" accessibilityState={{ expanded: open }}>
         <UserPlus size={16} color={color.signal} />
         <Text style={s.title}>Invite more people</Text>
         <Text style={s.toggle}>{open ? 'Close' : 'Open'}</Text>
@@ -136,7 +136,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
                   onPress={() => toggle(u.id)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
-                  accessibilityLabel={u.name || `@${u.handle}`}
+                  accessibilityLabel={u.name || `@${u.handle}`} accessibilityValue={{ text: u.name && u.handle ? `@${u.handle}` : undefined }}
                 >
                   <Avatar uri={u.avatarUrl ?? ''} user={u} size={32} />
                   <View style={{ flex: 1 }}>
@@ -153,7 +153,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
               onPress={send}
               disabled={selected.size === 0 || sending}
               accessibilityRole="button"
-              accessibilityLabel="Send invites" accessibilityState={{ busy: sending }}
+              accessibilityLabel="Send invites" accessibilityValue={{ text: selected.size > 0 ? `${selected.size} selected` : 'Choose people to invite' }} accessibilityState={{ busy: sending, disabled: selected.size === 0 || sending }}
               testID="meetup-invite-send"
             >
               {sending ? <ActivityIndicator size="small" color={color.onInk} />

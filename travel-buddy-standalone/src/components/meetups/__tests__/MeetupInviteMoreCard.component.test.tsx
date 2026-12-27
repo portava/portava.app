@@ -46,6 +46,19 @@ test('plain meetup: friends; sends the chosen ids and reports every outcome', as
   expect(mockFriends.getTripInvitableUsers).not.toHaveBeenCalled();
 });
 
+test('Send invites says how many are chosen, why it cannot be pressed, and that it is sending', async () => {
+  mockFriends.getMyFriends.mockResolvedValue({ ok: true, data: { friends: [{ ...friend('a', 'ana'), name: 'Ana Reis' }] } });
+  mockInvite.mockReturnValue(new Promise(() => {}));
+  const view = await render(<MeetupInviteMoreCard meetup={meetup} />);
+  await act(async () => { fireEvent.press(view.getByLabelText('Invite more people')); });
+  await waitFor(() => expect(view.getByRole('button', { name: 'Send invites', value: { text: 'Choose people to invite' }, disabled: true })).toBeTruthy());
+  expect(view.getByLabelText('Ana Reis').props.accessibilityValue).toEqual({ text: '@ana' });
+  await act(async () => { fireEvent.press(view.getByLabelText('Ana Reis')); });
+  expect(view.getByRole('button', { name: 'Send invites', value: { text: '1 selected' } })).toBeTruthy();
+  await act(async () => { fireEvent.press(view.getByTestId('meetup-invite-send')); });
+  expect(view.getByRole('button', { name: 'Send invites', busy: true })).toBeTruthy();
+});
+
 test('trip meetup: candidates are the trip members, not friends', async () => {
   mockFriends.getTripInvitableUsers.mockResolvedValue({ ok: true, data: { groupMembers: [friend('t', 'tripmate')], otherFollowers: [friend('f', 'follower')] } });
   const view = await render(<MeetupInviteMoreCard meetup={{ ...meetup, tripId: 'trip-1' }} />);
