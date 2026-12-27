@@ -843,9 +843,9 @@ describe("GET /circle/contexts/:type/:id/members — access guard", () => {
   });
 
   it("an account that cannot be read: no guard shows the person, and each says that it could not look", async () => {
-    const sc: any = makeClient(VIEWER_ID), from = sc.from, unread = [false, "unavailable"];
-    sc.from = (table: string) => { const q = from(table); if (table === "profiles") q._resolve = async () => ({ data: null, error: { message: "profiles unreadable" } }); return q; };
-    assert.deepEqual(await guardsAbout(sc), { "for one": unread, "for many": unread, "for many viewers": unread });
+    const unread = [false, "unavailable"], without = (unreadable: string, answer: () => Promise<unknown>) => { const sc: any = makeClient(VIEWER_ID), from = sc.from; sc.from = (table: string) => { const q = from(table); if (table === unreadable) q.then = (ok: any, no: any) => answer().then(ok, no); return q; }; return sc; };
+    for (const table of ["profiles", "user_account_states"]) assert.deepEqual(await guardsAbout(without(table, async () => ({ data: null, error: { message: `${table} unreadable` } }))), { "for one": unread, "for many": unread, "for many viewers": unread }, table); // an account closes in either of the two
+    for (const answer of [async () => { throw new Error("no connection"); }, async () => ({ data: null, error: null })]) { const one = await canViewCirclePresence(without("user_account_states", answer), VIEWER_ID, TARGET_ID, "trip", TRIP_ID); assert.deepEqual([one.allowed, one.reason], unread); }
   });
 
   it("stale presence is labeled stale but still visible", async () => {

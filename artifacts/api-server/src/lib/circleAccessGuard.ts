@@ -137,22 +137,22 @@ async function isAcceptedContextMember(
   return attendeeResult.data ? stillInCircle(sc, userId, contextType, contextId) : "not_member";
 }
 
-async function isUserBannedOrSuspended(sc: any, userId: string): Promise<boolean> {
+async function bannedOrSuspended(sc: any, userId: string): Promise<"target_restricted" | "unavailable" | null> {
   try {
     const { data, error } = await sc
       .from("user_account_states")
       .select("state, expires_at")
       .eq("user_id", userId)
       .in("state", ["banned", "suspended", "deleted"]);
-    // Fail-CLOSED: an unreadable account-state table treats the target as
-    // restricted, consistent with the rest of this guard (a DB error denies
-    // presence rather than leaking a possibly-banned user's location).
-    if (error) return true;
-    const rows = (data ?? []) as Array<{ state: string; expires_at: string | null }>;
+    // Fail-CLOSED: an unreadable account-state table denies presence, like the rest of this
+    // guard, and says "unavailable": nothing was read that could call the target restricted.
+    if (error || !Array.isArray(data)) throw error ?? new Error("the account states came back as something other than a row list");
     const now = new Date();
-    return rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now);
-  } catch {
-    return true;
+    const inForce = (data as Array<{ expires_at: string | null }>).some((r) => r.expires_at == null || new Date(r.expires_at) > now);
+    return inForce ? "target_restricted" : null;
+  } catch (err) {
+    log.error({ table: "user_account_states", err: describeReadError(err) }, "account state read failed; answering unavailable rather than target_restricted");
+    return "unavailable";
   }
 }
 
@@ -296,7 +296,7 @@ export async function canViewCirclePresence(
   }
 
   // 7. Target not banned / suspended / deleted, and not on the way out: that stands on the profile (closedByAccount)
-  const targetRestricted = (await isUserBannedOrSuspended(sc, targetUserId)) ? "target_restricted" : (await closedByAccount(sc, [targetUserId])).get(targetUserId);
+  const targetRestricted = (await bannedOrSuspended(sc, targetUserId)) ?? (await closedByAccount(sc, [targetUserId])).get(targetUserId);
   if (targetRestricted) {
     return { allowed: false, reason: targetRestricted };
   }
