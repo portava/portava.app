@@ -181,7 +181,7 @@ export async function bookingOwnerWorld(label: string) {
     async close() {
       for (const s of servers) { s.closeAllConnections?.(); await new Promise((r) => s.close(() => r(null))); }
       await Promise.allSettled(open.map((c) => c.end()));
-      admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`, 180_000); // it waits for a checkpoint: as slow as the copy
       useDatabase(null);
     },
   };

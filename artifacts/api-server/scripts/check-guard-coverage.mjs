@@ -1196,6 +1196,19 @@ const EXEMPT = [
   },
 
   {
+    file: 'src/test/db/roamLocalGateway.ts',
+    reason:
+      'THE ROAM SUITES\' GATEWAY. It builds the REAL @supabase/supabase-js client against a PostgREST binary it ' +
+      'spawns ITSELF (TRIPS_LOCAL_POSTGREST), bound to 127.0.0.1 on a port it probes, serving a throwaway copy on ' +
+      'the server of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host is loopback. The client ' +
+      'refuses any origin that is not http://127.0.0.1:<port>, checks it again on every request and follows no ' +
+      'redirect. The origin and the token are made per run, or handed over IPC by the suite that made them, and ' +
+      'never read from the environment, so no Supabase credential variable is named or used. It is a helper, not ' +
+      'an entry point: it runs only when a src/test/db/roam*.db.test.ts suite imports it, and those suites skip ' +
+      'without a local database. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from ' +
+      'the environment, the exemption is void and this file must import the guard.',
+  },
+  {
     file: 'src/test/db/guardedLiveSuites.http.db.test.ts',
     reason:
       'Registered database test that asks the questions of four CI-project suites of the local database. It builds ' +
