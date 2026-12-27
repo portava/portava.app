@@ -95,11 +95,11 @@ import {
 } from '../../services/discoveryViewerScope.ts';
 
 let signOutFromUi: (() => Promise<void>) | null = null;
-let visibleRole: string | null = null;
+let visibleRole: string | null = null; let visibleRoleLoaded = false;
 function Probe() {
-  const { userId, signOut, role } = useSession();
+  const { userId, signOut, role, roleLoaded } = useSession();
   const mediaScope = useMediaScopeKey();
-  visibleRole = role;
+  visibleRole = role; visibleRoleLoaded = roleLoaded;
   signOutFromUi = signOut;
   return <><Text>{userId ?? 'signed-out'}</Text><Text testID="media-scope">{mediaScope}</Text></>;
 }
@@ -330,6 +330,28 @@ it('keeps the role that a later read gave when the first one fails at last', asy
     await act(async () => { fail(); });
     expect(visibleRole).toBe('admin');
     expect(mockRoleSignals.map(signal => signal.aborted)).toEqual([true, false]); // the request without an answer was ended
+  } finally {
+    mockRole.mockReset().mockResolvedValue({ data: { role: null } });
+    jest.useRealTimers();
+  }
+});
+
+it('does not take a request that it ended itself for the answer that there is no role', async () => {
+  jest.useFakeTimers();
+  try {
+    const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    mockRoleSignals.length = 0;
+    // As the real client: an ended request answers with an error.
+    mockRole.mockImplementationOnce(() => new Promise(resolve => {
+      const signal = mockRoleSignals[mockRoleSignals.length - 1]!;
+      signal.addEventListener('abort', () => resolve({ data: null, error: { message: 'AbortError' } } as never));
+    }));
+    mockRole.mockResolvedValue({ data: { role: 'admin' } });
+    await render(<SessionProvider><Probe /></SessionProvider>);
+    await wait(15_500);
+    expect([visibleRole, visibleRoleLoaded]).toEqual([null, false]); // an admin page still waits; it would send them home
+    await wait(2_000);
+    expect([visibleRole, visibleRoleLoaded]).toEqual(['admin', true]);
   } finally {
     mockRole.mockReset().mockResolvedValue({ data: { role: null } });
     jest.useRealTimers();

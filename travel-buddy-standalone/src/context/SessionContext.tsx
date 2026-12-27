@@ -251,7 +251,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const stop = askUntilRead(async signal => { const asked = ++newest; // a failed read does not say that there is no role
       const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).abortSignal(signal).maybeSingle()
         .then(answer => answer, () => ({ data: null, error: true }));
-      if (current() && asked === newest) { if (!error) setRole((data as any)?.role ?? null); setRoleLoaded(true); } return !error || !current();
+      if (current() && asked === newest && !signal.aborted) { if (!error) setRole((data as any)?.role ?? null); setRoleLoaded(true); } return !error || !current();
     });
     return () => { active = false; stop(); };
   }, [userId, publishedEpoch]);
