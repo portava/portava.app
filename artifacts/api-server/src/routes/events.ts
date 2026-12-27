@@ -4382,7 +4382,7 @@ router.post("/events/:id/chat/join", async (req, res) => {
     if (chatUnread) throw new EventAccessUnavailableError("events", chatUnread); sendError(res, "not_found", "Event chat not found"); return; // wave 5 (event reads): an unread winning thread was "not found"
   }
 
-  await addUserToChatThread(sc, threadId, user.id);
+  await addUserToChatThread(sc, threadId, user.id); const { error: returnErr } = await sc.from("message_thread_members").update({ left_at: null, joined_at: new Date().toISOString() }).eq("thread_id", threadId).eq("user_id", user.id).not("left_at", "is", null); if (returnErr) throw new EventAccessUnavailableError("message_thread_members", returnErr); // who left the chat and opens it again is let back in: their closed row made the insert above do nothing
   res.json({ threadId });
 });
 

@@ -580,6 +580,48 @@ describe("Event Chat — lazy thread creation", () => {
       const threads: any[] = client.__state.message_threads ?? [];
       assert.equal(threads.length, 1, "must not create a second message_threads row");
     });
+
+    // POST /threads/:id/leave closes the seat and keeps its row. The join answered 200 for it and the chat then answered 403.
+    const CHAT = "dddddddd-ec10-4000-a000-000000000004", LONG_AGO = "2026-01-01T00:00:00Z";
+    const seated = (left_at: string | null, going = true, fail: FailSpec[] = []) => {
+      const client = makeFakeClient(
+        {
+          events: [{ ...BASE_EVENT_ROW, chat_thread_id: CHAT }],
+          event_rsvps: going ? [{ event_id: EVENT_ID, user_id: ATTENDER_ID, status: "going" }] : [],
+          message_threads: [{ id: CHAT, title: "Open Mic Night" }],
+          message_thread_members: [ATTENDER_ID, HOST_ID].map((user_id) => ({ thread_id: CHAT, user_id, joined_at: LONG_AGO, left_at })),
+        },
+        ATTENDER_TOKEN, ATTENDER_ID, fail,
+      );
+      _setTestClient(client, true);
+      return client.__state.message_thread_members as any[];
+    };
+    const join = () => apiReq("POST", `/api/events/${EVENT_ID}/chat/join`, undefined, port, ATTENDER_TOKEN);
+
+    it("lets back in whoever left the chat and opens it again, and nobody else", async () => {
+      const seats = seated("2026-02-01T00:00:00Z");
+      assert.equal((await join()).status, 200);
+      const own = seats.find((m) => m.user_id === ATTENDER_ID);
+      assert.equal(own.left_at, null, "the chat stays closed to somebody who came back");
+      assert.ok(own.joined_at > LONG_AGO, "a return is a new start, as in a circle's chat");
+      assert.equal(seats.find((m) => m.user_id === HOST_ID).left_at, "2026-02-01T00:00:00Z");
+    });
+
+    it("leaves an open seat as it was, and a closed one closed for whoever is no longer going", async () => {
+      const open = seated(null);
+      assert.equal((await join()).status, 200);
+      assert.equal(open.find((m) => m.user_id === ATTENDER_ID).joined_at, LONG_AGO);
+      const closed = seated("2026-02-01T00:00:00Z", false);
+      assert.equal((await join()).status, 403);
+      assert.equal(closed.find((m) => m.user_id === ATTENDER_ID).left_at, "2026-02-01T00:00:00Z");
+    });
+
+    it("does not hand over a chat whose seat could not be opened again", async () => {
+      seated("2026-02-01T00:00:00Z", true, [{ table: "message_thread_members", op: "update" }]);
+      const res = await join();
+      assert.equal(res.status, 503, JSON.stringify(res.body));
+      assert.ok(!res.body?.threadId);
+    });
   });
 
   // ── Test 2: /rsvp (status=going) lazily creates a thread ─────────────────
