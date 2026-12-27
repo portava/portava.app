@@ -140,6 +140,8 @@ describe("Live during activity", () => {
     ["their own event", { events: [{ ...event, host_id: HOST }] }],
     ["a meetup they go to", { ...onUndated, meetup_invites: [invited] }],
     ["their own meetup", { ...onUndated, meetups: [{ ...meetup, creator_id: HOST }] }],
+    ["a meetup that was made with its hour, which is stored as active", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, status: "active" } }] }],
+    ["their own meetup of that kind", { ...onUndated, meetups: [{ ...meetup, creator_id: HOST, status: "active", ends_at: null }] }],
   ];
   for (const [what, tables] of running) {
     it(`shows the approximate place during ${what}`, async () => {
@@ -168,11 +170,15 @@ describe("Live during activity", () => {
     ["an event across a block with its host", { event_rsvps: [going], event_attendees: [attends], blocks: [{ blocker_id: HOST, blocked_id: THIRD }] }],
     ["an event of a circle they are no longer in", { event_rsvps: [{ ...going, events: { ...event, visibility: "circle", circle_id: THIRD } }], event_attendees: [attends] }],
     ["an event of a trip they are no longer on", { event_rsvps: [{ ...going, events: { ...event, visibility: "trip", trip_id: "trip-9" } }], event_attendees: [attends], trips: [{ ...trip, id: "trip-9" }] }],
-    ["a meetup that is not confirmed", { meetup_invites: [{ ...invited, meetups: { ...meetup, status: "proposed" } }] }],
+    ["a meetup that is a draft", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, status: "draft" } }] }],
+    ["a meetup that was cancelled", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, status: "cancelled" } }] }],
+    ["a meetup that is over", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, status: "active", starts_at: inHours(-3), ends_at: inHours(-1) } }] }],
+    ["a meetup that is still looking for its hour", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, status: "active", starts_at: null, ends_at: null } }] }],
     ["a meetup they have not answered", { ...onUndated, meetup_invites: [{ ...invited, status: "pending" }] }],
     ["a meetup without a time", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, starts_at: null, ends_at: null } }] }],
     ["a meetup without a trip: nobody knows its zone", { meetup_invites: [{ ...invited, meetups: { ...meetup, trip_id: null } }] }],
-    ["a meetup of a trip they are no longer on", { meetup_invites: [{ ...invited, meetups: { ...meetup, trip_id: "trip-9" } }], trips: [{ ...trip, id: "trip-9" }] }],
+    ["a meetup of a trip they are no longer on", { ...onUndated, trip_members: [], meetup_invites: [invited] }],
+    ["a meetup across a block with whoever made it", { ...onUndated, meetup_invites: [invited], blocks: [{ blocker_id: HOST, blocked_id: THIRD }] }],
   ];
   for (const [what, tables] of not) {
     it(`does not count ${what}`, async () => { assert.equal(await onMap(live(tables)), "city"); });

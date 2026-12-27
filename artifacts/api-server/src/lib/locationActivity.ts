@@ -5,7 +5,7 @@
  * Running means that it began and is not over, by the rules its own pages use, and that the person takes part:
  *   - a trip with a first and a last day (tripStatusAtRead), of which they are the organizer or a member (takesPartInTrip);
  *   - an event they host, or said "going" to and have a seat in, begun and not over (eventIsOver);
- *   - a confirmed meetup of a trip that they made or said "going" to, begun and not over on the clock of that trip.
+ *   - a meetup of a trip that has its hour, and that they made or said "going" to, begun and not over on the trip's clock.
  * What somebody else runs does not count across a block with them, nor when it belongs to a circle or a trip that the
  * person is no longer in.
  *
@@ -30,6 +30,8 @@ type Row = Record<string, any>;
 interface Part { personId: string; ownerId: string | null; circleId?: string | null; tripId?: string | null }
 
 const LIVE_EVENT_STATES: readonly unknown[] = ["open", "full", "waitlist", "started"];
+/** A meetup is made as `active`; `confirmed` is one whose hour was chosen among proposed ones. The others are draft and cancelled. */
+const LIVE_MEETUP_STATES: readonly unknown[] = ["active", "confirmed"];
 const PEOPLE_PER_READ = 100, DAY_MS = 86_400_000;
 /** UTC+14 and UTC-12. A trip in an unknown zone runs only while it is one of its days on both. */
 const FIRST_AND_LAST_CLOCK = ["Pacific/Kiritimati", "Etc/GMT+12"];
@@ -114,7 +116,7 @@ async function meetupsOf(db: SupabaseClient, ids: string[], now: Date): Promise<
     rowsOf("meetups", db.from("meetups").select("creator_id, trip_id, starts_at, ends_at, status").in("creator_id", ids).not("trip_id", "is", null).lte("starts_at", until).or(over)),
   ]);
   const all = [...invites.map((i) => ({ personId: i.user_id as string, meetup: i.meetups as Row | null })), ...made.map((m) => ({ personId: m.creator_id as string, meetup: m as Row | null }))];
-  const agreed = all.flatMap(({ personId, meetup }) => (meetup?.trip_id && meetup.status === "confirmed" ? [{ personId, meetup }] : []));
+  const agreed = all.flatMap(({ personId, meetup }) => (meetup?.trip_id && LIVE_MEETUP_STATES.includes(meetup.status) ?[{ personId, meetup }] : []));
   const zones = agreed.length === 0 ? new Map<string, TripZones>() : await readZonesOfTrips(db, agreed.map((one) => String(one.meetup.trip_id)));
   // As for every reader of meetup_invites (meetupTripAccess): it is the trip's, also for its creator.
   return agreed.filter(({ meetup }) => going(momentsOf(meetup, zones.get(String(meetup.trip_id))), now))
