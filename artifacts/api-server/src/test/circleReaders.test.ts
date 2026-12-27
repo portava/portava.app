@@ -1202,8 +1202,10 @@ describe("the list of the readers", () => {
     "lib/messagingPermissions.ts": ["canMessage"], // the same
     "services/memory/memoryAudienceRevocation.ts": ["resolveRevocationTargets"], // the same
   };
-  /** The database functions that read the table know no blocks. in_accepted_circle is older than the migrations. */
-  const FUNCTIONS = ["account_table_rulings", "account_table_rulings_ready", "apply_account_table_ruling", "caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
+  /** The database functions that read the table know no blocks. in_accepted_circle is older than the migrations.
+   * The two checks of a chat suggestion (4453, 4454) do look for a block. They are triggers, so no server code calls
+   * them: they ask whether the one who saves is still in the circle of that chat, and show nobody anyone. */
+  const FUNCTIONS = ["account_table_rulings", "account_table_rulings_ready", "apply_account_table_ruling", "caller_in_circle_of", "check_telegraph_plan_suggestion", "check_telegraph_poll_suggestion", "compass_commit_memory", "in_accepted_circle"];
   const CALLED = {
     "compass/CompassMemoryService.ts": ["compass_commit_memory in createMemory"], // after teachingMembership, which passes the gate
     "domain/telegraph/policies/conversationMemoryBoundary.ts": ["compass_commit_memory in the file"], // a list of names
