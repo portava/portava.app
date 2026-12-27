@@ -25,7 +25,6 @@ pr827-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,p
 pr827-first,whole ledger,pr827,2510_layover_write_boundary_postconditions.sql:79,passes,passes,POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break
 pr827-first,whole ledger,pr827,2710_memory_command_kernel_tables.sql:287,passes,passes,POSTCONDITION FAILED: authenticated cannot SELECT memory_domain_events
 pr827-first,whole ledger,pr827,2760_trip_stages.sql:102,passes,passes,2760: authenticated cannot SELECT trip_stages
-pr827-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 pr827-first,whole ledger,pr827,2771_trip_plan_participants.sql:106,passes,passes,2771: authenticated cannot SELECT
 pr827-first,whole ledger,pr827,2955_media_asset_write_boundary.sql:109,passes,passes,"2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"
 pr827-first,whole ledger,pr827,2972_stamp_family_write_boundary.sql:172,passes,passes,POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it.
@@ -70,7 +69,6 @@ shared-ci,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,pas
 shared-ci,whole ledger,pr827,2510_layover_write_boundary_postconditions.sql:79,passes,passes,POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break
 shared-ci,whole ledger,pr827,2710_memory_command_kernel_tables.sql:287,passes,passes,POSTCONDITION FAILED: authenticated cannot SELECT memory_domain_events
 shared-ci,whole ledger,pr827,2760_trip_stages.sql:102,passes,passes,2760: authenticated cannot SELECT trip_stages
-shared-ci,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 shared-ci,whole ledger,pr827,2771_trip_plan_participants.sql:106,passes,passes,2771: authenticated cannot SELECT
 shared-ci,whole ledger,pr827,2955_media_asset_write_boundary.sql:109,passes,passes,"2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"
 shared-ci,whole ledger,pr827,2972_stamp_family_write_boundary.sql:172,passes,passes,POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it.
@@ -119,7 +117,6 @@ release-first,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186
 release-first,whole ledger,pr827,2510_layover_write_boundary_postconditions.sql:79,passes,passes,POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break
 release-first,whole ledger,pr827,2710_memory_command_kernel_tables.sql:287,passes,passes,POSTCONDITION FAILED: authenticated cannot SELECT memory_domain_events
 release-first,whole ledger,pr827,2760_trip_stages.sql:102,passes,passes,2760: authenticated cannot SELECT trip_stages
-release-first,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 release-first,whole ledger,pr827,2771_trip_plan_participants.sql:106,passes,passes,2771: authenticated cannot SELECT
 release-first,whole ledger,pr827,2955_media_asset_write_boundary.sql:109,passes,passes,"2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"
 release-first,whole ledger,pr827,2972_stamp_family_write_boundary.sql:172,passes,passes,POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it.
@@ -168,7 +165,6 @@ merged,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:186,passes
 merged,whole ledger,pr827,2510_layover_write_boundary_postconditions.sql:79,passes,passes,POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break
 merged,whole ledger,pr827,2710_memory_command_kernel_tables.sql:287,passes,passes,POSTCONDITION FAILED: authenticated cannot SELECT memory_domain_events
 merged,whole ledger,pr827,2760_trip_stages.sql:102,passes,passes,2760: authenticated cannot SELECT trip_stages
-merged,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 merged,whole ledger,pr827,2771_trip_plan_participants.sql:106,passes,passes,2771: authenticated cannot SELECT
 merged,whole ledger,pr827,2955_media_asset_write_boundary.sql:109,passes,passes,"2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"
 merged,whole ledger,pr827,2972_stamp_family_write_boundary.sql:172,passes,passes,POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it.
@@ -214,7 +210,6 @@ shared-ci-4383,whole ledger,pr827,2402_telegraph_membership_rls_recursion.sql:18
 shared-ci-4383,whole ledger,pr827,2510_layover_write_boundary_postconditions.sql:79,passes,passes,POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break
 shared-ci-4383,whole ledger,pr827,2710_memory_command_kernel_tables.sql:287,passes,passes,POSTCONDITION FAILED: authenticated cannot SELECT memory_domain_events
 shared-ci-4383,whole ledger,pr827,2760_trip_stages.sql:102,passes,passes,2760: authenticated cannot SELECT trip_stages
-shared-ci-4383,whole ledger,pr827,2764_trip_kernel_stage_family.sql (re-assertion):239,passes,passes,"RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found 72"
 shared-ci-4383,whole ledger,pr827,2771_trip_plan_participants.sql:106,passes,passes,2771: authenticated cannot SELECT
 shared-ci-4383,whole ledger,pr827,2955_media_asset_write_boundary.sql:109,passes,passes,"2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"
 shared-ci-4383,whole ledger,pr827,2972_stamp_family_write_boundary.sql:172,passes,passes,POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it.
@@ -239,8 +234,8 @@ shared-ci-4383,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,
 shared-ci-4383,whole ledger,both,4059_discovery_request_event_retention.sql:144,not there,passes,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
 shared-ci-4383,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,not there,passes,Unexpected local shadow retention privileges
 release,"last apply (201 files, 41 checks)",release,none,,,
-pr827-first,"last apply (201 files, 41 checks)",release,none,,,
-shared-ci,"last apply (83 files, 41 checks)",release,none,,,
-release-first,"last apply (53 files, 3 checks)",release,4047_post_media_owner_descriptions.sql:23,not there,passes,4399: unexpected media access after 4047
-merged,"last apply (199 files, 40 checks)",release,none,,,
-shared-ci-4383,"last apply (84 files, 41 checks)",release,none,,,
+pr827-first,"last apply (241 files, 88 checks)",release,none,,,
+shared-ci,"last apply (123 files, 88 checks)",release,none,,,
+release-first,"last apply (40 files, 47 checks)",release,none,,,
+merged,"last apply (239 files, 87 checks)",release,none,,,
+shared-ci-4383,"last apply (124 files, 88 checks)",release,none,,,

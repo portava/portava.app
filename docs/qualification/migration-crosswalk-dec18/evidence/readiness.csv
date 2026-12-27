@@ -9,3 +9,5 @@ public.account_deletion_terminal_ready(4),t,(absent),t,t,t,t
 public.account_deletion_terminal_ready(5),f,(absent),f,f,f,f
 public.account_deletion_terminal_ready(6),f,(absent),f,f,f,f
 account_deletion_terminal_ready(),(absent),t,(absent),(absent),(absent),(absent)
+account_booking_records_ready(),(absent),(absent),t,t,t,t
+account_table_doors_ready(),(absent),(absent),t,t,t,t

@@ -30,10 +30,10 @@ shared-ci,2-pr827,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,3-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
 shared-ci,3-release,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci,3-release,"RESULT | REVIEW | 0 stop, 2 review"
-release-first,2-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
-release-first,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
-release-first,2-pr827,STOP | 4399 media access | post_media requires service updates and no direct client access
-release-first,2-pr827,"RESULT | STOP | 1 stop, 2 review"
+release-first,3-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
+release-first,3-release,STOP | 4399 media access | post_media requires service updates and no direct client access
+release-first,3-release,REVIEW | rows: debug samples that still name a viewer | 1
+release-first,3-release,"RESULT | STOP | 1 stop, 2 review"
 merged,6-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
 merged,6-release,REVIEW | rows: debug samples that still name a viewer | 1
 merged,6-release,"RESULT | REVIEW | 0 stop, 2 review"
@@ -59,18 +59,187 @@ shared-ci-4383,3-merged,"STOP | service_role SELECT on public.discovery_shadow_s
 shared-ci-4383,3-merged,"STOP | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
 shared-ci-4383,3-merged,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci-4383,3-merged,"RESULT | STOP | 4 stop, 2 review"
+shared-ci,control: 4407,"STOP | function present, but the receipts say it should not be | public.record_verified_booking_commission(jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4407,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4408,STOP | object missing | view public.discovery_qualified_referral_sources (4408_referral_requires_observed_view.sql)
+shared-ci,control: 4408,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4410,STOP | object is not the expected one | index public.story_publication_receipts_pkey (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object is not the expected one | index public.story_publication_receipts_owner_id_operation_id_key (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object is not the expected one | index public.story_publication_receipts_owner_id_upload_key_key (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object is not the expected one | index public.story_publication_receipts_story (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object is not the expected one | index public.story_publication_receipts_cancelled (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_owner_id_upload_key_key (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | policy public.story_publication_receipts.story_publication_receipt_service (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_check1 (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_owner_id_fkey (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.request_hash (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.created_at (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.upload_key (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_pkey (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.owner_id (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.state (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | grant-relation public.story_publication_receipts TO service_role (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | table public.story_publication_receipts (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_request_hash_check (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.id (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.story_id (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_owner_id_operation_id_key (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_state_check (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_check2 (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | rls public.story_publication_receipts (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | column public.story_publication_receipts.operation_id (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,STOP | object missing | constraint public.story_publication_receipts.story_publication_receipts_check (4410_story_publication_receipts.sql)
+shared-ci,control: 4410,"RESULT | STOP | 26 stop, 2 review"
+shared-ci,control: 4411,STOP | trigger missing | refuse_claim_while_operator_needed on public.user_deletion_requests (4411_trail_payment_operator_hold.sql)
+shared-ci,control: 4411,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4412,STOP | trigger missing | rab_check_addon_charge on public.rent_buddy_booking_payments (4412_rab_attach_booking_addons.sql)
+shared-ci,control: 4412,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4413,STOP | object is not the expected one | index public.safe_return_pending_alerts_pkey (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object is not the expected one | index public.safe_return_pending_due (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.retry_at (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pending_alerts.safe_return_pending_alerts_audience_check (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.audience (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | grant-column public.safe_return_pending_alerts.retry_at TO service_role (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | rls public.safe_return_pending_alerts (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.attempt (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | table public.safe_return_pending_alerts (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | grant-relation public.safe_return_pending_alerts TO service_role (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | grant-column public.safe_return_pending_alerts.attempt TO service_role (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pending_alerts.safe_return_pending_alerts_pkey (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.missed_at (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pending_alerts.safe_return_pending_alerts_session_id_fkey (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pending_alerts.safe_return_pending_alerts_attempt_check (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.session_id (4413_safe_return_missed_alerts.sql)
+shared-ci,control: 4413,"RESULT | STOP | 16 stop, 2 review"
+shared-ci,control: 4414,STOP | function missing | public.auth_sessions_ended(uuid[]) (expected from release 4407-4462)
+shared-ci,control: 4414,STOP | object missing | grant-function public.auth_sessions_ended(p_session_ids uuid[]) TO service_role (4414_push_ended_sessions.sql)
+shared-ci,control: 4414,"RESULT | STOP | 2 stop, 2 review"
+shared-ci,control: 4415,STOP | object missing | constraint public.intel_historical_patterns.intel_historical_patterns_min_contributors (4415_intel_pattern_min_contributors.sql)
+shared-ci,control: 4415,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4416,STOP | function missing | public.rab_repair_trip_projection(uuid) (expected from release 4407-4462)
+shared-ci,control: 4416,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4417,STOP | function missing | public.trip_kernel_execute(jsonb) (expected from release 4407-4462)
+shared-ci,control: 4417,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4418,STOP | function missing | public.event_guard_manager_decision() (expected from release 4407-4462)
+shared-ci,control: 4418,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4419,STOP | trigger missing | booking_lost_traveler on public.rent_buddy_bookings (4419_booking_records_without_person.sql)
+shared-ci,control: 4419,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4420,STOP | object is not the expected one | index public.account_table_ruling_numbers_pkey (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | constraint public.account_table_ruling_numbers.account_table_ruling_numbers_user_id_fkey (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | column public.account_table_ruling_numbers.user_id (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | table public.account_table_ruling_numbers (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | rls public.account_table_ruling_numbers (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | column public.account_table_ruling_numbers.number (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | column public.account_table_ruling_numbers.used_for (4420_account_table_rulings.sql)
+shared-ci,control: 4420,STOP | object missing | constraint public.account_table_ruling_numbers.account_table_ruling_numbers_pkey (4420_account_table_rulings.sql)
+shared-ci,control: 4420,"RESULT | STOP | 8 stop, 2 review"
+shared-ci,control: 4421,STOP | object is not the expected one | constraint public.message_threads.chk_thread_context (4421_account_table_doors.sql)
+shared-ci,control: 4421,STOP | object missing | column public.message_threads.person_left (4421_account_table_doors.sql)
+shared-ci,control: 4421,"RESULT | STOP | 2 stop, 2 review"
+shared-ci,control: 4422,STOP | object missing | index public.ban_return_signs_code (4422_returning_after_ban.sql)
+shared-ci,control: 4422,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4423,STOP | object missing | index public.events_not_over_idx (4423_event_lists_lookup.sql)
+shared-ci,control: 4423,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4424,STOP | object is not the expected one | column public.trips.show_in_discovery (4424_trip_shown_in_discovery.sql)
+shared-ci,control: 4424,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4425,STOP | function missing | public.can_see_postcard(uuid) (expected from release 4407-4462)
+shared-ci,control: 4425,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4426,STOP | function missing | public.system_promote_admissible_intel_claims(timestamp with time zone) (expected from release 4407-4462)
+shared-ci,control: 4426,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4427,STOP | trigger missing | trip_members_max_members_guard_update on public.trip_members (4427_trip_record_invited_again.sql)
+shared-ci,control: 4427,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4428,"STOP | receipts: release 4407-4462 | 39 of 40 proven, 0 pending"
+shared-ci,control: 4428,"STOP | history | not a recognised state: all,all,all,part"
+shared-ci,control: 4428,STOP | receipt drifted | 4428_roam_retirement_reconciliation.sql
+shared-ci,control: 4428,"RESULT | STOP | 3 stop, 102 review"
+shared-ci,control: 4429,"STOP | function missing | public.trail_mixed_register(uuid, uuid, uuid, jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4429,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4430,STOP | object is not the expected one | index public.roam_approval_restarts_pkey (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | constraint public.roam_approval_restarts.roam_approval_restarts_link_fkey (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | constraint public.roam_approval_restarts.roam_approval_restarts_pkey (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | column public.roam_approval_restarts.approvals (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | column public.roam_approval_restarts.restarted_at (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | rls public.roam_approval_restarts (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | column public.roam_approval_restarts.link (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | table public.roam_approval_restarts (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,STOP | object missing | column public.roam_approval_restarts.handed_over (4430_roam_approval_restart.sql)
+shared-ci,control: 4430,"RESULT | STOP | 9 stop, 2 review"
+shared-ci,control: 4431,"STOP | function missing | public.trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4431,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4432,"STOP | receipts: release 4407-4462 | 39 of 40 proven, 0 pending"
+shared-ci,control: 4432,"STOP | history | not a recognised state: all,all,all,part"
+shared-ci,control: 4432,STOP | receipt drifted | 4432_roam_fresh_handover.sql
+shared-ci,control: 4432,"RESULT | STOP | 3 stop, 102 review"
+shared-ci,control: 4433,STOP | trigger missing | rab_retire_coordinator_holds on public.rab_source_contracts (4433_rab_coordinator_hold_release.sql)
+shared-ci,control: 4433,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4434,STOP | trigger missing | roam_close_expired_review on public.roam_core_jobs (4434_roam_unsent_expiry.sql)
+shared-ci,control: 4434,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4440,"STOP | function missing | public.trip_apply_departure(uuid, uuid, timestamp with time zone) (expected from release 4407-4462)"
+shared-ci,control: 4440,"STOP | object missing | grant-function public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role (4440_trip_leave.sql)"
+shared-ci,control: 4440,"RESULT | STOP | 2 stop, 2 review"
+shared-ci,control: 4441,STOP | object is not the expected one | index public.trip_departure_notices_pkey (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object is not the expected one | index public.trip_departure_due (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | constraint public.trip_departure_notices.trip_departure_notices_trip_person_fkey (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | rls public.trip_departure_notices (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | constraint public.trip_departure_notices.trip_departure_notices_pkey (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.until_at (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.trip (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.person (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | table public.trip_departure_notices (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.lease (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.membership (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,STOP | object missing | column public.trip_departure_notices.due (4441_trip_departure_notices.sql)
+shared-ci,control: 4441,"RESULT | STOP | 12 stop, 2 review"
+shared-ci,control: 4442,STOP | trigger missing | resume_trip_chats_after_protection on public.feature_flags (4442_trip_return_chat_recovery.sql)
+shared-ci,control: 4442,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4443,STOP | trigger missing | resume_trip_chat_after_removal on public.trip_members (4443_trip_removed_chat_return.sql)
+shared-ci,control: 4443,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4450,STOP | object missing | constraint public.safe_return_live_shares.safe_return_live_shares_active_has_end (4450_safe_return_share_end_time.sql)
+shared-ci,control: 4450,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4451,STOP | trigger missing | start_safe_return_share on public.safe_return_live_shares (4451_safe_return_one_share_per_contact.sql)
+shared-ci,control: 4451,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4452,STOP | object missing | index public.sre_live_share_start_request (4452_safe_return_share_receipt.sql)
+shared-ci,control: 4452,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4453,STOP | trigger missing | check_telegraph_plan_suggestion on public.trip_plan_items (4453_telegraph_card_once_in_a_plan.sql)
+shared-ci,control: 4453,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4454,STOP | trigger missing | check_telegraph_poll_suggestion on public.messages (4454_telegraph_card_once_in_a_poll.sql)
+shared-ci,control: 4454,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4455,STOP | trigger missing | mark_unknown_deletion_counts on public.user_deletion_requests (4455_release_interrupted_account_deletion.sql)
+shared-ci,control: 4455,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4460,"STOP | function missing | public.trail_departure_facts(uuid, uuid, uuid, uuid) (expected from release 4407-4462)"
+shared-ci,control: 4460,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4461,STOP | object is not the expected one | index public.event_menu_community_assignments_pkey (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object is not the expected one | index public.event_menu_community_assignments_person (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object is not the expected one | index public.event_menu_community_assignments_by (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | rls public.event_menu_community_assignments (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | constraint public.event_menu_community_assignments.event_menu_community_assignments_assigned_by_fkey (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.community_id (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | table public.event_menu_community_assignments (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.assigned_by (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.qualified (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | constraint public.event_menu_community_assignments.event_menu_community_assignments_pkey (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.recorded_at (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | constraint public.event_menu_community_assignments.event_menu_community_assignments_person_fkey (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.reason (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.person (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | grant-relation public.event_menu_community_assignments TO service_role (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | column public.event_menu_community_assignments.command_id (4461_event_community_assignment.sql)
+shared-ci,control: 4461,STOP | object missing | constraint public.event_menu_community_assignments.event_menu_community_assignments_reason_check (4461_event_community_assignment.sql)
+shared-ci,control: 4461,"RESULT | STOP | 17 stop, 2 review"
+shared-ci,control: 4462,STOP | object missing | column public.notification_devices.layover_return_reminders_capable (4462_layover_server_return_reminders.sql)
+shared-ci,control: 4462,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: untouched,"RESULT | REVIEW | 0 stop, 2 review"
 shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending"
-shared-ci,control: a receipt whose checksum differs,"STOP | history | not a recognised state: part,all,all"
+shared-ci,control: a receipt whose checksum differs,"STOP | history | not a recognised state: part,all,all,all"
 shared-ci,control: a receipt whose checksum differs,STOP | receipt drifted | 4046_rent_buddy_host_trip_sharing.sql
 shared-ci,control: a receipt whose checksum differs,"STOP | trigger present, but the receipts say it should not be | protect_rent_buddy_trip_decision on public.trip_join_requests (no recorded file)"
 shared-ci,control: a receipt whose checksum differs,"STOP | trigger present, but the receipts say it should not be | restrict_rent_buddy_trip_sharing on public.trips (no recorded file)"
-shared-ci,control: a receipt whose checksum differs,"RESULT | STOP | 5 stop, 15 review"
+shared-ci,control: a receipt whose checksum differs,"RESULT | STOP | 5 stop, 16 review"
 shared-ci,control: a receipt from an unknown branch,STOP | receipt for a file in neither tree | 4365_unknown.sql
 shared-ci,control: a receipt from an unknown branch,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: a disabled trigger,STOP | trigger not enabled | mention_notice_consent on public.notifications (4071_mention_notification_consent.sql)
 shared-ci,control: a disabled trigger,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4406)"
+shared-ci,control: a function body changed outside the ledger,STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4407-4462)
 shared-ci,control: a function body changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: a grant changed outside the ledger,"STOP | service_role SELECT on public.recommendations | granted; 4059 is proven, 4383 is left out. Decision D1 keeps this limit: see proposal A"
 shared-ci,control: a grant changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"

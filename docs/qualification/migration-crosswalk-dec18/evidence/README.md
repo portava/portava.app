@@ -17,9 +17,29 @@ The comparison tables and target verifier now include Finance, withdrawal, clien
 
 One expected result in `verifier.csv` deliberately tightens the hosted result. The original release-first report said REVIEW even though the catalog and final assertions showed that 4047 had restored caption and alternative text access. The new 4399 check stopped on those grants in focused PostgreSQL 16 and 17 tests. It also stopped on anonymous access and missing service updates. The next hosted replay must independently reproduce that STOP and leave the supported orders unchanged.
 
+### Local replay of December 27, through 4462
+
+The CSV files in this folder now come from the eight orders on local PostgreSQL 16.15, and those in `pg17/` from PostgreSQL 17.11, at release `eb05f581e` and PR 827 `6417cb3cc`. The comparison on 17 found no other difference. No hosted run has confirmed them yet. The sections below keep the numbers of their own dates, and the CSV files they describe are in the history of this repository.
+
+| Order | Receipts | Final checks, failed / checked | Last apply, failed / checked |
+| --- | --- | --- | --- |
+| `release` | 1,103 | 1 / 910 | 0 / 41 |
+| `pr827` | 954 | 3 / 841 | 0 / 3 |
+| `pr827-first` | 1,196 | 1 / 960 | 0 / 88 |
+| `shared-ci` | 1,196 | 1 / 960 | 0 / 88 |
+| `release-first` | 1,196 | 5 / 960 | 0 / 47 |
+| `merged` | 1,196 | 1 / 960 | 0 / 87 |
+| `shared-ci-4383`, the control | 1,196 | 3 / 960 | 0 / 88 |
+
+- The one failure on every order is 3675, which meets a synthetic row. `release-first` fails four more, because 4047 runs after 4399 there and opens two media description columns again. `pr827` alone fails two of release's assertions about files that it does not have.
+- `overlaps.csv` grew from 81 to 2,085 rows. `release` ends at 4406, so every object of 4407 and later counts as "changed only in the hybrid". For the new rows all four mixed orders agree.
+- `files-release.csv` changed only in the row of 4395, which was revised on purpose after December 21.
+- `rollback.csv` has one row for each of the 123 pending files. The record of December 21 is [rollback-through-4406.csv](rollback-through-4406.csv), and the plan of that day is still tested against it.
+- [run-again.csv](run-again.csv) comes from [run-again-and-return.mjs](../run-again-and-return.mjs). It is the same for `shared-ci` and `pr827-first` on both versions. The last column names what a rollback leaves in place. The five scripts that do so say why in their header.
+
 ### Earlier local records through 4390
 
-The latest local replay follows [decision D1](#decision-d1-through-4390). It used PostgreSQL 17.11 with a scheduler stand-in, the release migrations through 4390 at `4981b4ecf` with 4383 left out, PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. Before that decision the same orders ran on PostgreSQL 16.15 with pg_cron, through 4390 and with 4383 included. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. [GitHub Actions passed that earlier set](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17. The set recorded here has not run there yet.
+The local replay of December 18 follows [decision D1](#decision-d1-through-4390). It used PostgreSQL 17.11 with a scheduler stand-in, the release migrations through 4390 at `4981b4ecf` with 4383 left out, PR 827 at `6417cb3cc` and reference rows from `047fbd3dc`. Before that decision the same orders ran on PostgreSQL 16.15 with pg_cron, through 4390 and with 4383 included. [compare.mjs](../compare.mjs) and [rehearse-rollback.mjs](../rehearse-rollback.mjs) check the recorded rows. The historical files at the end of the table are separate. [GitHub Actions passed that earlier set](https://github.com/portava/portava.app/actions/runs/50307635779) on PostgreSQL 16 and 17. The set recorded here has not run there yet.
 
 | File | What it holds | Also confirmed on |
 | --- | --- | --- |
@@ -30,6 +50,7 @@ The latest local replay follows [decision D1](#decision-d1-through-4390). It use
 | `control-4383.csv` | The only facts that running 4383 may change. The control order `shared-ci-4383` has to show exactly these | Both versions, locally, before D1. It was called `proposal-g.csv` then |
 | `service-boundary.csv`, `service-dependants.csv` | What the server role can and cannot do on every order, and the code that uses the limited tables (decision D1) | PostgreSQL 17.11 only so far |
 | `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
+| `rollback-through-4406.csv`, also in `pg17/` | The rehearsal of December 21. The test of the December 21 plan reads it | GitHub Actions on 16 and 17 |
 | `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |
 
 The comparison captures disagreements. It does not approve deployment. `between-orders.csv` now shows only two tables whose columns stand in a different order. The four service role grants that used to depend on the order are settled by [decision D1](../README.md#decision-d1-the-four-server-permissions).
@@ -66,7 +87,7 @@ These notes describe the files. The numbers in the last two entries belong to th
 - [verifier.csv](verifier.csv) records the target check's STOP, REVIEW and RESULT lines for the end of every order, for every stage of `shared-ci` and `shared-ci-4383`, and for each controlled change. Times are left out. For the role that cannot read the receipts, the lines about triggers, functions, privileges and readiness are left out too, because they all follow from that.
 - [behaviour.csv](behaviour.csv) has rows for allocation, lost disputes, held commission, older servers' notices and push claims, and a payout whose amount changes after its clock has started.
 - The release entries in [known-suite-failures.csv](../known-suite-failures.csv) come from release suites run on copies of `shared-ci`, `pr827-first`, the control, and `shared-ci` with proposals C to F. Nothing fails on `release`. The replay's own receipts were removed from the copies first, because one suite checks that it left none behind. The last column holds part of the error each test gave.
-- [rollback.csv](rollback.csv) has one row for each of the 70 files. Apart from the row for 4383, which is gone, it is identical to the one from PostgreSQL 16.15.
+- [rollback.csv](rollback.csv) had one row for each of the 70 files on December 18. Apart from the row for 4383, which is gone, it is identical to the one from PostgreSQL 16.15.
 
 ## Roam through 4390
 
