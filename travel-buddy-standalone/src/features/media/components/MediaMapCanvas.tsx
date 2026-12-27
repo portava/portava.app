@@ -17,7 +17,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map: MLMap, Camera, Marker, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map: MLMap, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { avatar, color, icon, space } from '../../../theme/tokens.ts';
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import {
@@ -95,34 +95,34 @@ export function MediaMapCanvas({
         ) : null}
 
         {markerGems.map((g) => (
-          <Marker key={`gem-${g.gemId}`} lngLat={[g.lng, g.lat]}>
+          <SpokenMarker key={`gem-${g.gemId}`} name={gemPinName(g)} lngLat={[g.lng, g.lat]}>
             <Pressable
               testID={`media-map-gem-${g.gemId}`}
               onPress={() => onSelectGem?.(g.gemId)}
               accessibilityRole="button"
-              accessibilityLabel={`Hidden gem: ${g.label}`}
+              accessibilityLabel={gemPinName(g)}
               style={styles.gemMarker}
             >
               <View style={styles.gemCore} />
             </Pressable>
-          </Marker>
+          </SpokenMarker>
         ))}
 
         {clusters.map((c) => {
           const selected = c.placeId === selectedPlaceId; const cover = clusterCoverImage(c); // §39 "Map thumbnails": the server-chosen cover, or none (census-media §29)
           return (
-            <Marker key={`cluster-${c.placeId}`} lngLat={[c.lng, c.lat]}>
+            <SpokenMarker key={`cluster-${c.placeId}`} name={clusterPinName(c)} selected={selected} lngLat={[c.lng, c.lat]}>
               <Pressable
                 accessibilityState={{ selected: Boolean(selected) }}
                 testID={`media-map-cluster-${c.placeId}`}
                 onPress={() => onSelectCluster?.(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}: ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
+                accessibilityLabel={clusterPinName(c)}
                 style={cover ? [tailStyles.coverBubble, selected && tailStyles.coverBubbleSelected] : [styles.bubble, selected && styles.bubbleSelected]}
               >
                 <ClusterBubbleFace placeId={c.placeId} cover={cover} count={c.perspectiveCount} selected={selected} />
               </Pressable>
-            </Marker>
+            </SpokenMarker>
           );
         })}
       </MLMap>
@@ -254,6 +254,11 @@ const tailStyles = StyleSheet.create({
   coverCountText: { color: color.onInk, fontSize: 11, fontWeight: '800' },
 });
 
+/** What a pin is called, for the marker and for the button in it. */
+const gemPinName = (g: GemZone) => `Hidden gem: ${g.label}`;
+const clusterPinName = (c: PositionedCluster) => `${c.label}: ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`;
+
 // Imported at the TAIL so no cited line above moves; ESM hoists them.
+import { SpokenMarker } from '../../../components/map/SpokenMarker.tsx';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import { clusterCoverImage } from '../state/mediaMapCover.ts';

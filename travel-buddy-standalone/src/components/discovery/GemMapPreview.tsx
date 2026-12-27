@@ -18,7 +18,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin, Lock, Map as MapIcon } from 'lucide-react-native';
 
 export interface GemMapPreviewProps {
@@ -31,6 +31,7 @@ export interface GemMapPreviewProps {
 import { MAP_STYLE_URL, MAP_CREDIT } from '../../constants/mapStyle.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
 import { avatar } from '../../theme/tokens.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 const MAP_STYLE = MAP_STYLE_URL;
 
 export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemMapPreviewProps) {
@@ -65,6 +66,7 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
   const isApprox = coordsPrecision === 'approximate';
   const zoom = isApprox ? 12 : 14;
   const pinColor = isApprox ? '#FF8F00' : '#4C8BF5';
+  const pinName = isApprox ? 'Hidden gem, approximate location' : 'Hidden gem'; // the words of a gem's pin on the big map
 
   return (
     <View>
@@ -87,11 +89,11 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
             <Camera
               initialViewState={{ center: [lng, lat], zoom }}
             />
-            <Marker lngLat={[lng, lat]}>
-              <View style={[s.pin, { backgroundColor: pinColor }]}>
+            <SpokenMarker name={pinName} lngLat={[lng, lat]}>
+              <View accessible accessibilityLabel={pinName} style={[s.pin, { backgroundColor: pinColor }]}>
                 <MapPin size={14} color="#fff" />
               </View>
-            </Marker>
+            </SpokenMarker>
           </Map>
         </View>
       </View>

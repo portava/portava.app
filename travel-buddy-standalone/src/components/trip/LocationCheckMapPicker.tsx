@@ -11,13 +11,14 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { MapPin, Check, X } from 'lucide-react-native';
 import type { BookmarkedPlace } from '../../services/discoveryBookmarks.ts';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
 import { filterMappable, computeBounds } from '../savedPlacesMapHelpers.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ export interface LocationCheckMapPickerProps {
 
 function Pin({ name, selected, onPress }: { name: string; selected: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={name.trim() || "Bookmarked place"} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
         <MapPin size={12} color="#fff" />
       </View>
@@ -103,14 +104,17 @@ export function LocationCheckMapPicker({
     <View style={s.root}>
       <Map mapStyle={MAP_STYLE} style={StyleSheet.absoluteFill}>
         <Camera ref={cameraRef} />
-        {mappable.map((place) => (
-          <Marker key={place.id} lngLat={[place.lng!, place.lat!]}>
-            <Pin
-              name={place.name} selected={place.id === activeId}
-              onPress={() => setActiveId(place.id === activeId ? null : place.id)}
-            />
-          </Marker>
-        ))}
+        {mappable.map((place) => {
+          const name = place.name.trim() || 'Bookmarked place', selected = place.id === activeId;
+          return (
+            <SpokenMarker key={place.id} name={name} selected={selected} lngLat={[place.lng!, place.lat!]}>
+              <Pin
+                name={name} selected={selected}
+                onPress={() => setActiveId(selected ? null : place.id)}
+              />
+            </SpokenMarker>
+          );
+        })}
       </Map>
 
       {/* Callout card overlaid at the bottom of the map */}

@@ -21,7 +21,7 @@ import type { CameraRef, LngLat, LngLatBounds } from '@maplibre/maplibre-react-n
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map: MapView, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map: MapView, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import type { PassportMemory } from '../../services/passportStamps.ts';
 import type { PassportStamp, PassportPostcard } from '../../types/models.ts';
@@ -34,6 +34,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { batchGeocodeCities, preloadGeocodeCache } from '../../services/cityGeocode.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -188,6 +189,7 @@ function DestinationPinBadge({ label, selected, onPress }: PinBadgeProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
@@ -489,7 +491,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
               const coords = coordsMap[coordKey];
               if (!coords) return null;
               return (
-                <Marker key={group.key} lngLat={[coords[1], coords[0]]}>
+                <SpokenMarker key={group.key} name={group.city} selected={selectedKey === group.key} lngLat={[coords[1], coords[0]]}>
                   <DestinationPinBadge
                     label={group.city}
                     selected={selectedKey === group.key}
@@ -497,7 +499,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
                       setSelectedKey((prev) => (prev === group.key ? null : group.key))
                     }
                   />
-                </Marker>
+                </SpokenMarker>
               );
             })}
           </MapView>

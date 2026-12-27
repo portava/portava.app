@@ -17,11 +17,12 @@ import { router } from 'expo-router';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, GeoJSONSource, Layer, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin, Maximize2 } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../../theme/tokens.ts';
 
 import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 const MAP_STYLE = MAP_STYLE_URL;
 
 export interface MapMember {
@@ -62,6 +63,8 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
   const centerPoint: [number, number] = meetingPoint
     ? [meetingPoint.lng, meetingPoint.lat]
     : [members[0].lng, members[0].lat];
+  const pointLabel = meetingPoint?.label.trim();
+  const pointName = pointLabel && pointLabel !== 'Meeting point' ? `Meeting point: ${pointLabel}` : 'Meeting point';
 
   const activeMembers = members.filter((m) => !m.isStale);
   const staleMembers = members.filter((m) => m.isStale);
@@ -130,11 +133,11 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
         )}
 
         {meetingPoint && (
-          <Marker lngLat={[meetingPoint.lng, meetingPoint.lat]}>
-            <View style={s.mpMarker}>
+          <SpokenMarker name={pointName} lngLat={[meetingPoint.lng, meetingPoint.lat]}>
+            <View accessible accessibilityLabel={pointName} style={s.mpMarker}>
               <MapPin size={14} color="#fff" />
             </View>
-          </Marker>
+          </SpokenMarker>
         )}
       </Map>
     </View>

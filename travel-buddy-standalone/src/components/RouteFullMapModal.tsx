@@ -12,10 +12,13 @@ import { View, Text, Modal, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Minimize2 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import type { RouteStop, RouteLeg } from '../services/routePlan.ts';
+import { SpokenMarker } from './map/SpokenMarker.tsx';
+import { routeStopPin } from './map/pinName.ts';
+import { spokenValue } from '../lib/spokenValue.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -131,12 +134,15 @@ export function RouteFullMapModal({
               const isNext    = stop.id === nextStopId;
               const isDone    = stop.checkpointStatus === 'arrived';
               const isSkipped = stop.checkpointStatus === 'skipped';
+              const { name, value } = routeStopPin(stop, idx, nextStopId);
               return (
-                <Marker
+                <SpokenMarker
                   key={stop.id}
+                  name={name}
+                  value={value}
                   lngLat={[loc.lng, loc.lat]}
                 >
-                  <View style={[
+                  <View accessible accessibilityLabel={name} accessibilityValue={spokenValue(value)} style={[
                     fm.pin,
                     isDone    && fm.pinDone,
                     isSkipped && fm.pinSkipped,
@@ -144,7 +150,7 @@ export function RouteFullMapModal({
                   ]}>
                     <Text style={fm.pinLabel}>{idx + 1}</Text>
                   </View>
-                </Marker>
+                </SpokenMarker>
               );
             })}
 

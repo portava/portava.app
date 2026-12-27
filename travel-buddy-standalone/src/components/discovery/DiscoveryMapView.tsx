@@ -20,7 +20,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Layers, MapPin, Navigation, Star, Users } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
 import {
@@ -34,7 +34,7 @@ import { EntityMapLayers } from '../map/EntityMarkers.tsx';
 import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
 import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
-import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx'; import { MapCredit } from '../map/MapCredit.tsx';
+import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx'; import { MapCredit } from '../map/MapCredit.tsx'; import { SpokenMarker } from '../map/SpokenMarker.tsx';
 import type { MapObject } from '../../types/mapObjects.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { cameraThatEndsFollowing, useMapLive, type MapLive } from '../../features/map/live/mapLivePosition.ts';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
 import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
@@ -617,16 +617,16 @@ export function DiscoveryMapView({
         ) : null}{children}
         {visiblePlaces.map((place) => {
           const db = isDbPlace(place.id);
-          const pinBg = db ? DB_PIN_COLOR : (CAT_COLOR[place.category] ?? color.signal);
+          const pinBg = db ? DB_PIN_COLOR : (CAT_COLOR[place.category] ?? color.signal); const name = place.name?.trim() || 'Open place', kind = db ? 'Traveler pick' : LEGEND_ENTRIES.find((e) => e.key === place.category)?.label;
           return (
-            <Marker
+            <SpokenMarker name={name} value={kind}
               key={place.id}
               lngLat={[place.lng!, place.lat!]}
             >
               <VisibleProjectedRecommendation recommendation={place.recommendationId
                 ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
-                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} accessibilityValue={spokenValue(db ? 'Traveler pick' : LEGEND_ENTRIES.find((e) => e.key === place.category)?.label)} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!); }}
+                accessibilityRole="button" accessibilityLabel={name} accessibilityValue={spokenValue(kind)} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!); }}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.
@@ -658,7 +658,7 @@ export function DiscoveryMapView({
                 </View>
               </Pressable>
               </VisibleProjectedRecommendation>
-            </Marker>
+            </SpokenMarker>
           );
         })}
         {/* Entity layers — buddies, events, gems, trips, friends, passport

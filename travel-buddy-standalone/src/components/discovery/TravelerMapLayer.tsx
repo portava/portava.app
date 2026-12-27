@@ -13,10 +13,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
-const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 import { color, avatar, dot } from '../../theme/tokens.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import type { MapTraveler } from '../../services/mapTravelers.ts';
@@ -93,6 +90,8 @@ const FRESH_COLOR: Record<MapTraveler['freshness'], string> = {
   live: '#22C55E',
   recent: '#F59E0B',
 }; const FRESH_LABEL: Record<MapTraveler['freshness'], string> = { live: 'Active now', recent: 'Recently active' }; // what the colour of the dot says
+/** What a traveler is called, for the marker and for the button in it. */
+const travelerName = (displayName: MapTraveler['displayName'], handle: MapTraveler['handle']) => primaryIdentityText({ displayName, handle }) || 'Traveler';
 
 // ── Marker views ──────────────────────────────────────────────────────────────
 
@@ -109,7 +108,7 @@ function TravelerAvatarMarker({ traveler, onPress }: {
   const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl;
   const showImage = !!hydratedAvatarUrl && !imgFailed;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || "Traveler"} accessibilityValue={{ text: FRESH_LABEL[traveler.freshness] }} onPress={() => onPress(traveler)} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={travelerName(traveler.displayName, traveler.handle)} accessibilityValue={{ text: FRESH_LABEL[traveler.freshness] }} onPress={() => onPress(traveler)} hitSlop={6}>
       <View style={m.avatarWrap}>
         {showImage ? (
           <Image
@@ -142,22 +141,27 @@ export function TravelerClusterMarkers({ travelers, zoom, onPressTraveler, onPre
 
   return (
     <>
-      {clusters.map((c) =>
-        c.items.length === 1 ? (
-          // c.lat/c.lng, not item coords — fanned positions differ from raw.
-          <Marker key={`tv-${c.items[0].id}`} lngLat={[c.lng, c.lat]}>
-            <TravelerAvatarMarker traveler={c.items[0]} onPress={onPressTraveler} />
-          </Marker>
-        ) : (
-          <Marker key={`tvc-${c.key}`} lngLat={[c.lng, c.lat]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`${c.items.length} travelers here`} onPress={() => onPressCluster(c)} hitSlop={6}>
+      {clusters.map((c) => {
+        if (c.items.length === 1) {
+          const t = c.items[0];
+          return (
+            // c.lat/c.lng, not item coords — fanned positions differ from raw.
+            <SpokenMarker key={`tv-${t.id}`} name={travelerName(t.displayName, t.handle)} value={FRESH_LABEL[t.freshness]} lngLat={[c.lng, c.lat]}>
+              <TravelerAvatarMarker traveler={t} onPress={onPressTraveler} />
+            </SpokenMarker>
+          );
+        }
+        const name = `${c.items.length} travelers here`;
+        return (
+          <SpokenMarker key={`tvc-${c.key}`} name={name} lngLat={[c.lng, c.lat]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => onPressCluster(c)} hitSlop={6}>
               <View style={m.clusterBubble}>
                 <Text style={m.clusterCount}>{c.items.length}</Text>
               </View>
             </Pressable>
-          </Marker>
-        ),
-      )}
+          </SpokenMarker>
+        );
+      })}
     </>
   );
 }

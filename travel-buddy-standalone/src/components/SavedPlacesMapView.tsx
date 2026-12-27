@@ -18,12 +18,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import type { CameraRef, LngLatBounds } from '@maplibre/maplibre-react-native';
 import { MapPin, Route, X } from 'lucide-react-native';
 import { getPlaceCategoryFallback } from '../utils/placeCategoryFallback.ts';
 import type { BookmarkedPlace } from '../services/discoveryBookmarks.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { SpokenMarker } from './map/SpokenMarker.tsx';
 import {
   UNCATEGORIZED,
   filterMappable,
@@ -391,17 +392,22 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
     <View style={{ flex: 1 }}>
       <Map mapStyle={MAP_STYLE} style={{ flex: 1 }}>
         <Camera ref={cameraRef} />
-        {visible.map((place) => (
-          <Marker
-            key={place.id}
-            lngLat={[place.lng!, place.lat!]}
-          >
-            <Pin
-              selected={place.id === selectedId} name={place.name}
-              onPress={() => setSelectedId(place.id === selectedId ? null : place.id)}
-            />
-          </Marker>
-        ))}
+        {visible.map((place) => {
+          const name = place.name.trim() || 'Saved place', isSelected = place.id === selectedId;
+          return (
+            <SpokenMarker
+              key={place.id}
+              name={name}
+              selected={isSelected}
+              lngLat={[place.lng!, place.lat!]}
+            >
+              <Pin
+                selected={isSelected} name={name}
+                onPress={() => setSelectedId(isSelected ? null : place.id)}
+              />
+            </SpokenMarker>
+          );
+        })}
       </Map>
 
       {/* Category filter chips — overlaid at the top of the map */}

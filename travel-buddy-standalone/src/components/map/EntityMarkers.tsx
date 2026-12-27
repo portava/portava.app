@@ -13,10 +13,10 @@
 import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CachedImage } from '../CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
-const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+/*
+ * On iOS a pin is one element for VoiceOver, which takes its words from the marker and hides the button in it
+ * (SpokenMarker.tsx). So the marker and the button get the same name, both from pinName.ts.
+ */
 import {
   Users,
   CalendarDays,
@@ -35,9 +35,9 @@ import {
   objectOf,
   passportCardPayload,
 } from '../../types/mapCardPayloads.ts';
-import { avatar, dot, color } from '../../theme/tokens.ts'; import { pinName } from './pinName.ts';
+import { avatar, dot, color } from '../../theme/tokens.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
+import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -118,7 +118,7 @@ function ClusterBubble({
 }) {
   const cfg = MAP_LAYER_CONFIG[type];
   const body = (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${count} ${cfg.label}`} accessibilityState={{ selected }} onPress={onPress} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={clusterPinName(count, type)} accessibilityState={{ selected }} onPress={onPress} hitSlop={6}>
       <View style={[bubble.wrap, { backgroundColor: cfg.color }]}>
         <Text style={bubble.count}>{count}</Text>
       </View>
@@ -234,7 +234,7 @@ function MarkerTouch({
 
 // ── Buddy marker ──────────────────────────────────────────────────────────────
 
-function BuddyMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function BuddyMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.buddies;
   // `entity.payload` is the projected MapObject, not a BuddyProfile — the cover
   // photo is one level deeper, on the payload the projector chose. This used to
@@ -243,7 +243,7 @@ function BuddyMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
   // drew the generic glyph.
   const coverPhotoUrl = buddyCardPayload(objectOf(entity))?.coverPhotoUrl ?? null;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Buddy')}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         {coverPhotoUrl ? (
           <CachedImage source={{ uri: coverPhotoUrl }} style={pin.avatarImg} fallbackLabel="" />
@@ -258,10 +258,10 @@ function BuddyMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 
 // ── Event marker ──────────────────────────────────────────────────────────────
 
-function EventMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function EventMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.events;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Event')}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <CalendarDays size={12} color="#fff" />
       </View>
@@ -272,10 +272,10 @@ function EventMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 
 // ── Gem marker ────────────────────────────────────────────────────────────────
 
-function GemMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function GemMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.gems;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Hidden gem')}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Sparkles size={12} color="#fff" />
       </View>
@@ -292,10 +292,10 @@ function GemMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPres
  * identity + position, and every live axis (§7) is the Live Place sheet's to
  * show, with its freshness and confidence beside it, not a glyph's to imply.
  */
-function PlaceMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function PlaceMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.places;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Place')}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View testID="entity-pin-place" style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <MapPin size={12} color="#fff" />
       </View>
@@ -306,10 +306,10 @@ function PlaceMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
 
 // ── Trip marker ───────────────────────────────────────────────────────────────
 
-function TripMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function TripMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.trips;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={pinName(entity, 'Trip')}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Plane size={12} color="#fff" />
       </View>
@@ -335,8 +335,8 @@ function pinFreshnessTreatment(freshness: FreshnessState | undefined): 'live' | 
   return freshness === 'live' ? 'live' : 'recent';
 }
 
-function FriendMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
-  'use no memo'; const cfg = MAP_LAYER_CONFIG.friends;
+function FriendMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+  const cfg = MAP_LAYER_CONFIG.friends;
   // Same shape as BuddyMarker: the avatar is on the projected payload, not on
   // the envelope. An avatar is the whole point of a friend pin — §23 puts these
   // at `approximate`, the rung where mayRenderIdentity() permits a face — so
@@ -345,11 +345,8 @@ function FriendMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onP
   const avatarUrl = friendCardPayload(obj)?.avatarUrl ?? null;
   const treatment = pinFreshnessTreatment(obj?.freshness);
   const ringColor = treatment === 'live' ? color.signal : treatment === 'recent' ? cfg.color : color.mute;
-  const label = obj
-    ? (obj.freshness != null ? `${obj.title}, ${freshnessLabel(obj.freshness, obj.observedAt)}` : obj.title)
-    : undefined;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={label}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View
         testID={`entity-pin-freshness-${treatment}`}
         style={[
@@ -460,7 +457,7 @@ function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
   const card = passportCardPayload(entity.payload); const stampCount = card?.stampCount ?? 0;
   const isDouble = stampCount >= 10;
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={card ? `${card.country}, ${stampCount} ${stampCount === 1 ? 'stamp' : 'stamps'}` : 'Stamp'}>
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={countryPinName(card?.country, stampCount)}>
       <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
         <Stamp size={12} color="#fff" />
       </View>
@@ -509,18 +506,20 @@ const sel = StyleSheet.create({
 
 function SingleMarker({
   entity,
+  name,
   onPress,
   onLongPress,
   selected = false,
 }: {
   entity: MapEntity;
+  name: string;
   onPress: (e: MapEntity) => void;
   /** §25 long-press. Omitted ⇒ the marker keeps tap-only behaviour. */
   onLongPress?: MarkerLongPress;
   /** True when this entity is the one the carousel card is showing. */
   selected?: boolean;
 }) {
-  const inner = renderMarkerBody(entity, onPress, onLongPress);
+  const inner = renderMarkerBody(entity, name, onPress, onLongPress);
   if (!selected) return inner;
   return (
     <View
@@ -534,10 +533,11 @@ function SingleMarker({
 
 function renderMarkerBody(
   entity: MapEntity,
+  name: string,
   onPress: (e: MapEntity) => void,
   onLongPress?: MarkerLongPress,
 ) {
-  const t = { onPress, onLongPress };
+  const t = { name, onPress, onLongPress };
   switch (entity.type) {
     case 'buddies':
       return <BuddyMarker entity={entity} {...t} />;
@@ -627,44 +627,65 @@ export function EntityMapLayers({
   const layovers = clusters.filter((c) => layoverMarker(c.items[0]));
   return (
     <>
-      {clusters.map((c) =>
-        c.items.length === 1 ? (
-          <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]} offset={belowItsPlace(layovers, layovers.indexOf(c))}>
-            <VisibleProjectedRecommendation recommendation={c.items[0].recommendation}>
-            <SingleMarker
+      {clusters.map((c) => {
+        if (c.items.length === 1) {
+          return (
+            <EntityPin
+              key={`ent-${c.items[0].id}`}
               entity={c.items[0]}
+              lngLat={[c.lng, c.lat]}
+              offset={belowItsPlace(layovers, layovers.indexOf(c))}
               onPress={onSelectEntity}
               onLongPress={onLongPressEntity}
               selected={c.items[0].id === selectedEntityId}
             />
-            </VisibleProjectedRecommendation>
-          </Marker>
-        ) : (
-          <Marker key={`entc-${c.key}`} lngLat={[c.lng, c.lat]}>
+          );
+        }
+        const selected = selectedEntityId != null && c.items.some((i) => i.id === selectedEntityId);
+        return (
+          <SpokenMarker key={`entc-${c.key}`} name={clusterPinName(c.items.length, c.type)} selected={selected} lngLat={[c.lng, c.lat]}>
             <ClusterBubble
               count={c.items.length}
               type={c.type}
-              selected={
-                selectedEntityId != null && c.items.some((i) => i.id === selectedEntityId)
-              }
+              selected={selected}
               onPress={() => onPressCluster(c.lat, c.lng, zoom)}
             />
-          </Marker>
-        ),
-      )}
+          </SpokenMarker>
+        );
+      })}
     </>
+  );
+}
+
+/** One entity at its place. An entity that has no pin gets no marker: an empty one would be a stop with nothing to say. */
+function EntityPin({ entity, lngLat, offset, selected, onPress, onLongPress }: {
+  entity: MapEntity;
+  lngLat: [number, number];
+  offset?: [number, number];
+  selected: boolean;
+  onPress: (e: MapEntity) => void;
+  onLongPress?: MarkerLongPress;
+}) {
+  'use no memo'; // a friend's name says how old the position is
+  const name = entityPinName(entity);
+  if (name === null) return null;
+  return (
+    <SpokenMarker name={name} selected={selected} lngLat={lngLat} offset={offset}>
+      <VisibleProjectedRecommendation recommendation={entity.recommendation}>
+        <SingleMarker entity={entity} name={name} onPress={onPress} onLongPress={onLongPress} selected={selected} />
+      </VisibleProjectedRecommendation>
+    </SpokenMarker>
   );
 }
 
 // ── Layover marker (the trip's map) ───────────────────────────────────────────
 
 /** The viewer's own layover, at its airport (features/trips/map/tripLayoverPoints.ts). It says so, for the eye and for a screen reader. */
-function LayoverMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+function LayoverMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.trips;
-  const title = layoverMarker(entity)?.title ?? 'Your layover';
   return (
-    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={title}>
-      <LayoverPill title={title} tint={cfg.color} testID="entity-pin-layover" />
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
+      <LayoverPill title={name} tint={cfg.color} testID="entity-pin-layover" />
       <View style={[pin.dot, { backgroundColor: cfg.color }]} />
     </MarkerTouch>
   );

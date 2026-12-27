@@ -8,11 +8,11 @@ import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { belowItsPlace, layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { CAT_STYLE } from './TimelineView.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { belowItsPlace, layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { CAT_STYLE } from './TimelineView.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -124,18 +124,18 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                   zoom: viewport.zoom,
                 }}
               />
-              {coordItems.map((item) => (
-                <Marker
-                  key={item.id}
-                  lngLat={[item.lng!, item.lat!]}
-                >
-                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || "Open itinerary item"} accessibilityValue={spokenValue(CAT_STYLE[item.category]?.label)} onPress={() => onItemPress(item)}>
-                    <View style={[mv.pin, { backgroundColor: CAT_PIN[item.category] ?? '#888' }]}>
-                      <MapPin size={10} color="#fff" />
-                    </View>
-                  </Pressable>
-                </Marker>
-              ))}{own.layovers.map((l, i) => <Marker key={l.sessionId} lngLat={[l.lng, l.lat]} offset={belowItsPlace(own.layovers, i)}><Pressable accessibilityRole="button" accessibilityLabel={l.title} onPress={() => once(() => openLayover(l.sessionId))}><LayoverPill title={l.title} testID="plan-map-layover" /></Pressable></Marker>)}
+              {coordItems.map((item) => {
+                const name = item.title?.trim() || 'Open itinerary item', kind = CAT_STYLE[item.category]?.label;
+                return (
+                  <SpokenMarker key={item.id} name={name} value={kind} lngLat={[item.lng!, item.lat!]}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityValue={spokenValue(kind)} onPress={() => onItemPress(item)}>
+                      <View style={[mv.pin, { backgroundColor: CAT_PIN[item.category] ?? '#888' }]}>
+                        <MapPin size={10} color="#fff" />
+                      </View>
+                    </Pressable>
+                  </SpokenMarker>
+                );
+              })}{own.layovers.map((l, i) => <SpokenMarker key={l.sessionId} name={l.title} lngLat={[l.lng, l.lat]} offset={belowItsPlace(own.layovers, i)}><Pressable accessibilityRole="button" accessibilityLabel={l.title} onPress={() => once(() => openLayover(l.sessionId))}><LayoverPill title={l.title} testID="plan-map-layover" /></Pressable></SpokenMarker>)}
             </Map>
           </View>
         </View>

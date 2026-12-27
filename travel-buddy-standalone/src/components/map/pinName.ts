@@ -6,8 +6,10 @@
  * says that and leaves the name out; a pin that stands for a person has no name
  * where `mayRenderIdentity` forbids a face (spec section 23).
  */
-import type { MapEntity } from '../../types/mapTypes.ts';
-import { objectOf } from '../../types/mapCardPayloads.ts';
+import { MAP_LAYER_CONFIG, type MapEntity, type MapEntityType } from '../../types/mapTypes.ts';
+import { objectOf, passportCardPayload } from '../../types/mapCardPayloads.ts';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts';
+import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts';
 import { mayRenderIdentity, precisionRank, type MapObjectKind } from '../../types/mapObjects.ts';
 import { standsForPeople } from '../../features/map/interaction/longPress.ts';
 
@@ -26,4 +28,40 @@ export function pinName(entity: MapEntity, fallback: string): string {
   if (LOCATED.includes(obj.kind) && precisionRank(obj.privacyClass) < precisionRank('place_level')) return `${kind}, approximate location`;
   const title = typeof obj.title === 'string' ? obj.title.trim() : '';
   return title === '' || title === kind ? kind : `${kind}: ${title}`;
+}
+
+/** The name of an entity's pin, for the marker and for the button in it. Null for one that has no pin. */
+export function entityPinName(entity: MapEntity): string | null {
+  switch (entity.type) {
+    case 'buddies': return pinName(entity, 'Buddy');
+    case 'events': return pinName(entity, 'Event');
+    case 'gems': return pinName(entity, 'Hidden gem');
+    case 'trips': return layoverMarker(entity)?.title ?? pinName(entity, 'Trip');
+    case 'friends': {
+      const obj = objectOf(entity);
+      if (!obj) return 'Friend';
+      return obj.freshness != null ? `${obj.title}, ${freshnessLabel(obj.freshness, obj.observedAt)}` : obj.title;
+    }
+    case 'stamps': {
+      const card = passportCardPayload(entity.payload);
+      return countryPinName(card?.country, card?.stampCount ?? 0);
+    }
+    case 'places': return objectOf(entity)?.kind === 'place' ? pinName(entity, 'Place') : null; // the others are drawn by DiscoveryMapView and ActivityZoneLayer
+    default: return null;
+  }
+}
+
+/** The stamps of one country. */
+export const countryPinName = (country: string | undefined, stamps: number): string => (country === undefined ? 'Stamp' : `${country}, ${stamps} ${stamps === 1 ? 'stamp' : 'stamps'}`);
+
+/** Several of one kind at one place. */
+export const clusterPinName = (count: number, type: MapEntityType): string => `${count} ${MAP_LAYER_CONFIG[type].label}`;
+
+/** A numbered stop of a route. Its colour says how far along it is, so that is spoken too. */
+export function routeStopPin(stop: { id: string; title: string; checkpointStatus: string }, index: number, nextStopId: string | null): { name: string; value: string } {
+  const title = stop.title?.trim();
+  return {
+    name: title ? `Stop ${index + 1}: ${title}` : `Stop ${index + 1}`,
+    value: stop.checkpointStatus === 'arrived' ? 'Arrived' : stop.checkpointStatus === 'skipped' ? 'Skipped' : stop.id === nextStopId ? 'Next stop' : '',
+  };
 }

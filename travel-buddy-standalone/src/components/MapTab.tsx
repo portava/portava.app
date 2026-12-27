@@ -17,7 +17,7 @@ import { router } from 'expo-router';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map: MapView, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map: MapView, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import type { CameraRef, LngLatBounds } from '@maplibre/maplibre-react-native';
 import type { PassportPostcard } from '../types/models.ts';
 import type { PassportMapPayload } from '../services/passportStamps.ts';
@@ -30,6 +30,8 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { listNearbyUsers, type NearbyUser } from '../services/map.ts';
 import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
+import { SpokenMarker } from './map/SpokenMarker.tsx';
+import { countryPinName } from './map/pinName.ts';
 
 // ── Map style ──────────────────────────────────────────────────────────────────
 
@@ -86,15 +88,17 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
 }
 
 interface CountryPinBadgeProps {
+  country: string;
   count: number;
   selected: boolean;
   onPress: () => void;
 }
 
-function CountryPinBadge({ count, selected, onPress }: CountryPinBadgeProps) {
+function CountryPinBadge({ country, count, selected, onPress }: CountryPinBadgeProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={countryPinName(country, count)}
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
@@ -266,22 +270,28 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
             ref={cameraRef}
             initialViewState={{ center: [10, 20], zoom: 1.2 }}
           />
-          {countryPins.map((pin) => (
-            <Marker
-              key={pin.country}
-              lngLat={[pin.lng, pin.lat]}
-            >
-              <CountryPinBadge
-                count={pin.stampCount}
-                selected={selectedCountry === pin.country}
-                onPress={() =>
-                  setSelectedCountry((prev) =>
-                    prev === pin.country ? null : pin.country,
-                  )
-                }
-              />
-            </Marker>
-          ))}
+          {countryPins.map((pin) => {
+            const selected = selectedCountry === pin.country;
+            return (
+              <SpokenMarker
+                key={pin.country}
+                name={countryPinName(pin.country, pin.stampCount)}
+                selected={selected}
+                lngLat={[pin.lng, pin.lat]}
+              >
+                <CountryPinBadge
+                  country={pin.country}
+                  count={pin.stampCount}
+                  selected={selected}
+                  onPress={() =>
+                    setSelectedCountry((prev) =>
+                      prev === pin.country ? null : pin.country,
+                    )
+                  }
+                />
+              </SpokenMarker>
+            );
+          })}
         </MapView>
 
         {/* Privacy label */}

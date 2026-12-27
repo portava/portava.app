@@ -49,8 +49,8 @@
  *
  * SDK NOTE
  * ========
- * Same safe-require pattern as every other map component here: v11 exposes
- * `Marker` and `UserLocation`. The repo's jest stub mirrors both, so the
+ * Same safe-require pattern as every other map component here, for `UserLocation`;
+ * SpokenMarker has it for `Marker`. The repo's jest stub mirrors both, so the
  * component is mountable under jest-expo without the native GL modules.
  */
 import React from 'react';
@@ -58,9 +58,9 @@ import { StyleSheet, View } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Marker, UserLocation } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { UserLocation } = _ml as typeof import('@maplibre/maplibre-react-native');
 
-import { avatar, dot, icon } from '../../theme/tokens.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { useMapLive } from '../../features/map/live/mapLivePosition.ts';
+import { avatar, dot, icon } from '../../theme/tokens.ts'; import { SpokenMarker } from './SpokenMarker.tsx'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { useMapLive } from '../../features/map/live/mapLivePosition.ts';
 
 /**
  * §6's blue dot, as ONE literal.
@@ -153,22 +153,22 @@ export function UserPositionMarker({
     );
   }
 
-  if (!Marker) return null;
   if (!fix && !hasViewerPosition(lat, lng)) return null; // a live position is there only while it may be used
 
   const at: [number, number] = fix ? [fix.lng, fix.lat] : [lng as number, lat as number];
   // The arrow is a marker of its own: on Android a marker takes every long press inside its box, so the
-  // box of the dot stays as small as it was.
+  // box of the dot stays as small as it was. That makes it a stop of its own for VoiceOver on iOS, and nothing can hide
+  // it there (SpokenMarker.tsx): so it says what it shows. TalkBack finds nothing to read in it.
   return (
     <>
       {fix && fix.course !== null ? (
-        <Marker key="user-course" lngLat={at}>
+        <SpokenMarker key="user-course" name="The way you are moving" value={compassPoint(fix.course)} lngLat={at}>
           <View testID={USER_POSITION_ARROW_TEST_ID} style={[s.turn, { transform: [{ rotate: `${fix.course - bearing}deg` }] }]} pointerEvents="none">
             <View style={s.arrow} />
           </View>
-        </Marker>
+        </SpokenMarker>
       ) : null}
-      <Marker key="user-position" lngLat={at}>
+      <SpokenMarker key="user-position" name={USER_POSITION_LABEL} lngLat={at}>
         <View
           testID={USER_POSITION_TEST_ID}
           accessible accessibilityLabel={USER_POSITION_LABEL}
@@ -177,10 +177,14 @@ export function UserPositionMarker({
         >
           <View testID={USER_POSITION_DOT_TEST_ID} style={s.dot} />
         </View>
-      </Marker>
+      </SpokenMarker>
     </>
   );
 }
+
+const COMPASS_POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
+/** The nearest of the eight for a direction in degrees from north. */
+const compassPoint = (degrees: number) => COMPASS_POINTS[((Math.round(degrees / 45) % 8) + 8) % 8];
 
 const s = StyleSheet.create({
   /** Turns about the dot; the arrow at its top points north until it does. */

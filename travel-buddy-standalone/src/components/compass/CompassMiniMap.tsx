@@ -14,11 +14,12 @@ import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-na
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Maximize2 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import { miniMapViewport, type CompassMiniMapPoint } from './compassMiniMapShared.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 // Shared style — see constants/mapStyle.ts. This file carried a second,
 // character-identical copy of the divergent MapTiler URL that DiscoveryMapView
@@ -66,11 +67,12 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       >
         <Camera initialViewState={{ center: viewport.center, zoom: viewport.zoom }} />
         {points.map((p, idx) => (
-          <Marker key={p.id} lngLat={[p.lng, p.lat]}>
+          // The whole preview is one button for a screen reader, so the pin in it has no label of its own.
+          <SpokenMarker key={p.id} name={`${idx + 1}. ${p.label}`} lngLat={[p.lng, p.lat]}>
             <View style={s.pin}>
               <Text style={s.pinLabel}>{idx + 1}</Text>
             </View>
-          </Marker>
+          </SpokenMarker>
         ))}
       </Map>
       {onPress ? (

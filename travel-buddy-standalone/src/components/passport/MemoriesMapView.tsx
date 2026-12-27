@@ -18,13 +18,14 @@ import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import type { PassportMemory } from '../../services/passportStamps.ts';
 import type { TripRow } from '../../services/trips.ts';
 import { buildMemoryMap } from './memoryViews.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 export interface MemoriesMapViewProps {
   memories: PassportMemory[];
@@ -65,22 +66,26 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
           onDidFailLoadingMap={() => { if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL); }}
         >
           <Camera />
-          {pins.map((pin) => (
-            <Marker key={pin.key} lngLat={[pin.lng, pin.lat]}>
-              <Pressable
-                accessibilityState={{ selected: Boolean(pin.key === selectedKey) }}
-                onPress={() => setSelectedKey(pin.key === selectedKey ? null : pin.key)}
-                hitSlop={8}
-                testID={`memories-map-pin-${pin.key}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${pin.city}, ${pin.memories.length} ${pin.memories.length === 1 ? 'memory' : 'memories'}`}
-              >
-                <View style={[s.pin, pin.key === selectedKey && s.pinSelected]}>
-                  <Text style={s.pinCount}>{pin.memories.length}</Text>
-                </View>
-              </Pressable>
-            </Marker>
-          ))}
+          {pins.map((pin) => {
+            const isSelected = pin.key === selectedKey;
+            const name = `${pin.city}, ${pin.memories.length} ${pin.memories.length === 1 ? 'memory' : 'memories'}`;
+            return (
+              <SpokenMarker key={pin.key} name={name} selected={isSelected} lngLat={[pin.lng, pin.lat]}>
+                <Pressable
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => setSelectedKey(isSelected ? null : pin.key)}
+                  hitSlop={8}
+                  testID={`memories-map-pin-${pin.key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={name}
+                >
+                  <View style={[s.pin, isSelected && s.pinSelected]}>
+                    <Text style={s.pinCount}>{pin.memories.length}</Text>
+                  </View>
+                </Pressable>
+              </SpokenMarker>
+            );
+          })}
         </Map>
       </View>
 
