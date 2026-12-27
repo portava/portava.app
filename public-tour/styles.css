@@ -150,7 +150,12 @@ h1, h2, h3, p, ol, ul, figure { margin: 0; }
 .hero__pin::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: var(--bg); opacity: var(--dim, 0); }
 .hero__inner { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding-top: calc(var(--nav-h) + 40px); padding-bottom: clamp(28px, 5.5vh, 64px); }
 .hero__title { font-size: clamp(5.25rem, 16.5vw, 17rem); font-weight: 600; line-height: .82; letter-spacing: -0.075em; margin-left: -0.05em; text-wrap: balance; }
-.hero__foot { margin-top: clamp(22px, 4vh, 48px); padding-top: clamp(20px, 3vh, 28px); border-top: 1px solid rgba(244, 242, 236, .14); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 540px); gap: 48px; align-items: start; }
+.hero__foot {
+  --cue-size: clamp(106px, 8.5vw, 122px);
+  position: relative; margin-top: calc(var(--cue-size) / 2 + 20px); padding-top: clamp(20px, 3vh, 28px);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--cue-size) + 40px); align-items: start;
+}
+.hero__form { width: 100%; max-width: 540px; justify-self: end; }
 .hero__sub { font-size: clamp(17px, 1.35vw, 20px); line-height: 1.45; max-width: 31ch; text-wrap: pretty; }
 .hero__place { position: absolute; right: var(--pad); top: calc(var(--nav-h) + env(safe-area-inset-top) + 14px); font-family: var(--mono); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
 
@@ -177,6 +182,38 @@ h1, h2, h3, p, ol, ul, figure { margin: 0; }
 .veil__rise { transform-box: view-box; }
 .motion .hero__foot { transform: translateY(var(--foot-y, 0px)); }
 .motion .hero__place { opacity: var(--place-o, 1); }
+
+/* A departure stamp interrupts the rule above the waitlist. */
+.hero__foot::before, .hero__foot::after {
+  content: ""; position: absolute; top: 0; left: 0; width: calc(50% - var(--cue-size) / 2 - 14px); height: 1px;
+  background: linear-gradient(90deg, var(--line), rgba(244, 242, 236, .18) 70%, rgba(240, 184, 74, .7));
+}
+.hero__foot::after { left: auto; right: 0; transform: scaleX(-1); }
+.scroll-cue {
+  position: absolute; top: 0; left: 50%; translate: -50% -50%; width: var(--cue-size); aspect-ratio: 1;
+  color: var(--gold); border-radius: 50%; outline-offset: 5px;
+}
+.scroll-cue svg { display: block; width: 100%; overflow: visible; }
+.scroll-cue text { color: var(--cream); font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+.scroll-cue__rim { transform-origin: center; }
+.scroll-cue__center { fill: var(--gold); fill-opacity: .07; stroke-opacity: .6; }
+.scroll-cue__echo { opacity: .45; }
+.scroll-cue:is(:hover, :focus-visible) .scroll-cue__center { fill-opacity: 1; }
+.scroll-cue:is(:hover, :focus-visible) .scroll-cue__arrow { color: var(--ink); }
+.motion .hero__foot::before, .motion .hero__foot::after { animation: wipe-in .8s var(--ease-io) var(--d2, .9s) backwards; }
+.motion .scroll-cue { animation: stamp-drop .65s var(--spring) calc(var(--d2, .9s) + .32s) backwards; }
+.motion .scroll-cue__rim { animation: scroll-turn 2s var(--ease-io) calc(var(--d2, .9s) + .45s) 2; }
+.motion .scroll-cue__center { transition: fill-opacity .3s ease; }
+.motion .scroll-cue__arrow {
+  transition: color .3s ease;
+  animation: scroll-dip 2s ease-in-out calc(var(--d2, .9s) + .75s) 2;
+}
+@keyframes scroll-dip {
+  0%, 60%, 100% { transform: translateY(0); }
+  18% { transform: translateY(-4px); }
+  38% { transform: translateY(5px); }
+}
+@keyframes scroll-turn { to { transform: rotate(.5turn); } }
 
 /* ---------- Waitlist ---------- */
 .waitlist__row { display: flex; gap: 8px; }
@@ -572,9 +609,17 @@ html:not(.js) .globe { display: none; }
 .motion .hero { height: calc(100svh * 3.3); }
 .motion .hero__pin { position: sticky; top: 0; }
 
+/* Leave room for the email field when the translated button is long. */
+@media (min-width: 1100px) {
+  .hero__form .waitlist__row { flex-wrap: wrap; }
+  .hero__form .field { flex-basis: 156px; }
+}
+
 /* ---------- Tablet ---------- */
 @media (max-width: 1099px) {
-  .hero__foot { grid-template-columns: 1fr; gap: 22px; }
+  .hero__foot { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .hero__sub { max-width: min(31ch, calc(50% - var(--cue-size) / 2 - 20px)); }
+  .hero__form { max-width: none; }
   .phone { --u: 14.5px; }
 }
 
@@ -584,8 +629,9 @@ html:not(.js) .globe { display: none; }
   body { font-size: 16px; }
   .hero__inner { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
   .hero__title { font-size: clamp(4.5rem, 27vw, 8rem); }
-  .hero__foot { margin-top: 18px; padding-top: 16px; gap: 16px; }
-  .hero__sub { font-size: 16.5px; }
+  .hero__foot { --cue-size: clamp(88px, 12svh, 108px); padding-top: calc(var(--cue-size) / 2 + 16px); gap: 16px; }
+  .hero__sub { font-size: 16.5px; max-width: 31ch; }
+  .hero__form .btn { white-space: normal; }
   .hero__place { display: none; }
   .waitlist__row { flex-direction: column; }
   .waitlist__row .btn { width: 100%; }
@@ -637,6 +683,7 @@ html:not(.js) .globe { display: none; }
 
 /* Short landscape screens: keep the still layouts */
 @media (max-height: 520px) and (orientation: landscape) {
+  .hero__foot { --cue-size: 88px; padding-top: calc(var(--cue-size) / 2 + 16px); }
   .motion .feed__before { font-size: 1.4rem; }
   .motion .is-zoom .cities__title { font-size: 1.8rem; top: calc(var(--nav-h) + 2svh); }
 }

@@ -131,6 +131,7 @@
     const zooms = $$("[data-veil-zoom]", veil);
     const world = $("[data-hero-world]");
     const foot = $("[data-hero-foot]");
+    const cue = $(".scroll-cue", foot);
     const shade = $("[data-hero-shade]");
     let g = null, W = 0, H = 0, heroScene = null;
 
@@ -141,22 +142,23 @@
     };
     function build(force) {
       const w = pin.clientWidth, h = pin.clientHeight;
-      if (!force && g && w === W && h === H) return;
+      const bottom = foot.offsetTop - cue.offsetHeight / 2 - 14;
+      if (!force && g && w === W && h === H && bottom === g.bottom) return;
       W = w; H = h;
       veil.style.display = "";
       veil.setAttribute("viewBox", `0 0 ${W} ${H}`);
       veil.classList.add("is-measuring");
       holes.textContent = ""; edges.textContent = "";
       const stacked = W < 768 && H > W;
-      const lines = document.documentElement.lang === "en" && stacked ? ["Look", "up"] : [window.rumaziText("Look up")];
+      const top = stacked ? clamp(bottom - 48, 68, 86) : 88;
+      const availH = Math.max(24, bottom - top);
+      const lines = html.lang === "en" && stacked && availH > W * .5 ? ["Look", "up"] : [window.rumaziText("Look up")];
       const probes = lines.map((l) => { const t = text(l, 0, 0, 100); holes.appendChild(t); return t.getComputedTextLength(); });
       holes.textContent = "";
       const dotK = 0.16, dotGap = 0.05;
       const widest = Math.max(...probes.map((w100, i) => w100 / 100 + (i === lines.length - 1 ? dotGap + dotK : 0)));
       const pad = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
-      const top = (stacked ? 58 : 68) + (stacked ? 28 : 20);
-      const bottom = foot.offsetTop - (stacked ? 22 : 30);
-      const availW = W - pad * 2, availH = Math.max(80, bottom - top);
+      const availW = W - pad * 2;
       const lineH = 0.86, block = (lines.length - 1) * lineH + 0.94;
       const fs = Math.min(availW / widest, availH / block);
       const yTop = stacked ? top + (availH - block * fs) * 0.5 : bottom - block * fs;
@@ -176,7 +178,7 @@
       }
       const dash = Math.round(fs * 9);
       $$("text, rect", edges).forEach((el) => { el.style.strokeDasharray = dash; el.style.setProperty("--dash", dash); });
-      g = { cx: dx + d / 2, cy: dy + d / 2, smax: (Math.hypot(W, H) / d) * 1.35, PH: h };
+      g = { cx: dx + d / 2, cy: dy + d / 2, smax: (Math.hypot(W, H) / d) * 1.35, PH: h, bottom };
       veil.classList.remove("is-measuring");
       if (heroScene) heroScene.dirty = true;
     }
@@ -184,9 +186,19 @@
     const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
     Promise.race([fontsReady, new Promise((r) => setTimeout(r, 1500))]).then(() => { build(true); kick(); });
     layouts.push(() => build(false));
+    // Validation messages and the city picker can move the stamp without resizing the window.
+    new ResizeObserver(() => build(false)).observe(foot);
 
     const setZoom = (tf) => zooms.forEach((z) => z.setAttribute("transform", tf));
     if (MOTION) {
+      cue.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const next = $(cue.hash);
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ behavior: "smooth" });
+      });
+
       const film = world.querySelector(".hero-motion");
       let fullFrame = false;
       let onScreen = true;

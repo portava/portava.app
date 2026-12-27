@@ -95,6 +95,27 @@
         <div class="hero__inner container">
           <h1 id="hero-title" class="hero__title" data-hero-title>Look up.</h1>
           <div class="hero__foot" data-hero-foot>
+            <a class="scroll-cue" href="#reveal" aria-label="Scroll to explore">
+              <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
+                <defs>
+                  <path id="scroll-arc" d="M25.36 80a40 40 0 1 1 69.28 0"/>
+                </defs>
+                <circle cx="60" cy="60" r="56" opacity=".7"/>
+                <g class="scroll-cue__rim">
+                  <circle cx="60" cy="60" r="59" stroke-width="2" stroke-dasharray="1 4.15" opacity=".65"/>
+                  <circle cx="1" cy="60" r="2.5" fill="currentColor"/>
+                  <circle cx="119" cy="60" r="2.5" fill="currentColor"/>
+                </g>
+                <circle class="scroll-cue__center" cx="60" cy="60" r="32"/>
+                <text fill="currentColor" stroke="none" text-anchor="middle"><textPath href="#scroll-arc" startOffset="50%">Scroll to explore</textPath></text>
+                <path fill="currentColor" stroke="none" d="M21 73l1.5 4.5L27 79l-4.5 1.5L21 85l-1.5-4.5L15 79l4.5-1.5ZM99 73l1.5 4.5L105 79l-4.5 1.5L99 85l-1.5-4.5L93 79l4.5-1.5Z"/>
+                <path d="M28 90a44 44 0 0 0 64 0" stroke-dasharray="1.4 4.1" stroke-width="6"/>
+                <g class="scroll-cue__arrow" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M60 43v28m-12-12 12 12 12-12"/>
+                  <path class="scroll-cue__echo" d="m48 68 12 12 12-12"/>
+                </g>
+              </svg>
+            </a>
             <p class="hero__sub">Rumazi gets you off the feed and into the city, with locals who know it and travelers you can trust.</p>
             <div class="hero__form" data-waitlist-root>
               <form class="waitlist" data-waitlist novalidate>
@@ -128,7 +149,7 @@
          phone screen becomes a plane window, the plane takes off, and the camera leaves through the
          window into the first city stamp. Without it, both sections read as still layouts. -->
     <div class="journey" data-journey>
-    <section class="feed" id="reveal" aria-labelledby="feed-title" data-feed data-label="Screen to street">
+    <section class="feed" id="reveal" tabindex="-1" aria-labelledby="feed-title" data-feed data-label="Screen to street">
       <div class="feed__pin">
         <h2 class="feed__before" id="feed-title" data-feed-before><span>You’ve seen it on your phone</span> <span>a thousand times.</span></h2>
 
