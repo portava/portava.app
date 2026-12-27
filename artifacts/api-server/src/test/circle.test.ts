@@ -822,6 +822,32 @@ describe("GET /circle/contexts/:type/:id/members — access guard", () => {
     } finally { mock.timers.reset(); }
   });
 
+  /** What each of the three guards says about TARGET. */
+  const guardsAbout = async (sc: any) => {
+    const one = await canViewCirclePresence(sc, VIEWER_ID, TARGET_ID, "trip", TRIP_ID);
+    const many = (await canViewCirclePresenceBatch(sc, VIEWER_ID, [TARGET_ID], "trip", TRIP_ID)).get(TARGET_ID)!;
+    const viewers = (await canBeSeenByViewersBatch(sc, TARGET_ID, [VIEWER_ID], "trip", TRIP_ID)).get(VIEWER_ID)!;
+    return { "for one": [one.allowed, one.reason], "for many": [many.allowed, many.reason], "for many viewers": [viewers.allowed, viewers.reason] };
+  };
+  for (const [who, account] of [
+    ["asked for deletion", { account_status: "deactivated" }],
+    ["is being deleted", { account_status: "pending_deletion" }],
+    ["is banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+  ] as Array<[string, object]>) it(`somebody who ${who} has no circle status: for each guard, and in the list`, async () => {
+    const sc = makeClient(VIEWER_ID), open = [true, undefined], closed = [false, "target_restricted"];
+    assert.deepEqual(await guardsAbout(sc), { "for one": open, "for many": open, "for many viewers": open });
+    Object.assign(state.profiles[TARGET_ID], account);
+    assert.deepEqual(await guardsAbout(sc), { "for one": closed, "for many": closed, "for many viewers": closed });
+    const { members } = (await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`)).body;
+    assert.equal(members.some((m: any) => m.userId === TARGET_ID), false);
+  });
+
+  it("an account that cannot be read: no guard shows the person, and each says that it could not look", async () => {
+    const sc: any = makeClient(VIEWER_ID), from = sc.from, unread = [false, "unavailable"];
+    sc.from = (table: string) => { const q = from(table); if (table === "profiles") q._resolve = async () => ({ data: null, error: { message: "profiles unreadable" } }); return q; };
+    assert.deepEqual(await guardsAbout(sc), { "for one": unread, "for many": unread, "for many viewers": unread });
+  });
+
   it("stale presence is labeled stale but still visible", async () => {
     state.circlePresence = state.circlePresence.map((p) =>
       p.user_id === TARGET_ID

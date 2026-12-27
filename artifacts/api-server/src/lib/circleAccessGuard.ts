@@ -11,7 +11,7 @@
  *   4. Target has global_enabled + valid consent
  *   5. Target context settings: not off, not paused
  *   6. Mutual block check
- *   7. Target not banned / suspended / deleted
+ *   7. Target's account is open: not banned, suspended, deactivated (deletion asked for) or deleted
  *   8. Presence row: expired → blocked; stale → allowed but flagged
  *
  * Telegraph-only membership does NOT satisfy the check — only rows in
@@ -30,7 +30,7 @@
  */
 
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { errorText, logger as rootLogger } from "./logger.js";
 
 const log = rootLogger.child({ lib: "circleAccessGuard" });
@@ -295,10 +295,10 @@ export async function canViewCirclePresence(
     return { allowed: false, reason: "blocked" };
   }
 
-  // 7. Target not banned / suspended / deleted
-  const targetRestricted = await isUserBannedOrSuspended(sc, targetUserId);
+  // 7. Target not banned / suspended / deleted, and not on the way out: that stands on the profile (closedByAccount)
+  const targetRestricted = (await isUserBannedOrSuspended(sc, targetUserId)) ? "target_restricted" : (await closedByAccount(sc, [targetUserId])).get(targetUserId);
   if (targetRestricted) {
-    return { allowed: false, reason: "target_restricted" };
+    return { allowed: false, reason: targetRestricted };
   }
 
   // 8. Load presence row and check expiry / staleness.
@@ -476,7 +476,7 @@ export async function canBeSeenByViewersBatch(
   }
 
   // 4–8. Target-side rows (fetched once) + viewer-side blocks (one query).
-  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes] = await Promise.all([
+  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes, closed] = await Promise.all([
     sc
       .from("circle_visibility_settings")
       .select("global_enabled, visibility_mode, trip_sharing_default, event_sharing_default, is_paused, consent_version, consented_at")
@@ -506,7 +506,7 @@ export async function canBeSeenByViewersBatch(
       .eq("user_id", targetUserId)
       .eq("context_type", contextType)
       .eq("context_id", contextId)
-      .maybeSingle(),
+      .maybeSingle(), closedByAccount(sc, [targetUserId]),
   ]);
 
   // Fail-CLOSED on ANY of the five target-side reads, matching the rule order
@@ -629,11 +629,11 @@ export async function canBeSeenByViewersBatch(
   // (which denies first, as "unavailable").
   const blockedWithTarget = blocksRes;
 
-  let targetRestricted = false;
+  let targetRestricted: string | undefined;
   {
     const rows = (statesRes.data ?? []) as Array<{ state: string; expires_at: string | null }>;
     const now = new Date();
-    targetRestricted = rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now);
+    targetRestricted = rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now) ? "target_restricted" : closed.get(targetUserId);
   }
 
   // Presence expiry / staleness — evaluated once for the single target row.
@@ -676,7 +676,7 @@ export async function canBeSeenByViewersBatch(
       continue;
     }
     if (targetRestricted) {
-      out.set(viewerId, { allowed: false, reason: "target_restricted" });
+      out.set(viewerId, { allowed: false, reason: targetRestricted });
       continue;
     }
     if (presenceExpired) {
@@ -773,7 +773,7 @@ export async function canViewCirclePresenceBatch(
 
   // 4–8. Batched prefetch of every remaining table (one query each).
   if (!(await keepWhoIsStillInCircle(sc, acceptedTargets, contextType, contextId))) return denyAll("unavailable"); const memberTargets = targets.filter((id) => acceptedTargets.has(id));
-  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes] = await Promise.all([
+  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes, closed] = await Promise.all([
     memberTargets.length > 0
       ? sc
           .from("circle_visibility_settings")
@@ -810,7 +810,7 @@ export async function canViewCirclePresenceBatch(
           .eq("context_type", contextType)
           .eq("context_id", contextId)
           .in("user_id", memberTargets)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [] }), closedByAccount(sc, memberTargets),
   ]);
   // As in canBeSeenByViewersBatch: whoever paused this trip, is banned or shares nothing says so in one of these reads. Unread is not "nobody did".
   const unread = Object.entries({ circle_visibility_settings: settingsRes, circle_context_settings: ctxRes, user_account_states: statesRes, circle_presence: presenceRes }).filter(([, r]) => (r as any).error).map(([table]) => table);
@@ -923,8 +923,8 @@ export async function canViewCirclePresenceBatch(
       continue;
     }
 
-    if (restricted.has(targetUserId)) {
-      out.set(targetUserId, { allowed: false, reason: "target_restricted" });
+    if (restricted.has(targetUserId) || closed.has(targetUserId)) {
+      out.set(targetUserId, { allowed: false, reason: restricted.has(targetUserId) ? "target_restricted" : closed.get(targetUserId) });
       continue;
     }
 
@@ -1015,4 +1015,13 @@ export async function whoIsSeenThere(sc: any, viewerId: string, userIds: string[
 async function stillInCircle(sc: any, userId: string, contextType: ContextType, contextId: string): Promise<MembershipVerdict> {
   const one = new Set([userId]);
   return !(await keepWhoIsStillInCircle(sc, one, contextType, contextId)) ? "unavailable" : one.has(userId) ? "member" : "not_member";
+}
+
+/**
+ * Of these people, those whose account closes their status to everybody else, with the reason that a guard answers with.
+ * A ban stands in `user_account_states`; that somebody is deactivated or asked for deletion stands on the profile alone.
+ */
+async function closedByAccount(sc: any, userIds: string[]): Promise<Map<string, "target_restricted" | "unavailable">> {
+  const { refused } = await askOwners(sc, null, userIds, log, "a circle status");
+  return new Map([...refused].map(([id, why]) => [id, why === "owner_unreadable" ? "unavailable" : "target_restricted"]));
 }
