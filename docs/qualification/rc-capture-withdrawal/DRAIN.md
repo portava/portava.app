@@ -209,12 +209,43 @@ Use a fresh disposable rehearsal for that case and keep any database with real r
 
 ## After restoring a backup
 
-What operators recorded and closed after the backup was made is missing from it, and so is what the processor accepted since. The same money could go back a second time. Install 4395 on the restored
-database first, because the table and the columns come with it. Then, before any process starts that offers, sends or sweeps refunds, follow the rule "Money returned by hand".
-**That rule is not in this repository yet.** It belongs in the rollback section of the README, and has to go in together with this part. Until it is there, start no such process on a restored database.
-It has the order. A list of columns is not enough: a payment that was allowed before the backup and taken after it is there, but as one that was never started and without its link to the processor, and then its
-events cannot be joined to it. So for every Trail payment that is in both databases compare the whole row of `trail_fare_instructions` and of `trail_fare_credit_requests`, take over what the damaged database has,
-`held_credits`, `case_sends`, `case_closed_for` and `closed_ref` included, and add the rows that are missing in the other tables. Where the fault may have changed a row, the owner of Payments decides.
+What operators recorded and closed after the backup was made is missing from it, and so is what the processor accepted since. The same money could go back a second time.
+So no process that offers, sends or sweeps refunds, places holds or captures may start on a restored database before the rule below is finished. That is every API process: the payment sweep runs in it.
+
+### Money returned by hand
+
+1. **Keep the damaged database.** Stop everything that writes to it, and use it read-only from here on. If it cannot be read any more, stop here: the owner of Payments decides, payment by payment, from the processor's records and the cases.
+2. **Install 4395 on the restored database**, if its ledger does not have it. The table and the columns come with it. The damaged database needs it too.
+3. **Compare whole rows** with [compare-after-restore.sql](compare-after-restore.sql). It only reads, and prints a checksum for every value of every row, no value itself.
+
+   ```sh
+   psql -XqAt -v ON_ERROR_STOP=1 "$DAMAGED"  -f compare-after-restore.sql > damaged.txt
+   psql -XqAt -v ON_ERROR_STOP=1 "$RESTORED" -f compare-after-restore.sql > restored.txt
+   diff damaged.txt restored.txt
+   ```
+
+   A list of columns is not enough. A payment that was allowed before the backup and taken after it is there, but as one that was never started and without its link to the processor, and then its events cannot be joined to it.
+4. **Take over what the damaged database has**, one payment in one transaction, by primary key and in this order. A row names the rows above it, so another order is refused.
+
+   | | Table | What to take over |
+   | --- | --- | --- |
+   | 1 | `trail_fare_bookings` | Missing rows, and `cancellation_receipt` where it differs. |
+   | 2 | `trail_fare_instructions` | The whole row, `held_credits`, `case_sends` and `case_closed_for` included. |
+   | 3 | `trail_fare_intent_links` | Missing rows. Without its link a payment is unknown to the processor's events. |
+   | 4 | `trail_fare_observations` | Missing rows. |
+   | 5 | `trail_fare_disputes` | Missing rows. |
+   | 6 | `trail_fare_credit_requests` | The whole row, `closed_ref` included. With `closed_ref` a refund is not sent again. |
+   | 7 | `trail_fare_outside_returns` | Missing rows, and the three `corrected_` columns where they differ. |
+   | 8 | `trail_posted_fare_movements` | Missing rows whose entry is in the journal of the restored database (`payment_transactions`). Leave the others out: the server posts the entry and the movement together when it next reads that payment at the processor. |
+
+5. **The owner of Payments decides** wherever the fault may have changed a row, wherever a row is only in the restored database, and wherever a row cannot go in because another one has its place. Do not choose between two rows yourself.
+6. **Compare again.** Only movements that step 4 left out may still differ.
+7. **Ask the processor** about every payment that [preflight.sql](preflight.sql) lists, and about every payment with a change between the backup and the fault. What it accepted after the last record of the damaged database is in neither database.
+   Deliver its webhooks from that time again once the API runs.
+8. **Then start the processes.** Lost disputes whose journal entry is missing are listed and posted by [recoverTrailChargebacks.ts](../../../artifacts/api-server/src/scripts/recoverTrailChargebacks.ts).
+   As it stands that script accepts only the CI project; a run on production needs its own approved way.
+
+This was rehearsed with invented rows in two empty databases that have only these tables (`trailMoneyAfterRestore.test.ts`): the comparison found every change, the order was accepted, and afterwards nothing differed. It has not been rehearsed with a real backup.
 
 ## Rolling back 4385
 

@@ -837,9 +837,9 @@ The payer's request ends with an error then, until 4395 is back, and is a questi
 **So no process that offers, sends or sweeps refunds may run while 4395 is off.**
 
 After a restore from a backup, what operators recorded and closed since that backup is missing, and so is what the processor accepted since. A refund that was closed since then would be sent again, and the same money could go back twice.
-What has to be copied, and in which order, is in the rule "Money returned by hand". **That rule is not in this repository yet**, and copying only the entries is not enough. It has to go in together with "After restoring a backup" in `DRAIN.md`.
-A payment that was allowed before the backup and taken after it is there, but as one that was never started and without its link to the processor. So the whole rows of `trail_fare_instructions` and `trail_fare_credit_requests` have to be compared, not a list of columns.
-Until it is there, start no process that offers, sends or sweeps refunds on a restored database.
+What has to be copied, and in which order, is in the rule ["Money returned by hand"](DRAIN.md#money-returned-by-hand). Copying only the entries is not enough.
+A payment that was allowed before the backup and taken after it is there, but as one that was never started and without its link to the processor. So the rule compares the whole rows of `trail_fare_instructions` and `trail_fare_credit_requests`, not a list of columns.
+Until it is finished, start no process that offers, sends or sweeps refunds on a restored database.
 
 ## Decisions
 
