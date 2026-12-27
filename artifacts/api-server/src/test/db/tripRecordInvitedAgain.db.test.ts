@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bodyOf, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
+import { bodyOf, chatsOff, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
 
 const LAYER = migration(4427), UNDO = rollback(4427);
 const LIMIT = fixture("tripMemberLimitProposal"), LIMIT_UNDO = fixture("tripMemberLimitRollbackProposal");
@@ -342,11 +342,11 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
     await w.root.all(UNDO);
     // The chat rules of 4329 read what 4328 records, so that file goes back in between.
     await refused(rollback(4328), /Roll back 4440 before 4328/);
-    await w.root.all(noticesOff());
-    await w.root.all(rollback(4440));
+    for (const sql of [noticesOff(), rollback(4440), rollback(4442)]) await w.root.all(sql);
+    await refused(rollback(4328), /Roll back 4329 before 4328/);
+    await w.root.all(chatsOff());
     await w.root.all(rollback(4329).replace(/COMMIT;\s*$/, "") + rollback(4328).replace(/^BEGIN;$/m, "").replace(/COMMIT;\s*$/, "ROLLBACK;"));
-    await w.root.all(migration(4440));
-    await w.root.all(migration(4441));
+    for (const n of [4329, 4440, 4441, 4442]) await w.root.all(migration(n));
   });
 
   it("the rollback leaves the catalog as it was, apart from the wider check on the history", async () => {

@@ -7588,6 +7588,9 @@ messages of their absence. Turning the flag on opens the chats that waited, from
 **Rollback.** `db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql`, before that of 4329, which refuses
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays.
 
+**Order of the rollbacks around returning to a trip:** 4441 and 4440; 4442 and 4443 in either order;
+4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed.
+
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
 `rollbackOrderGuards` (order, receipt, planner).
 
