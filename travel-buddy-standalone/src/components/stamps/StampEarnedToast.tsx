@@ -19,6 +19,8 @@ import { Award, X } from 'lucide-react-native';
 import { getMyRecentStamps } from '../../services/stamps.ts';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 
 const SEEN_KEY = 'stamp_earned_seen_ids';
 /** Only surface stamps earned within this window of the triggering action. */
@@ -81,6 +83,19 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
   const slideAnim = useRef(new Animated.Value(120)).current;
   const timerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // This hangs above the pages and above what takes them away: what one account earned goes when that account does.
+  const account = useAccountKey();
+  const [shownFor, setShownFor] = useState(account);
+  if (shownFor !== account) {
+    setShownFor(account);
+    setQueue([]);
+    setCurrent(null);
+  }
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    slideAnim.setValue(120);
+  }, [account, slideAnim]);
+
   // Respect the OS "reduce motion" setting: skip the slide spring/timing and
   // snap in/out instead (consistent with StampCard's shimmer gate).
   const reduceMotion = useRef(false);
@@ -134,17 +149,21 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
     // Capture the action timestamp BEFORE the delay so recency is measured from
     // when the triggering action occurred, not when the poll fires.
     const triggeredAt = Date.now();
+    const askedBy = currentAccountKey();
+    const sameAccount = () => currentAccountKey() === askedBy;
     const run = async () => {
+      if (!sameAccount()) return;
       const res = await getMyRecentStamps().catch(() => null);
       if (!res?.ok) return;
       const seen = await getSeenIds();
       for (const stamp of res.data) {
+        if (!sameAccount()) return;
         if (seen.has(stamp.id)) continue;
         // Always mark as seen to prevent stale awards surfacing in future checks.
         await markSeen(stamp.id);
         // Only show a toast if the stamp was earned within ~30s of the action.
         const earnedMs = stamp.earnedAt ? new Date(stamp.earnedAt).getTime() : 0;
-        if (triggeredAt - earnedMs <= RECENT_WINDOW_MS) {
+        if (triggeredAt - earnedMs <= RECENT_WINDOW_MS && sameAccount()) {
           showStampToast(stamp);
         }
       }

@@ -2,6 +2,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { ImageReportSheet } from '../ImageReportSheet.tsx';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => 'token' }));
 
@@ -34,6 +35,18 @@ it('the same picture is reported once, also after the sheet was closed and opene
   expect(screen.getByTestId('image-report-reason-btn')).toBeDisabled();
   await report();
   expect(sent).toEqual(['a.jpg']);
+});
+
+it('does not tell the next account on this phone what was reported before, and lets it report the same picture', async () => {
+  setDiscoveryViewerFromSession('ann');
+  await render(sheet('d.jpg'));
+  await report();
+  await act(async () => { setDiscoveryViewerFromSession('ben'); });
+  await again('d.jpg');
+  expect(screen.getByTestId('image-report-reason-btn')).toBeEnabled();
+  await report();
+  expect(sent).toEqual(['d.jpg', 'd.jpg']);
+  setDiscoveryViewerFromSession(null);
 });
 
 it('another picture, and a report that failed, can still be sent', async () => {

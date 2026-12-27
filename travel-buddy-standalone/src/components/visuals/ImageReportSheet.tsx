@@ -15,15 +15,15 @@ import {
 import { X, TriangleAlert, CircleCheckBig } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { IMAGE_LABEL_STRINGS } from '../../lib/imageLabelUtils.ts';
-import { freshToken } from '../../services/apiToken.ts';
+import { freshToken } from '../../services/apiToken.ts'; import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 
 // ── Session-level dedup store ─────────────────────────────────────────────────
 
-/** Tracks (placeId|imageUrl) combos that have already been reported this session. */
+/** Tracks (account|placeId|imageUrl) combos that have already been reported this session. */
 const _reported = new Set<string>();
 
 function reportKey(placeId: string, imageUrl: string): string {
-  return `${placeId}|${imageUrl}`;
+  return `${currentAccountKey()}|${placeId}|${imageUrl}`;
 }
 
 // ── API call ──────────────────────────────────────────────────────────────────
