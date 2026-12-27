@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { NotificationCard } from '../cards/NotificationCard.tsx';
 import { EventCard } from '../cards/EventCard.tsx';
 import { HighlightRing } from '../HighlightRing.tsx';
-import { MapTab } from '../MapTab.tsx';
+import { MapTab } from '../MapTab';
 import { TripsTab } from '../TripsTab.tsx';
 import { TripCircle } from '../TripPage.tsx';
 import { SettingsRow } from '../settings/SettingsUI.tsx';
