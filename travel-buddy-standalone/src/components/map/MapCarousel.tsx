@@ -754,7 +754,7 @@ function PassportErrorCard({
       </View>
       <Text style={cs.emptyTitle}>Couldn't load your stamps</Text>
       <Text style={cs.emptyBody}>
-        There was a problem fetching your passport map. Check your connection and try again.
+        Check your connection and try again.
       </Text>
       {onRetry && (
         <Pressable
