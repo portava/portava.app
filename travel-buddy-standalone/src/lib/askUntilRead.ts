@@ -8,12 +8,11 @@
 import { READ_ANSWER_MS, answerWithin } from './answerWithin.ts';
 
 export function askUntilRead(ask: (signal: AbortSignal) => Promise<boolean>): () => void {
-  // Here and not above, so that Node tests can load the modules that use this.
-  const { AppState } = require('react-native') as typeof import('react-native');
   let over = false;
   let asking = false;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let front: { remove?: () => void } | undefined;
   const end = () => { over = true; clearTimeout(timer); front?.remove?.(); };
   const next = async () => {
     clearTimeout(timer);
@@ -24,12 +23,14 @@ export function askUntilRead(ask: (signal: AbortSignal) => Promise<boolean>): ()
     if (over) return;
     if (read) { end(); return; }
     failures += 1;
+    // Here and not above, so that Node tests can load the modules that use this.
+    const { AppState } = require('react-native') as typeof import('react-native');
+    front ??= AppState.addEventListener('change', state => {
+      if (state === 'background') clearTimeout(timer);
+      else if (state === 'active') { failures = 0; void next(); }
+    });
     if (AppState.currentState !== 'background') timer = setTimeout(() => { void next(); }, Math.min(30_000, 1000 * 2 ** failures));
   };
-  const front = AppState.addEventListener('change', state => {
-    if (state === 'background') clearTimeout(timer);
-    else if (state === 'active') { failures = 0; void next(); }
-  });
   void next();
   return end;
 }

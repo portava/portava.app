@@ -57,10 +57,10 @@ it('is quiet in the background, asks at once on the return, and never twice at t
   let answer!: (read: boolean) => void;
   const ask = jest.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
   stop = askUntilRead(ask);
-  to('active'); expect(ask).toHaveBeenCalledTimes(1);
-  to('background');
+  AppState.currentState = 'background';
   answer(false);
   await wait(300_000); expect(ask).toHaveBeenCalledTimes(1);
+  to('active'); expect(ask).toHaveBeenCalledTimes(2);
   to('active'); expect(ask).toHaveBeenCalledTimes(2);
   answer(false); await wait(0);
   to('background');
@@ -71,9 +71,11 @@ it('ends with whoever started it, also while an answer is on its way', async () 
   let answer!: (read: boolean) => void;
   const ask = jest.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
   stop = askUntilRead(ask);
+  answer(false);
+  await wait(2_000); expect(ask).toHaveBeenCalledTimes(2);
   stop();
   answer(false);
   await wait(300_000);
-  expect(ask).toHaveBeenCalledTimes(1);
+  expect(ask).toHaveBeenCalledTimes(2);
   expect(removed).toHaveBeenCalled();
 });
