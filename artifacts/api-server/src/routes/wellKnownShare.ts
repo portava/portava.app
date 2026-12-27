@@ -598,7 +598,7 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("hidden_gems")
-        .select("name, description, city, country, neighborhood, status, visibility, moderation_status, sensitivity_level, merged_into")
+        .select("name, description, city, country, neighborhood, status, visibility, moderation_status, sensitivity_level, merged_into, submitted_by")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
@@ -606,7 +606,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.status !== "active") return null;
       if (data.visibility !== "public") return null;
       if (data.moderation_status !== "approved") return null;
-      if (data.sensitivity_level === "protected") return null;
+      if (data.sensitivity_level === "protected" || (data.submitted_by && await ownerRefused(sc, data.submitted_by, "gem link"))) return null; // whoever is named as its submitter: closed with their account, as in the app
       const where = joinPlace(data.neighborhood, data.city, data.country);
       return {
         title: `${clamp(data.name, 60) || "Hidden gem"} · ${APP_NAME}`,
@@ -775,7 +775,7 @@ function readShareToken(raw: unknown): ShareToken {
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
 
-/** Whether the account behind a trip or an event is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
+/** Whether the account behind a trip, an event or a gem is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
 async function ownerRefused(sc: any, ownerId: string | null, where: string): Promise<boolean> {
   return !ownerId || (await refusedOwners(sc, null, [ownerId], undefined, where)).size > 0;
 }

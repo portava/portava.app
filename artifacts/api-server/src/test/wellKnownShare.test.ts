@@ -625,6 +625,29 @@ describe("F: hidden gem share pages", () => {
     }
   });
 
+  it("withholds a gem whose submitter's account is closed or cannot be read, and keeps one nobody is named for", async () => {
+    const gone = { id: USER_ID, account_status: "active" };
+    for (const [profiles, states] of [
+      [[{ ...gone, account_status: "deactivated" }], "deactivated"],
+      [[{ ...gone, user_account_states: [{ state: "banned", expires_at: null, lifted_at: null }] }], "banned"],
+      [[{ ...gone, user_account_states: [{ state: "suspended", expires_at: null, lifted_at: null }] }], "suspended"],
+      [[{ ...gone, user_account_states: "not a list" }], "unreadable"],
+    ] as const) {
+      const sc = makeEntitySc({ hidden_gems: [gem({ submitted_by: USER_ID })], profiles: [...profiles] });
+      _setTestServiceClient(sc as any);
+      const { status, text } = await getReq(`/gems/${EID}`);
+      assert.ok(!text.includes("The stairwell bar"), states);
+      assertGenericCard(status, text, "The stairwell bar");
+    }
+    _setTestServiceClient(makeEntitySc({ hidden_gems: [gem({ submitted_by: USER_ID })] }, "profiles") as any);
+    const unread = await getReq(`/gems/${EID}`);
+    assertGenericCard(unread.status, unread.text, "The stairwell bar");
+    for (const submitted_by of [USER_ID, null]) {
+      _setTestServiceClient(makeEntitySc({ hidden_gems: [gem({ submitted_by })] }) as any);
+      assert.match((await getReq(`/gems/${EID}`)).text, /og:title" content="The stairwell bar/, `submitted by ${submitted_by}`);
+    }
+  });
+
   it("generic card for an unknown gem id", async () => {
     _setTestServiceClient(makeEntitySc({}) as any);
     const { status, text } = await getReq(`/gems/${EID}`);
