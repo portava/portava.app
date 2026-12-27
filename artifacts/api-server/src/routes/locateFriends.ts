@@ -55,7 +55,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireTripMember, requireUser, sendError } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { whoMayHearOfEvent } from "../lib/eventViewAccess.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import {
@@ -159,7 +159,7 @@ export const SCOPE_MEMBERSHIP_VERIFIERS: Partial<Record<GroupScopeKind, ScopeVer
       .eq("user_id", userId)
       .maybeSingle();
     if (error || !data) return false;
-    return (data as any).status === "going";
+    return (data as any).status === "going" && (await whoMayHearOfEvent(sc, eventId, [userId])).has(userId); // an answer outlives a block with the host; the group does not
   },
   /**
    * Circle: the circle's owner, or an accepted member of it.

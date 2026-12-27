@@ -2,7 +2,7 @@ import { recoverDeletedAccount, recoveryRefusalMessage } from '../services/accou
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 import { getServiceClient } from "../lib/supabase";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
@@ -332,7 +332,7 @@ router.get("/me/profile/viewers", async (req, res) => {
   }
 
   const viewerIds = unique.map((r) => r.viewer_id as string);
-
+  const blocks = await readBlockExclusions(sc, user.id, { among: viewerIds }); if (!blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /me/profile/viewers"); return; } // nobody is named across a block
   const [profilesRes, privacyRes, allowedNames] = await Promise.all([
     sc.from("profiles").select("id, username, full_name, avatar_url, is_official").in("id", viewerIds),
     sc.from("profile_privacy_settings").select("user_id, allow_profile_discovery").in("user_id", viewerIds),
@@ -354,7 +354,7 @@ router.get("/me/profile/viewers", async (req, res) => {
   const privacyMap = new Map(((privacyRes.data ?? []) as any[]).map((p) => [p.user_id as string, p.allow_profile_discovery as boolean]));
 
   const viewers = unique
-    .filter((r) => privacyMap.get(r.viewer_id as string) !== false)
+    .filter((r) => privacyMap.get(r.viewer_id as string) !== false && !isExcluded(blocks, r.viewer_id as string))
     .slice(0, limit)
     .map((r) => {
       const p = profileMap.get(r.viewer_id as string);

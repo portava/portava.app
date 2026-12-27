@@ -1584,7 +1584,7 @@ router.get("/highlights/active", async (req, res) => {
   // §24 `resurfacing_suppression_violations` — the serving step re-asks the
   // §11 question of every row it is about to hand over, counts any that should
   // not be here (must be zero) and drops them (census H221).
-  const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/active");
+  const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/active").filter((h: any) => !filterCity || String(h.location_city ?? "").toLowerCase().includes(filterCity.toLowerCase())); // asking for a town does not find one whose town its owner hides
 
   // Batch metrics + author profiles
   const [viewRows, likeRows, viewedRows, likedRows, profileRows] = await Promise.all([

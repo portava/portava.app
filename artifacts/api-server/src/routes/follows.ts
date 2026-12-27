@@ -6,7 +6,7 @@ import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
-import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
+import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, sendExclusionsUnavailable } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
 import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
@@ -369,12 +369,12 @@ router.get("/users/:userId/follow-status", async (req, res) => {
   // as mediaFeedItem.ts, which nulls counts for private non-followers.
   const isFollowing = Boolean(mine.data);
   const targetIsPrivate = Boolean((prof.data as any)?.is_private);
-  const canSeeCounts = !targetIsPrivate || target === user.id || isFollowing;
-
+  const { getServiceClient } = await import("../lib/supabase"); const blocks = target === user.id ? null : await readPairExclusion(getServiceClient() ?? client, user.id, target); if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/follow-status"); return; }
+  const apart = blocks !== null && isExcluded(blocks, target), canSeeCounts = !apart && (!targetIsPrivate || target === user.id || isFollowing); // across a block: no numbers, and not whether they follow
   res.status(200).json({
     userId: target,
     isFollowing,
-    followsYou: Boolean(theyFollow.data),
+    followsYou: !apart && Boolean(theyFollow.data),
     followersCount: canSeeCounts ? (followers.count ?? 0) : null,
     followingCount: canSeeCounts ? (following.count ?? 0) : null,
   });
@@ -573,8 +573,8 @@ router.get("/users/:userId/followers", async (req, res) => {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) { req.log.error({ err: error }, "public followers list failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = data ?? [];
+  const blocks = viewerId ? await readBlockExclusions(sc, viewerId, { among: (data ?? []).map((r: any) => r.follower_id as string).filter((id) => id !== viewerId) }) : null; if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/followers"); return; }
+  const rows = (data ?? []).filter((r: any) => !blocks || r.follower_id === viewerId || !isExcluded(blocks, r.follower_id)); // nobody is named across a block
   const allowedNames = await nameVisibilitySet(sc, rows.map((r: any) => r.profile?.id));
   res.status(200).json({ users: rows.map((r: any) => rowToUser(r, allowedNames, viewerId)) });
 });
@@ -648,8 +648,8 @@ router.get("/users/:userId/following", async (req, res) => {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) { req.log.error({ err: error }, "public following list failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = data ?? [];
+  const blocks = viewerId ? await readBlockExclusions(sc, viewerId, { among: (data ?? []).map((r: any) => r.following_id as string).filter((id) => id !== viewerId) }) : null; if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/following"); return; }
+  const rows = (data ?? []).filter((r: any) => !blocks || r.following_id === viewerId || !isExcluded(blocks, r.following_id)); // nobody is named across a block
   const allowedNames = await nameVisibilitySet(sc, rows.map((r: any) => r.profile?.id));
   res.status(200).json({ users: rows.map((r: any) => rowToUser(r, allowedNames, viewerId)) });
 });

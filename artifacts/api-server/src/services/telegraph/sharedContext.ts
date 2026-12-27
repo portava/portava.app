@@ -45,7 +45,7 @@
  * that `admitCandidate` re-checks. That is §3.1's last bullet: a past trip the
  * viewer was removed from does not survive in the historical view.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import { timezoneForCoords } from "../../lib/inputAssistance/geoResolver.js";
 import {
   type SharedRelationship,
@@ -580,11 +580,11 @@ export async function resolveSharedWantToDo(
   viewerId: string,
   participantIds: string[],
 ): Promise<ResolveResult> {
-  const problems: ResolverProblem[] = [];
+  const problems: ResolverProblem[] = []; const blocks = await readBlockExclusions(client, viewerId, { among: participantIds.filter((id) => id !== viewerId) }); if (!blocks.ok) return { candidates: [], problems: [{ resolver: "want_to_do", message: "blocks read failed" }] };
   const { data: cols, error: cErr } = await client
     .from("collections")
     .select("id, owner_id")
-    .in("owner_id", participantIds);
+    .in("owner_id", participantIds.filter((id) => id === viewerId || !isExcluded(blocks, id))); // what somebody saved is not told across a block
   if (cErr) {
     problems.push({ resolver: "want_to_do", message: cErr.message ?? "collections read failed" });
     return { candidates: [], problems };

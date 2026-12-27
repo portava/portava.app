@@ -90,7 +90,7 @@ import {
 import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
-import { fetchBlockedSet } from "../lib/blocks.js"; import { gemIdAsStored, gemPageDoor, gemRefusal, type GemRefusal } from "../services/hiddenGems/gemDoor.js"; import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js"; import { GemLevelError } from "../services/hiddenGems/gemAdminLevel.js"; import { gemWithdrawn } from "../services/hiddenGems/gemWithdrawal.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
+import { fetchBlockedSet } from "../lib/blocks.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js"; import { gemIdAsStored, gemPageDoor, gemRefusal, type GemRefusal } from "../services/hiddenGems/gemDoor.js"; import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js"; import { GemLevelError } from "../services/hiddenGems/gemAdminLevel.js"; import { gemWithdrawn } from "../services/hiddenGems/gemWithdrawal.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
 
 const router = Router(); router.param("id", (req, _res, next, id: string) => { req.params.id = gemIdAsStored(id); next(); }); // every ":id" here is a gem's
 
@@ -806,7 +806,7 @@ router.get("/hidden-gems/:id", async (req, res) => {
     // Attach guide profile if gem has guide_verified_by
     let guideProfile: any = null;
     if ((gem as any).guide_verified_by) {
-      guideProfile = await getGuideProfile(sc, (gem as any).guide_verified_by);
+      guideProfile = await guideCardFor(sc, String((gem as any).guide_verified_by), callerId);
     }
 
     // Attach saved state for authenticated callers
@@ -1874,3 +1874,11 @@ async function needsItemBeside(sc: any, tripId: string, userId: string, gem: any
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { keepRecommendations, recommendedGem } from "../lib/recommendationChoices.js";
 import { refusedOwnContent } from "../lib/adminOwnCases.js";
+
+/** The card of the guide who verified a gem, as on the guide's own page: only while they are a guide, and never across a block. */
+async function guideCardFor(sc: any, guideId: string, readerId: string | null | undefined): Promise<any> {
+  const guide = await getGuideProfile(sc, guideId);
+  if (guide?.status !== "active") return null;
+  if (!readerId || readerId === guideId) return guide;
+  return isExcluded(await readPairExclusion(sc, readerId, guideId), guideId) ? null : guide;
+}
