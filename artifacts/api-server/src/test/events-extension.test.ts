@@ -2290,6 +2290,21 @@ describe("goingAttendees privacy — public event outsider gets empty attendee l
     assert.deepEqual([removed.status, removed.body], [200, { ok: true, eventId: ID.ev1, userId: ID.user1 }]);
     assert.deepEqual(await roles(ID.host1), { [ID.user1]: null, [ID.user2]: null });
   });
+
+  it("a co-host made a moderator keeps no co-host rights once that role is taken back", async () => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      profiles: { rows: [{ id: ID.user1, handle: "alice" }, { id: ID.user2, handle: "bob" }] },
+    });
+    _setTestClient(client, true);
+    const path = `/api/events/${ID.ev1}`;
+    for (const userId of [ID.user1, ID.user2]) assert.equal((await req(port, "POST", `${path}/cohosts`, { userId, permissions: { manage_chat: false } }, ID.host1)).status, 201);
+    assert.equal((await req(port, "POST", `${path}/roles`, { userId: ID.user1, role: "moderator" }, ID.host1)).status, 200);
+    const removed = await req(port, "DELETE", `${path}/roles/${ID.user1}`, null, ID.host1);
+    assert.deepEqual([removed.status, removed.body], [200, { ok: true, eventId: ID.ev1, userId: ID.user1 }]);
+    const { body } = await req(port, "GET", `${path}/cohosts`, null, ID.host1);
+    assert.deepEqual(body.cohosts.map((c: any) => c.user_id), [ID.user2], "only the other co-host is left, with their rights");
+  });
 });
 
 // ── Age/trust/block gating on GET event detail and /join ─────────────────────

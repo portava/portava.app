@@ -21,7 +21,7 @@ const person = (x: string, handle: string) => ({ id: x, handle, username: handle
 const seed = () => ({
   profiles: [person(ANNA, "anna"), person(BEN, "ben")], blocks: [], feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
   events: [{ id: EVENT, host_id: ANNA, title: "Walk", status: "open", visibility: "public" }],
-  event_roles: [{ event_id: EVENT, user_id: BEN, role: "co_host" }],
+  event_roles: [{ event_id: EVENT, user_id: BEN, role: "co_host" }], event_cohosts: [{ event_id: EVENT, user_id: BEN, permissions: {} }],
   event_reviews: [{ event_id: EVENT, reviewer_id: ANNA, rating: 4 }],
   event_share_links: [{ id: ROW, event_id: EVENT }], event_reminders: [{ id: ROW, event_id: EVENT, user_id: ANNA }],
   posts: [{ id: POST, user_id: ANNA, author_id: ANNA, visibility: "public", status: "active", trip_id: null }],
@@ -38,6 +38,7 @@ const consent = (s: ReturnType<typeof seed>) => s.rent_buddy_tag_consents[0].con
 /** [what the person does, method, address, body, the table that refuses, has it happened?] */
 const cases: Array<[string, string, string, object, string, (s: ReturnType<typeof seed>) => boolean]> = [
   ["removes a role", "DELETE", `/events/${EVENT}/roles/${BEN}`, {}, "event_roles", (s) => s.event_roles.length === 0],
+  ["removes a role and the co-host rights left with it", "DELETE", `/events/${EVENT}/roles/${BEN}`, {}, "event_cohosts", (s) => s.event_cohosts.length === 0],
   ["removes their review", "DELETE", `/events/${EVENT}/reviews`, {}, "event_reviews", (s) => s.event_reviews.length === 0],
   ["revokes a share link", "DELETE", `/events/${EVENT}/share-link/${ROW}`, {}, "event_share_links", (s) => s.event_share_links.length === 0],
   ["removes a reminder", "DELETE", `/events/${EVENT}/reminders/${ROW}`, {}, "event_reminders", (s) => s.event_reminders.length === 0],

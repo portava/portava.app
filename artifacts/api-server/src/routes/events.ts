@@ -3969,7 +3969,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (myRole !== "host") { sendError(res, "forbidden", "Only the host can remove roles"); return; }
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
-  { const { error: refused } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } }
+  for (const table of ["event_roles", "event_cohosts"]) { const { error: refused } = await sc.from(table).delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } } // the rights of a former co-host go too, and last: a co-host without that row has every right
   res.json({ ok: true, eventId: id, userId });
 });
 
