@@ -53,6 +53,13 @@ describe('displayIdentity', () => {
       assert.equal(primaryIdentityText(withoutHandleAsName({ displayName: 'Kai', username: 'kai' })), 'Kai', 'a name somebody wrote stays a name');
       assert.equal(primaryIdentityText(withoutHandleAsName({ displayName: 'Kai', username: null })), 'Kai');
     });
+    it('is nothing at all when it is the stand-in of a deleted account', () => {
+      const standIn = `deleted_${'0a'.repeat(16)}`;
+      for (const name of [standIn, `@${standIn}`]) {
+        assert.deepEqual(withoutHandleAsName({ name, username: standIn }), { name: null, handle: null });
+        assert.equal(primaryIdentityText(withoutHandleAsName({ name, username: standIn }), 'Contributor'), 'Contributor');
+      }
+    });
   });
 
   describe('handleUnderName', () => {

@@ -30,9 +30,12 @@ function clean(v: string | null | undefined): string | null {
 /** What a deleted account's handle becomes: a stand-in made of its id, which names nobody. */
 const DELETED_HANDLE = /^deleted_[0-9a-f]{32}$/;
 
+/** The handle as it was sent, a stand-in included. */
+const sentHandle = (id: DisplayIdentity | null | undefined) => clean((clean(id?.handle) ?? clean(id?.username))?.replace(/^@/, ''));
+
 /** Bare handle (no leading @) from whichever field the API used. */
 export function identityHandle(id: DisplayIdentity | null | undefined): string | null {
-  const h = clean((clean(id?.handle) ?? clean(id?.username))?.replace(/^@/, ''));
+  const h = sentHandle(id);
   return h && !DELETED_HANDLE.test(h) ? h : null;
 }
 
@@ -43,11 +46,12 @@ export function identityRealName(id: DisplayIdentity | null | undefined): string
 
 /**
  * For the answers that put the bare handle in the name field when the name is
- * not shown: that is a handle, not a name, so the surface says "@handle".
+ * not shown: that is a handle, not a name, so the surface says "@handle". The
+ * stand-in of a deleted account is no name either: nothing is left of it.
  */
 export function withoutHandleAsName(id: DisplayIdentity): DisplayIdentity {
-  const real = identityRealName(id), handle = identityHandle(id);
-  return { name: handle && (real === handle || real === `@${handle}`) ? null : real, handle };
+  const real = identityRealName(id), sent = sentHandle(id);
+  return { name: sent && (real === sent || real === `@${sent}`) ? null : real, handle: identityHandle(id) };
 }
 
 /** The one line every surface should render for a user reference. `nobody`: what a surface says when it knows neither. */
