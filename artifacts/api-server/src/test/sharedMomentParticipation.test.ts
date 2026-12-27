@@ -345,3 +345,48 @@ describe("POST /shared-moments/suggestions/:id/dismiss", () => {
     assert.equal(state.shared_moment_suggestions.find((s) => s.id === OTHERS_SUGGESTION)!.status, "offered");
   }));
 });
+
+describe("GET /shared-moments/suggestions/mine — a Moment behind a block is not suggested", () => {
+  const MINE = "/api/shared-moments/suggestions/mine";
+  const state = (change: (s: FakeState) => void = () => {}) => {
+    const s = baseState();
+    for (const flag of ["shared_moments_compass_suggestions_enabled", "shared_moments_clustering_enabled"]) s.feature_flags.push({ flag, enabled: true });
+    change(s);
+    return s;
+  };
+  const suggested = (s: FakeState, fail?: string) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+    withApp(async (base) => resolve(await call(base, "GET", MINE, "stranger")), s, new Set(fail ? [fail] : [])).catch(reject);
+  });
+  const ids = (body: any) => body.suggestions.map((s: any) => [s.id, s.momentId]);
+
+  it("shows the suggestion while there is no block", async () => {
+    const { status, body } = await suggested(state());
+    assert.equal(status, 200);
+    assert.deepEqual(ids(body), [[SUGGESTION, M_INVITE]]);
+  });
+
+  for (const [who, block] of [
+    ["the reader blocked the owner", { blocker_id: STRANGER, blocked_id: OWNER }],
+    ["the owner blocked the reader", { blocker_id: OWNER, blocked_id: STRANGER }],
+  ] as const) {
+    it(`leaves it out when ${who}`, async () => {
+      const { status, body } = await suggested(state((s) => s.blocks.push(block)));
+      assert.equal(status, 200);
+      assert.deepEqual(ids(body), []);
+    });
+  }
+
+  it("leaves out a Moment that is closed or gone, as the invitations do", async () => {
+    for (const change of [
+      (s: FakeState) => { s.shared_moments.find((m) => m.id === M_INVITE)!.status = "archived"; },
+      (s: FakeState) => { s.shared_moments = s.shared_moments.filter((m) => m.id !== M_INVITE); },
+    ]) assert.deepEqual(ids((await suggested(state(change))).body), []);
+  });
+
+  it("blocks or Moments that cannot be read are a 503, not a list", async () => {
+    for (const table of ["blocks", "shared_moments"]) {
+      const { status, body } = await suggested(state(), table);
+      assert.deepEqual([status, body.error], [503, "degraded_unavailable"], table);
+    }
+  });
+});

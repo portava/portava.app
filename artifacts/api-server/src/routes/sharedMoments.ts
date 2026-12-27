@@ -95,8 +95,8 @@ router.get("/shared-moments/suggestions/mine", asyncHandler(async (req, res) => 
     isLivePlacesCapabilityEnabled(ctx.sc, "shared_moments_clustering_enabled"),
   ]);
   if (!compass && !clustering) { res.json({ suggestions: [], labeled: true }); return; }
-  const { data } = await ctx.sc.from("shared_moment_suggestions").select("id, moment_id, kind, reason, created_at").eq("recipient_id", ctx.userId).eq("status", "offered").order("created_at", { ascending: false }).limit(20);
-  res.json({ suggestions: (data ?? []).filter((s: any) => (s.kind === "compass" ? compass : clustering)).map((s: any) => ({ id: s.id, momentId: s.moment_id, kind: s.kind, reason: s.reason, label: "Suggestion — no one is joined or added automatically.", createdAt: s.created_at })), labeled: true });
+  const { data } = await ctx.sc.from("shared_moment_suggestions").select("id, moment_id, kind, reason, created_at").eq("recipient_id", ctx.userId).eq("status", "offered").order("created_at", { ascending: false }).limit(20); const open = await openMomentsFor(ctx.sc, ctx.userId, (data ?? []).map((s: any) => s.moment_id)); if (!open) { sendError(res, "degraded_unavailable", "We could not load your suggestions. Please try again."); return; }
+  res.json({ suggestions: (data ?? []).filter((s: any) => (s.kind === "compass" ? compass : clustering) && open.has(s.moment_id)).map((s: any) => ({ id: s.id, momentId: s.moment_id, kind: s.kind, reason: s.reason, label: "Suggestion — no one is joined or added automatically.", createdAt: s.created_at })), labeled: true });
 }));
 
 router.get("/shared-moments/:id", asyncHandler(async (req, res) => {
@@ -575,3 +575,17 @@ import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 
 export default router;
+
+/**
+ * The ones of these Moments a suggestion may name to `userId`: still active, and no block between
+ * them and the owner, as GET /me/shared-moment-invites asks. `null`: blocks or Moments were not read.
+ */
+async function openMomentsFor(sc: any, userId: string, momentIds: Array<string | null>): Promise<Set<string> | null> {
+  const ids = [...new Set(momentIds.filter((id): id is string => typeof id === "string"))];
+  if (ids.length === 0) return new Set();
+  const blocked = await fetchBlockedSet(sc, userId);
+  if (blocked === null) return null;
+  const { data, error } = await sc.from("shared_moments").select("id, owner_id").eq("status", "active").in("id", ids);
+  if (error) { logger.error({ err: error }, "shared moments: the suggested moments could not be read"); return null; }
+  return new Set(((data ?? []) as any[]).filter((m) => !blocked.has(m.owner_id)).map((m) => m.id as string));
+}
