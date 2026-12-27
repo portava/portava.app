@@ -168,7 +168,7 @@ function ScopedSharedContextRail({
 
   if (loading && !response) {
     return (
-      <View style={styles.loadingWrap} accessible accessibilityLabel="Loading shared context">
+      <View style={styles.loadingWrap} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared context">
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
     );

@@ -211,7 +211,7 @@ export function ContentDrawerSheet({
           </View>
 
           {searching || (loading && results === null && !searchFailed) ? (
-            <View style={styles.center} accessible accessibilityLabel="Loading shared content">
+            <View style={styles.center} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared content">
               <ActivityIndicator size="small" color={palette.operational} />
             </View>
           ) : null}
