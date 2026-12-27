@@ -652,6 +652,57 @@ describe("Compass Home, by whose its events and its next move are", () => {
     });
   }
 
+  it("does not offer an event that the person hid on another device, neither on the kept page nor on the one built in its place", async () => {
+    for (const table of ["posts", "discovery_places", "hidden_gems", "rent_buddy_profiles"]) tables[table] = [];
+    const other = randomUUID();
+    tables.events!.push({ ...tables.events![0]!, id: other, title: "Evening walk" });
+    _setTestHourUtc(20);
+    try {
+      assert.deepEqual(startingSoon(await page()).sort(), [ids.event, other].sort());
+      tables.compass_user_preferences = [{ user_id: viewer, ignored_item_ids: [ids.event] }];
+      const after = await page();
+      assert.deepEqual([startingSoon(after), after.tonightVibe.events.map((one: Row) => one.id), after.bestNextMove.id], [[other], [other], other]);
+      assert.equal(await page(), after, "the same page again, not refused and built at every request");
+    } finally { _setTestHourUtc(null); }
+  });
+
+  describe("the people around", () => {
+    const friend = randomUUID();
+    const presence = () => tables.circle_presence![0]!;
+    const around = async () => (await page()).circleActivity?.people as Row[] | undefined;
+    beforeEach(() => {
+      tables.profiles!.push({ id: friend, handle: "rui", account_status: "active", is_private: false, user_account_states: [] });
+      tables.event_rsvps = [viewer, friend].map((user_id) => ({ event_id: ids.event, user_id, status: "going" }));
+      tables.event_attendees = [viewer, friend].map((user_id) => ({ event_id: ids.event, user_id }));
+      tables.circle_visibility_settings = [{ user_id: friend, global_enabled: true, visibility_mode: "approximate_area", is_paused: false, consent_version: "v1", consented_at: new Date().toISOString() }];
+      tables.circle_presence = [{ user_id: friend, context_type: "event", context_id: ids.event, status: "active", status_label: "Looking for dinner", approximate_label: "Alfama", venue_label: null, checked_in: false,
+        last_seen_at: new Date().toISOString(), expires_at: soon(), stale_after_secs: 1_800, is_stale: false }];
+    });
+
+    it("are on the kept page while nothing changed", async () => {
+      const kept = await page();
+      assert.deepEqual(kept.circleActivity.people.map((one: Row) => [one.label, one.context]), [["@rui", { type: "event", title: "<portava:ugc>Morning walk</portava:ugc>" }]]);
+      assert.match(kept.circleActivity.people[0].statusLabel, /Looking for dinner/);
+      assert.equal(await page(), kept);
+    });
+
+    // Each of them alone, by way of another server.
+    const changes: Array<[string, () => void, (person: Row | undefined) => unknown, unknown]> = [
+      ["took their status text back", () => { presence().status_label = null; }, (one) => one?.statusLabel, null],
+      ["took their area back", () => { presence().approximate_label = null; }, (one) => one?.approximateArea, null],
+      ["changed their handle", () => { tables.profiles!.at(-1)!.handle = "rui2"; }, (one) => one?.handle, "@rui2"],
+      ["is with them at an event that has another name now", () => { tables.events![0]!.title = "Evening walk"; }, (one) => one?.context.title, "<portava:ugc>Evening walk</portava:ugc>"],
+      ["pauses sharing", () => { tables.circle_visibility_settings![0]!.is_paused = true; }, (one) => one, undefined],
+    ];
+    for (const [what, change, said, expected] of changes) {
+      it(`does not send a kept page when somebody ${what}`, async () => {
+        assert.equal((await around())?.length, 1);
+        change();
+        assert.deepEqual(said((await around())?.[0]), expected);
+      });
+    }
+  });
+
   it("keeps the page while nothing changed", async () => {
     const kept = await page();
     tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Another walk" });

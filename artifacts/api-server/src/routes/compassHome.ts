@@ -27,7 +27,7 @@ import { getCompassProfile } from "../compass/CompassProfileService.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
-import { getWhosAround } from "../compass/CompassSocialEngine.js";
+import { getWhosAround, type WhosAroundEntry } from "../compass/CompassSocialEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import type { CompassProfile } from "../compass/types.js";
 import {
@@ -248,9 +248,9 @@ async function fetchUpcomingEvents(
       .lte("starts_at", toIso)
       .order("starts_at", { ascending: true }).order("id", { ascending: true });
     if (profile?.currentCity) q = q.ilike("city", `%${profile.currentCity}%`);
-    return q; }, hidden = hiddenUserIds(profile);
+    return q; }, hidden = hiddenUserIds(profile), dismissed = new Set(profile?.ignoredItemIds);
     const { data: offered, error } = await readOffers<any>((from, to) => browse().range(from, to),
-      async (rows) => offeredWhole(safeReturn, await offersThatHold(sc, viewerId, "event", offeredDuring(safeReturn, rows.filter((e) => !hidden.has(e.host_id as string)), attendedEvent), (e) => e.host_id, recommendedEvent), attendedEvent), limit);
+      async (rows) => offeredWhole(safeReturn, await offersThatHold(sc, viewerId, "event", offeredDuring(safeReturn, rows.filter((e) => !hidden.has(e.host_id as string) && !dismissed.has(e.id as string)), attendedEvent), (e) => e.host_id, recommendedEvent), attendedEvent), limit);
     if (error) return unusable([]);
     // A read that errored, or that gave up before the end without an event, is not an empty
     // calendar. All still surface as no events; only one of them is a fact about the world.
@@ -421,11 +421,11 @@ export interface HomeBestNextMove {
 export interface HomePerson {
   label: string;
   handle: string | null;
-  status: string;
+  status: string | null;
   statusLabel: string | null;
   approximateArea: string | null;
   venue: string | null;
-  context: string | null;
+  context: WhosAroundEntry["context"];
 }
 
 export async function buildCompassHomeProjection(
@@ -484,17 +484,7 @@ export async function buildCompassHomeProjection(
             // `unusable` channel the comment was written for.
             if (unreadSources.length > 0) return unusable(null);
             if (people.length === 0) return sourced(null);
-            return sourced({
-              people: people.slice(0, 5).map((p: any) => ({
-                label: p.label,
-                handle: p.handle ?? null,
-                status: p.status,
-                statusLabel: p.statusLabel ?? null,
-                approximateArea: p.approximateArea ?? null,
-                venue: p.venue ?? null,
-                context: p.context ?? null,
-              })),
-            });
+            return sourced({ people: homePeople(people) });
           } catch {
             // Presence could not be resolved. Reporting this as "nobody is
             // around" is the single most misleading thing this endpoint can do.
@@ -563,8 +553,12 @@ async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProj
   if (cards.length > 0 && (await cardsStillShown(sc, now, cards))?.length !== cards.length) return false;
   if (!home.circleActivity) return true;
   const around = await getWhosAround(sc, viewerId, excluded).catch(() => null);
-  const told = (people: ReadonlyArray<Partial<HomePerson>>) => JSON.stringify(people.map((p) => [p.label, p.handle ?? null, p.status, p.approximateArea ?? null, p.venue ?? null]));
-  return !!around && around.unreadSources.length === 0 && told(around.people.slice(0, 5)) === told(home.circleActivity.people);
+  return !!around && around.unreadSources.length === 0 && JSON.stringify(homePeople(around.people)) === JSON.stringify(home.circleActivity.people);
+}
+
+/** The people around as the page shows them. A kept page is compared with this too, so whatever it shows of them is compared. */
+function homePeople(around: readonly WhosAroundEntry[]): HomePerson[] {
+  return around.slice(0, 5).map(({ label, handle, status, statusLabel, approximateArea, venue, context }) => ({ label, handle, status, statusLabel, approximateArea, venue, context }));
 }
 
 /** The person as of now: whom they blocked or muted, who blocked them and what they hid may have changed on another server, whose word does not reach the profile kept here. */

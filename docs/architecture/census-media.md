@@ -13196,13 +13196,13 @@ The first row passing on both sides is the proof that nothing else changed.
   drives the real route over a fake client. Its A7 case turns the ranking pass
   on, with a place-affinity fixture that is shown to move the ranking
   (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:309#it("A7. with the ranking pass ON`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:439#describe("B. eventPostsDiscovery`
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:440#describe("B. eventPostsDiscovery`
   includes the shared-cache case (owner first, then non-owner, and the reverse)
   and the cap case
-  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:570#it("B7. the page a non-owner gets is the page as scored and capped`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:652#describe("C. GET /api/trips/:tripId/posts`
+  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:571#it("B7. the page a non-owner gets is the page as scored and capped`).
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:653#describe("C. GET /api/trips/:tripId/posts`
   uses the shared posts-route harness.
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:703#describe("D. postPlaceWithheld ≡ mapPublicPost`.
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:704#describe("D. postPlaceWithheld ≡ mapPublicPost`.
 
 For each reader, the suite checks:
 - a withholding mode reaches a non-owner without the venue;
@@ -16462,7 +16462,7 @@ Four readers are **deliberately left closed**, because their decision outlives t
 - Compass's hydrator, whose feed is cached per viewer for 5 minutes.
 
 Tests:
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:491#it("B1c.` (the cache case, on a
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:492#it("B1c.` (the cache case, on a
   mocked clock), plus A2b and B1b;
 - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1177#it("C10.` (the closed four
   are pinned), plus B9, C9 and D5.
@@ -16647,7 +16647,7 @@ that goes red without it. N1 and N5 are Passport's (census-passport §34; number
   Tests:
   - `artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:113#updatedAtForViewer (verifier N2)`, plus the F6 route cases, now with a realistic `updated_at`;
   - the trip feed and the single-post read, driven through the router (`artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:160#describe("F6 / N2. the trip feed and the single-post read"`);
-  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:748#describe("N2. GET /api/pulse`.
+  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:749#describe("N2. GET /api/pulse`.
 
   Test E in `mediaLocationDisclosureLifetime` is retitled: the release instant goes to the author alone,
   not "nobody is served it". §50.6 and §50.9 are corrected in place.
