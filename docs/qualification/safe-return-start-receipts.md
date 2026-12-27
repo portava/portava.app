@@ -11,7 +11,11 @@ The tables below record what the code of December 17 did. The owner has since de
 - A running timer can no longer be canceled from its deadline on. One that never started always can.
 - "I'm safe" and the person's own extension still work after the deadline.
 
+These suites check it: [the scan at the deadline and one millisecond before it](../../artifacts/api-server/src/test/safeReturn.test.ts), [both starts at the deadline and after it, on a database](../../artifacts/api-server/src/test/db/safeReturnTimerRecovery.db.test.ts) and [an airport timer past its deadline](../../artifacts/api-server/src/test/db/layoverSafeReturnProduct.db.test.ts).
+
 The owner still has to confirm the last two rules.
+
+The two-worker exercise in the table below ran on the code of December 17. It is now [a suite of its own](../../artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts): it kills an API process during a start, between a claimed alert and its sending, and after the alert was stored or sent, then restarts it beside a second one. Each start keeps one receipt and one event, and the traveler and the contact each get one notice and one push.
 
 ## Evidence for the change
 
@@ -31,7 +35,7 @@ In a [separate race](/Users/areyouok/build/rumazi-local-qualification-4082/pr832
 | --- | --- |
 | [Two API workers and local PostgREST](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-combined.log) | Killed workers before commit, after commit, after event insertion and after the recovery write. Restart preserved the original deadline and one event. Both failed inserts remained recoverable. Concurrent publishers recorded two events total for two sessions. |
 | [Held final request](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-combined.log) | Changing or removing the contact, leaving the trip, narrowing the plan, removing setup evidence and switching the flag off each returned 409 with zero starts or receipts. The unchanged case returned 200 with one start and one receipt. |
-| [Frozen reference cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/original-47.json) | All 47 existing assertions passed. Five clock observations remain ungraded. Legacy Start can activate an overdue pending timer. At equality the scheduled scan waits and the direct missed check marks it missed. |
+| Frozen reference cases (`original-47.json` beside the raw logs) | All 47 existing assertions passed. Five clock observations stayed ungraded: on December 17 a start without a review could still activate an overdue pending timer, and at the exact deadline the scheduled scan waited while the direct missed check marked the timer missed. Neither is so any more. See [the rule since December 27](#since-december-27-one-rule-at-the-deadline). |
 | [New database and Layover checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-review-extended.log) | 28 passed, zero skipped. Includes old owner fallback, simultaneous retries, failed publication during a check-in, cancellation, no historical backfill and role grants. |
 | [Rollback and reapplication](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-final-rollback.log) | Rejected wrong order and pending work. One transaction rolled back without publishing. A repeated start in a single insert was rejected. Drained 50 then 15. All 65 session, event and receipt records preserved the same digest. |
 | [API tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-units-final.log) · [type checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-types-final.log) · [repository checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-final-guards.log) | 480 API passes and 16 repository checks passed. Test type checking retained 859 known diagnostics in 112 files. No new diagnostic above baseline. |
