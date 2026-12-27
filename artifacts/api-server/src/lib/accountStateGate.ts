@@ -611,18 +611,18 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
     const remembered = rememberedVerifiedUser(token);
     if (remembered) return { data: { user: remembered }, error: null, remembered: true };
   }
-  const generation = authCacheGeneration();
+  const generation = authCacheGeneration(); const startedAt = deadline === undefined ? Date.now() : deadline - SIGN_IN_CHECK_LIMIT_MS;
   let answer;
   try {
     answer = await withinSignInBudget(deadline, () => client.auth.getUser(token));
-    if (answer === SIGN_IN_TIMEOUT) return {data:{user:null}, error:{name:"AuthRetryableFetchError",status:408}};
+    if (answer === SIGN_IN_TIMEOUT) { noteUnansweredSignIn("timed_out", startedAt); return {data:{user:null}, error:{name:"AuthRetryableFetchError",status:408}}; } if (authServiceDidNotAnswer(answer?.error)) noteUnansweredSignIn("failed", startedAt, answer.error);
   } catch (cause) {
     // Optional callers have their own throw policy. Required callers must refuse
     // the operation without telling the app to discard a potentially valid login.
-    if (!required) throw cause;
     const status = (cause as {status?: unknown} | null)?.status;
     const refusal = isAuthUserBannedError(cause) ||
       (typeof status === "number" && status >= 400 && status < 500 && !authServiceDidNotAnswer(cause));
+    if (!refusal) noteUnansweredSignIn("failed", startedAt, cause); if (!required) throw cause;
     answer = { data: {user: null}, error: refusal ? cause : {name: "AuthRetryableFetchError", status: 0} };
   }
   if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {
@@ -697,7 +697,7 @@ export function sendSignInUnchecked(res: Response, error: any): boolean {
 
 // Admission and stream rechecks share one budget for identity and account state.
 // Race the provider reads before the cache writes so a late reply cannot grant access.
-import { SIGN_IN_CHECK_LIMIT_MS, withinSignInLimit } from "./signInCheckLimit.js";
+import { SIGN_IN_CHECK_LIMIT_MS, noteUnansweredSignIn, withinSignInLimit } from "./signInCheckLimit.js";
 export const signInDeadline = () => Date.now() + SIGN_IN_CHECK_LIMIT_MS;
 const SIGN_IN_TIMEOUT = Symbol("sign-in timeout");
 async function withinSignInBudget<T>(deadline: number | undefined, read: () => Promise<T>): Promise<T | typeof SIGN_IN_TIMEOUT> {

@@ -8,6 +8,8 @@
  *   device      session cannot be ended at the sign-in service
  *   a refusal   the refused session's own checks in progress are not
  *               remembered; the checks of everybody else are
+ *   the log     one line says why there was no answer (too late, or failed)
+ *               and nothing about who asked; an outage does not flood the log
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/signInCheckLimit.test.ts
@@ -18,7 +20,8 @@ import { _setTestClient, _clearTestClient, optionalUser, requireUser } from "../
 import { watchAccountRestriction } from "../lib/accountStateGate.js";
 import { REVOKED_DEVICE_MESSAGE, REVOKED_SESSIONS_METADATA_KEY, endRevokedSession } from "../lib/deviceSessionGate.js";
 import { _hotPathCacheContentsForTest, _markHotPathCacheableForTest, _resetHotPathCachesForTest, tokenCacheKey } from "../lib/hotPathCache.js";
-import { SIGN_IN_CHECK_LIMIT_MS, withinSignInLimit } from "../lib/signInCheckLimit.js";
+import { SIGN_IN_CHECK_LIMIT_MS, UNANSWERED_LOG_EVERY_MS, _resetUnansweredSignInLogForTest, withinSignInLimit } from "../lib/signInCheckLimit.js";
+import { logger } from "../lib/logger.js";
 import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 
 before(async () => { await awaitLoggerTransportReady(); });
@@ -251,5 +254,76 @@ describe("a refused token while other checks are in progress", () => {
     assert.equal(remembered(token), false);
     mock.timers.tick(1_000); await ask(token).done;
     assert.equal(remembered(token), true);
+  });
+});
+
+describe("why a sign-in could not be checked is in the log", () => {
+  let lines: any[][];
+  beforeEach(() => { _resetUnansweredSignInLogForTest(); lines = []; mock.method(logger, "warn", (...args: any[]) => { lines.push(args); }); });
+  afterEach(() => { (logger.warn as any).mock.restore(); });
+  const reason = (request: { written: any[] }) => request.written.map((w) => [w.status, w.reason]);
+
+  it("too late: the cause and how long it took", async () => {
+    const request = ask(jwt(ANNA), true);
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    assert.deepEqual(reason(request), [[503, "sign_in_unchecked"]]);
+    assert.deepEqual(lines.map(([fields]) => fields), [{ event: "sign_in_unanswered", cause: "timed_out", elapsedMs: SIGN_IN_CHECK_LIMIT_MS, suppressedSinceLast: 0 }]);
+  });
+
+  it("failed: the name, code and status of the error, whether it is answered or thrown", async () => {
+    const refused = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED" }) });
+    for (const [end, expected] of [
+      [(q: Question) => q.fail(refused), { errorName: "TypeError", errorCode: "ECONNREFUSED" }],
+      [(q: Question) => q.answer(OUTAGE), { errorName: "AuthRetryableFetchError", status: 0 }],
+      [(q: Question) => q.answer({ data: { user: null }, error: { name: "AuthApiError", status: 429, code: "over_request_rate_limit", message: "slow down" } }), { errorName: "AuthApiError", errorCode: "over_request_rate_limit", status: 429 }],
+    ] as const) {
+      _resetUnansweredSignInLogForTest(); lines.length = 0; questions = [];
+      const request = ask(jwt(ANNA), true);
+      mock.timers.tick(250); end(questions[0]!); await request.done;
+      assert.deepEqual(reason(request), [[503, "sign_in_unchecked"]]);
+      assert.deepEqual(lines.map(([fields]) => JSON.parse(JSON.stringify(fields))), [{ event: "sign_in_unanswered", cause: "failed", elapsedMs: 250, ...expected, suppressedSinceLast: 0 }]);
+    }
+  });
+
+  it("a connection that is really refused is told apart from a stall", async () => {
+    mock.timers.reset();
+    const quiet = mock.method(console, "error", () => {}); // the sign-in library prints the failure itself
+    try {
+      _setTestClient(null, true); // the real client, whose SUPABASE_URL is a port nobody can reach
+      const request = ask(jwt(ANNA), true); await request.done;
+      assert.deepEqual(reason(request), [[503, "sign_in_unchecked"]]);
+      assert.deepEqual(lines.map(([f]) => [f.cause, f.errorName, f.status]), [["failed", "AuthRetryableFetchError", 0]]);
+    } finally { quiet.mock.restore(); }
+  });
+
+  it("nothing about the person, and nothing the service wrote, is in the line", async () => {
+    const token = jwt(ANNA, { email: "anna@example.com" }), personal = `${ANNA} anna@example.com ${token}`;
+    const error = { name: personal, code: "anna@example.com", status: 503, message: personal, stack: personal, cause: { code: token, message: personal } };
+    for (const end of [(q: Question) => q.answer({ data: { user: null }, error }), (q: Question) => q.fail(Object.assign(new Error(personal), error)), () => mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS)]) {
+      _resetUnansweredSignInLogForTest(); lines.length = 0; questions = [];
+      const request = ask(token, true);
+      end(questions[0]!); await request.done;
+      assert.equal(lines.length, 1);
+      const line = JSON.stringify(lines);
+      for (const secret of [token, ANNA, "anna", "example.com", SESSION]) assert.equal(line.includes(secret), false, line);
+    }
+  });
+
+  it("an outage writes one line per cause in ten seconds, and counts the rest", async () => {
+    auto = () => OUTAGE;
+    for (let i = 0; i < 50; i += 1) await ask(jwt(ANNA), true).done;
+    assert.equal(lines.length, 1);
+    auto = null; const silent = ask(jwt(BEN), true);
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await silent.done;
+    assert.deepEqual(lines.map(([f]) => f.cause), ["failed", "timed_out"]);
+    auto = () => OUTAGE; mock.timers.tick(UNANSWERED_LOG_EVERY_MS - SIGN_IN_CHECK_LIMIT_MS);
+    await ask(jwt(ANNA), true).done;
+    assert.deepEqual(lines.slice(2).map(([f]) => [f.cause, f.suppressedSinceLast]), [["failed", 49]]);
+  });
+
+  it("an answer is not a failure: a signed-in person and a refused token write nothing", async () => {
+    auto = () => signedIn(ANNA); await ask(jwt(ANNA), true).done;
+    auto = () => REFUSED; await ask(jwt(BEN), true).done;
+    assert.deepEqual(lines, []);
   });
 });
