@@ -187,7 +187,7 @@ type UnifiedPostComposerProps = {
   /** A link shared from another post; editable and unpublished until submit. */
   initialText?: string;
   /** Bucket hint passed from a place-page bucket CTA (e.g. 'night'). */
-  initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. The server keeps trip posts out of the public feeds, and the composer says so. */ tripId?: string | null;
+  initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. It is for the people on the trip unless its author chooses otherwise, and the composer says who will see it: a public post shows in Pulse and Media also when it belongs to a trip. */ tripId?: string | null;
 };
 export function UnifiedPostComposer(props: UnifiedPostComposerProps) {
   const scope = usePrivateSurfaceKey(); const cameraOpenedRef = useRef(false); // here and not in the draft, which starts again with every change of the viewer
@@ -211,7 +211,7 @@ function PostDraft({
   const publishing = useRef(false);
   const [initial] = useState<PostComposerDraft>(() => ({ selectedType: initialText ? 'post_update' : null,
     selectedCategory: initialText ? resolveDefaultCategory('post_update') : null, text: initialText, placeName: '',
-    media: null, vis: 'public', selectedPlace: initialPlace, addToPassport: false, filterId: 'original', filterIntensity: 100,
+    media: null, vis: tripId ? 'trip_only' : 'public', selectedPlace: initialPlace, addToPassport: false, filterId: 'original', filterIntensity: 100,
     locationPrivacyMode: 'none', scheduledTime: null }));
   const draft = useLocalComposerDraft({ accountId: owner?.ownerId === userId ? userId : null, composer: `post:${tripId ?? ''}:${initialPlace?.id ?? ''}:${initialBucket ?? ''}`,
     initial, validate: isPostComposerDraft, nonempty: postComposerNonempty, onLeave: () => record('left_with_unsent') });
@@ -721,7 +721,7 @@ function PostDraft({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>Posting to this trip</Text><Text style={uc.tripNoteSub}>It shows in the trip's Trip Posts, not in the public feeds.</Text></View> : null}
+            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>Posting to this trip</Text><Text style={uc.tripNoteSub}>{TRIP_POST_AUDIENCE[vis]}</Text></View> : null}
             {/* When a type is selected show a compact chip; otherwise show the full 2-col grid.
                 This keeps the form fields visible even when the keyboard is open. */}
             {selectedType ? (
@@ -1016,18 +1016,18 @@ function PostDraft({
                 <View style={uc.field}>
                   <Text style={uc.fieldLabel}>Visibility</Text>
                   <View style={uc.chipRow}>
-                    {(['public', 'private'] as PostVisibility[]).map((v) => (
+                    {((tripId ? ['trip_only', 'public', 'private'] : ['public', 'private']) as PostVisibility[]).map((v) => (
                       <Pressable
                         key={v}
                         style={[uc.visChip, vis === v && uc.visChipOn]}
                         onPress={() => setVis(v)}
                         accessibilityRole="button"
-                        accessibilityLabel={v === 'public' ? 'Visibility, Public' : 'Visibility, Private'}
+                        accessibilityLabel={`Visibility, ${VISIBILITY_LABELS[v]}`}
                         accessibilityState={{ selected: vis === v, disabled: choicesLocked }}
                         disabled={choicesLocked}
                       >
                         <Text style={[uc.visChipText, vis === v && uc.visChipTextOn]}>
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
+                          {VISIBILITY_LABELS[v]}
                         </Text>
                       </Pressable>
                     ))}
@@ -1311,3 +1311,13 @@ const uc = StyleSheet.create({
   submitBtnDisabled: { opacity: 0.45 },
   submitText: { ...t.bodyStrong, color: color.onInk, fontSize: 15 },
 });
+
+/** The same words as the form that edits a post (app/post/edit/[id].tsx). */
+const VISIBILITY_LABELS: Record<PostVisibility, string> = { trip_only: 'Trip only', public: 'Public', private: 'Private' };
+
+/** What the note of a post to a trip promises: who will see it. */
+const TRIP_POST_AUDIENCE: Record<PostVisibility, string> = {
+  trip_only: "Only the people on this trip can see it, in the trip's Trip Posts.",
+  public: "Everybody can see it: in the trip's Trip Posts, in Pulse and in Media.",
+  private: 'Only you can see it.',
+};

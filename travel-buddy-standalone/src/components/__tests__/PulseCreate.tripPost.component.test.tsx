@@ -4,9 +4,8 @@ import './composerDraftTestRuntime.ts';
  *
  * The trip page's Add Post used to open the composer with no trip, so the post
  * was a standalone post and never reached the trip's Trip Posts list. With a
- * tripId the composer says it is posting to the trip (trip posts are kept out
- * of the public feeds by the server), sends `tripId`, and does not offer
- * Highlight, whose own composer cannot post to a trip.
+ * tripId the composer says it is posting to the trip and who will see it, sends
+ * `tripId`, and does not offer Highlight, whose own composer cannot post to a trip.
  */
 import React from 'react';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
@@ -67,9 +66,38 @@ describe('posting to a trip', () => {
   it('says it posts to the trip, offers no Highlight, and sends the tripId', async () => {
     const view = await render(<UnifiedPostComposer onClose={() => {}} tripId="trip-1" />);
     expect(view.getByText('Posting to this trip')).toBeTruthy();
-    expect(view.getByText("It shows in the trip's Trip Posts, not in the public feeds.")).toBeTruthy();
+    expect(view.getByText("Only the people on this trip can see it, in the trip's Trip Posts.")).toBeTruthy();
     expect(view.queryByText('Highlight')).toBeNull();
     expect(await postUpdate(view)).toMatchObject({ tripId: 'trip-1', content: 'Ferry at 9' });
+  });
+
+  // It said "not in the public feeds" and sent a public post: Pulse, Media and search showed it to strangers.
+  it('is for the people on the trip unless its author chooses otherwise', async () => {
+    const view = await render(<UnifiedPostComposer onClose={() => {}} tripId="trip-only" />);
+    expect(await postUpdate(view)).toMatchObject({ tripId: 'trip-only', visibility: 'trip_only' });
+  });
+
+  it.each([
+    ['Visibility, Public', 'public', "Everybody can see it: in the trip's Trip Posts, in Pulse and in Media."],
+    ['Visibility, Private', 'private', 'Only you can see it.'],
+  ])('%s says who will see it and sends that', async (choice, visibility, sentence) => {
+    const view = await render(<UnifiedPostComposer onClose={() => {}} tripId={`trip-${visibility}`} />);
+    fireEvent.press(view.getByText('Post Update'));
+    await waitFor(() => expect(view.getByLabelText(choice)).toBeTruthy());
+    expect(view.getByLabelText('Visibility, Trip only').props.accessibilityState).toMatchObject({ selected: true });
+    await act(async () => { fireEvent.press(view.getByLabelText(choice)); });
+    expect(view.getByText(sentence)).toBeTruthy();
+    await act(async () => { fireEvent.changeText(view.getByPlaceholderText('Share a tip, story, or update…'), 'Ferry at 9'); });
+    await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({ visibility });
+  });
+
+  it('control: a post without a trip is public and has no choice for a trip', async () => {
+    const view = await render(<UnifiedPostComposer onClose={() => {}} />);
+    const sent = await postUpdate(view);
+    expect(sent.visibility).toBe('public');
+    expect(view.queryByLabelText('Visibility, Trip only')).toBeNull();
   });
 
   it('control: without a trip there is no note, Highlight is offered, and no tripId is sent', async () => {

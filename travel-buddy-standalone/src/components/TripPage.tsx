@@ -987,9 +987,9 @@ export function TripSafety({ tripId }: { tripId?: string }) {
  * The trip's own feed, GET /trips/:tripId/posts. It used to be mounted with
  * `posts={[]}` (so it was always empty), drew a blank box where a picture
  * belonged, and its Add Post opened the composer with no trip — a post made
- * from here never reached this list. Posts with a trip_id are kept out of the
- * public feeds on purpose (api-server routes/posts.ts), so this strip is where
- * they are seen. Add Post is offered to accepted members only: the server
+ * from here never reached this list. A post made from here is for the people on
+ * the trip unless its author chooses otherwise (PulseCreate), so this strip is
+ * where it is seen. Add Post is offered to accepted members only: the server
  * refuses anyone else's trip post.
  */
 export function TripPostsSection({ tripId }: { tripId: string }) {
