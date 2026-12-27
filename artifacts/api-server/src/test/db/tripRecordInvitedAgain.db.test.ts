@@ -345,7 +345,7 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
     for (const sql of [noticesOff(), rollback(4440), rollback(4442)]) await w.root.all(sql);
     await refused(rollback(4328), /Roll back 4329 before 4328/);
     await w.root.all(chatsOff());
-    await w.root.all(rollback(4329).replace(/COMMIT;\s*$/, "") + rollback(4328).replace(/^BEGIN;$/m, "").replace(/COMMIT;\s*$/, "ROLLBACK;"));
+    await w.root.all(rollback(4328).replace(/COMMIT;\s*$/, "ROLLBACK;"));
     for (const n of [4329, 4440, 4441, 4442]) await w.root.all(migration(n));
   });
 
