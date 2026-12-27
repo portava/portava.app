@@ -265,7 +265,7 @@ import {
   E2EE_WELCOME_SUBTYPE,
   type CryptoPort,
 } from '../lib/e2ee/threadCrypto.ts';
-import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
+import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, READ_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
 
 export interface MsgResult<T> {
   ok: boolean;
@@ -310,14 +310,14 @@ async function matchesLanguageScope(scope: LanguageSettingsScope, token: string)
   return scope.isCurrent() && bound;
 }
 
-async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: LanguageSettingsScope, extraHeaders?: Record<string, string>): Promise<MsgResult<T>> {
+async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: LanguageSettingsScope, extraHeaders?: Record<string, string>, signal?: AbortSignal): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
   const token = owner ? await messagingOwnerToken(owner, { keepWithoutToken: true }) : await freshToken();
   if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'loaded', !token);
-  if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
     const startedAt = Date.now(); const login = owner && captureObservedOwnerSnapshot({ loginOnly: true }); const res = await fetch(`${apiBase()}${path}`, { // §17.4: timed for the bandwidth signal
-      headers: { Authorization: `Bearer ${token}`, ...(extraHeaders ?? {}) }, // census-telegraph T431: the §30A.16 capability headers, on the reads that negotiate
+      ...(signal ? { signal } : {}), headers: { Authorization: `Bearer ${token}`, ...(extraHeaders ?? {}) }, // census-telegraph T431: the §30A.16 capability headers, on the reads that negotiate
     }); const saysNo = () => (res.status === 403 || res.status === 404) && login?.isCurrent() === true; // the server's no to this very login counts, also when Discovery has moved on since. Not a 401: without a token that only says the token ran out
     if (owner && !owner.isCurrent() && !saysNo()) return noSignIn(owner, 'loaded');
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok', networkDurationMs(Date.now() - startedAt, res.headers?.get?.('server-timing') ?? null));
@@ -331,7 +331,7 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
     return { ok: true, data };
   } catch (e) {
     if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    const noAnswer = isNetworkError(e) || signal?.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
@@ -363,20 +363,20 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   }
 }
 
-async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope): Promise<MsgResult<T>> {
+async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope, signal?: AbortSignal): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
-  if (!token) return noSignIn(undefined, 'changed', true); if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!token) return noSignIn(undefined, 'changed', true); if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body), ...(signal ? { signal } : {}),
     });
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok'); if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
     return { ok: true, data: await res.json() };
   } catch (e) {
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    const noAnswer = isNetworkError(e) || signal?.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
@@ -395,29 +395,30 @@ export async function updateMyMessageSettings(
 
 // ── Language settings ─────────────────────────────────────────────────────────
 
-const languageSettingsRequests = new Map<string, Promise<MsgResult<LanguageSettings>>>();
-
-function languageSettingsRequest(scope: LanguageSettingsScope | undefined, request: () => Promise<MsgResult<LanguageSettings>>): Promise<MsgResult<LanguageSettings>> {
-  if (!scope) return request();
-  const result = (languageSettingsRequests.get(scope.userId) ?? Promise.resolve()).catch(() => {}).then(async (): Promise<MsgResult<LanguageSettings>> => {
-    if (!scope.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    const response = await request();
-    return scope.isCurrent() ? response : { ok: false, data: null, errorKind: 'unauthenticated' };
-  });
-  languageSettingsRequests.set(scope.userId, result);
-  void result.finally(() => { if (languageSettingsRequests.get(scope.userId) === result) languageSettingsRequests.delete(scope.userId); }).catch(() => {});
-  return result;
+// One request after the other per account, each with its limit: one without an answer must not hold up those behind it.
+type LanguageAnswer = MsgResult<LanguageSettings>;
+const OTHER_LOGIN: LanguageAnswer = { ok: false, data: null, errorKind: 'unauthenticated' }; const languageQueues = new Map<string, Promise<void>>();
+/** The one read per account that waits for its turn. Whoever asks again joins it and moves it behind the changes made before. */
+const waitingLanguageReads = new Map<string, { askers: LanguageSettingsScope[]; answer: Promise<LanguageAnswer>; settle: (answer: Promise<LanguageAnswer>) => void }>();
+function queueLanguageRequest(scope: LanguageSettingsScope, ask: () => Promise<LanguageAnswer> | null, settle: (answer: Promise<LanguageAnswer>) => void): void {
+  const turn = (languageQueues.get(scope.userId) ?? Promise.resolve()).then(async () => { const answer = ask(); if (answer) { settle(answer); await answer; } }).catch(() => {});
+  languageQueues.set(scope.userId, turn); void turn.then(() => { if (languageQueues.get(scope.userId) === turn) languageQueues.delete(scope.userId); });
 }
-
-export async function getMyLanguageSettings(scope?: LanguageSettingsScope): Promise<MsgResult<LanguageSettings>> {
-  return languageSettingsRequest(scope, () => apiGet('/api/me/language-settings', undefined, scope));
+export async function getMyLanguageSettings(scope?: LanguageSettingsScope): Promise<LanguageAnswer> {
+  const ask = (asker?: LanguageSettingsScope) => answerWithin<LanguageAnswer, LanguageAnswer>(READ_ANSWER_MS, signal => apiGet('/api/me/language-settings', undefined, asker, undefined, signal), { ok: false, data: null, errorKind: 'network_unreachable' });
+  if (!scope) return ask();
+  let settle!: (answer: Promise<LanguageAnswer>) => void;
+  const read = waitingLanguageReads.get(scope.userId) ?? { askers: [], answer: new Promise<LanguageAnswer>(resolve => { settle = resolve; }), settle };
+  const askers = read.askers = [...read.askers, scope], isCurrent = () => askers.some(asker => asker.isCurrent());
+  waitingLanguageReads.set(scope.userId, read);
+  queueLanguageRequest(scope, () => { if (read.askers !== askers) return null; waitingLanguageReads.delete(scope.userId); return isCurrent() ? ask({ userId: scope.userId, isCurrent }) : Promise.resolve(OTHER_LOGIN); }, read.settle);
+  return read.answer.then(answer => (scope.isCurrent() ? answer : OTHER_LOGIN));
 }
-
-export async function updateMyLanguageSettings(
-  patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>,
-  scope?: LanguageSettingsScope,
-): Promise<MsgResult<LanguageSettings>> {
-  return languageSettingsRequest(scope, () => apiPatch('/api/me/language-settings', patch, scope));
+export async function updateMyLanguageSettings(patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>, scope?: LanguageSettingsScope): Promise<LanguageAnswer> {
+  const late: LanguageAnswer = { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true, message: UNCONFIRMED_CHANGE };
+  const ask = () => answerWithin<LanguageAnswer, LanguageAnswer>(CHANGE_ANSWER_MS, signal => apiPatch('/api/me/language-settings', patch, scope, signal), late);
+  if (!scope) return ask();
+  return new Promise<LanguageAnswer>(resolve => queueLanguageRequest(scope, () => (scope.isCurrent() ? ask() : Promise.resolve(OTHER_LOGIN)), resolve)).then(answer => (scope.isCurrent() ? answer : OTHER_LOGIN));
 }
 
 // ── Permission check ──────────────────────────────────────────────────────────
