@@ -391,7 +391,7 @@ const loadTrip: Loader = async (client, id, viewerId) => {
     }
     authorized = onTrip;
   }
-  if (!authorized && (r.visibility !== "public" || closedToVisitors(r as { status?: string | null }))) return { state: UNAVAILABLE("unauthorized"), projection: null };
+  if (!authorized && (r.visibility !== "public" || closedToVisitors(r as { status?: string | null }))) return { state: UNAVAILABLE("unauthorized"), projection: null }; const shut = authorized ? null : r.owner_id === null ? ABSENT : await closedByAccount(client, viewerId, r.owner_id); if (shut) return shut; // the page of a trip is closed to a visitor with its organizer's account; its crew keeps it
   let city: string | null = (r.destination_city as string | null) ?? null;
   let start: string | null = (r.start_date as string | null) ?? null;
   let cover: string | null = (r.cover_url as string | null) ?? null;
@@ -551,7 +551,7 @@ const loadHiddenGem: Loader = async (client, id, viewerId) => {
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row; const block = await readBlockBetween(client, viewerId, r.submitted_by);
-  if (block !== "clear" || r.merged_into || gemWithdrawn(r as any)) return { state: UNAVAILABLE(block === "unreadable" ? "unknown" : "not_found"), projection: null };
+  if (block !== "clear" || r.merged_into || gemWithdrawn(r as any)) return { state: UNAVAILABLE(block === "unreadable" ? "unknown" : "not_found"), projection: null }; const shut = await closedByAccount(client, viewerId, r.submitted_by); if (shut) return shut;
   // `hidden_gem_status` is pending|active|hidden|merged
   // (baseline/20260819_baseline_structure.sql:237). Only `active` is a gem
   // anyone may be handed; `hidden` is a moderation state and `pending` is not
@@ -892,7 +892,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
     const block = await readBlockBetween(client, viewerId, r.user_id);
     if (block !== "clear") return refusedByBlock(block);
   }
-  if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null };
+  if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null }; const shut = await closedByAccount(client, viewerId, r.user_id); if (shut) return shut;
   const mine = r.user_id === viewerId;
   if (!mine && (r.visibility !== "public" || r.display_on_passport === false || !await mayShowCollectedStamps(client, r.user_id))) {
     return { state: UNAVAILABLE("private"), projection: null };
@@ -1127,7 +1127,7 @@ const loadLayoverPlan: Loader = async (client, id, viewerId, ctx) => {
   if (r.user_id !== viewerId) {
     const shared = await ownerSharedIntoThread(client, ctx.conversationId ?? null, r.user_id, viewerId, "LAYOVER_PLAN", id);
     if (shared === "unreadable") return { state: UNAVAILABLE("unknown"), projection: null };
-    if (shared !== "shared") return { state: UNAVAILABLE("private"), projection: null };
+    if (shared !== "shared") return { state: UNAVAILABLE("private"), projection: null }; const shut = await closedByAccount(client, viewerId, r.user_id); if (shut) return shut;
   }
   const where = (r.manual_city as string) ?? (r.manual_airport_name as string) ?? (r.manual_iata as string) ?? null;
   return {
@@ -1249,7 +1249,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
   const mine = r.owner_user_id === viewerId;
   if (!mine) {
     if (r.visibility !== "public") return { state: UNAVAILABLE("private"), projection: null };
-    if (r.moderation_status !== "approved" && r.moderation_status !== "active") return { state: UNAVAILABLE("unauthorized"), projection: null }; // §36 'active' = legacy 'approved' (census-media §20)
+    if (r.moderation_status !== "approved" && r.moderation_status !== "active") return { state: UNAVAILABLE("unauthorized"), projection: null }; const shut = await closedByAccount(client, viewerId, r.owner_user_id); if (shut) return shut; // §36 'active' = legacy 'approved' (census-media §20)
     // A block, EITHER way, refuses (read first, above) — the byte gate (lib/mediaAccess.ts, "2.
     // Blocks, both directions, fail-closed") already refuses the bytes, and
     // the card carried the caption and the thumbnail URL past it. Lane R N1.
@@ -1287,8 +1287,8 @@ const loadMedia: Loader = async (client, id, viewerId) => {
  * Which is why the authorization is different too. A listing is public once it
  * is both `approved` (an admin act) and `is_active` (the buddy's own switch) —
  * and a listing that has lost either is exactly §5.3's case: the card in the
- * thread must stop offering it.
- */
+ * thread must stop offering it. So must one whose OFFER is not open to this viewer: `buddy_id` names the offer, not the
+ * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. */
 const loadBuddyService: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("buddy_services")
@@ -1297,8 +1297,8 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
-  const r = data as Row;
-  const mine = r.buddy_id === viewerId;
+  const r = data as Row, audience = await offerAudience(client, String(r.buddy_id), viewerId); if (audience === "closed" || audience === "unavailable") return { state: UNAVAILABLE(audience === "closed" ? "not_found" : "unknown"), projection: null };
+  const mine = audience === "buddy";
   if (!mine) {
     if (r.approved !== true) return { state: UNAVAILABLE("unauthorized"), projection: null };
     if (r.is_active !== true) return { state: UNAVAILABLE("deleted"), projection: null };
@@ -1674,4 +1674,19 @@ import { isAcceptedTripMember } from "../../lib/http.js";
 /** Whether the viewer has a place on the trip now. Null: it could not be read. */
 async function onTripOrUnknown(client: SupabaseClient, tripId: string, viewerId: string): Promise<boolean | null> {
   try { return await isAcceptedTripMember(client, tripId, viewerId); } catch { return null; }
+}
+
+import { offerAudience } from "../../lib/buddyOfferAudience.js";
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
+
+const ABSENT: Loaded = { state: UNAVAILABLE("not_found"), projection: null };
+
+/**
+ * What a card answers when the account of its owner closes what they shared (lib/contentOwnerAccounts.ts), or null. It
+ * is not named and not called "deleted", which would be untrue of a suspension that ends. Never about the viewer's own.
+ */
+async function closedByAccount(client: SupabaseClient, viewerId: string, ownerId: unknown): Promise<Loaded | null> {
+  if (typeof ownerId !== "string" || !ownerId) return null;
+  const why = (await refusedOwners(client, viewerId, [ownerId], undefined, "shared card")).get(ownerId);
+  return !why ? null : why === "owner_unreadable" ? { state: UNAVAILABLE("unknown"), projection: null } : ABSENT;
 }

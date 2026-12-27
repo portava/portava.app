@@ -445,6 +445,27 @@ describe("§5.3 revocation — a revoked source degrades, carrying nothing", () 
     assert.equal(r.available === false && r.reason, "unauthorized");
   });
 
+  /** What somebody shared who is now banned or on the way out is shown to nobody else, at the card as at its page. The crew keeps the trip. */
+  it("a gem or a public trip of somebody whose account is closed degrades, and says 'unknown' when that cannot be read", async () => {
+    const world = (account: object, errorTable?: string) => {
+      const c = useState({ errorTable }), db = (c as any)._db;
+      db.hidden_gems.find((g: any) => g.id === GEM_ACTIVE).submitted_by = BOB;
+      Object.assign(db.trips.find((t: any) => t.id === TRIP_PRIVATE), { owner_id: BOB, visibility: "public" });
+      Object.assign(db.profiles.find((p: any) => p.id === BOB), account);
+      return c;
+    };
+    for (const [type, id] of [["HIDDEN_GEM", GEM_ACTIVE], ["TRIP", TRIP_PRIVATE]] as const) {
+      assert.equal((await resolveOne(world({ user_account_states: [] }), type, id, ALICE)).available, true, type);
+      for (const account of [{ user_account_states: [{ state: "banned", expires_at: null }] }, { account_status: "deactivated" }]) {
+        const r = await resolveOne(world(account), type, id, ALICE);
+        assert.deepEqual([r.available, r.available === false && r.reason, r.projection], [false, "not_found", null], type);
+      }
+      const unread = await resolveOne(world({}, "profiles"), type, id, ALICE);
+      assert.deepEqual([unread.available, unread.available === false && unread.reason], [false, "unknown"], type);
+    }
+    assert.equal((await resolveOne(world({ account_status: "deactivated" }), "TRIP", TRIP_MEMBER, ALICE)).available, true, "Alice is on that trip");
+  });
+
   it("a reference to something that does not exist is not_found, not a blank card", async () => {
     const c = useState({});
     const r = await resolveOne(c, "POST", "99990000-0000-4000-8000-000000000009", ALICE);
