@@ -229,3 +229,9 @@ export function offeredNow<T>(reading: SafetyAttentionReading, rows: readonly T[
 
 /** A row of `events`, read with category and title. */
 export const attendedEvent = (row: { category?: unknown; title?: unknown }): Attended => ({ type: "event", category: row.category, title: row.title });
+
+/** The rows of such a list, or null for "could not be read": a list that is read on until it has enough asks this of every part. */
+export function offeredWhole<T>(reading: SafetyAttentionReading, rows: readonly T[] | null, of: (row: T) => Attended): T[] | null {
+  const left = rows && offeredNow(reading, rows, of);
+  return left?.whole ? left.rows : null;
+}

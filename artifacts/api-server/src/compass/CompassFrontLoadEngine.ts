@@ -460,12 +460,12 @@ async function loadTier2(
 ): Promise<FrontLoadItem[]> {
   const { excluded, hidden, settings } = previewFilters(profile, privacy);
   const items: FrontLoadItem[] = [], safeReturn = db && await readSafetyAttention(db, userId);
-  const now = new Date().toISOString(), offered = <T,>(rows: T[] | null, of: (row: T) => Attended) => { const left = rows && safeReturn && offeredNow(safeReturn, rows, of); return left?.whole ? left.rows : null; };
+  const now = new Date().toISOString(), offered = <T,>(rows: T[] | null, of: (row: T) => Attended) => safeReturn && offeredWhole(safeReturn, rows, of);
 
   // 1. Top upcoming events in current city. As in the Compass list, an active Safe Return session leaves safety and logistics only.
   //    Per-item authz: exclude events from blocked users; only published/active events.
   let topEvents: unknown[] | null = []; // null, as for the first page: it could not be read, which is not "no events"
-  if (db && profile.currentCity && !flags.COMPASS_EVENT_SAFETY_BLOCK) {
+  if (db && safeReturn && profile.currentCity && !flags.COMPASS_EVENT_SAFETY_BLOCK) {
     try {
       const upcoming = () => db
         .from("events")
@@ -476,11 +476,11 @@ async function loadTier2(
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .order("id", { ascending: true });
-      topEvents = offered((await readOffers<any>((from, to) => upcoming().range(from, to), async (rows) => offersThatHold(db, userId, "event", (await eventsStillOpenTo(db, rows, userId))
+      topEvents = (await readOffers<any>((from, to) => upcoming().range(from, to), async (rows) => offered(await offersThatHold(db, userId, "event", (await eventsStillOpenTo(db, offeredDuring(safeReturn, rows, attendedEvent), userId))
         ?.filter((e: any) =>
           e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
-        ), (e: any) => e.host_id, recommendedEvent), 3)).data, attendedEvent)
+        ), (e: any) => e.host_id, recommendedEvent), attendedEvent), 3)).data
         ?.slice(0, 3)
         .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at })) ?? null;
     } catch { topEvents = null; /* non-fatal */ }
@@ -796,4 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold, readOffers } from "./CompassItemStanding.js"; import { attendedEvent, offeredNow, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold, readOffers } from "./CompassItemStanding.js"; import { attendedEvent, offeredDuring, offeredWhole, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";

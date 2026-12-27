@@ -250,11 +250,11 @@ async function fetchUpcomingEvents(
     if (profile?.currentCity) q = q.ilike("city", `%${profile.currentCity}%`);
     return q; }, hidden = hiddenUserIds(profile);
     const { data: offered, error } = await readOffers<any>((from, to) => browse().range(from, to),
-      (rows) => offersThatHold(sc, viewerId, "event", rows.filter((e) => !hidden.has(e.host_id as string)), (e) => e.host_id, recommendedEvent), limit);
-    if (error) return unusable([]);
+      async (rows) => offeredWhole(safeReturn, await offersThatHold(sc, viewerId, "event", offeredDuring(safeReturn, rows.filter((e) => !hidden.has(e.host_id as string)), attendedEvent), (e) => e.host_id, recommendedEvent), attendedEvent), limit);
+    if (error || !offered) return unusable([]);
     // A read that errored, or that gave up before the end without an event, is not an empty
     // calendar. All still surface as no events; only one of them is a fact about the world.
-    const now = offered && offeredNow(safeReturn, offered, attendedEvent); return !now?.whole ? unusable([]) : sourced(now.rows
+    return sourced(offered
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
@@ -544,7 +544,7 @@ export async function buildCompassHomeProjection(
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 import { inGoodStanding, offersThatHold, readOffers } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
-import { attendedEvent, offeredDuring, offeredNow, readSafetyAttention, type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
+import { attendedEvent, offeredDuring, offeredNow, offeredWhole, readSafetyAttention,type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
 
 export default router;
 
