@@ -648,7 +648,7 @@ router.patch("/me/passport/visibility-preferences", async (req, res) => {
     sendError(res, "invalid_payload", "At least one field must be provided");
     return;
   }
-
+  // A new row starts with what applied without one: each memory by its own visibility. The column default ('circle') closed them all to others at the first save.
   const dbPatch: Record<string, unknown> = { user_id: user.id, updated_at: new Date().toISOString() };
   if (parsed.data.defaultStampVisibility !== undefined) dbPatch.default_stamp_visibility = parsed.data.defaultStampVisibility;
   if (parsed.data.defaultMemoryVisibility !== undefined) dbPatch.default_memory_visibility = parsed.data.defaultMemoryVisibility;
@@ -656,8 +656,8 @@ router.patch("/me/passport/visibility-preferences", async (req, res) => {
   if (parsed.data.showNeighborhoods !== undefined) dbPatch.show_neighborhoods = parsed.data.showNeighborhoods;
   if (parsed.data.showPlanStamps !== undefined) dbPatch.show_plan_stamps = parsed.data.showPlanStamps;
   if (parsed.data.showSafeReturnStamps !== undefined) dbPatch.show_safe_return_stamps = parsed.data.showSafeReturnStamps;
-
-  const { data, error } = await client
+  const made = await client.from("passport_visibility_preferences").upsert({ user_id: user.id, stamps_visible: "public", memories_visible: "public" }, { onConflict: "user_id", ignoreDuplicates: true });
+  const { data, error } = made.error ? { data: null, error: made.error } : await client
     .from("passport_visibility_preferences")
     .upsert(dbPatch, { onConflict: "user_id" })
     .select("*")
