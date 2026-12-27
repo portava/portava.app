@@ -1,10 +1,11 @@
 /**
- * PROPOSED (D13-2): at the rollout everyone on an unsent Roam request approves again
- * (fixtures/roamApprovalRestartProposal.sql, on top of 4391), in a throwaway clone.
+ * 4430 (D13-2): at the rollout everyone on an unsent Roam request approves again, on top of 4391 and 4429, in a
+ * throwaway clone. The clone is taken back to the time before 4430, and its mark is removed, so that each case is a
+ * first installation.
  *
  * The time before 4343, when nothing recorded that a member lost the trip and came back, is made by disabling its
- * trigger. The approvals, handovers, workers and hosts are the installed ones. Each case is a first installation:
- * afterwards the file is undone, its mark is removed by hand, and the outings of the case are ended.
+ * trigger. The approvals, handovers, workers and hosts are the installed ones. After each case the file is undone, its
+ * mark is removed by hand, and the outings of the case are ended.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +18,7 @@ import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts
 import { bare, bodyOf, fixture, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
-const LAYER = fixture("roamApprovalRestartProposal"), UNDO = fixture("roamApprovalRestartRollbackProposal");
+const LAYER = migration(4430), UNDO = rollback(4430);
 const PANEL = `SELECT jsonb_build_array(md5(prosrc),prosecdef,provolatile,proconfig,proacl::text,proowner) v FROM pg_proc WHERE oid='public.roam_trip_panel(uuid,uuid)'::regprocedure`;
 const MARK = "SELECT to_regclass('public.roam_approval_restarts') IS NOT NULL";
 const AGAIN = { error: "party_review_required" };
@@ -43,15 +44,15 @@ it("the forward file writes approvals, revisions, its own table and notices only
   const code = (sql: string) => sql.replace(/--.*$/gm, "").replace(/'(?:[^']|'')*'/g, "''");
   const writes = [...code(LAYER).matchAll(/\b(UPDATE|INSERT INTO|DELETE FROM|TRUNCATE|DROP \w+)\s+(public\.\w+)(?:\s+SET\s+([\w,='{}().]+))?/g)].map((m) => `${m[1]} ${m[2]}${m[3] ? ` ${m[3]}` : ""}`);
   assert.deepEqual(writes, ["UPDATE public.roam_trip_links consented='',roster_revision=gen_random_uuid()", "INSERT INTO public.roam_approval_restarts", "INSERT INTO public.notifications"]);
-  assert.doesNotMatch(code(UNDO), /\b(DROP|DELETE|TRUNCATE|UPDATE|INSERT)\b/);
+  assert.deepEqual(code(UNDO).match(/\b(DROP|DELETE|TRUNCATE|UPDATE|INSERT)\b.*/g), ["DELETE FROM public.schema_migration_ledger WHERE filename='';"], "only its own receipt");
 });
 
-describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, () => {
+describe("4430: approvals start again at the rollout", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, x: PairWorld;
   const said: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("roam_restart"); r = await roamWorld(w); x = await pairWorld(w, r);
-    await w.root.all(rollback(4429));
+    await w.root.all(UNDO + "DROP TABLE public.roam_approval_restarts;" + rollback(4429));
     w.root.client.on("notice", (n) => { said.push(String(n.message)); });
   });
   afterEach(async () => {
@@ -213,9 +214,11 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     assert.equal(await s.request(), null);
   });
 
-  it("installs while Roam runs when there is nothing to end, and never ends anything later", async () => {
+  it("refuses while Roam runs also when there is nothing to end, and never ends anything later", async () => {
     const prior = await w.root.one<Json>(PANEL);
-    await w.root.all(LAYER);
+    await refused(/Pause the Roam owner/);
+    assert.deepEqual([await w.root.one(MARK), await w.root.one(PANEL)], [false, prior]);
+    await paused(() => w.root.all(LAYER));
     const next = await w.root.one<Json>(PANEL);
     assert.deepEqual([next[0], ...next.slice(1)], [guardOf(UNDO), ...prior.slice(1)]);
     await refused(/not the 4343 body/);
@@ -226,6 +229,20 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     assert.match(said.join("\n"), /approvals started again before: nothing ended now/);
     assert.deepEqual(await whole(s), before);
     assert.equal(await run(s), "submitted");
+  });
+
+  it("lets only a database without the switch and without a review install it unpaused", async () => {
+    await r.stop();
+    await w.root.all("BEGIN");
+    try {
+      await w.root.all("DELETE FROM public.feature_flags WHERE flag='shared_moments_enabled'");
+      await w.root.all("SAVEPOINT s");
+      await assert.rejects(w.root.all(bare(LAYER)), /Pause the Roam owner/);
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      await w.root.all("TRUNCATE public.roam_trip_links CASCADE");
+      await w.root.all(bare(LAYER));
+      assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_approval_restarts"), 0);
+    } finally { await w.root.all("ROLLBACK"); }
   });
 
   it("needs the installed trigger that watches members", async () => {
@@ -333,7 +350,7 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
       (SELECT jsonb_agg(to_jsonb(f)) FROM public.trail_party_funding f WHERE version=$3),(SELECT to_jsonb(m) FROM public.trail_mixed_recoveries m WHERE version=$3))`, [p!.booking, p!.rab, p!.version]);
     const before = [await whole(p!.s), await paid()];
     await pause(w);
-    await refused(/Install the paired reapproval step first/);
+    await refused(/Install 4429 first/);
     assert.deepEqual([await whole(p!.s), await paid()], before);
     await w.root.all(migration(4429));
     try {

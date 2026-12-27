@@ -1,11 +1,11 @@
--- PROPOSAL for review. Restores the 4343 body of roam_trip_panel, and nothing else.
+-- Rollback of 4430. Restores the 4343 body of roam_trip_panel, and nothing else.
 --
 -- It gives no approval and no handover back. Who had approved was not saved, and an approval from before the rollout may
 -- come from somebody who had lost the trip. Everyone who still wants to join confirms again in the trip, also after this
 -- rollback. Notices stay in people's lists. The app no longer says why the earlier approvals are gone.
 --
--- roam_approval_restarts stays on purpose. It is the only mark that approvals started again: without it, applying
--- roamApprovalRestartProposal.sql once more would end approvals given since. To return, apply that file again.
+-- roam_approval_restarts stays on purpose. It is the only mark that approvals started again: without it, installing
+-- 4430 once more would end approvals given since. With it, 4430 only puts the panel back.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -32,4 +32,5 @@ BEGIN
   RAISE NOTICE 'reviews whose approvals stay ended: %',(SELECT count(*) FROM public.roam_approval_restarts);
 END
 $panel$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4430_roam_approval_restart.sql';
 COMMIT;
