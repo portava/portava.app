@@ -34,7 +34,7 @@ These words are used in the tables:
 
 - **Stamp** is the recommendation ID that the server puts on a served row. A row without a stamp cannot send a visibility receipt.
 - **Receipt** is the visible report from [VisibleRecommendation](../../travel-buddy-standalone/src/components/discovery/VisibleRecommendation.tsx#L55). A serve row is written by the server when it answers. It does not prove that a person saw the card.
-- **No cache header** means that the route sets no `Cache-Control`. It is a gap to know about, not proof that a phone stored the answer.
+- **No cache header** means that the route sets no `Cache-Control` of its own. An answer to a signed-in request is then private, no-store from [one default for the whole API](../../artifacts/api-server/src/lib/privateByDefault.ts#L12). An answer without a sign-in still carries none.
 - **Fresh read** means that a correction reaches the screen only when it asks the server again. Nothing is pushed to an open screen.
 
 #### Pulse and Trips

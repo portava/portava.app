@@ -11,7 +11,7 @@ import router from "./routes";
 import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
 import { logger, requestLogPath } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
-import { specAliasRewrite } from "./lib/specAliasRewrite"; import { dropCacheStamp } from "./lib/dropCacheStamp";
+import { specAliasRewrite } from "./lib/specAliasRewrite"; import { dropCacheStamp } from "./lib/dropCacheStamp"; import { privateByDefault } from "./lib/privateByDefault";
 import { BOOT_HRTIME } from "./lib/bootTime";
 import { callsWebhookHandler, callsWebhookRawParser } from "./routes/callsWebhook";
 import { generationWebhookHandler, generationWebhookRawParser } from "./routes/mediaGenerationWebhook.js";
@@ -190,7 +190,7 @@ app.use("/api/static", express.static(path.join(__dirname, "../static"), {
 // content: the recorder's signature has no parameter a message body could
 // travel in. See src/middlewares/telegraphObservability.ts for why a refusal is
 // deliberately not counted as an availability failure.
-app.use(telegraphObservability());
+app.use(telegraphObservability()); app.use("/api", privateByDefault); // below the static files, above every API route: a signed-in answer is not kept unless its route says so
 
 // §30A.17 internal support tooling: admin-gated, purpose-scoped, audit-logged
 // delivery and projection diagnostics. Mounted alongside the main router rather
