@@ -232,7 +232,7 @@ it("saving one location setting changes no other, and what is stored is a choice
     assert.equal(scalar(`SELECT push_enabled::text || ' ' || in_app_enabled FROM notification_category_preferences WHERE user_id='${reader}' AND category='trips'`), "false false");
   } finally {
     server.close(); server.closeAllConnections();
-    gateway.kill(); await ended;
+    gateway.kill("SIGKILL"); await ended; // it keeps nothing, and a polite stop sometimes took it minutes
     _setTestClient(null, false); _setTestServiceClient(null);
   }
 }));
