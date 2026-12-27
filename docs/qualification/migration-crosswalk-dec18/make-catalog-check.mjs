@@ -15,9 +15,10 @@ const THROUGH = '4462';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, rights, search path, owner, form and grants; another function of the same name is a fault
-//   relation  owner, form, row security, grants, policies, a view's definition and every trigger
-//   access    the same without triggers, for tables that many features share
-//   trigger, index, column  only the one that is named
+//   relation  owner, form, row security, grants, policies, a view's definition and every trigger with its function
+//   trigger   one of those triggers, named here so that its line says which migration set it
+//   index, column  only the one that is named
+// These are the objects that the rows name. walk() below adds what they use, with the rows of the users.
 const SCOPE = [
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
@@ -69,9 +70,9 @@ const SCOPE = [
   ['relation', 'public.trip_opportunity_place_reviews', '99', '4335'],
   ['relation', 'public.trip_opportunity_place_access', '99', '4319'],
   ['relation', 'public.trip_command_receipts', '129', 'a file before 4044'],
-  ['access', 'public.trip_events', '129', 'a file before 4044'],
+  ['relation', 'public.trip_events', '129', 'a file before 4044'],
   ['relation', 'public.rab_review_effects', '147', '4380'],
-  ['access', 'public.trust_events', '147', 'a file before 4044'],
+  ['relation', 'public.trust_events', '147', 'a file before 4044'],
   ['trigger', 'public.trust_events.trust_events_rab_review_credit_guard', '147', '4380'],
   ['index', 'public.trust_events_rab_review_once', '147', '4380'],
   ['index', 'public.rab_review_effects_due', '147', '4380'],
@@ -93,13 +94,13 @@ const SCOPE = [
   ['relation', 'public.compass_served_recommendations', '195', '4399'],
   ['column', 'public.compass_served_recommendations.first_visible_at', '195', '4302'],
   ['column', 'public.compass_served_recommendations.revoked_at', '195', '2997'],
-  ['access', 'public.discovery_places', '200', '4399'],
-  ['access', 'public.discovery_place_saves', '200', '4399'],
-  ['access', 'public.rank_events', '200', '4399'],
-  ['access', 'public.rank_event_outcome_receipts', '200', '3420'],
-  ['access', 'public.profiles', '200', '4399'],
-  ['access', 'public.blocks', '200', '4399'],
-  ['access', 'public.user_mutes', '200', '4399'],
+  ['relation', 'public.discovery_places', '200', '4399'],
+  ['relation', 'public.discovery_place_saves', '200', '4399'],
+  ['relation', 'public.rank_events', '200', '4399'],
+  ['relation', 'public.rank_event_outcome_receipts', '200', '3420'],
+  ['relation', 'public.profiles', '200', '4399'],
+  ['relation', 'public.blocks', '200', '4399'],
+  ['relation', 'public.user_mutes', '200', '4399'],
   ['trigger', 'public.rank_events.discovery_community_rank_write', '200', '4355'],
   ['trigger', 'public.rank_events.rank_events_outcome_receipt', '200', '3420'],
   ['trigger', 'public.discovery_place_saves.discovery_community_bookmark_write', '200', '4355'],
@@ -151,6 +152,9 @@ const EARLIER = [
   ['public.compass_note_visible(uuid, text, text)', '4302', 'b918b2dc07fbdd7fde8bc597904327336825ddba600ac9b0b793b0d362b20c3d'],
 ];
 
+// Schemas of the platform. The local ones are stand-ins, so the walk stops there.
+const PLATFORM = ['information_schema', 'auth', 'storage', 'realtime', 'cron', 'extensions', 'vault', 'net', 'graphql', 'graphql_public', 'pgbouncer', 'supabase_functions', 'supabase_migrations'];
+
 const FACTS = String.raw`role(oid, name) AS (
   SELECT 0::oid, 'PUBLIC'::text UNION ALL SELECT oid, rolname::text FROM pg_roles
 ), fn AS (
@@ -158,7 +162,12 @@ const FACTS = String.raw`role(oid, name) AS (
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE format('%s.%s', n.nspname, p.proname) IN (SELECT split_part(s.key, '(', 1) FROM scope s WHERE s.kind = 'function')
 ), rel AS (
-  SELECT c.*, s.kind, s.key FROM scope s JOIN pg_class c ON c.oid = to_regclass(s.key) WHERE s.kind IN ('relation', 'access')
+  SELECT c.*, s.kind, s.key FROM scope s JOIN pg_class c ON c.oid = to_regclass(s.key) WHERE s.kind = 'relation'
+), trig AS (
+  SELECT t.tgrelid, t.tgname, format('%s with function %s, %s', pg_get_triggerdef(t.oid),
+    encode(sha256(convert_to(concat_ws('|', l.lanname, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner), p.prosrc), 'UTF8')), 'hex'),
+    CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END) AS value
+  FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_language l ON l.oid = p.prolang WHERE NOT t.tgisinternal
 ), acl(kind, key, fact, value) AS (
   SELECT 'function', f.key, 'grant to ' || r.name, string_agg(x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY x.privilege_type)
   FROM fn f, LATERAL aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) x JOIN role r ON r.oid = x.grantee WHERE x.grantee <> f.proowner GROUP BY 2, 3
@@ -186,10 +195,10 @@ const FACTS = String.raw`role(oid, name) AS (
       CASE p.polcmd WHEN 'r' THEN 'select' WHEN 'a' THEN 'insert' WHEN 'w' THEN 'update' WHEN 'd' THEN 'delete' ELSE 'all' END,
       (SELECT string_agg(r.name, ',' ORDER BY r.name) FROM unnest(p.polroles) x JOIN role r ON r.oid = x), coalesce(pg_get_expr(p.polqual, p.polrelid), ''), coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''))
     FROM rel c JOIN pg_policy p ON p.polrelid = c.oid
-  UNION ALL SELECT c.kind, c.key, 'trigger ' || t.tgname, format('%s, %s', pg_get_triggerdef(t.oid), CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END)
-    FROM rel c JOIN pg_trigger t ON t.tgrelid = c.oid AND NOT t.tgisinternal WHERE c.kind = 'relation'
-  UNION ALL SELECT s.kind, s.key, 'trigger', format('%s, %s', pg_get_triggerdef(t.oid), CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END)
-    FROM scope s JOIN pg_trigger t ON t.tgrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND t.tgname = split_part(s.key, '.', 3) AND NOT t.tgisinternal WHERE s.kind = 'trigger'
+  UNION ALL SELECT c.kind, c.key, 'trigger ' || t.tgname, t.value
+    FROM rel c JOIN trig t ON t.tgrelid = c.oid WHERE NOT EXISTS (SELECT FROM scope s WHERE s.kind = 'trigger' AND s.key = format('%s.%s', c.key, t.tgname))
+  UNION ALL SELECT s.kind, s.key, 'trigger', t.value
+    FROM scope s JOIN trig t ON t.tgrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND t.tgname = split_part(s.key, '.', 3) WHERE s.kind = 'trigger'
   UNION ALL SELECT s.kind, s.key, 'index', format('%s, %s', pg_get_indexdef(i.indexrelid), CASE WHEN i.indisvalid AND i.indisready THEN 'valid' ELSE 'not valid' END)
     FROM scope s JOIN pg_index i ON i.indexrelid = to_regclass(s.key) WHERE s.kind = 'index'
   UNION ALL SELECT s.kind, s.key, 'column', format('%s%s%s', format_type(a.atttypid, a.atttypmod), CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''))
@@ -199,23 +208,77 @@ const FACTS = String.raw`role(oid, name) AS (
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.map((r) => `  (${r.map(q).join(',')})`).join(',\n');
-const scope = `scope(kind, key, rows, set_by) AS (VALUES\n${values(SCOPE)}\n)`;
+function readJson(query) {
+  const read = trySql(`BEGIN TRANSACTION READ ONLY;\nSET LOCAL search_path = pg_catalog;\n${query};\nROLLBACK;`);
+  if (!read.ok) throw new Error(read.text);
+  return JSON.parse(read.text);
+}
 
-const read = trySql(`BEGIN TRANSACTION READ ONLY;
-SET LOCAL search_path = pg_catalog;
-WITH ${scope}, ${FACTS}
-SELECT json_agg(json_build_array(kind, key, fact, value) ORDER BY kind COLLATE "C", key COLLATE "C", fact COLLATE "C") FROM found;
-ROLLBACK;`);
-if (!read.ok) throw new Error(read.text);
-const facts = JSON.parse(read.text);
+/**
+ * SCOPE and everything that it uses, directly or through another function: each function that a body,
+ * a view or a policy calls, and each table and view that one reads or writes. Bodies are text to
+ * PostgreSQL, so the names are looked up in the text. That can find an object too many (all functions
+ * of one name, a column named like a table), but it misses a name only if a body puts it together
+ * while it runs. What a trigger function of a table uses is not followed, unless SCOPE names it.
+ */
+function walk() {
+  const objects = readJson(String.raw`WITH own AS (
+  SELECT oid, nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> ALL ('{${PLATFORM.join(',')}}')
+)
+SELECT json_agg(o ORDER BY o.key COLLATE "C") FROM (
+  SELECT 'function' AS kind, format('%s.%s(%s)', n.nspname, p.proname, oidvectortypes(p.proargtypes)) AS key, p.prosrc AS text
+  FROM pg_proc p JOIN own n ON n.oid = p.pronamespace
+  WHERE NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  UNION ALL
+  SELECT 'relation', format('%s.%s', n.nspname, c.relname), concat_ws(' ', CASE WHEN c.relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) END,
+    (SELECT string_agg(concat_ws(' ', pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), ' ' ORDER BY polname) FROM pg_policy WHERE polrelid = c.oid))
+  FROM pg_class c JOIN own n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm')
+) o`);
+  const names = { function: new Map(), relation: new Map() }, byKey = new Map();
+  const add = (map, name, o) => map.set(name, [...(map.get(name) ?? []), o]);
+  for (const o of objects) {
+    const name = o.key.split('(')[0];
+    byKey.set(o.key, o);
+    add(names[o.kind], name, o);
+    add(names[o.kind], name.split('.')[1], o);
+  }
+  const uses = (o) => {
+    // Comments go, strings stay: a string can be a statement that the body runs.
+    const text = o.text.replace(/'(?:[^']|'')*'|--.*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === "'" ? m : ' ')).replaceAll('"', '');
+    const local = new Set([...text.matchAll(/\b(\w+)\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/gi)].map((m) => m[1]));
+    const found = [...text.matchAll(/\b(\w+(?:\.\w+)?)\s*\(/g)].flatMap((m) => names.function.get(m[1]) ?? []);
+    for (const m of text.matchAll(/\b\w+\.\w+\b/g)) found.push(...(names.relation.get(m[0]) ?? []));
+    for (const m of text.matchAll(/(?:\b(?:FROM|JOIN|INTO|UPDATE|USING|ONLY|TABLE)\s|,)\s*(\w+)\b(?!\s*[.(])/gi)) if (!local.has(m[1])) found.push(...(names.relation.get(m[1]) ?? []));
+    return new Set(found);
+  };
+  const reached = new Map(SCOPE.map(([kind, key, rows, setBy]) => [`${kind} ${key}`, { kind, key, named: rows, rows: new Set(rows.split(', ')), note: `last set by ${setBy}` }]));
+  const queue = SCOPE.map(([, key]) => key).filter((key) => byKey.has(key));
+  for (const key of queue) {
+    const { kind } = byKey.get(key), from = reached.get(`${kind} ${key}`);
+    for (const o of uses(byKey.get(key))) {
+      const id = `${o.kind} ${o.key}`, to = reached.get(id) ?? { kind: o.kind, key: o.key, rows: new Set(), note: `used by ${key.split('(')[0]}` };
+      const before = to.rows.size;
+      for (const row of from.rows) to.rows.add(row);
+      reached.set(id, to);
+      if (to.rows.size > before) queue.push(o.key);
+    }
+  }
+  return [...reached.values()].map((o) => [o.kind, o.key, o.named ?? [...o.rows].sort((a, b) => a - b).join(', '), o.note]);
+}
+
+const all = walk();
+const scope = `scope(kind, key, rows, note) AS (VALUES\n${values(all)}\n)`;
+const facts = readJson(`WITH ${scope}, ${FACTS}
+SELECT json_agg(json_build_array(kind, key, fact, value) ORDER BY kind COLLATE "C", key COLLATE "C", fact COLLATE "C") FROM found`);
 const seen = new Set(facts.map(([kind, key]) => `${kind} ${key}`));
-const wanted = new Set(SCOPE.map(([kind, key]) => `${kind} ${key}`));
+const wanted = new Set(all.map(([kind, key]) => `${kind} ${key}`));
 const absent = [...wanted].filter((o) => !seen.has(o)), extra = [...seen].filter((o) => !wanted.has(o));
-if (absent.length || extra.length || wanted.size !== SCOPE.length) throw new Error(`the list does not match this database. Not there: ${absent.join('; ') || 'none'}. Not listed: ${extra.join('; ') || 'none'}`);
+if (absent.length || extra.length || new Set(SCOPE.map(([kind, key]) => `${kind} ${key}`)).size !== SCOPE.length) throw new Error(`the list does not match this database. Not there: ${absent.join('; ') || 'none'}. Not listed: ${extra.join('; ') || 'none'}`);
 for (const [key, , sha] of EARLIER) if (!facts.some(([, k, fact, value]) => k === key && fact === 'body' && value !== sha)) throw new Error(`an earlier body is not one: ${key}`);
 
 process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the functions, tables and views that
--- roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 need, with the committed migrations.
+-- roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 name, and of everything that those use,
+-- with the committed migrations.
 -- GENERATED by make-catalog-check.mjs. Do not edit the values by hand.
 --
 --   psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f verify-target-catalog.sql
@@ -228,11 +291,26 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
 -- function that still has an earlier body, which migration left that body.
 --
+-- Compared are the objects that the rows name, each function that one of them, its view text or its
+-- policies call, directly or through another function, and each table and view that these read or
+-- write. "used by" in a line names the object that led there.
+--
 -- It compares body digest, SECURITY DEFINER or INVOKER, search_path, owner and grants of each
--- function, and owner, row security, grants, policies and triggers of each table. It opens a READ
--- ONLY transaction, reads system catalogs only, creates nothing and rolls back. It prints no row
--- contents. Any role that may use the public schema can run it. The PostgreSQL 17 privilege MAINTAIN is not
--- compared, because PostgreSQL 16 does not have it.
+-- function, and owner, row security, grants, policies and every trigger of each table. A trigger is
+-- compared with its state and a digest of its function. The check opens a READ ONLY transaction,
+-- reads system catalogs only, creates nothing and rolls back. It prints no row contents. Any role
+-- that may use the public schema can run it.
+--
+-- Deliberately NOT compared:
+--   what a trigger function in turn calls, reads or writes, unless a row names that function
+--   columns, defaults, constraints, indexes, sequences and types, and functions that only these
+--     call, except the columns and indexes that a row names
+--   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
+--     ones are stand-ins
+--   rights on a schema, default privileges and the attributes of a role
+--   rows, feature flags and receipts; verify-target.sql reads receipts and flags
+--   the PostgreSQL 17 privilege MAINTAIN, which PostgreSQL 16 does not have
+-- An object whose name a function puts together while it runs cannot be found, and would be missing.
 --
 -- Output: one STOP line per difference, then one RESULT line. psql exits 0 for OK, and 3 for STOP
 -- or an SQL error. Without a RESULT line the check did not run.
@@ -254,7 +332,7 @@ ${values(EARLIER)}
 ), report(object, item, detail) AS (
   SELECT '', 'the transaction is not read only', 'nothing was changed, but run this file as it is' WHERE current_setting('transaction_read_only') <> 'on'
   UNION ALL
-  SELECT s.key, s.kind || ' missing', format('%s (row %s): last set by %s', s.key, s.rows, s.set_by)
+  SELECT s.key, s.kind || ' missing', format('%s (row %s): %s', s.key, s.rows, s.note)
   FROM scope s WHERE NOT EXISTS (SELECT FROM present p WHERE (p.kind, p.key) = (s.kind, s.key))
   UNION ALL
   SELECT p.key, 'unexpected function of the same name', p.key
@@ -263,7 +341,7 @@ ${values(EARLIER)}
   SELECT s.key, CASE WHEN f.fact IS NULL THEN e.fact || ' missing' WHEN e.fact IS NULL THEN 'unexpected ' || f.fact ELSE e.fact || ' differs' END,
     format('%s (row %s): ', s.key, s.rows) || CASE
       WHEN f.fact IS NULL THEN 'expected ' || e.value WHEN e.fact IS NULL THEN 'found ' || f.value
-      WHEN b.left_by IS NOT NULL THEN format('it still is the body that %s left; expected the one of %s', b.left_by, s.set_by)
+      WHEN b.left_by IS NOT NULL THEN format('it still is the body that %s left; expected the one of %s', b.left_by, replace(s.note, 'last set by ', ''))
       ELSE format('expected %s, found %s', e.value, f.value) END
   FROM (SELECT * FROM expected) e FULL JOIN (SELECT * FROM found) f ON (f.kind, f.key, f.fact) = (e.kind, e.key, e.fact)
   JOIN scope s ON (s.kind, s.key) = (coalesce(e.kind, f.kind), coalesce(e.key, f.key))

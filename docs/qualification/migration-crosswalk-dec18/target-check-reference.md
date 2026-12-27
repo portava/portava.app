@@ -5,7 +5,7 @@ Use this to compare a target after a rollout. It is a local result of December 2
 | Check | Result on the local replay |
 | --- | --- |
 | [verify-target.sql](verify-target.sql) | `RESULT \| REVIEW \| 0 stop, 1 review` |
-| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 399 facts of 86 objects compared; crosswalk, PostgreSQL 16.15 (Homebrew), as postgres` |
+| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 1700 facts of 280 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
 | [discovery-community-catalog.sql](../discovery-community-catalog.sql) | [its whole output](../discovery-community-catalog.local-4462.txt) |
 
 The one `REVIEW` is expected on a complete target. 4054 takes the access to `ranking_debug_samples` away, and [decision D1](README.md#decision-d1-the-four-server-permissions) leaves 4383 out.
@@ -16,7 +16,9 @@ The one `REVIEW` is expected on a complete target. 4054 takes the access to `ran
 2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 241 release files through 4462 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `4a54dcdce`.
 3. The three checks then ran with `psql -X -v ON_ERROR_STOP=1 -f <file>`.
 
-A second database, built by `up.sh` alone through 4462, gave the same verdict of `verify-target-catalog.sql` on the same 399 facts, and the same Discovery catalog. A copy of the schema on PostgreSQL 17.11 also had no difference in the 399 facts.
+The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4462. The same database gave the same Discovery catalog.
+
+The list of that check became longer after the replay. It held 399 facts of the 86 objects that the roadmap rows name, and the replay and a copy of the schema on PostgreSQL 17.11 had no difference in them. The other 194 objects are what those use. Neither the replay nor PostgreSQL 17 has been read with the longer list. 4383, which the replay leaves out, changes none of the 280 objects.
 
 **A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 396 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 295 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
 

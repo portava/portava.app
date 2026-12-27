@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB, psql } from "./localDb.ts";
 import { bare, rollback } from "./proposalFixtures.ts";
 
-const CHECK = readFileSync(new URL("../../../../../docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql", import.meta.url), "utf8");
+const FOLDER = new URL("../../../../../docs/qualification/migration-crosswalk-dec18/", import.meta.url);
+const CHECK = readFileSync(new URL("verify-target-catalog.sql", FOLDER), "utf8");
 const BEGIN = "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;";
 
 /** What the check prints, as an operator sees it, and how psql ends. */
@@ -96,6 +97,37 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     /^STOP \| trigger missing \| public\.blocks\.discovery_block_write \(row 200\): last set by 4355$/,
     /^STOP \| trigger roam_close_expired_review missing \| public\.roam_core_jobs \(row 169\): expected CREATE TRIGGER .*, enabled$/,
     /^STOP \| trigger differs \| public\.trust_events\.trust_events_rab_review_credit_guard \(row 147\): expected .*, enabled, found .*, disabled$/,
+  ]));
+
+  // The title history that trail_review_binding_matches trusts is only as good as this trigger.
+  it("an append-only trigger of the trip history that is off, dropped, or whose function lets the change through", () => {
+    const line = (item: string, rest: string) => [new RegExp(`^STOP \\| trigger trg_trip_events_append_only ${item} \\| public\\.trip_events \\(row 129\\): ${rest}$`)];
+    stops(inside("ALTER TABLE public.trip_events DISABLE TRIGGER trg_trip_events_append_only;"), line("differs", "expected .*, enabled, found .*, disabled"));
+    stops(inside("DROP TRIGGER trg_trip_events_append_only ON public.trip_events;"), line("missing", "expected CREATE TRIGGER .*, enabled"));
+    stops(inside("CREATE OR REPLACE FUNCTION public.trip_events_refuse_update() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';"),
+      line("differs", "expected .* with function [0-9a-f]{64}, enabled, found .* with function [0-9a-f]{64}, enabled"));
+  });
+
+  it("a new trigger on a table that many features share", () => stops(inside(`
+    CREATE TRIGGER changed_place BEFORE UPDATE ON public.discovery_places FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write();
+    CREATE TRIGGER changed_profile BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write();`), [
+    /^STOP \| unexpected trigger changed_place \| public\.discovery_places \(row 200\): found CREATE TRIGGER /,
+    /^STOP \| unexpected trigger changed_profile \| public\.profiles \(row 200\): found CREATE TRIGGER /,
+  ]));
+
+  // reviewed_trail_options runs with the caller's rights, so the server needs these two rights as well.
+  it("execute taken from a function that a reader of row 98 calls, also two calls further down", () => stops(inside(`
+    REVOKE EXECUTE ON FUNCTION public.ready_whole_trail(uuid,uuid,uuid,uuid,bigint,boolean,boolean) FROM service_role;
+    REVOKE EXECUTE ON FUNCTION public.trail_person_calendar(public.trail_itinerary_requests,uuid,jsonb) FROM service_role;`), [
+    /^STOP \| grant to service_role missing \| public\.ready_whole_trail\(uuid, uuid, uuid, uuid, bigint, boolean, boolean\) \(row 98[0-9, ]*\): expected EXECUTE$/,
+    /^STOP \| grant to service_role missing \| public\.trail_person_calendar\(public\.trail_itinerary_requests, uuid, jsonb\) \(row 98[0-9, ]*\): expected EXECUTE$/,
+  ]));
+
+  it("booking invoices that a client can read", () => stops(inside(`
+    GRANT SELECT ON public.trail_fare_bookings TO authenticated;
+    CREATE POLICY opened ON public.trail_fare_bookings FOR SELECT TO authenticated USING (true);`), [
+    /^STOP \| unexpected grant to authenticated \| public\.trail_fare_bookings \(row 98\): found SELECT$/,
+    /^STOP \| unexpected policy opened \| public\.trail_fare_bookings \(row 98\): found permissive for select to authenticated using \(true\) check \(\)$/,
   ]));
 
   it("a changed search path", () => stops(inside(`

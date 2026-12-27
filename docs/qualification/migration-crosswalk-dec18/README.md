@@ -564,13 +564,15 @@ Four things test the check itself. It must not report a new STOP after a correct
 
 ### The objects that some roadmap rows need
 
-`verify-target.sql` reads the receipts of every file, but it compares bodies and permissions only for some objects, mainly those that 4407 and later files change. Rows 98, 99, 129, 147, 166, 169, 195 and 200 also need the functions and tables of 4335 to 4382. [verify-target-catalog.sql](verify-target-catalog.sql) compares those. Run it second, on a target that has every migration:
+`verify-target.sql` reads the receipts of every file, but it compares bodies and permissions only for some objects, mainly those that 4407 and later files change. Rows 98, 99, 129, 147, 166, 169, 195 and 200 also need the functions and tables of 4335 to 4382. [verify-target-catalog.sql](verify-target-catalog.sql) compares those, and every function, table and view that they use, directly or through another function. Run it second, on a target that has every migration:
 
 ```bash
 psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql
 ```
 
-It is read-only in the same way, and reads system catalogs only. It prints one `STOP` line for each difference and then one `RESULT` line, `OK` or `STOP`. `psql` exits 0 for OK, and 3 for STOP or an SQL error. Each line names the object and the roadmap row. For a function it compares the body digest, `SECURITY DEFINER` or `INVOKER`, `search_path`, owner and grants, and for a table the owner, row security, grants, policies and triggers. Before the migrations are applied it says which earlier file left the body that is still there.
+It is read-only in the same way, and reads system catalogs only. It prints one `STOP` line for each difference and then one `RESULT` line, `OK` or `STOP`. `psql` exits 0 for OK, and 3 for STOP or an SQL error. Each line names the object and the roadmap row. For a function it compares the body digest, `SECURITY DEFINER` or `INVOKER`, `search_path`, owner and grants, and for a table the owner, row security, grants, policies and every trigger, with its state and a digest of its function. Before the migrations are applied it says which earlier file left the body that is still there.
+
+It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
 [target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4462. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail. Then run `make-catalog-check.mjs` again on a migrated local database.
 

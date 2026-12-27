@@ -21,7 +21,7 @@ const psqlArgs = () => ['-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', localDatabas
 
 /** Run one text in psql and say how it ended, without throwing on an SQL error. */
 export function trySql(sql) {
-  const r = spawnSync('psql', psqlArgs(), { input: sql, encoding: 'utf8' });
+  const r = spawnSync('psql', psqlArgs(), { input: sql, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw r.error;
   return { ok: r.status === 0, text: r.stdout + r.stderr };
 }
