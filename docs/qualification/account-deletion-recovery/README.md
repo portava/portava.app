@@ -44,14 +44,14 @@ Requires 4040, 4043, 4370, 4376 and 4378. Independent of 4450 to 4454. Server an
 - `artifacts/api-server/src/test/db/accountDeletionRelease.db.test.ts`, 6 tests: the stuck attempt without 4455, install, second install, both refusals of the rollback, rollback and reinstall, the route, the marker at the claim, and a worker that comes back late. With deletion switched off, a digest of every row in the `public`, `auth` and `storage` schemas shows that a release changes `user_deletion_requests` and `moderation_actions` and nothing else, and that no attempt starts or finishes after it.
 - `artifacts/api-server/src/test/accountDeletionRelease.test.ts`: the answers of the route, the queue and the report.
 - `artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts` uses the release wherever a killed worker process is replayed.
-- `proposal.test.mts` in this folder. It takes 4455 back first and then runs the numbered files. It stops the real executor before and after each write of one deletion. The recorded run, of 18 December, had 87 writes and 174 stops:
+- `proposal.test.mts` in this folder. It takes 4455 back first and then runs the numbered files. It stops the real executor before and after each write of one deletion. The run of 27 December against the numbered files: 4 pass, 115 writes and 230 stops:
 
 | State after the stop | Runs | Outcome |
 |---|---|---|
-| Never claimed | 3 | One reviewed attempt completes |
-| Claimed, not dispatched | 164 | Release, then one reviewed attempt completes |
+| Never claimed | 13 | One reviewed attempt completes |
+| Claimed, not dispatched | 208 | Release, then one reviewed attempt completes |
 | of those, media object claimed for removal but not sent | 2 | Completes only after the object is confirmed absent |
-| Dispatched, account absent | 2 | Reconcile completes |
+| Dispatched, account absent | 4 | Reconcile completes |
 | Dispatched, account present | 2 | Release refused; stays held |
 | Already complete | 3 | Reconcile reports it once |
 
@@ -63,5 +63,3 @@ From `artifacts/api-server`, with `LOCAL_DB_URL` naming a disposable, fully migr
 SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
   node --import tsx/esm --test ../../docs/qualification/account-deletion-recovery/proposal.test.mts
 ```
-
-The recorded run used the database substitution described in `../claude-account-deletion-recovery-dec18.md`.
