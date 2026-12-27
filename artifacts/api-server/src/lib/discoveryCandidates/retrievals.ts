@@ -49,7 +49,7 @@ export interface RetrievalContext {
   followedIds: ReadonlySet<string>;
   /** placeAffinities keys (`db/<uuid>` = a DB place the viewer viewed in 30 days). */
   viewedPlaceIds: readonly string[];
-  nowMs: number;
+  nowMs: number; /** Only asked whether items on a screen may stay: a trend run that is too old for a new list withdraws none of them. */ onScreen?: boolean;
   /** Memo shared by the retrievals of one request, so two sources never read the same rows twice. */
   memo: Map<string, Promise<unknown>>;
 }
@@ -452,7 +452,7 @@ export async function momentumZonePass(sc: any): Promise<boolean> {
 
 /** May this request use the run computed at `run`? Age first (no read), then the zone policy, read once per request. */
 function usableMomentumRun(ctx: RetrievalContext, run: string): boolean | Promise<boolean> {
-  if (!momentumRunIsCurrent(run, ctx.nowMs)) return false;
+  if (!ctx.onScreen && !momentumRunIsCurrent(run, ctx.nowMs)) return false;
   return memo(ctx, "protected_zones.momentum", () => momentumZonePass(ctx.sc));
 }
 

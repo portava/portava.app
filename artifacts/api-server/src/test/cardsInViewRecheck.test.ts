@@ -1457,6 +1457,32 @@ describe("trails, shared moments and emerging places in view", () => {
     });
   }
 
+  describe("emerging places when the run of the trends is outdated, or was made by a server whose clock is ahead", () => {
+    const kind = "emerging_discoveries";
+    const runAt = (ms: number) => { tables.place_momentum![0]!.computed_at = new Date(Date.now() + ms).toISOString(); };
+    const TIMES = [-11 * 60_000, 30_000];
+
+    it("stay on the screen, though the list offers them to nobody new", async () => {
+      for (const ms of TIMES) {
+        runAt(ms);
+        assert.deepEqual((await ask(kind, card[kind])).body.still, [card[kind]]);
+        assert.deepEqual((await list(kind)) ?? [], []);
+      }
+    });
+
+    for (const [name, withdraw] of [
+      ...withdrawals.filter(([of]) => of === kind).map(([, name, withdraw]) => [name, withdraw] as const),
+      ["any place while a protected zone is active", () => { tables.protected_zones = [{ id: randomUUID(), active: true }]; }] as const,
+    ]) {
+      it(`but not ${name}`, async () => {
+        runAt(TIMES[0]!);
+        withdraw();
+        const { status, body } = await ask(kind, card[kind]);
+        assert.deepEqual([status, body.still], [200, []]);
+      });
+    }
+  });
+
   it("names nothing once an operator switched these recommendations off", async () => {
     flag("discovery_output_kinds_enabled").enabled = false;
     for (const kind of KINDS) assert.deepEqual((await ask(kind, card[kind])).body.still, [], kind);

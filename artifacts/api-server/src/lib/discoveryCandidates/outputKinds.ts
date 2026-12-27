@@ -218,8 +218,8 @@ async function disclosedTrendClaims(sc: any, found: readonly MomentumClaim[]): P
 
 /**
  * Of these items, the ones the kind may still give this viewer. Null: a rule could not be read, which says nothing about
- * any item. The rules are those of the rankers above; the order, a Trail's destination and its place among the newest 50
- * are left out, because they withdraw nothing. `ids` and the answer are bare ids, also for places.
+ * any item. The rules are those of the rankers above; the order, a Trail's destination, its place among the newest 50 and
+ * the age of the trends are left out, because they withdraw nothing. `ids` and the answer are bare ids, also for places.
  */
 export async function outputKindsStillOpen(
   sc: any, userId: string, kind: RankedKind<unknown>["kind"], city: string | null, ids: string[],
@@ -242,7 +242,7 @@ export async function outputKindsStillOpen(
   const cityPrefix = cityPrefixOf(city);
   if (!cityPrefix) return null;
   const { rows, unavailable, unread } = await openEmerging(
-    { sc, userId, cityPrefix, followedIds: new Set(), viewedPlaceIds: [], nowMs: Date.now(), memo: new Map() }, null, new Set(ids.map((id) => `db/${id}`)));
+    { sc, userId, cityPrefix, followedIds: new Set(), viewedPlaceIds: [], nowMs: Date.now(), onScreen: true, memo: new Map() }, null, new Set(ids.map((id) => `db/${id}`)));
   return unavailable || unread.length > 0 ? null : rows.map(({ item }) => item.place.id.slice(3));
 }
 import { readFlagState } from "../featureFlags.js";
