@@ -66,6 +66,21 @@ describe("who may keep an answer", () => {
     assert.deepEqual(await ask("/api/no-such-address"), [404, PRIVATE]);
   });
 
+  it("a stream is not kept either, also when the sign-in stands in the address", async () => {
+    // A stream does not end, so only its head is read.
+    const head = async (path: string, token: string | null) => {
+      const stop = new AbortController();
+      const r = await realFetch(base + path, { signal: stop.signal, headers: token === null ? {} : { authorization: `Bearer ${token}` } });
+      const seen = [r.status, r.headers.get("content-type")?.split(";")[0], r.headers.get("cache-control")];
+      stop.abort();
+      return seen;
+    };
+    assert.deepEqual(await head("/api/telegraph/stream?token=good", null), [200, "text/event-stream", "private, no-store, no-transform"]);
+    assert.deepEqual(await head("/api/telegraph/stream?token=bad", null), [401, "application/json", PRIVATE], "a refusal is no exception");
+    assert.deepEqual(await head("/api/telegraph/stream", "good"), [200, "text/event-stream", "private, no-store, no-transform"]);
+    assert.deepEqual(await head("/api/me/notifications/stream", "good"), [200, "text/event-stream", "private, no-store, no-transform"]);
+  });
+
   it("what is public stays as it was, for somebody signed in too", async () => {
     for (const token of [null, "good"]) assert.deepEqual(await ask(`/api/static/covers/${COVER}`, token), [200, "public, max-age=604800"], "a static file");
     process.env["GOOGLE_MAPS_API_KEY"] = "synthetic";

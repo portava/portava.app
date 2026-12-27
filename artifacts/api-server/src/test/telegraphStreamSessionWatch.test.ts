@@ -164,7 +164,7 @@ describe("mounted stream lifecycle", () => {
     const frames: string[] = [];
     const res = Object.assign(new EventEmitter(), {
       writableEnded:false, destroyed:false,
-      writeHead(status:number) { assert.equal(status,200); },
+      setHeader() {}, writeHead(status:number) { assert.equal(status,200); },
       write(frame:string) { frames.push(frame); return true; },
       end() { this.writableEnded = true; res.emit("finish"); res.emit("close"); },
     });

@@ -418,9 +418,9 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Public entity: brief cache so scrapers can share the same response, but
-  // short enough to pick up cover/avatar changes.
-  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  // Without a sign-in: brief cache so scrapers can share the response, short enough to pick up cover/avatar
+  // changes. With one it may be a profile that only its owner, a friend or a follower may read: kept by nobody.
+  res.setHeader("Cache-Control", req.headers.authorization === undefined ? "public, max-age=60, stale-while-revalidate=300" : "private, no-store");
 
   /**
    * og:image never carries the stored reference itself — see lib/ogImage.ts.
@@ -471,7 +471,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
       // and can be cached hard.
       "Cache-Control": bytes
         ? "no-store, no-cache, must-revalidate"
-        : "public, max-age=600",
+        : req.headers.authorization === undefined ? "public, max-age=600" : "private, no-store", // signed in, the plain card can mean "blocked"
     }).send(png);
   };
 

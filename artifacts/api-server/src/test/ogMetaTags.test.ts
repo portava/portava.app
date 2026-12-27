@@ -355,6 +355,40 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     });
   });
 
+  // ── A profile that is not public, asked for by somebody who may read it ──
+  describe("what only a signed-in person may read is not offered to shared caches", () => {
+    before(() => {
+      const state = JSON.parse(JSON.stringify(baseState));
+      state.profiles.push({ ...state.profiles[1], id: "cc000000-0000-4000-a000-000000000003", handle: "cy_followers", is_private: false, passport_visibility: "followers_only", bio: "For followers." });
+      state.user_friendships.push({ user_a: ALICE_ID, user_b: BOB_ID });
+      state.user_follows.push({ follower_id: ALICE_ID, following_id: "cc000000-0000-4000-a000-000000000003" });
+      _setTestServiceClient({ ...makeClient(state), auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) } } as any);
+    });
+    after(() => _setTestServiceClient(makeClient(JSON.parse(JSON.stringify(baseState))) as any));
+    const as = (id: string) => ({ authorization: `Bearer ${id}` });
+
+    for (const [who, handle, viewer, bio] of [
+      ["the owner of a private profile", "bob_priv", BOB_ID, "Stealth traveler."],
+      ["a friend of a private profile", "bob_priv", ALICE_ID, "Stealth traveler."],
+      ["a follower of a profile for followers", "cy_followers", ALICE_ID, "For followers."],
+    ] as const) it(who, async () => {
+      const r = await getText(server, `/og/profile/${handle}`, as(viewer));
+      assert.equal(getMeta(r.body, "og:description"), bio, "they do see it");
+      assert.equal(r.cacheControl, "private, no-store");
+    });
+
+    it("a picture that depends on who asks, such as the plain card for somebody blocked, is not either", async () => {
+      const path = `/og/event/${PRIV_EVENT}/image.png`;
+      assert.equal((await getText(server, path, as(ALICE_ID))).cacheControl, "private, no-store");
+      assert.equal((await getText(server, path)).cacheControl, "public, max-age=600");
+    });
+
+    it("the same public card without a sign-in is still shared", async () => {
+      assert.equal((await getText(server, "/og/profile/alice_pub")).cacheControl, "public, max-age=60, stale-while-revalidate=300");
+      assert.equal((await getText(server, "/og/profile/bob_priv")).cacheControl, "no-store");
+    });
+  });
+
   // ── Missing profile ────────────────────────────────────────────────────────
   it("missing profile → generic card with noindex + no-store", async () => {
     const r = await getText(server, "/og/profile/does_not_exist_xyz");

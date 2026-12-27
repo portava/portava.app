@@ -267,7 +267,7 @@ async function readResume(
 }
 
 router.get("/telegraph/stream", async (req, res) => {
-  // Token from Authorization header (preferred) or ?token= query (EventSource).
+  res.setHeader("Cache-Control", "private, no-store"); // lib/privateByDefault.ts does not see a token in the address: from the header (preferred) or ?token= (EventSource)
   const authHeader = req.headers.authorization;
   let token: string | null = null;
   if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
@@ -297,7 +297,7 @@ router.get("/telegraph/stream", async (req, res) => {
   // Open the SSE stream.
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache, no-transform",
+    "Cache-Control": "private, no-store, no-transform",
     Connection: "keep-alive",
     // Disable proxy buffering so events flush immediately.
     "X-Accel-Buffering": "no",

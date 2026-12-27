@@ -455,7 +455,7 @@ router.get('/me/notifications/stream', async (req, res) => {
   const realtimeSvc = new RealtimeActivityService(sc);
 
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'private, no-store, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
