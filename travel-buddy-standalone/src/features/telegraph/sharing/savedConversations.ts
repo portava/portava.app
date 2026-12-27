@@ -72,8 +72,8 @@ export async function forgetUnlistedThreads(ownerId: string, threads: ReadonlyAr
   } catch { /* storage can be unavailable; the next list tries again */ }
 }
 
-/** The account's login has ended: its inbox and every conversation. */
-export async function forgetSavedConversations(ownerId: string): Promise<void> {
+/** The account's login has ended: its inbox and every conversation. Never rejects, for no failure may hold up a sign-out; false when they may still be there. */
+export async function forgetSavedConversations(ownerId: string): Promise<boolean> {
   erase(ownerId);
-  try { await AsyncStorage.multiRemove(await copiesOf(ownerId, EVERY_COPY)); } catch { /* a cleanup failure cannot hold up a sign-out */ }
+  try { await AsyncStorage.multiRemove(await copiesOf(ownerId, EVERY_COPY)); return true; } catch { return false; }
 }

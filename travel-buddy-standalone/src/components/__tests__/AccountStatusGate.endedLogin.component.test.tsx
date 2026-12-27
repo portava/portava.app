@@ -39,8 +39,9 @@ jest.mock('../../services/savedPostsCache.ts', () => ({ clearForUser: jest.fn(),
 jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest.fn(async () => []) }));
 // NOTE: exhaustive by design: see above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn(async () => {}) }));
-// NOTE: exhaustive by design: the erasure takes as long as a case wants.
-jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: () => new Promise<void>((resolve) => { mockErased = resolve; }) }));
+// NOTE: exhaustive by design: the erasure takes as long as a case wants. The change of login and the list of ended logins
+// each ask for one; mockErased() ends them all.
+jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: () => new Promise<boolean>((resolve) => { const earlier = mockErased; mockErased = () => { earlier(); resolve(true); }; }) }));
 
 import { SessionProvider, useSession } from '../../context/SessionContext.tsx';
 import { AccountStatusGate } from '../AccountStatusGate.tsx';

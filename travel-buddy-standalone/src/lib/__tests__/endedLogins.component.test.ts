@@ -40,6 +40,34 @@ it('an account stays listed until its unsent messages and offline conversations 
   expect(await listed()).toEqual([]);
 });
 
+describe('with the real clearing of the conversations', () => {
+  const copies = ['snap:v1:messages:thread:v2:t1:a', 'snap:v1:messages_v3:a'];
+  const left = async () => (await AsyncStorage.getAllKeys()).filter(key => key.startsWith('snap:')).sort();
+  beforeEach(async () => {
+    messages.mockImplementation(jest.requireActual('../../features/telegraph/outbox/runtime.ts').clearTelegraphOutboxForOwner);
+    await AsyncStorage.multiSet([...copies, 'snap:v1:messages_v3:b'].map(key => [key, '{}']));
+    await beginLogin('a', null, true, unnamed);
+  });
+
+  it.each([
+    ['listed', () => jest.mocked(AsyncStorage.getAllKeys)],
+    ['erased', () => jest.mocked(AsyncStorage.multiRemove)],
+  ])('an account whose offline conversations cannot be %s stays listed until a later try erases them', async (_what, call) => {
+    call().mockRejectedValueOnce(new Error('storage unavailable'));
+    await clearForNobody(signedIn, null, unnamed);
+    expect(await left()).toEqual([...copies, 'snap:v1:messages_v3:b']);
+    expect(await listed()).toEqual(['a']);
+    await clearForNobody(signedIn, null, unnamed);
+    expect(await left()).toEqual(['snap:v1:messages_v3:b']);
+    expect(await listed()).toEqual([]);
+  });
+
+  it('a sign-out is not held up by a storage that fails', async () => {
+    jest.mocked(AsyncStorage.multiRemove).mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(clearTelegraphOutboxForOwner('a')).resolves.toBe(false);
+  });
+});
+
 it('what names no account is cleared for whoever comes after somebody else, and kept for the same person', async () => {
   expect(await beginLogin('a', null, true, unnamed)).toBe(false); // the first start with this version
   expect(await beginLogin('a', null, true, unnamed)).toBe(false);
