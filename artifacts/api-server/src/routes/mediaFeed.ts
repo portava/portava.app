@@ -2551,7 +2551,7 @@ router.post("/media/:id/react", asyncHandler(async (req, res) => {
 
 // Compat wrapper — proxies to content_stamps until mobile clients are migrated.
 // New code should use DELETE /stamps/media/:entityId.
-// Preserves verifyMediaAccess (existence + block) parity with the original unlike path.
+// Asks verifyMediaAccess only for the count: one's own like can be taken back from any item.
 router.delete("/media/:id/like", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -2561,7 +2561,7 @@ router.delete("/media/:id/like", asyncHandler(async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   const mediaAccess = await verifyMediaAccess(sc, id, user.id);
-  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { sendError(res, "not_found", "Media item not found"); return; } // census-media §47
+  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { await unstampEntity(sc, user.id, "media", id); res.json({ ok: true }); return; } // census-media §47. One's own like goes also from an item that has closed since, without the count: nothing is told about that item
   const { stampCount } = await unstampEntity(sc, user.id, "media", id);
   res.json({ ok: true, stampCount });
 }));
@@ -2629,7 +2629,7 @@ router.delete("/media/:id/save", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const mediaAccess = await verifyMediaAccess(sc, id, user.id);
-  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { sendError(res, "not_found", "Media item not found"); return; } // census-media §47
+  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { if (await takeBackOwnSave(sc, user.id, id, req.log)) res.json({ saved: false, mediaId: id }); else sendError(res, "db_error", "The save could not be removed. Please try again."); return; } // census-media §47. One's own save goes also from an item that has closed since, without the count: nothing is told about that item
 
   if (mediaAccess.kind === "post") {
     const unfiled = await removeFromOwnCollections(sc, user.id, "post", id); if (!unfiled.ok) { req.log.error({ err: unfiled.error }, "collection unfile failed"); sendError(res, "db_error", unfiled.error); return; } const { error } = await sc // a saved post leaves its collections too (lib/collectionUnfile.ts)
@@ -2848,3 +2848,15 @@ export default router;
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, recommendedGem } from "../lib/recommendationChoices.js";
+
+/** Remove one's own save of an item that does not open any more. It may have been a post or a gem, so both are asked. */
+async function takeBackOwnSave(sc: any, userId: string, id: string, log: Parameters<typeof recountPostCounter>[3]): Promise<boolean> {
+  const unfiled = await removeFromOwnCollections(sc, userId, "post", id);
+  if (!unfiled.ok) { log?.error?.({ err: unfiled.error }, "collection unfile failed"); return false; }
+  const { error: postErr } = await sc.from("post_saves").delete().eq("user_id", userId).eq("post_id", id);
+  if (postErr) { log?.error?.({ err: postErr }, "post_saves delete failed"); return false; }
+  const { error: gemErr } = await sc.from("hidden_gem_saves").delete().eq("user_id", userId).eq("gem_id", id);
+  if (gemErr) { log?.error?.({ err: gemErr }, "hidden_gem_saves delete failed"); return false; }
+  await recountPostCounter(sc, id, "save", log); // the stored count follows; it is not answered
+  return true;
+}

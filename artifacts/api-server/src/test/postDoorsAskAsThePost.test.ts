@@ -222,4 +222,41 @@ describe("something of one's own can still be taken back", () => {
       assert.ok(status < 300, `${path}: ${status}`);
     }
   });
+  const closed: Record<string, [Who, Row, Row]> = {
+    "for followers only, and they follow no longer": ["stranger", { visibility: "followers_only" }, {}],
+    "private now": ["follower", { visibility: "private" }, {}],
+    "of a suspended account": ["follower", {}, { user_account_states: [{ state: "suspended", expires_at: null }] }],
+    "of somebody who blocked them": ["blocked", {}, {}],
+    "deleted": ["follower", { status: "deleted", deleted_at: ago(1) }, {}],
+  };
+  for (const [what, [who, post, author]] of Object.entries(closed)) {
+    it(`a save and a like made in the media viewer, of a post that is ${what}; nothing else goes and nothing is told`, async () => {
+      world(post, author);
+      const mine = PEOPLE[who], other = PEOPLE.crew, list = id("f000", 1);
+      w.tables.post_saves = [mine, other].map((user_id) => ({ user_id, post_id: POST }));
+      w.tables.content_stamps = [mine, other].map((user_id, n) => ({ id: `s${n}`, user_id, entity_type: "media", entity_id: POST, created_at: ago(5) }));
+      w.tables.collections = [{ id: list, owner_id: mine }];
+      w.tables.collection_items = [{ id: "i", collection_id: list, entity_type: "post", entity_id: POST }];
+      const save = await ask(who, "DELETE", `/media/${POST}/save`), like = await ask(who, "DELETE", `/media/${POST}/like`);
+      assert.deepEqual([save.status, like.status], [200, 200]);
+      assert.deepEqual([w.tables.post_saves, w.tables.content_stamps].map((rows) => rows!.map((row) => row.user_id)), [[other], [other]]);
+      assert.equal(w.tables.collection_items!.length, 0);
+      assert.deepEqual([JSON.parse(save.text), JSON.parse(like.text)], [{ saved: false, mediaId: POST }, { ok: true }]);
+    });
+  }
+  it("a save of a hidden gem that is no longer shown", async () => {
+    world();
+    const GEM = id("f000", 2);
+    w.tables.hidden_gems = [{ id: GEM, submitted_by: PEOPLE.author, status: "archived", visibility: "public", moderation_status: "approved" }];
+    w.tables.hidden_gem_saves = [PEOPLE.follower, PEOPLE.crew].map((user_id) => ({ user_id, gem_id: GEM }));
+    assert.equal((await ask("follower", "DELETE", `/media/${GEM}/save`)).status, 200);
+    assert.deepEqual(w.tables.hidden_gem_saves!.map((row) => row.user_id), [PEOPLE.crew]);
+  });
+  it("control: what decides it cannot be read, and nothing is removed", async () => {
+    world({ visibility: "followers_only" });
+    w.tables.post_saves = [{ user_id: PEOPLE.follower, post_id: POST }];
+    w.readErrors.user_follows = { code: "57014", message: "statement timeout" };
+    assert.equal((await ask("follower", "DELETE", `/media/${POST}/save`)).status, 503);
+    assert.equal(w.tables.post_saves!.length, 1);
+  });
 });
