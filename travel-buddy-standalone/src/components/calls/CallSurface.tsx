@@ -14,7 +14,7 @@ import { OutgoingCallScreen } from './OutgoingCallScreen.tsx';
 import { GroupCallScreen } from './GroupCallScreen.tsx';
 import { EventRoomScreen } from './EventRoomScreen.tsx';
 import { ActiveCallPill } from './ActiveCallPill.tsx';
-import { ensureCallMediaPermissions } from '../../services/callPermissions.ts';
+import { ensureCallMediaPermissions } from '../../services/callPermissions.ts'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 const IN_CALL_PHASES = new Set(['outgoing_ringing', 'connecting', 'connected', 'reconnecting']);
 
 export function CallSurface() {
@@ -48,7 +48,7 @@ export function CallSurface() {
   const isVideo = state.session?.callType === 'video';
   const isGroup = state.session?.callType === 'group_voice';
   const isEventRoom = isGroup && state.session?.contextType === 'event';
-  const peerName = state.peer?.name ?? 'Traveler';
+  const peerName = primaryIdentityText(state.peer);
   const groupCount = Math.max(state.participantCount, 1);
   const pillLabel = isEventRoom
     ? `Voice Room · ${groupCount} listening`

@@ -106,6 +106,14 @@ test('minimized pill shows label + timer, restores, mutes, ends; restore-on-moun
   expect(mockActions.hangUp).toHaveBeenCalledTimes(1);
 });
 
+test('a peer who shows no name is called by their handle, not "Traveler"', async () => {
+  mockState.peer = { id: 'u2', name: null, handle: 'lab_ana', avatarUrl: null };
+  const view = await render(<CallSurface />);
+  await act(async () => {});
+  expect(view.getByText('Call with @lab_ana')).toBeTruthy();
+  expect(view.getByLabelText('Return to call. Call with @lab_ana')).toBeTruthy();
+});
+
 test('restore runs once per account and sign-in session', async () => {
   const view = await render(<CallSurface />);
   await view.rerender(<CallSurface />);

@@ -11,7 +11,7 @@ import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadCon
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
 import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
-import { dayTime } from '../../../lib/dateTime/dayTime.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -147,7 +147,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       </>}
       {!loading && mode === 'forward' && <>
         <Text style={[s.body, secondary]}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
-        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map((member) => member.name || member.handle).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
+        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map(knownIdentityText).filter(Boolean).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
         {!error && !someMissing && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>No eligible conversations. Start a chat first.</Text>}
       </>}
       {!loading && mode === 'permission' && <>
@@ -162,7 +162,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         <TextInput accessibilityLabel="Slow mode seconds" editable={controls.isHost && !busy} keyboardType="number-pad" value={slowMode} onChangeText={setSlowMode} style={[s.input, text, { borderColor: p.hairline }]} />
         {controls.isHost && button('Save group settings', () => void run((owner) => updateThreadControls(threadId, { ...controls.controls, slowModeSeconds: Number(slowMode) }, owner), (data) => { setControls({ ...controls, controls: data.controls }); setNotice('Group settings saved.'); }), !/^\d+$/.test(slowMode) || Number(slowMode) > 3600)}
         <Text accessibilityRole="header" style={[s.heading, text]}>Members</Text>
-        {currentThread?.otherMembers.map((member) => <View key={member.id} style={[s.member, { borderColor: p.hairline }]}><Text style={[s.body, text]}>{member.name || member.handle}</Text>{controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute')}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute')}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove')}</>}</View>)}
+        {currentThread?.otherMembers.map((member) => <View key={member.id} style={[s.member, { borderColor: p.hairline }]}><Text style={[s.body, text]}>{primaryIdentityText(member)}</Text>{controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute')}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute')}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove')}</>}</View>)}
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}
       </>}
       {busy && <ActivityIndicator accessible accessibilityLabel="Saving" color={p.operational} />}

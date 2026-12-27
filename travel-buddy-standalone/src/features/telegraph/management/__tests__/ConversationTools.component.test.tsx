@@ -90,6 +90,16 @@ it('does not expose host writes to an ordinary member', async () => {
   expect(screen.queryByText('Save group settings')).toBeNull();
   expect(screen.queryByText('Mute for 1 hour')).toBeNull();
 });
+it('calls people without a shown name by their handle, in the member list and where a chat is named by its people', async () => {
+  const people = [{ id: 'peer', name: null, handle: 'lab_ana' }, { id: 'two', name: 'Ben', handle: 'ben_h' }];
+  jest.mocked(api.getMyThreads).mockResolvedValue({ ok: true, data: { threads: [{ ...thread, otherMembers: people } as any, { ...thread, id: 'target', title: null, otherMembers: people } as any] } });
+  const view = await render(<ConversationTools threadId="source" mode="manage" />);
+  await waitFor(() => expect(screen.getByText('@lab_ana')).toBeTruthy());
+  expect(screen.getByText('Ben')).toBeTruthy();
+  await view.unmount();
+  await render(<ConversationTools threadId="source" messageId="message" mode="forward" />);
+  await waitFor(() => expect(screen.getByText('@lab_ana, Ben')).toBeTruthy());
+});
 it('distinguishes failed conversation reads from an empty recipient list', async () => {
   jest.mocked(api.getMyThreads).mockResolvedValue({ ok: false, data: null, message: 'Connection unavailable' });
   await render(<ConversationTools threadId="source" messageId="message" mode="forward" />);
