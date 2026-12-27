@@ -342,15 +342,15 @@ function EmptyState({ filter }: { filter: FilterKey }) {
         Start a conversation, join a trip, or share a Discovery card.
       </Text>
       <View style={s.emptyActions}>
-        <Pressable style={s.emptyBtn} onPress={() => router.push('/discover' as any)}>
+        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/discover' as any)}>
           <Compass size={15} color={palette.operational} />
           <Text style={s.emptyBtnText}>Find people</Text>
         </Pressable>
-        <Pressable style={s.emptyBtn} onPress={() => router.push('/(tabs)/discovery' as any)}>
+        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/(tabs)/discovery' as any)}>
           <Globe size={15} color={palette.operational} />
           <Text style={s.emptyBtnText}>Explore Discovery</Text>
         </Pressable>
-        <Pressable style={s.emptyBtn} onPress={() => router.push('/telegraph/new' as any)}>
+        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/telegraph/new' as any)}>
           <MessageCirclePlus size={15} color={palette.operational} />
           <Text style={s.emptyBtnText}>Start Telegraph</Text>
         </Pressable>
@@ -869,7 +869,7 @@ function RequestCard({
 
       {/* Primary actions: Accept + Decline */}
       {request.acceptedElsewhere ? <Text style={rc.btnDeclineText}>{ALREADY_ACCEPTED_TITLE}</Text> : <View style={rc.primaryRow}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: accepting }}
           style={[rc.btn, rc.btnAccept, busy && { opacity: 0.55 }]}
           onPress={handleAccept}
           disabled={busy}
@@ -880,7 +880,7 @@ function RequestCard({
           }
           <Text style={rc.btnAcceptText}>Accept</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: declining }}
           style={[rc.btn, rc.btnDecline, busy && { opacity: 0.55 }]}
           onPress={handleDecline}
           disabled={busy}
@@ -895,12 +895,12 @@ function RequestCard({
 
       {/* Secondary actions: Block + Report */}
       <View style={rc.secondaryRow}>
-        <Pressable style={rc.secondaryBtn} onPress={handleBlock} disabled={busy}>
+        <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleBlock} disabled={busy}>
           <ShieldOff size={13} color={palette.faint} />
           <Text style={rc.secondaryBtnText}>Block</Text>
         </Pressable>
         <Text style={rc.secondarySep}>·</Text>
-        <Pressable style={rc.secondaryBtn} onPress={handleReport} disabled={busy}>
+        <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleReport} disabled={busy}>
           <Flag size={13} color={palette.faint} />
           <Text style={rc.secondaryBtnText}>Report</Text>
         </Pressable>
@@ -935,7 +935,7 @@ function RequestCard({
                 ? <ActivityIndicator size="small" color={color.onInk} />
                 : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
             </Pressable>
-            <Pressable style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
+            <Pressable accessibilityRole="button" style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
               <Text style={rc.reportBackLabel}>Cancel</Text>
             </Pressable>
           </View>

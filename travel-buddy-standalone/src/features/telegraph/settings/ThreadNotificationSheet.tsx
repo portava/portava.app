@@ -68,7 +68,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close notification settings" />
+      <Pressable accessibilityRole="button" style={styles.backdrop} onPress={onClose} accessibilityLabel="Close notification settings" />
       <View style={styles.sheet} testID="thread-notification-sheet">
         <Text style={styles.title} accessibilityRole="header">Notifications for this conversation</Text>
         {load.status === 'loading' ? (

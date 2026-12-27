@@ -126,7 +126,7 @@ function AttendeeAvatar({ attendee }: { attendee: AttendeePreview }) { const as 
     if (attendee.handle) router.push(`/u/${attendee.handle}` as any);
   };
   return (
-    <Pressable onPress={onPress} style={as.avatarWrap}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={as.avatarWrap}>
       <Avatar uri={attendee.avatarUrl} name={attendee.displayName} size={AVATAR_SIZE} style={as.avatarRing} />
     </Pressable>
   );

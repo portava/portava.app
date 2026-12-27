@@ -92,7 +92,7 @@ interface TelegraphRowProps {
 export function TelegraphRow({ avatar, onPress, children }: TelegraphRowProps) {
   const row = useTelegraphStyles(makeRowStyles);
   return (
-    <Pressable
+    <Pressable accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => [row.wrap, pressed && row.pressed]}
       onPress={onPress}
     >

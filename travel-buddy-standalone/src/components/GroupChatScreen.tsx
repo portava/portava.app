@@ -422,7 +422,7 @@ function GroupMessageBubble({
         </View>
       )}
       {mine && deliveryStatus === 'failed' && (
-        <Pressable style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
+        <Pressable accessibilityRole={onRetry ? 'button' : undefined} style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
           <AlertCircle size={11} color="#EF4444" />
           <Text style={styles.deliveryFailed} testID="telegraph-send-failed-copy">{failedSendCopy(sendFailure)}</Text>
         </Pressable>
@@ -612,7 +612,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           ? <Globe size={14} color={palette.operationalOn} />
           : <Users size={14} color={palette.surface} />}
       </View>
-      <Pressable style={styles.headerMeta} onPress={() => setShowMembersSheet(true)} hitSlop={6}>
+      <Pressable accessibilityRole="button" style={styles.headerMeta} onPress={() => setShowMembersSheet(true)} hitSlop={6}>
         <Text style={styles.headerName} numberOfLines={1}>{displayTitle}</Text>
         <View style={styles.headerTagRow}>
           {memberPreview.length > 0 && (
@@ -704,7 +704,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         {Header}{banner}
         <View style={styles.center}>
           <Text style={styles.stateNote}>{errorMessage ?? "Couldn't load chat. Try again."}</Text>
-          <Pressable style={styles.retryBtn} onPress={reload}>
+          <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={reload}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </View>
@@ -720,7 +720,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <View style={styles.quickBar}>
         {type === 'trip' ? (
           <>
-            <Pressable style={styles.quickBtn} onPress={() => router.push(`/trip/${id}` as any)}>
+            <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push(`/trip/${id}` as any)}>
               <Globe size={12} color={palette.operational} />
               <Text style={styles.quickBtnText}>View Trip</Text>
             </Pressable>
@@ -728,7 +728,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           </>
         ) : (
           <>
-            <Pressable style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
+            <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
               <Users size={12} color={palette.operational} />
               <Text style={styles.quickBtnText}>View Circle</Text>
             </Pressable>
@@ -905,7 +905,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <Text style={styles.failedBannerText} numberOfLines={1}>
             Failed to send: "{lastSentText}"
           </Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.failedRetryBtn}
             onPress={() => {
               const text = lastSentText; if (storedId) { void retrySend(storedId); return; }
@@ -976,19 +976,19 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <View style={[styles.pickerSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={styles.pickerHandle} />
           <Text style={styles.pickerTitle}>Attach media</Text>
-          <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromLibrary(); }}>
+          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromLibrary(); }}>
             <Text style={styles.pickerRowIcon}>🖼️</Text>
             <Text style={styles.pickerRowLabel}>Photo Library</Text>
           </Pressable>
-          <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromCamera(); }}>
+          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromCamera(); }}>
             <Text style={styles.pickerRowIcon}>📷</Text>
             <Text style={styles.pickerRowLabel}>Camera</Text>
           </Pressable>
-          <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickVideo(); }}>
+          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickVideo(); }}>
             <Text style={styles.pickerRowIcon}>🎬</Text>
             <Text style={styles.pickerRowLabel}>Video Library</Text>
           </Pressable>
-          <Pressable style={styles.pickerCancelRow} onPress={() => setShowMediaPickerSheet(false)}>
+          <Pressable accessibilityRole="button" style={styles.pickerCancelRow} onPress={() => setShowMediaPickerSheet(false)}>
             <Text style={styles.pickerCancelLabel}>Cancel</Text>
           </Pressable>
         </View>

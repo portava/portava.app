@@ -72,7 +72,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   }
 
   const renderHit = (h: SearchHit, kind: 's' | 'p') => (
-    <Pressable
+    <Pressable accessibilityRole={onOpenMessage ? 'button' : undefined}
       key={`${kind}-${h.messageId}`}
       style={sheet.card}
       onPress={onOpenMessage ? () => onOpenMessage(h) : undefined}

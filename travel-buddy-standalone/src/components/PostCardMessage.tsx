@@ -134,7 +134,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
         ) : null}
         <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{REFERENCE_COPY}</Text>
         <View style={card.actions}>
-          <Pressable style={card.actionBtn} onPress={openPostRef} testID="post-card-view">
+          <Pressable accessibilityRole="button" style={card.actionBtn} onPress={openPostRef} testID="post-card-view">
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
             <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
           </Pressable>
@@ -167,7 +167,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
           <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>"{payload.caption}"</Text>
         ) : null}
         <View style={card.actions}>
-          <Pressable style={card.actionBtn} onPress={() => router.push(p.deepLink as Href)} testID="post-card-view">
+          <Pressable accessibilityRole="button" style={card.actionBtn} onPress={() => router.push(p.deepLink as Href)} testID="post-card-view">
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
             <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
           </Pressable>
@@ -273,7 +273,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
 
       {/* Action */}
       <View style={card.actions}>
-        <Pressable style={card.actionBtn} onPress={openPost}>
+        <Pressable accessibilityRole="button" style={card.actionBtn} onPress={openPost}>
           <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
           <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
         </Pressable>

@@ -371,7 +371,7 @@ function CurrentTray({
               );
             })}
             {filtersActive && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={clearFilters}
                 hitSlop={6}
                 style={[styles.chip, styles.chipClear]}

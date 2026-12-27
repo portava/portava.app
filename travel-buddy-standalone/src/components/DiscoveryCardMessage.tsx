@@ -206,7 +206,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   // The three offered actions. Kept at the indentation they had inside the
   // action row: census-discovery cites lines inside the Add and Save buttons.
   const addToPlanButton = (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-add-to-plan"
             onPress={() => setPickerVisible(true)}
@@ -228,7 +228,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           </Pressable>
   );
   const saveButton = (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
               const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', errorCopy(viaTelegraph.message, 'Please try again.')); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)

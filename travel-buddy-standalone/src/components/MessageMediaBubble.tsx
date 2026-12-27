@@ -86,7 +86,7 @@ export function MessageMediaBubble({
             {mediaType === 'video' ? 'Uploading video…' : 'Uploading image…'}
           </Text>
           {onCancel && (
-            <Pressable style={s.cancelBtn} onPress={onCancel} hitSlop={8}>
+            <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={onCancel} hitSlop={8}>
               <X size={14} color={mine ? palette.sentText : palette.mute} />
               <Text style={[s.cancelText, mine && s.cancelTextMine]}>Cancel</Text>
             </Pressable>
@@ -109,7 +109,7 @@ export function MessageMediaBubble({
           <Text style={s.failedLabel}>Upload failed</Text>
         </View>
         {onRetry && (
-          <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8}>
+          <Pressable accessibilityRole="button" style={s.retryBtn} onPress={onRetry} hitSlop={8}>
             <RefreshCw size={13} color={color.onInk} />
             <Text style={s.retryText}>Retry</Text>
           </Pressable>

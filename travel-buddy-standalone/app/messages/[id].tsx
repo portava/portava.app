@@ -562,7 +562,7 @@ function MessageBubble({
   if (item.msgType === 'circle_status_card') {
     const payload = (() => { try { return JSON.parse(item.body ?? ''); } catch { return null; } })();
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300} onPress={onCircleCardPress} disabled={isCircleMember === null}>
+      <Pressable accessibilityRole={onCircleCardPress ? 'button' : undefined} onLongPress={onLongPress} delayLongPress={300} onPress={onCircleCardPress} disabled={isCircleMember === null}>
         <CircleStatusCardMessage
           subtype={payload?.subtype ?? item.subtype ?? null}
           venueLabel={payload?.venueLabel ?? null}
@@ -740,7 +740,7 @@ function MessageBubble({
           message still on its way, or refused, keeps the two rows on either side of this note.
           (TELEGRAPH lane, 2026-10-03.) */}
       {mine && deliveryStatus === 'failed' && (
-        <Pressable style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
+        <Pressable accessibilityRole={onRetry ? 'button' : undefined} style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
           <AlertCircle size={11} color="#EF4444" />
           <Text style={styles.deliveryFailed} testID="telegraph-send-failed-copy">{failedSendCopy(sendFailure)}</Text>
         </Pressable>
@@ -1501,7 +1501,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
         {/* Direct: small avatar — tappable to open the other person's profile */}
         {isDirect && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.dmAvatarWrap}
             onPress={() => {
               if (!dmProfile?.handle || isDmBlocked) return;
@@ -1553,7 +1553,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 invited. */}
             {E2EE_CLAIM_UI_ENABLED && isE2ee && (
               E2EE_VERIFICATION_UI_ENABLED ? (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   hitSlop={8}
                   accessibilityLabel="End-to-end encrypted. Tap to verify safety number."
                   onPress={() => {
@@ -1671,11 +1671,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (threadType === 'trip' && contextId) {
       return (
         <View style={styles.quickBar}>
-          <Pressable style={styles.quickBtn} onPress={() => router.push(`/trip/${contextId}` as any)}>
+          <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push(`/trip/${contextId}` as any)}>
             <Globe size={12} color={palette.operational} />
             <Text style={styles.quickBtnText}>View Trip</Text>
           </Pressable>
-          <Pressable style={styles.quickBtn} onPress={handlePlanMeetupButton}>
+          <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={handlePlanMeetupButton}>
             <CalendarClock size={12} color={palette.operational} />
             <Text style={styles.quickBtnText}>Add Plan</Text>
           </Pressable>
@@ -1686,7 +1686,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       return (
         <View style={styles.quickBar}>
           {/* /circle/<id> is not a route — the circle screen is /circle (beta-audit fix) */}
-          <Pressable style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
+          <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
             <Users size={12} color={palette.operational} />
             <Text style={styles.quickBtnText}>View Circle</Text>
           </Pressable>
@@ -1976,7 +1976,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <Text style={styles.failedBannerText} numberOfLines={1}>
             Failed to send: "{lastSentMessage}"
           </Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.failedRetryBtn}
             onPress={() => {
               const text = lastSentMessage; if (storedId) { void retrySend(storedId); return; }
@@ -2169,7 +2169,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
         {/* Ask Compass chip — gated by COMPASS_TELEGRAPH feature flag */}
         {compassTelegraphEnabled === true && !safetyQuiet && ( // §15.2: Ask Compass is entertainment, held away for the whole of a raised safety mode
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.composeIconBtn}
             onPress={() => setShowCompassTray(true)}
             hitSlop={6}

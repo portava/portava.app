@@ -82,7 +82,7 @@ function EntityRow({
   onPress: () => void;
 }) { const item = rawItem.type === 'user' ? { ...rawItem, avatarUrl: avatarImageUri(rawItem.avatarUrl) } : rawItem; // PRIV-FIX-3: a person's avatar is Portava storage or the type glyph (the image expression below is unchanged)
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress}>
       <View style={styles.avatarWrap}>
         {item.avatarUrl ? (
           <CachedImage source={{ uri: item.avatarUrl }} style={styles.avatar} />
@@ -116,7 +116,7 @@ function HashtagRow({
   onPress: () => void;
 }) {
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress}>
       <View style={[styles.avatar, styles.hashtagIcon]}>
         <Hash size={14} color={color.signal} />
       </View>

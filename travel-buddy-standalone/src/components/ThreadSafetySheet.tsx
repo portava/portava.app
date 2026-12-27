@@ -205,7 +205,7 @@ export function ThreadSafetySheet({
 
           {/* Verify safety number — E2EE 1:1 DM only */}
           {E2EE_VERIFICATION_UI_ENABLED && isE2ee && threadType === 'direct' && threadId && (
-            <Pressable style={sh.row} onPress={() => setShowSafetyNumber(true)}>
+            <Pressable accessibilityRole="button" style={sh.row} onPress={() => setShowSafetyNumber(true)}>
               <ShieldCheck size={18} color="#2A7A4B" />
               <View style={sh.rowTextBlock}>
                 <Text style={[sh.rowLabel, { color: '#2A7A4B' }]}>Verify safety number</Text>
@@ -217,7 +217,7 @@ export function ThreadSafetySheet({
           <View style={sh.divider} />
 
           {/* Report */}
-          <Pressable style={sh.row} onPress={() => {
+          <Pressable accessibilityRole="button" style={sh.row} onPress={() => {
             if (canUseReportSheet) {
               setShowReport(true);
             } else if (onReport) {
@@ -238,7 +238,7 @@ export function ThreadSafetySheet({
 
           {/* Block — DM or Buddy booking */}
           {canUseReportSheet && (
-            <Pressable style={sh.row} onPress={handleBlock}>
+            <Pressable accessibilityRole="button" style={sh.row} onPress={handleBlock}>
               <UserX size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Block user</Text>
             </Pressable>
@@ -246,7 +246,7 @@ export function ThreadSafetySheet({
 
           {/* Leave — group only */}
           {(threadType === 'trip' || threadType === 'circle' || threadType === 'group') && onLeave && (
-            <Pressable style={sh.row} onPress={handleLeave}>
+            <Pressable accessibilityRole="button" style={sh.row} onPress={handleLeave}>
               <LogOut size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Leave group</Text>
             </Pressable>
@@ -254,7 +254,7 @@ export function ThreadSafetySheet({
 
           {/* Delete for me */}
           {onDeleteForMe && (
-            <Pressable style={sh.row} onPress={handleDeleteForMe}>
+            <Pressable accessibilityRole="button" style={sh.row} onPress={handleDeleteForMe}>
               <Trash2 size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Delete for me</Text>
             </Pressable>

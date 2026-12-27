@@ -113,7 +113,7 @@ function UserResultRow({
   const displayName = user.displayName ?? handle ?? 'Unknown';
 
   return (
-    <Pressable style={s.threadRow} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={s.threadRow} onPress={onPress}>
       <Avatar uri={user.avatarUrl} name={displayName} size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
@@ -419,7 +419,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 
         {/* New Telegraph option — shown when not actively searching */}
         {!isSearchActive && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.newThreadRow}
             onPress={() => {
               // BUG CC/CD fix: defer navigation until after the sheet close animation.

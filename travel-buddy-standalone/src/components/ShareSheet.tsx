@@ -559,14 +559,14 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               />
             </ScrollView>
 
-            <Pressable style={s.cancel} onPress={handleClose}>
+            <Pressable accessibilityRole="button" style={s.cancel} onPress={handleClose}>
               <Text style={s.cancelText}>Cancel</Text>
             </Pressable>
           </>
         ) : (
           <>
             <View style={s.header}>
-              <Pressable onPress={closePicker} hitSlop={10}>
+              <Pressable accessibilityRole="button" onPress={closePicker} hitSlop={10}>
                 <Text style={s.backText}>‹ Back</Text>
               </Pressable>
               <Text style={s.title}>Send to</Text>
@@ -620,7 +620,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
             {/* New Telegraph — only when not in search mode */}
             {!threadSearch.trim() && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.newThreadRow}
                 onPress={() => {
                   // BUG CC/CD fix: defer navigation until after the sheet close animation.
@@ -823,7 +823,7 @@ function UserResultRow({
   const displayName = user.displayName ?? handle ?? 'Unknown';
 
   return (
-    <Pressable style={s.threadRow} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={s.threadRow} onPress={onPress}>
       <Avatar uri={user.avatarUrl} name={displayName} kind="person" size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
@@ -850,7 +850,7 @@ function ShareOption({
   onPress: () => void;
 }) {
   return (
-    <Pressable style={s.option} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={s.option} onPress={onPress}>
       <View style={[s.iconWrap, { backgroundColor: iconBg }]}>{icon}</View>
       <View style={s.optionText}>
         <Text style={s.optionLabel}>{label}</Text>

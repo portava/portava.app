@@ -113,7 +113,7 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
             ? FAMILY_COPY[signals.scam[0]!.family].title
             : 'Check this link before you tap it'}
         </Text>
-        <Pressable
+        <Pressable accessibilityRole="button"
           testID={`safety-banner-dismiss-${messageId}`}
           accessibilityLabel="Dismiss safety note"
           hitSlop={10}
