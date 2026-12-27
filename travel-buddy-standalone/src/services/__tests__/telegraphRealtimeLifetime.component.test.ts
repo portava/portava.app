@@ -64,6 +64,14 @@ function subscribe(listener = jest.fn()) {
 function frame(type: string, marker = '') {
   return `data: ${JSON.stringify({ type, threadId: 'thread-one', payload: { marker }, ts: '2026-10-16T00:00:00Z' })}\n\n`;
 }
+/** No reconnect is planned: the one timer is the time limit of the living connection, and nothing opens a stream where a retry would. */
+async function expectNoReconnect() {
+  expect(jest.getTimerCount()).toBe(1);
+  const count = instances.length;
+  await jest.advanceTimersByTimeAsync(5_000);
+  expect(instances).toHaveLength(count);
+  expect(instances[count - 1].aborts).toBe(0);
+}
 async function replacedConnection() {
   const previous = subscribe();
   await flush();
@@ -131,7 +139,7 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     instances[0].state(2);
     pending.resolve({ data: { session: null } });
     await flush();
-    expect(jest.getTimerCount()).toBe(0);
+    await expectNoReconnect();
   });
 
   it.each(['onerror', 'ontimeout'] as const)('retired %s must not abort the current stream', async (callback) => {
@@ -139,7 +147,7 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     current.state(2);
     callbacks[callback]?.();
     expect(current.aborts).toBe(0);
-    expect(jest.getTimerCount()).toBe(0);
+    await expectNoReconnect();
   });
 
   it.each([3, 4])('retired readyState %i must not deliver old events into new subscribers', async (state) => {
@@ -277,8 +285,7 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     await flush();
     expect(instances).toHaveLength(2);
     expect(replacement).not.toHaveBeenCalled();
-    expect(jest.getTimerCount()).toBe(0);
-    await jest.advanceTimersByTimeAsync(100);
+    await expectNoReconnect();
     expect(instances).toHaveLength(2);
   });
 
@@ -410,7 +417,7 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     instances[1].state(2);
     retiredError?.();
     expect(instances[1].aborts).toBe(0);
-    expect(jest.getTimerCount()).toBe(0);
+    await expectNoReconnect();
   });
 
   it('preserves current control fanout and isolates throwing event/status listeners', async () => {
@@ -462,6 +469,101 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
   });
 });
 
+
+describe('a connection on which the server says nothing', () => {
+  const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+  /** The app goes to the back or returns: what the service listens to, in the module that it loaded. */
+  function phone(state: 'background' | 'active') {
+    const { AppState } = require('react-native');
+    AppState.currentState = state;
+    for (const [, listener] of [...AppState.addEventListener.mock.calls]) listener(state);
+  }
+  async function pings(stream: TestXHR, count: number) {
+    for (let beat = 0; beat < count; beat += 1) {
+      await wait(25_000);
+      stream.state(3, stream.responseText + `: ping ${beat}\n\n`);
+    }
+  }
+  beforeEach(() => { require('react-native').AppState.addEventListener.mockClear(); });
+  afterEach(() => { require('react-native').AppState.currentState = 'active'; });
+
+  it('is replaced when it was accepted and never answered, with growing delays', async () => {
+    const { listener } = subscribe();
+    await flush();
+    await wait(14_999);
+    expect(instances[0].aborts).toBe(0);
+    await wait(1);
+    expect(instances[0].aborts).toBe(1);
+    await wait(2_000);
+    expect(instances).toHaveLength(2);
+    await wait(15_000 + 3_999);
+    expect(instances).toHaveLength(2);
+    expect(realtime.getStatus()).toBe('polling');
+    await wait(1);
+    expect(instances).toHaveLength(3);
+    instances[2].state(3, frame('call.incoming'));
+    expect(listener.mock.calls.map(([event]) => event.type)).toEqual(['call.incoming']);
+  });
+
+  it('stays for hours while the server sends its regular sign of life', async () => {
+    subscribe();
+    await flush();
+    instances[0].state(2);
+    await pings(instances[0], 300);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].aborts).toBe(0);
+    expect(realtime.getStatus()).toBe('open');
+  });
+
+  it('is replaced when it was open and three signs of life did not come', async () => {
+    subscribe();
+    await flush();
+    instances[0].state(2);
+    await pings(instances[0], 4);
+    await wait(74_999);
+    expect(instances[0].aborts).toBe(0);
+    await wait(1 + 2_000);
+    expect(instances[0].aborts).toBe(1);
+    expect(instances).toHaveLength(2);
+  });
+
+  it.each(['never answered', 'was open'])('is left alone in the background when it %s, and gets its time again on the return', async (kind) => {
+    subscribe();
+    await flush();
+    if (kind === 'was open') instances[0].state(2);
+    await wait(10_000);
+    phone('background');
+    expect(jest.getTimerCount()).toBe(0);
+    await wait(600_000);
+    expect(instances[0].aborts).toBe(0);
+    phone('active');
+    const limit = kind === 'was open' ? 75_000 : 15_000;
+    await wait(limit - 1);
+    expect(instances[0].aborts).toBe(0);
+    await wait(1 + 2_000);
+    expect(instances).toHaveLength(2);
+  });
+
+  it('starts no limit for a request that leaves in the background', async () => {
+    phone('background');
+    subscribe();
+    await flush();
+    expect(instances).toHaveLength(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it.each(['sign-out', 'the last listener leaves'])('is not followed by anything after %s', async (end) => {
+    const { stop } = subscribe();
+    await flush();
+    instances[0].state(2);
+    if (end === 'sign-out') realtime.setViewer(null); else stop();
+    expect(jest.getTimerCount()).toBe(0);
+    phone('background');
+    phone('active');
+    await wait(600_000);
+    expect(instances).toHaveLength(1);
+  });
+});
 
 describe('Telegraph account ownership', () => {
   it('retires the old stream before account cleanup and drops all queued old frames', async () => {
