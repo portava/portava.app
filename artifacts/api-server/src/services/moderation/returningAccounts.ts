@@ -117,7 +117,7 @@ export async function carryOutMatch(sc: any, match: ReturnMatch): Promise<MatchS
   const plan = planFor(match), eventId = plan.start ? await lowStart(sc, match) : null, state: MatchState = plan.start ? 'started' : 'open';
   if (plan.hold === 'account') await closeMeanwhile(sc, match);
   if (plan.hold === 'limited') await limitMeanwhile(sc, match.user_id);
-  const changed = must<any[]>(await sc.from('ban_return_matches').update({ state, hold: plan.hold, ...(eventId && { start_score: START_SCORE[match.offence], trust_event_id: eventId }) }).eq('id', match.id).eq('state', 'new').select('id'), 'the match');
+  const changed = must<any[]>(await sc.from('ban_return_matches').update({ state, hold: plan.hold, ...(eventId ? { start_score: START_SCORE[match.offence], trust_event_id: eventId } : {}) }).eq('id', match.id).eq('state', 'new').select('id'), 'the match');
   if (changed.length === 1 && eventId) await tell(sc, match.user_id, match.id, 'started', eventId);
   if (changed.length === 1 && plan.hold === 'limited') await tell(sc, match.user_id, match.id, 'limited');
   return state;
@@ -138,8 +138,8 @@ export async function decideMatch(sc: any, id: string, decision: Decision, by: s
   if (taken.error) return { ok: false, why: 'failed', error: String(taken.error.message ?? 'database error') };
   const match = taken.data?.[0] as ReturnMatch | undefined;
   if (!match) return { ok: false, why: 'not_open' };
-  const finish = async (start: object = {}) => {
-    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, ...start }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
+  const finish = async (start?: Pick<ReturnMatch, 'start_score' | 'trust_event_id'>) => {
+    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, ...(start ? { start_score: start.start_score, trust_event_id: start.trust_event_id } : {}) }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
     if (done.length === 0) throw new Error('somebody else has decided meanwhile');
     return { ok: true as const, match: { ...match, ...start } };
   };

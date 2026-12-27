@@ -676,7 +676,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   const now = new Date().toISOString();
   const { data, error } = await insertWithPlace(meetingPlace, (place) => serviceClient
     .from("rent_buddy_bookings")
-    .insert({ ...place,
+    .insert({ ...(place.rab_meeting_label !== undefined ? { rab_meeting_label: place.rab_meeting_label } : {}),
       traveler_id: auth.user.id,
       buddy_id: buddyId,
       booking_date: bookingDate,
