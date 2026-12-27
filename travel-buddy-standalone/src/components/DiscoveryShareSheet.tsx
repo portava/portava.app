@@ -117,7 +117,7 @@ function UserResultRow({
       <Avatar uri={user.avatarUrl} name={displayName} size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
+        {handle && handle !== displayName ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
       </View>
       <View style={s.startChatBadge}>
         <Text style={s.startChatText}>Send</Text>

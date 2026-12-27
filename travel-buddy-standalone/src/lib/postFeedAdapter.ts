@@ -5,7 +5,7 @@
  * kills downstream rendering, which is exactly what the regression tests catch.
  */
 import type { PostRow } from '../services/posts.ts';
-import type { PulseFeedItem } from '../types/models.ts';
+import type { PulseFeedItem } from '../types/models.ts'; import { primaryIdentityText } from './displayIdentity.ts';
 
 /** Convert a real PostRow from the API into a PulseFeedItem for the Pulse Wall. */
 export function postRowToFeedItem(p: PostRow): PulseFeedItem {
@@ -15,7 +15,7 @@ export function postRowToFeedItem(p: PostRow): PulseFeedItem {
     city: p.locationCity ?? 'Traveler Post',
     author: {
       id: p.authorId,
-      name: p.author?.name ?? 'Traveler',
+      name: primaryIdentityText(p.author), username: p.author?.handle ?? null,
       avatarUrl: p.author?.avatarUrl ?? '',
     },
     createdAt: p.createdAt,

@@ -19,13 +19,13 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { spokenValue } from '../../../../lib/spokenValue.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { spokenValue } from '../../../../lib/spokenValue.ts'; import { wallActorText } from '../../actorIdentity.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
   const place = projection.place;
   const experience = projection.experienceAt ?? projection.publishedAt;
-  const authorName = projection.actor?.displayName ?? 'A traveler';
+  const authorName = wallActorText(projection.actor) ?? 'A traveler';
   const open = () => runWallAction({ type: 'open_object', label: 'Open Postcard' }, projection);
 
   return (

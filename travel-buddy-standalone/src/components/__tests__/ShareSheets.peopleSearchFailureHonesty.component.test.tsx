@@ -141,6 +141,14 @@ describe.each(SHEETS)('%s — people search', (_name, open) => {
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
   });
 
+  it('somebody who shows no name has "@handle" once, not on two lines', async () => {
+    await open();
+    searchReplies.set('lab', { status: 200, body: { users: [{ ...user('u-ana', 'x', 'lab_ana'), displayName: null }, user('u-lab', 'Lab Ben', 'ben_h')] } });
+    await type('lab');
+    await waitFor(() => expect(ui.getAllByText('@lab_ana')).toHaveLength(1), { timeout: 3000 });
+    expect(ui.getByText('@ben_h')).toBeTruthy();
+  });
+
   it('P2. an unreachable network is the same failed state', async () => {
     await open();
     searchReplies.set('bea', new TypeError('Network request failed'));

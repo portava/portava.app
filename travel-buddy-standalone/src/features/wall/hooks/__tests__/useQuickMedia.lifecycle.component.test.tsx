@@ -15,6 +15,14 @@ it('expires stories while the screen remains mounted', async () => {
   expect(view.result.current.entries).toHaveLength(0);
   await view.unmount();
 });
+it('labels somebody who shows no name "@handle"; the server repeats the bare handle as their name', async () => {
+  const until = Date.now() + 60_000, answer = ok('a', until) as Extract<FetchQuickMediaResult, { ok: true }>;
+  answer.items[0]!.actor = { userId: 'a', displayName: 'lab_ana', handle: 'lab_ana' };
+  fetchMock.mockResolvedValue(answer);
+  const view = await renderHook(() => useQuickMedia());
+  expect(view.result.current.entries.map((entry) => entry.label)).toEqual(['@lab_ana']);
+  await view.unmount();
+});
 it('disable cancels an active read and a late result cannot restore the row', async () => {
   let resolve!: (result: FetchQuickMediaResult) => void;
   fetchMock.mockReturnValue(new Promise<FetchQuickMediaResult>(done => { resolve = done; }));

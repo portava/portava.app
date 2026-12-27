@@ -108,6 +108,12 @@ beforeEach(() => {
   getPostByIdMock.mockReset();
 });
 
+it('an author who shows no name is on the byline by their handle', async () => {
+  getPostByIdMock.mockResolvedValue({ ok: true, data: postcard({ author: { id: 'author-1', handle: 'lab_ana', name: null, avatarUrl: null } as unknown as PostRow['author'] }) });
+  await render(<PostcardViewer />);
+  expect(await screen.findByText(/Postcard · @lab_ana/)).toBeTruthy();
+});
+
 it('renders the postcard place, experience date, caption and byline from its data', async () => {
   getPostByIdMock.mockResolvedValue({ ok: true, data: postcard() });
 

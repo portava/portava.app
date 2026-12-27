@@ -47,7 +47,7 @@ import { useInputAccountEpoch } from '../../../../platform/input-assistance/hook
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
 import { CONNECTED_INSTEAD, followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
-import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
+import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts'; import { wallActorText } from '../../actorIdentity.ts';
 import type {
   DisplayMedia,
   PublicActorRef,
@@ -405,11 +405,11 @@ export function ActorByline({
   experienceAt?: string;
   accent?: boolean;
 }) {
-  'use no memo'; const name = actor?.displayName ?? 'Someone';
+  'use no memo'; const name = wallActorText(actor) ?? 'Someone';
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
   // The person opens their profile. Still a heading, so that VoiceOver can go from post to post.
   const handle = actor?.handle;
-  const meta = [handle ? `@${handle}` : null, `Posted ${formatRelative(publishedAt)}`].filter(Boolean).join(' · ');
+  const meta = [handle && name !== `@${handle}` ? `@${handle}` : null, `Posted ${formatRelative(publishedAt)}`].filter(Boolean).join(' · ');
   const happened = showExperience ? `Happened ${formatRelative(experienceAt as string)}` : null;
   return (
     <Pressable style={s.byline} accessible accessibilityRole="header" disabled={!handle} testID="wall-byline"

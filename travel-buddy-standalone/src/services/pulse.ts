@@ -3,7 +3,7 @@
  * This is the primary data source for the Pulse Wall; the static mock feed is not used.
  */
 import { supabase } from '../lib/supabase.ts';
-import type { PulseFeedItem } from '../types/models.ts';
+import type { PulseFeedItem } from '../types/models.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -152,7 +152,7 @@ export function pulsePostToFeedItem(post: PulsePost, viewerId?: string | null): 
     city: p.locationCity ?? 'Traveler Post',
     author: {
       id: p.authorId,
-      name: p.author?.name ?? 'Traveler',
+      name: primaryIdentityText({ name: p.author?.name === p.author?.username ? null : p.author?.name, username: p.author?.username }), // the server repeats the bare handle as the name of somebody who shows none
       avatarUrl: p.author?.avatarUrl ?? '',
       username: p.author?.username ?? null,
       isOfficial: p.author?.isOfficial ?? false,
