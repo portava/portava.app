@@ -84,18 +84,6 @@ async function clearEndedLogin(userId: string, next: string | null): Promise<voi
   await Promise.allSettled([forgetShareStarts(userId), clearPrivateAsyncKeys(), dropAlertsOfEndedLogin(userId)]);
 }
 
-/**
- * The account of a login that the SDK keeps on this phone while it reports none, as after a start without network.
- * It can only be read where the SDK keeps it, and is null when that is not possible.
- */
-async function savedLoginAccount(): Promise<string | null> {
-  try {
-    const { storage, storageKey } = supabase.auth as unknown as { storage: { getItem(key: string): Promise<string | null> }; storageKey: string };
-    const id: unknown = JSON.parse(await storage.getItem(storageKey) ?? 'null')?.user?.id;
-    return typeof id === 'string' && id ? id : null;
-  } catch { return null; }
-}
-
 // AsyncStorage keys that may hold private entity data and must be wiped on logout.
 // Using lazy require to avoid circular-dependency issues and to preserve native-only import.
 const PRIVATE_ASYNC_KEYS = [
@@ -177,7 +165,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let active = true; let lastUid: string | null | undefined; let authEpoch = 0;
     // Whose login the phone still keeps although the SDK reports no account. It can end later without being named.
     let savedUid: string | null = null;
-    getSessionUserId().then((uid) => { if (!uid) void savedLoginAccount().then(id => { if (active && !lastUid) savedUid = id; }); if (active && authEpoch === 0) { lastUid = uid; setDiscoveryViewerFromSession(uid); telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } });
+    // While nobody is signed in: what does the phone keep? At the start, and at every return to the front, for a phone
+    // that was locked gives a remembered login only later. Nothing else would read it again.
+    const nobodySignedIn = async (front: boolean) => {
+      const saved = await savedLogin();
+      if (!active || lastUid || typeof saved === 'string') return;
+      savedUid = saved.userId;
+      if (front) await readLoginAgain(() => active && !lastUid);
+    };
+    const toFront = AppState.addEventListener('change', state => { if (state === 'active' && !lastUid) void nobodySignedIn(true); });
+    getSessionUserId().then((uid) => { if (!uid) void nobodySignedIn(false); if (active && authEpoch === 0) { lastUid = uid; setDiscoveryViewerFromSession(uid); telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } });
     // The Discovery device caches follow the auth event itself, BEFORE any screen
     // re-renders: a synchronous cache read at mount must never paint the previous
     // account's page (services/discoveryViewerScope.ts).
@@ -228,7 +225,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (cleanup && uid) void cleanup.then(publish);
       else publish();
     });
-    return () => { active = false; unsub(); telegraphRealtime.setViewer(null); };
+    return () => { active = false; unsub(); toFront.remove(); telegraphRealtime.setViewer(null); };
   }, []);
 
   useEffect(() => {
@@ -535,3 +532,4 @@ export function useSession(): SessionContextValue {
 
 import { clearLayoverOfflineStorage } from '../lib/layoverOfflineStorage.ts';
 import { dropAlertsOfEndedLogin } from '../lib/endedLoginAlerts.ts';
+import { readLoginAgain, savedLogin } from '../lib/savedLogin.ts';

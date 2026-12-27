@@ -14,6 +14,9 @@ export async function duringLogin<T>(remember: boolean, exchange: () => Promise<
   }
 }
 
+/** Whether a new login is being exchanged at this moment. */
+export const loginUnderWay = () => rememberLogin !== undefined;
+
 // Keep the existing auth client, project key and refresh logic. Only the SDK's
 // session value can be held in memory. Its PKCE helper keys are independent.
 export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof SecureStoreAdapter {
@@ -27,6 +30,9 @@ export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof Se
   return {
     getItem(key) {
       return ordered(async () => temporary.get(key) ?? durable.getItem(key));
+    },
+    look(key) {
+      return ordered(async () => (temporary.has(key) ? { value: temporary.get(key)!, readable: true } : durable.look(key)));
     },
     setItem(key, value) {
       const remember = rememberLogin;

@@ -125,6 +125,15 @@ describe('getItem when the keychain rejects', () => {
     await expect(SecureStoreAdapter.getItem(KEY)).resolves.toBeNull();
   });
 
+  it('look tells "nothing is saved" from "cannot be read now"', async () => {
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: true });
+    mockNative.store.set(KEY, SESSION);
+    mockNative.fail = ENTITLEMENT_ERROR;
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: false });
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: SESSION, readable: true });
+  });
+
   it('records the failure as state, not just console noise', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
     await SecureStoreAdapter.getItem(KEY);

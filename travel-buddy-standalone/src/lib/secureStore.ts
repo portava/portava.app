@@ -316,16 +316,18 @@ async function erase(store: SecureStoreModule, key: string): Promise<boolean> {
 }
 
 export const SecureStoreAdapter = {
-  getItem: async (key: string): Promise<string | null> => {
-    if (!isNative()) return webGet(key);
+  getItem: async (key: string): Promise<string | null> => (await SecureStoreAdapter.look(key)).value,
+  /** As getItem, and whether the phone could be asked: a null alone does not tell "nothing saved" from "cannot be read now". */
+  look: async (key: string): Promise<{ value: string | null; readable: boolean }> => {
+    if (!isNative()) return { value: webGet(key), readable: true };
     const store = getStore();
-    if (!store) return webGet(key);
+    if (!store) return { value: webGet(key), readable: false };
     if (await hasEnded(key)) {
       if (await erase(store, key)) await noteEnded(key, false);
-      return webGet(key); // a newer login that the keychain did not take
+      return { value: webGet(key), readable: true }; // a newer login that the keychain did not take
     }
     try {
-      return await store.getItemAsync(key);
+      return { value: await store.getItemAsync(key), readable: true };
     } catch (err) {
       noteNativeFailure('getItem', key, err);
       // Fall back to whatever this process wrote after the keychain broke, so a
@@ -333,7 +335,7 @@ export const SecureStoreAdapter = {
       // instead would make GoTrue see "no session" moments after a successful
       // sign-in. Null when nothing is held: a truthful "no stored session",
       // which GoTrue handles as signed-out rather than as an exception.
-      return webGet(key);
+      return { value: webGet(key), readable: false };
     }
   },
   setItem: async (key: string, value: string): Promise<void> => {
