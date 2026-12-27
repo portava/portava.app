@@ -38,7 +38,7 @@ import type { DerivedEventsReport } from "../events/tripDerivedEvents.js"; // re
 import {
   computeFreedomWindows, type EngineCommitment, type FreedomWindow, type HopTravel, type TemporalConflict,
 } from "../invariants/TripFreedomEngine.js";
-import { isKnownTimeZone, dayBound } from "../invariants/TripRecurrence.js";
+import { isKnownTimeZone, dayBound } from "../invariants/TripRecurrence.js"; import { takesPartInTrip } from "../invariants/tripMembership.js";
 import { buildTripRoutineContext, hasCompleteRoutineCoverage, type TripRoutineContext } from "../services/TripRoutineContext.js";
 
 const log = logger.child({ mod: "tripFreedomProjection" });
@@ -206,7 +206,7 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
 
   const { data: members, error: mErr } = await sc
     .from("trip_members")
-    .select("user_id, status")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "co_host", "member", "viewer"]);
   if (mErr) {
@@ -214,7 +214,7 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" };
   }
   const participants = new Set<string>(t.owner_id ? [String(t.owner_id)] : []);
-  for (const m of ((members ?? []) as any[])) if (m.status == null || m.status === "accepted") participants.add(String(m.user_id));
+  for (const m of ((members ?? []) as any[])) if (takesPartInTrip(m)) participants.add(String(m.user_id));
 
   const engineCommitments: EngineCommitment[] = [
     ...commitments.map((r) => ({

@@ -1,0 +1,120 @@
+/**
+ * Who a trip's day, its pulse, its opportunities, its free time and the preview
+ * of a change count as taking part: the people on the trip now. An invitation
+ * that nobody answered is stored with the status `accepted` and the role
+ * `invited`, and the record of a trip that ended is an accepted row too. Neither
+ * of them travels, so neither is counted, planned for or alerted.
+ *
+ * The database behind it answers with the columns a query asks for and no
+ * others, so a reader that forgets the role or the permissions fails here.
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *      node --import tsx/esm --test src/test/tripParticipantsNow.test.ts
+ */
+import { describe, it, after } from "node:test";
+import assert from "node:assert/strict";
+import { freshWorld, person, seatRow, thing, tripRow, RECORD, type Row } from "./helpers/tripDoorsWorld.js";
+import { canonicalPlaceFixture } from "./helpers/canonicalPlaceFixture.js";
+import { _clearTestClient } from "../lib/http.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { buildTripOpportunityProjection } from "../domain/trips/projections/TripOpportunityProjection.js";
+import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
+import { buildTripTodayProjection } from "../domain/trips/projections/TripTodayProjection.js";
+import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
+import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
+
+const PEOPLE = { host: person(1), crew: person(2), invited: person(3), record: person(4), left: person(5) };
+type Who = keyof typeof PEOPLE;
+const ON_IT: Who[] = ["host", "crew"];
+const A = thing(20), B = thing(21), HIKE = thing(22);
+const at = (hhmm: string, day = "13") => `2026-09-${day}T${hhmm}:00.000Z`;
+const names = (ids: readonly string[]) => (Object.keys(PEOPLE) as Who[]).filter((who) => ids.includes(PEOPLE[who]));
+after(() => { _clearTestClient(); _setTestServiceClient(null as any); });
+
+function world() {
+  const w = freshWorld(PEOPLE);
+  const trip = tripRow({ owner_id: PEOPLE.host, status: "active", start_date: "2026-09-12", end_date: "2026-09-15", version: 9 });
+  const commitment = (id: string, over: Row): Row => ({ id, trip_id: trip.id, type: "event", starts_at: null, required_arrival_at: null, place_id: null, lateness_tolerance: null, prep_duration: null, flexibility: "fixed",
+    source_ref: null, confidence: null, created_at: at("00:00", "01"), ...over });
+  Object.assign(w.tables, {
+    trips: [trip],
+    trip_members: [seatRow(trip, PEOPLE.host, "owner"), seatRow(trip, PEOPLE.crew), seatRow(trip, PEOPLE.invited, "invited"), seatRow(trip, PEOPLE.record, "member", { permissions: RECORD }), seatRow(trip, PEOPLE.left, "member", { status: "left" })],
+    // B has to be reached five minutes after A and needs an hour and a half before it: a tight arrival, whose people are alerted.
+    trip_commitments: [commitment(A, { starts_at: at("10:00"), place_id: thing(30) }), commitment(B, { required_arrival_at: at("10:05"), prep_duration: "01:30:00", place_id: thing(31) })],
+    places: [{ id: thing(30), latitude: 48.8566, longitude: 2.3522 }, { id: thing(31), latitude: 48.94, longitude: 2.36 }],
+    trip_stages: [{ id: thing(23), trip_id: trip.id, sequence: 1, starts_at: at("00:00", "12"), ends_at: at("23:59", "15") }],
+    trip_plan_items: [{ id: HIKE, trip_id: trip.id, title: "Hike", category: "activity", status: "planned", source_type: null, source_id: null, day_date: "2026-09-13", starts_at: at("15:00"), ends_at: at("18:00"), plan_scope: "ALL_CREW", subgroup_id: null,
+      lat: null, lng: null, place_id: null, location_name: null, creator_id: PEOPLE.host, location_is_private: false, privacy_scope: "crew", removed_at: null }],
+  });
+  w.tables.feature_flags!.push({ flag: "trip_operational_projections_enabled", enabled: true });
+  const client = new Proxy(w.client as any, { get: (c, key) => key === "from" ? (table: string) => table === "places" ? canonicalPlaceFixture(w.tables.places!) : c.from(table) : typeof c[key] === "function" ? c[key].bind(c) : c[key] });
+  return { client, tables: w.tables, trip };
+}
+const NOW = { now: new Date(at("09:00")) };
+async function ok<T>(read: Promise<T>): Promise<any> {
+  const r = await read as any;
+  assert.ok(r.ok, JSON.stringify(r));
+  return r.projection ?? r.state;
+}
+
+describe("who takes part in a trip that goes on", () => {
+  it("the opportunities", async () => {
+    const { client, trip } = world();
+    assert.equal((await ok(buildTripOpportunityProjection(client, trip.id, PEOPLE.host, NOW))).sources.participants, ON_IT.length);
+  });
+  it("the free time, for whose windows the opportunities are made", async () => {
+    const { client, trip } = world();
+    const p = await ok(buildTripFreedomProjection(client, trip.id, NOW));
+    assert.ok(p.windows.length > 0, JSON.stringify(p));
+    for (const w of p.windows) assert.deepEqual(names(w.participants), ON_IT);
+  });
+  it("the pulse", async () => {
+    const { client, trip } = world();
+    assert.equal((await ok(buildTripPulseProjection(client, trip.id, PEOPLE.host, NOW))).context.crew, ON_IT.length);
+  });
+  it("today: the numbers, and the people who are alerted", async () => {
+    const { client, trip } = world();
+    const p = await ok(buildTripTodayProjection(client, trip.id, PEOPLE.host, NOW));
+    const { total, accepted, invited } = p.crewSummary;
+    assert.deepEqual({ total, accepted, invited }, { total: 3, accepted: 2, invited: 1 });
+    const tight = p.riskTriggers.find((t: Row) => t.kind === "tight_arrival");
+    assert.equal(tight.fired, true, JSON.stringify(tight));
+    assert.deepEqual(names(tight.participantIds), ON_IT);
+  });
+  it("the preview of a change: everybody's plans and commitments", async () => {
+    const { client, trip } = world();
+    const s = await ok(loadImpactState(client, trip.id, { ...NOW, viewerId: PEOPLE.host }));
+    assert.deepEqual(names(s.crewIds), ON_IT);
+    assert.deepEqual(names(s.plans.find((p: Row) => p.id === HIKE).participantIds), ON_IT);
+    assert.deepEqual(names(s.commitments[0].participantIds), ON_IT);
+  });
+  it("control: with a full place all of them are counted", async () => {
+    const { client, tables, trip } = world();
+    for (const m of tables.trip_members!) Object.assign(m, { role: m.role === "owner" ? "owner" : "member", status: "accepted", permissions: null });
+    assert.equal((await ok(buildTripOpportunityProjection(client, trip.id, PEOPLE.host, NOW))).sources.participants, 5);
+    assert.equal((await ok(buildTripPulseProjection(client, trip.id, PEOPLE.host, NOW))).context.crew, 5);
+    const { total, accepted, invited } = (await ok(buildTripTodayProjection(client, trip.id, PEOPLE.host, NOW))).crewSummary;
+    assert.deepEqual({ total, accepted, invited }, { total: 5, accepted: 5, invited: 0 });
+    assert.equal((await ok(loadImpactState(client, trip.id, { ...NOW, viewerId: PEOPLE.host }))).crewIds.length, 5);
+  });
+});
+
+describe("who a wet afternoon is told to", () => {
+  const rain = { destination: "Kyoto", date_key: "2026-09-13:2026-09-15", fetched_at: at("08:30"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] };
+  const alerted = async (going: Who[]) => {
+    const { client, tables, trip } = world();
+    tables.weather_cache = [rain];
+    tables.trip_plan_participants = going.map((who) => ({ plan_id: HIKE, user_id: PEOPLE[who], attendance_state: "going" }));
+    const p = await ok(buildTripTodayProjection(client, trip.id, PEOPLE.host, NOW));
+    const wet = p.riskTriggers.find((t: Row) => t.kind === "weather_sensitive");
+    assert.equal(wet.fired, true, JSON.stringify(wet));
+    return names(wet.participantIds);
+  };
+  it("to those on the trip who said they go to it, and not to who said so before they left or without a place", async () => {
+    assert.deepEqual(await alerted(["crew", "invited", "record", "left"]), ["crew"]);
+  });
+  it("to everybody on the trip when nobody of them answered", async () => {
+    assert.deepEqual(await alerted([]), ON_IT);
+    assert.deepEqual(await alerted(["left"]), ON_IT);
+  });
+});

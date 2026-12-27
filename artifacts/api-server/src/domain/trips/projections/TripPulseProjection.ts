@@ -48,7 +48,7 @@ import {
   type GeoPoint, type AttentionState,
 } from "../services/TripSignals.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
-import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
+import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { daysOf, momentsTold } from "../services/PlanItemTime.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
@@ -175,7 +175,7 @@ export async function buildTripPulseProjection(
   if ("refused" in transportR) return transportR.refused;
   const goalsR = await read<any>("trip_goals", sc.from("trip_goals").select("type, scope, status, owner_user_id").eq("trip_id", tripId));
   if ("refused" in goalsR) return goalsR.refused;
-  const membersR = await read<any>("trip_members", sc.from("trip_members").select("user_id, status").eq("trip_id", tripId));
+  const membersR = await read<any>("trip_members", sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId));
   if ("refused" in membersR) return membersR.refused;
 
   const stage = stagesR.rows.find((s) => s.starts_at && s.ends_at && Date.parse(s.starts_at) <= nowMs && nowMs < Date.parse(s.ends_at)) ?? null;
@@ -196,7 +196,7 @@ export async function buildTripPulseProjection(
     reliability: t.reliability == null ? null : Number.isFinite(Number(t.reliability)) ? Number(t.reliability) : null,
   }));
   const goals = goalsVisibleTo(goalsR.rows, viewerId).map((g) => ({ type: String(g.type ?? ""), scope: String(g.scope ?? "shared"), status: String(g.status ?? "open") })); // 2783: the viewer's goals, shared and their own personal ones (census-trips TR139)
-  const memberIds = membersR.rows.filter((m) => m.status == null || m.status === "accepted").map((m) => String(m.user_id));
+  const memberIds = membersR.rows.filter(takesPartInTrip).map((m) => String(m.user_id));
 
   // 3. Sources.
   const sources: PulseSourceReport[] = [];

@@ -70,7 +70,7 @@ import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { momentsTold } from "../services/PlanItemTime.js";
-import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
+import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isAcceptedStatus, isEndedMembership, isPendingTripInvite, takesPartInTrip } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTodayProjection" });
 
@@ -192,9 +192,9 @@ export const TODAY_ANSWERS = {
  */
 export async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
   const crewSummary: TodayCrewSummary = {
-    total: memberRows.filter((m) => !isEndedMembership(m)).length, // a place that ended keeps its row
-    accepted: memberRows.filter((m) => m.status == null || m.status === "accepted").length,
-    invited: memberRows.filter((m) => m.status === "invited").length,
+    total: memberRows.filter((m) => !isEndedMembership(m) && (!isAcceptedStatus(m) || isPendingTripInvite(m) || takesPartInTrip(m))).length, // a place that ended keeps its row, and a record of the trip is no place on it
+    accepted: memberRows.filter(takesPartInTrip).length,
+    invited: memberRows.filter((m) => m.status === "invited" || isPendingTripInvite(m)).length,
     featureEnabled: false, liveSharing: null, safeReturnActive: null, withLocation: null, detail: null,
   };
   if (await isFlagEnabled(sc, "trip_crew_map_enabled")) {
@@ -232,7 +232,7 @@ export async function buildTripTodayProjection(
   if (!gate.enabled) return refusalForGate(gate);
 
   // 1. The canonical version, FIRST.
-  const { data: trip, error: tripErr } = await sc.from("trips").select("id, version").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await sc.from("trips").select("id, version, owner_id").eq("id", tripId).maybeSingle();
   if (tripErr) {
     log.warn({ err: tripErr.message, tripId }, "today: trip unreadable");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The trip could not be read" };
@@ -363,7 +363,7 @@ export async function buildTripTodayProjection(
     };
   }
 
-  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, status").eq("trip_id", tripId);
+  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId);
   if (mErr) {
     log.warn({ err: mErr.message, tripId }, "today: trip_members unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" };
@@ -395,9 +395,9 @@ export async function buildTripTodayProjection(
   // is not on the trip and is not alerted. Naming a finer set for the downstream
   // PLANS is TR150's, which stays W.
   const acceptedCrewIds = memberRows
-    .filter((m) => m.status == null || m.status === "accepted")
+    .filter(takesPartInTrip)
     .map((m) => String(m.user_id));
-  const crewSize = acceptedCrewIds.length || 1;
+  const crewSize = acceptedCrewIds.length || 1; const answering = new Set(memberRows.some((m) => m.user_id === (trip as any).owner_id) ? acceptedCrewIds : [...acceptedCrewIds, String((trip as any).owner_id)]); // an organizer without a row of their own is on the trip
 
   // §5.1's plan participant relation (`trip_plan_participants`, 2771), used
   // downstream rather than only stored (census-trips TR150). Until now
@@ -431,7 +431,7 @@ export async function buildTripTodayProjection(
       log.warn({ err: attErr.message, tripId }, "today: trip_plan_participants unreadable — plan parties fall back to the crew");
     } else {
       for (const a of ((attRows ?? []) as any[])) {
-        if (!ATTENDING_STATES.has(String(a.attendance_state).toLowerCase())) continue;
+        if (!ATTENDING_STATES.has(String(a.attendance_state).toLowerCase()) || !answering.has(String(a.user_id))) continue; // an answer outlives the place on the trip
         const list = attendanceByPlan.get(String(a.plan_id)) ?? [];
         list.push(String(a.user_id));
         attendanceByPlan.set(String(a.plan_id), list);

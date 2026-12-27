@@ -6,7 +6,7 @@
  * and nothing is written.
  */
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
-import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "./TripCrewSharingStanding.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "./TripCrewSharingStanding.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
 import { withholdDecidedPlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js"; import { layoversAmong } from "../policies/layoverInPlan.js";
 import { withBookingTimes, withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { isUnsettledBooking, openBookings } from "../../../server/trips/bookingAnswer.js"; import { daysInTheWay, knownMoments, onlyOnFirstDay } from "./PlanItemTime.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
@@ -29,9 +29,9 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
     if (error) { unread.push(table); return []; }
     return (data ?? []) as any[];
   };
-  const members = await read("trip_members", sc.from("trip_members").select("user_id, status, permissions").eq("trip_id", tripId));
+  const members = await read("trip_members", sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId));
   const ownerId = String(trip.owner_id ?? "");
-  const accepted = members.filter(m => (m.status == null || m.status === "accepted") && m.permissions?.access !== "retained_record_only");
+  const accepted = members.filter(takesPartInTrip);
   const implicitOwner = ownerId && !members.some(m => m.user_id === ownerId) ? [ownerId] : [];
   const crewIds = [...new Set([...implicitOwner, ...accepted.map(m => String(m.user_id))])];
   const storedPlans = await withPlanTimes(sc, tripId, await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, source_type, source_id, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null))); const layovers = layoversAmong(storedPlans, opts.viewerId ?? ""); /* asked before the source is withheld */ const shownPlans = withholdDecidedPlanItems(storedPlans, opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); if (!shownPlans) unread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §81

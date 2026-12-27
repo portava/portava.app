@@ -186,3 +186,9 @@ export async function readSharedCrewMembership(sc: any, tripId: string, userId: 
 export function isEndedMembership(row: any): boolean {
   return ["left", "declined", "removed"].includes(String((row as any)?.status ?? ""));
 }
+
+/** On the trip now, in whatever role: who is counted, planned for and alerted. An invitation nobody answered is stored as
+ * accepted too, and so is the record of a trip that ended. Ask for the columns user_id, role, status and permissions. */
+export function takesPartInTrip(row: any): boolean {
+  return isAcceptedStatus(row) && row?.role !== "invited" && row?.permissions?.access !== "retained_record_only";
+}
