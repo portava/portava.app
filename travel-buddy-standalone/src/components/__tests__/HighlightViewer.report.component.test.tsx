@@ -199,7 +199,7 @@ it('pressed while another list is coming up, it stays away, and the highlight go
 
 const pages: Record<string, () => Promise<void>> = {
   'the page of one highlight': async () => { await render(<HighlightPage />); },
-  'the strip of the inbox': async () => { await render(<InboxFollowingHighlights viewerId={ME} excluded={new Set()} />); await wait(20); await press("View ana's highlights"); },
+  'the strip of the inbox': async () => { await render(<InboxFollowingHighlights viewerId={ME} excluded={new Set()} />); await wait(20); await press("View Ana's highlights"); },
 };
 const happens: Record<string, () => Promise<unknown>> = {
   'the photo library or a question of the system lay above the app': async () => { await become('inactive'); await become('background'); await wait(10_000); await become('active'); },

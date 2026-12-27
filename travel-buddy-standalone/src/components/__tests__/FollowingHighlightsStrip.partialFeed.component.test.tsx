@@ -72,7 +72,7 @@ describe('the Explore highlights tray, read in part', () => {
     const onRetry = jest.fn();
     const tree = render('degraded_unavailable', onRetry);
 
-    expect(tree.root.findAllByProps({ accessibilityLabel: "View owner's highlights" }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: "View Owner's highlights" }).length).toBeGreaterThan(0);
     expect(allText(tree)).toMatch(/could not load all/i);
 
     const retry = tree.root.findAll((n) => n.props.accessibilityLabel === 'Retry loading highlights' && typeof n.props.onPress === 'function');
@@ -91,6 +91,21 @@ describe('the Explore highlights tray, read in part', () => {
       expect(allText(tree)).toMatch(/@owner/);
       act(() => { tree.unmount(); });
     } finally { user.name = 'Owner'; }
+  });
+
+  it.each([
+    ['a shown name', 'Mira Okta', 'owner', 'Mira Okta', 'M'],
+    ['an empty name', '', 'owner', '@owner', 'O'],
+    ['nothing at all', null, null, 'Traveler', 'T'],
+  ])('%s: the label, seen and spoken, and the letter of the circle (291)', (_what, name, handle, said, letter) => {
+    Object.assign(user, { name, handle });
+    user.highlights[0].mediaType = 'video/mp4'; // no poster, so the circle holds a letter
+    try {
+      const tree = render(null);
+      expect(tree.root.findAllByProps({ accessibilityLabel: `View ${said}'s highlights` }).length).toBeGreaterThan(0);
+      expect(allText(tree).split(' ')).toEqual(expect.arrayContaining([letter, ...said.split(' ')]));
+      act(() => { tree.unmount(); });
+    } finally { Object.assign(user, { name: 'Owner', handle: 'owner' }); user.highlights[0].mediaType = 'image/jpeg'; }
   });
 
   it('offers no retry that cannot work', () => {
