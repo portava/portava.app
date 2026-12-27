@@ -16225,3 +16225,27 @@ blocked member the same body a viewer with no row gets, built by one function (`
 `server/telegraph/capabilityRoute.ts`), so the two cannot drift. The messages page's `permissions.inputsRead` for a blocked member is `[]`
 for the same reason (`routes/messaging.ts`, one line). Both edits are line-neutral. NO ROW MOVES.
 
+## 100. The push for an answered request to join is best effort (2026-12-27)
+
+Adds one stated limit to T397 (W5N.1). NO ROW MOVES.
+
+"Another worker sends the push when the first one dies" holds for a notice that is stored together with its handoff, a
+row in `notification_dispatch_pending` (migration 4362). It does not hold for the answer to a trip join request:
+
+- **What happens.** The routes that approve and decline store the answer, reply, and only then store the notice
+  (`trip.join_approved`, `trip.join_declined`) without a handoff and send the push themselves
+  (`artifacts/api-server/src/routes/trips-expansion.ts:1170#if (row) await sendTripPush(`,
+  `artifacts/api-server/src/routes/trips-expansion.ts:1254#if (row) await sendTripPush(`).
+- **What is lost when the process ends in between.** After the notice and before the push: the push is never sent, and
+  nothing records that it was owed. The notice is in the person's list. After the answer and before the notice: neither
+  exists, and the person learns of the answer from the trip. The answer and the seat are stored in both cases.
+- **What is not lost.** A push that the push service refused for the moment is queued and tried again.
+- **The same holds** for every trip push that a route sends itself. "New join request" to the owner
+  (`artifacts/api-server/src/routes/trips-expansion.ts:1042#await sendTripPush(`) has no notice either, like the other
+  push-only ones listed in W5N.1; the request is in the owner's list of join requests.
+
+**Why these two do not go through the handoff.** It delivers a notice about a trip only to a person who is on that trip
+(`artifacts/api-server/src/services/notifications/noticeAudience.ts:50#every(id => membership.accepted.has(id))`), so a
+person whose request was declined would never be told. The template of the decline has no push, and the router's push
+does not carry the `type` of today's one. Changing that is a decision about who gets which push, not a repair.
+
