@@ -155,21 +155,14 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
-  if (!share) {
+  const s = share as any; // Who asks comes first: a share of two other people reads as none, whether it is open, over or stopped.
+  if (!s || (s.recipient_user_id !== auth.user.id && s.user_id !== auth.user.id)) {
     sendError(res, "not_found", "Live share not found");
     return;
   }
 
-  const s = share as any;
-
-  // Strict recipient-only check — the sharer accesses their own share data
-  // through the session endpoints, not this recipient-view endpoint.
-  if (s.recipient_user_id !== auth.user.id) {
-    sendError(res, "forbidden", "You are not an authorized recipient of this share");
-    return;
-  }
-
-  // Hard expiry check. An open share without an end time is over as well: every location share has one (owner, 27 December 2026).
+  // Hard expiry check: the moment of the end counts as ended.
+  // An open share without an end time is over as well: every location share has one (owner, 27 December 2026).
   if (s.expires_at ? new Date(s.expires_at) <= new Date() : s.status === "active") {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");

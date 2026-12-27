@@ -376,8 +376,8 @@ describe("RLS-05 — expired exact location read → DENY", () => {
       status: "active", expires_at: "2099-01-01T00:00:00.000Z",
     }]);
     const r = await call(app.base, "GET", `/share/${SHARE}`, MALLORY);
-    assert.equal(r.status, 403);
     await app.close();
+    assert.equal(r.status, 404); // as for a share that does not exist: 403 told them that it does
   });
 
   it("an unreadable share table refuses rather than answering 'there is nothing here'", async () => {

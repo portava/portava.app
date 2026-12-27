@@ -186,7 +186,7 @@ describe("T349 — the expiry gate is counted, not merely enforced", () => {
     // never reached the expiry test at all.
     await withShareApp([live], undefined, async (base) => {
       const r = await call(base, "GET", `/share/${SHARE}`, STRANGER);
-      assert.equal(r.status, 403);
+      assert.equal(r.status, 404); // and reads as a share that does not exist: 403 told them that it does
       assert.equal(reading().ok + reading().violations + reading().unknown, 0);
     });
   });

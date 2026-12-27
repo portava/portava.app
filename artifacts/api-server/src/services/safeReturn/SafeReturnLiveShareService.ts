@@ -9,7 +9,7 @@
  *   - A share is served only while its session is open and still allows live sharing
  *     (lib/locationPurposes.ts `safety_return`). Ending the session ends the view at
  *     the next read; no second write has to land for that to be true.
- *   - expires_at is a hard cutoff — access is denied after this timestamp even if
+ *   - expires_at is a hard cutoff — access is denied from this moment on, even if
  *     status is still 'active' in the DB. A share without one is over (owner, 27 December 2026).
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
@@ -366,16 +366,16 @@ export async function readCurrentGrant(
   const row = data as any;
   const share = mapShare(row);
 
-  // Only the recipient and the traveler previewing their share may learn how it ended.
+  // Who asks comes first: to anybody but the two people of the share it reads as none, whether it is open, over or stopped.
   if (share.recipientUserId !== callerUserId && share.userId !== callerUserId) {
-    return { error: "forbidden" };
+    return { error: "not_found" };
   }
 
-  // Hard expiry check (code-level, before DB status)
+  // Hard expiry check (code-level, before DB status): the moment of the end counts as ended.
   if (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) {
     return { error: "unavailable" };
   }
-  if (share.expiresAt && Date.parse(share.expiresAt) <= nowMs) {
+  if (share.expiresAt && new Date(share.expiresAt) <= new Date(nowMs)) {
     // Opportunistically expire in DB (fire-and-forget)
     expireShare(db, shareId).catch(() => {});
     return { error: "expired" };
@@ -383,8 +383,7 @@ export async function readCurrentGrant(
 
   if (share.status === "stopped") return { error: "stopped" };
   if (share.status === "expired") return { error: "expired" };
-  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" };
-  if (!share.expiresAt) return { error: "expired" }; // nobody agreed to a share without an end
+  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" }; if (!share.expiresAt) return { error: "expired" }; // nobody agreed to a share without an end
 
   // PostgREST always returns the key of an embed a select names, `null` when no
   // row matched. A missing key is an answer it cannot give, so it is unreadable.

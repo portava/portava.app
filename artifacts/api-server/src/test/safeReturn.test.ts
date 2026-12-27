@@ -839,10 +839,10 @@ describe("Live share authorization", () => {
       sessions: [{ id: SESSION_ID, user_id: USER_ID, city: "Tokyo", district: null, country: "Japan" }],
       profiles: [{ id: USER_ID, display_name: "Alice" }],
     }));
-    // OTHER_USER_ID is NOT the authorized recipient
+    // OTHER_USER_ID is NOT the authorized recipient. "forbidden" told them that the share exists: it reads as none.
     const r = await req("GET", `/api/safe-return/live-share/${SHARE_ID}`, undefined, "other-tok");
-    assert.equal(r.status, 403);
-    assert.equal(r.body.error, "forbidden");
+    assert.equal(r.status, 404);
+    assert.deepEqual([r.body.error, r.body.message], ["not_found", "Live share not found"]);
   });
 
   it("7d. expired live share access is denied (hard expiry cutoff)", async () => {

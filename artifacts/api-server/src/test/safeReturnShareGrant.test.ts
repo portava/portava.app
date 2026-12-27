@@ -107,14 +107,28 @@ describe("who may open a live share", () => {
     assertWithheld(overHttp);
   });
 
-  it("an unrelated account and another contact on the same session are refused", async () => {
-    for (const viewer of [STRANGER, OTHER_TRAVELER, OTHER_CONTACT_USER]) {
-      const r = await app.view(viewer);
-      assert.equal(r.status, 403, `${viewer}: ${r.text}`);
-      assertWithheld(r);
-      assert.deepEqual(await getRecipientView(store as any, SHARE, viewer), { error: "forbidden" });
-    }
-  });
+  // They were told "not an authorized recipient", "expired" or "no longer active" before: each says that there is such a share.
+  for (const [name, change] of [
+    ["open", () => {}],
+    ["past its end", () => { theShare().expires_at = iso(T0 - 1); }],
+    ["at its end", () => { theShare().expires_at = iso(T0); }],
+    ["swept", () => { theShare().status = "expired"; theShare().expires_at = iso(T0 - 1); }],
+    ["stopped", () => { theShare().status = "stopped"; }],
+    ["without an end time", () => { theShare().expires_at = null; }],
+    ["with an unreadable end time", () => { theShare().expires_at = "invalid"; }],
+    ["of a closed session", () => { theSession().status = "safe"; }],
+  ] as Array<[string, () => void]>) {
+    it(`${name}: an unrelated account and another contact on the same session read what they read of a share that does not exist`, async () => {
+      change();
+      for (const viewer of [STRANGER, OTHER_TRAVELER, OTHER_CONTACT_USER]) {
+        const r = await app.view(viewer), none = await app.view(viewer, OTHER_SHARE);
+        assert.deepEqual([r.status, r.text], [404, none.text], `${viewer}: ${r.text}`);
+        assertWithheld(r);
+        assert.deepEqual(await getRecipientView(store as any, SHARE, viewer), { error: "not_found" });
+      }
+      assert.equal(theShare().status, name === "swept" ? "expired" : name === "stopped" ? "stopped" : "active", "nor does their question end it");
+    });
+  }
 
   it("withdrawing the contact's permission refuses; granting it again restores", async () => {
     theContact().can_receive_live_location = false;
@@ -141,7 +155,7 @@ describe("who may open a live share", () => {
     const before = await app.view(RECIPIENT);
     assert.equal(before.status, 403, before.text);
     assertWithheld(before);
-    assert.equal((await app.view(OTHER_CONTACT_USER)).status, 403, "the share was never addressed to them");
+    assert.equal((await app.view(OTHER_CONTACT_USER)).status, 404, "the share was never addressed to them, so they are not told of it");
   });
 
   it("a contact from another session does not authorize this share", async () => {
@@ -242,18 +256,34 @@ describe("the expiry instant", () => {
     const before = await app.view();
     assert.equal(before.status, 200);
     assert.equal(before.body.share.secondsRemaining, 0);
+    assert.deepEqual(await processExpiredLiveShares(store as any), { swept: true, ok: 0, noMatch: 0, unavailable: 0 });
 
+    // The moment itself counts as ended everywhere, as for a timer (owner, 27 December 2026): the gate, the service and the sweep.
     clock.set(EXPIRES);
-    const ended = await app.view();
-    assert.equal(ended.status, 404);
-    assertWithheld(ended);
-    assert.deepEqual(await processExpiredLiveShares(store as any), { swept: true, ok: 1, noMatch: 0, unavailable: 0 });
-
-    clock.set(EXPIRES + 1);
     const after = await app.view();
     assert.equal(after.status, 404);
     assert.equal(after.body.message, "Live share has expired");
     assertWithheld(after);
+    assert.deepEqual(await getRecipientView(store as any, SHARE, RECIPIENT), { error: "expired" });
+  });
+
+  it("the sweep ends a share at the moment itself, and the sender no longer reads it as open", async () => {
+    clock.set(EXPIRES);
+    assert.deepEqual((await app.request("GET", `/me/safe-return/sessions/${SESSION}/live-shares`, SHARER)).body.shares, []);
+    assert.equal(theShare().status, "active", "not by reading the list");
+    assert.equal((await processExpiredLiveShares(store as any)).ok, 1);
+    assert.equal(theShare().status, "expired");
+  });
+
+  it("a share whose end comes while the area is being read is refused at the moment itself", async () => {
+    const paused = store.pause(readsArea);
+    const pending = app.view();
+    await paused.reached;
+    clock.set(EXPIRES);
+    paused.release();
+    const r = await pending;
+    assert.deepEqual([r.status, r.body.message], [404, "Live share has expired"]);
+    assertWithheld(r);
   });
 
   it("checks the caller before disclosing an ended share or attempting cleanup", async () => {
@@ -956,7 +986,7 @@ describe("D42-8: an old link while a newer share is open", () => {
       assertWithheld(r);
       for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
         const other = await app.view(who);
-        assert.deepEqual([other.status, other.body], [403, { error: "forbidden", message: "You are not an authorized recipient of this share" }]);
+        assert.deepEqual([other.status, other.body], [404, { error: "not_found", message: who === SHARER ? "Live share is no longer active" : "Live share not found" }]);
       }
       store.heal();
       assert.deepEqual([(await app.view()).status, (await app.view()).body.newerShareId], [404, exists ? OTHER_SHARE : undefined]);
@@ -992,7 +1022,7 @@ describe("D42-8: an old link while a newer share is open", () => {
     newer();
     for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
       const r = await app.view(who);
-      assert.deepEqual([r.body.message, r.body.newerShareId], ["You are not an authorized recipient of this share", undefined]);
+      assert.deepEqual([r.body.message, r.body.newerShareId], [who === SHARER ? "Live share is no longer active" : "Live share not found", undefined]);
     }
   });
 });
@@ -1293,7 +1323,7 @@ describe("the sender can recover stop controls on a different device", () => {
     clock.set(T0);
     assert.deepEqual((await list()).body.shares,[]);
     clock.set(T0+1);
-    assert.deepEqual((await list()).body.shares,[]);
+    assert.deepEqual((await list()).body.shares,[],"the moment itself counts as ended");
     theShare().expires_at=iso(T0+MINUTE);
     assert.equal((await list()).body.shares[0].id,SHARE);
     // Nobody can open it any more, so it is no active share (owner, 27 December 2026).
