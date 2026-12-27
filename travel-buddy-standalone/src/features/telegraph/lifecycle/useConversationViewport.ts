@@ -8,11 +8,11 @@ export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minim
  * Who reads the newest message keeps it (`follow`), also when a row grows or a bar takes some of the list's height.
  * Only a move up in an unchanged list lets go of it: the list's own jumps to an estimated end land short of the real one.
  */
-export function useConversationViewport(threadId: string | null, viewerId: string | null, messages: readonly ReadStateMessage[], list: RefObject<Pick<FlatList, 'scrollToEnd'> | null>) {
+export function useConversationViewport(threadId: string | null, viewerId: string | null, messages: readonly ReadStateMessage[], list: RefObject<Pick<FlatList, 'scrollToEnd' | 'scrollToOffset'> | null>) {
   const identity = `${viewerId ?? ''}:${threadId ?? ''}`;
   const [view, setView] = useState({ identity, visible: [] as string[], pending: [] as string[], away: false });
-  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null });
-  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null };
+  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null, jumped: false });
+  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null, jumped: false };
   const currentMessages = useRef(messages); currentMessages.current = messages;
   useLayoutEffect(() => {
     const state = scope.current;
@@ -47,10 +47,15 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     scope.current.last = now;
     if (below <= 40) scope.current.follow = true;
     else if (last && last.content === now.content && last.height === now.height && now.y < last.y) scope.current.follow = false;
+    // Our own jump went to an end worked out from rows not yet measured. This event has the real one.
+    const byReader = last?.content === now.content && last.height === now.height && now.y < last.y, jumped = scope.current.jumped;
+    scope.current.jumped = false;
+    if (jumped && !byReader && scope.current.follow && below > 1) list.current?.scrollToOffset({ offset: now.content - now.height, animated: false });
     setView(previous => ({ ...previous, away }));
-  }, []);
+  }, [list]);
   const holdTheEnd = useCallback(() => {
     if (!scope.current.follow || !currentMessages.current.length) return;
+    scope.current.jumped = true;
     list.current?.scrollToEnd({ animated: false });
   }, [list]);
   const jumpToLatest = useCallback(() => { scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
