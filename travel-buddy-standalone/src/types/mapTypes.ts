@@ -137,7 +137,7 @@ export interface MapEntity<T = unknown> {
 // `MapEntity` type go together.
 
 import {
-  centroidOf,
+  centroidOf, precisionRank, type PrivacyClass,
   type MapObject,
   type MapAction,
   type MapObjectKind,
@@ -188,6 +188,16 @@ export const KIND_TO_ENTITY_TYPE: Record<MapObjectKind, MapEntityType> = {
   personal_city: 'places',
 };
 
+/** Actions that lead somebody to one point. They need a place that is known as well as a venue is. */
+export const PRECISION_REQUIRING_ACTIONS: readonly MapAction[] = ['navigate', 'meet_here'];
+
+/** Drawn as an area on purpose (a protected gem): the middle of that area is not where it is. */
+export const isApproximate = (privacyClass: PrivacyClass): boolean => precisionRank(privacyClass) < precisionRank('place_level');
+
+/** What may be offered on an object, wherever it is offered: its own actions, without those its precision cannot carry. */
+export const offeredActions = (obj: Pick<MapObject, 'interaction' | 'privacyClass'>): MapAction[] =>
+  (obj.interaction?.actions ?? []).filter((a) => !(PRECISION_REQUIRING_ACTIONS.includes(a) && isApproximate(obj.privacyClass)));
+
 /** The legacy action slugs, keyed by contract action. Unmapped actions drop. */
 const ACTION_TO_CAPABILITY: Partial<Record<MapAction, MapActionCapability>> = {
   save: 'save',
@@ -216,7 +226,7 @@ export function mapObjectToEntity(obj: MapObject): MapEntity<MapObject> | null {
   const c = centroidOf(obj.geometry);
   if (!c) return null;
 
-  const capabilities = (obj.interaction?.actions ?? [])
+  const capabilities = offeredActions(obj)
     .map((a) => ACTION_TO_CAPABILITY[a])
     .filter((a): a is MapActionCapability => a != null);
 

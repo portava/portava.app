@@ -51,7 +51,7 @@ import {
   type MapObjectKind,
   type MapProvenance,
   type TrendState,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { offeredActions } from '../../../types/mapTypes.ts';
 
 // ── Detail: everything the projection could not put on the envelope ───────────
 
@@ -357,11 +357,11 @@ export const LIVE_PLACE_ACTION_LABELS: Record<MapAction, string> = {
  * re-authorizes server-side, so nothing here is a permission decision. An
  * object with no `interaction` offers no actions rather than a guessed default
  * set: guessing would render a "Meet Here" button for a place that cannot host
- * a meeting point.
+ * a meeting point. Directions and meeting points are left out where the place is known only as an area.
  */
 export function orderedActions(obj: MapObject): MapAction[] {
-  const declared = obj.interaction?.actions;
-  if (!Array.isArray(declared) || declared.length === 0) return [];
+  if (!Array.isArray(obj.interaction?.actions)) return [];
+  const declared = offeredActions(obj); if (declared.length === 0) return [];
   const wanted = new Set(declared);
   return LIVE_PLACE_ACTION_ORDER.filter((a) => wanted.has(a));
 }

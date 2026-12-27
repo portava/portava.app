@@ -110,6 +110,7 @@ import { mapObjectToEntity, type MapEntity } from '../../../types/mapTypes.ts';
 import { tripToMapObjects } from '../../../features/trips/map/tripMapModel.ts';
 import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
+  gemObject,
   buddyEntity,
   eventEntity,
   friendEntity,
@@ -584,4 +585,14 @@ describe('MapEntityActionRow', () => {
     }
     expect(violations).toHaveLength(0);
   });
+});
+
+it('a gem whose place is protected offers no directions on its card, as the bar and the sheet do not', async () => {
+  const gem = (over: object) => mapObjectToEntity({ ...gemObject(), ...over })!;
+  const row = (entity: ReturnType<typeof gem>) => <MapEntityActionRow entity={entity} />;
+  const view = await render(row(gem({ privacyClass: 'place_level' })));
+  expect(screen.getByTestId('map-action-directions')).toBeTruthy();
+  await view.rerender(row(gem({ privacyClass: 'approximate' })));
+  expect(screen.queryByTestId('map-action-directions')).toBeNull();
+  expect(screen.getByTestId('map-action-save')).toBeTruthy();
 });

@@ -238,6 +238,13 @@ describe('no fabricated defaults', () => {
     ]);
   });
 
+  it('offers no way to a point that is known only as an area, and still offers the rest', () => {
+    const interaction = { actions: ['save' as const, 'navigate' as const, 'meet_here' as const, 'ask_compass' as const] };
+    const offered = (privacyClass: 'approximate' | 'place_level') => new Set(orderedActions(bareObject({ privacyClass, interaction })));
+    assert.deepEqual(offered('place_level'), new Set(interaction.actions));
+    assert.deepEqual(offered('approximate'), new Set(['save', 'ask_compass']));
+  });
+
   it('drops an empty provenance envelope rather than showing an empty Why?', () => {
     const vm = buildLivePlaceView(
       bareObject({ provenance: { lines: [], confidence: 'strong' } }),

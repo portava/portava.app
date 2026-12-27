@@ -40,11 +40,9 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Compass, Users, CalendarPlus, Navigation } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
 import {
-  precisionRank,
   type MapAction,
   type MapObject,
-  type PrivacyClass,
-} from '../../types/mapObjects.ts';
+} from '../../types/mapObjects.ts'; import { isApproximate, PRECISION_REQUIRING_ACTIONS } from '../../types/mapTypes.ts';
 
 // ── The rail (spec §25) ───────────────────────────────────────────────────────
 
@@ -73,14 +71,6 @@ export const RAIL_LABELS: Record<string, string> = {
  */
 export const SELECTIONLESS_RAIL_ACTIONS: readonly MapAction[] = ['ask_compass', 'meet_here'];
 
-/**
- * Actions that route or pin a user to a specific point, and so require geometry
- * at least as precise as `place_level`. See the privacy tightening above.
- */
-const PRECISION_REQUIRING_ACTIONS: readonly MapAction[] = ['navigate', 'meet_here'];
-
-const MIN_PRECISION_FOR_ROUTING: PrivacyClass = 'place_level';
-
 /** §25's long-press menu, verbatim and in order. */
 export interface MapActionSpec {
   action: MapAction;
@@ -105,10 +95,6 @@ export interface RailItem {
   enabled: boolean;
   /** Present exactly when `enabled` is false. Shown on tap, and as a11y hint. */
   reason?: string;
-}
-
-function isApproximate(privacyClass: PrivacyClass): boolean {
-  return precisionRank(privacyClass) < precisionRank(MIN_PRECISION_FOR_ROUTING);
 }
 
 /** The reason a slot is unavailable, phrased for the person holding the phone. */
