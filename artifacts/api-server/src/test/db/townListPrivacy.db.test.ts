@@ -22,7 +22,7 @@ import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { lit } from "./postgrestSqlBridge.js";
 import placesRouter from "../../routes/places.js";
-import locationsRouter from "../../routes/locations.js";
+import locationsRouter from "../../routes/locations.js"; import { PRIVACY_THRESHOLD_V1 } from "../../lib/intelContracts.js";
 
 /** Where the phone is. Nothing finer than two decimals of this may leave the server or be stored. */
 const PHONE = { lat: -41.234567, lng: -120.765432 };
@@ -162,13 +162,20 @@ describe("a phone's position never becomes the centre of a town", { skip: PRESSE
   it("the public popular-cities list neither stores nor serves the exact point of somebody's trip", async () => {
     await db.exec(`INSERT INTO public.trips(id, owner_id, title, visibility, destination_city, destination_country, destination_lat, destination_lng)
       VALUES (${lit(randomUUID())}, ${lit(traveller.id)}, 'Synthetic trip', 'public', 'Tripton', 'Nowhere', ${PHONE.lat}, ${PHONE.lng}), (${lit(randomUUID())}, ${lit(traveller.id)}, 'Synthetic trip', 'private', 'Secreton', 'Nowhere', NULL, NULL),
-        (${lit(randomUUID())}, ${lit(traveller.id)}, 'Synthetic trip', 'public', 'Oldleakton', 'Nowhere', NULL, NULL)`);
+        (${lit(randomUUID())}, ${lit(traveller.id)}, 'Synthetic trip', 'public', 'Oldleakton', 'Nowhere', NULL, NULL), (${lit(randomUUID())}, ${lit(traveller.id)}, 'Synthetic trip', 'public', 'Lonelyton', 'Nowhere', NULL, NULL)`);
+    // Enough people for the list go to the first three towns, and nobody else to the last one.
+    for (let n = 1; n < PRIVACY_THRESHOLD_V1.minUniqueActors; n++) {
+      const other = await db.seedUser(`town-other-${n}`);
+      await db.exec(`INSERT INTO public.trips(id, owner_id, title, visibility, destination_city, destination_country) VALUES ${[["public", "Tripton"], ["private", "Secreton"], ["public", "Oldleakton"]]
+        .map(([visibility, town]) => `(${lit(randomUUID())}, ${lit(other.id)}, 'Synthetic trip', ${lit(visibility!)}, ${lit(town!)}, 'Nowhere')`).join(", ")}`);
+    }
     await seedTown("Oldleakton", PHONE); // its centre was stored before the repair
     const res = await realFetch(`${base}/locations/popular?limit=19`);
     const raw = await res.text();
     const { places } = JSON.parse(raw) as { places: Array<{ name: string; lat: number | null; lng: number | null }> };
     const town = places.find((p) => p.name === "Tripton");
     assert.ok(town, "the trip's town is popular here, so the answer is not vacuous"); assert.ok(!raw.includes("Secreton"), "the town of a private trip is not told");
+    assert.ok(!raw.includes("Lonelyton"), "the town of one person's trip is not told");
     assertCoarse("GET /locations/popular", JSON.stringify(town));
     const old = places.find((p) => p.name === "Oldleakton");
     assert.ok(old?.lat != null);

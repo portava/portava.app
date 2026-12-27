@@ -41,7 +41,7 @@ import stampShowcaseRouter from "../../routes/stampShowcase.js";
 import stampsRouter from "../../routes/stamps.js";
 import wallRouter from "../../routes/wall.js";
 import wellKnownShareRouter from "../../routes/wellKnownShare.js";
-import { getPopularCities } from "../../lib/popularCities.js";
+import { getPopularCities } from "../../lib/popularCities.js"; import { PRIVACY_THRESHOLD_V1 } from "../../lib/intelContracts.js";
 
 const TOWN = "Testhaven", VENUE = "Lantern Kiosk", COUNTRY = "Portugal", CAPTION = "paper lantern drift", TAG = "lanterndrift";
 const POINT = { lat: -31.246813, lng: -98.135792 };
@@ -295,9 +295,17 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
   it("a town that only such a post tells of does not become a popular one", async () => {
     let limit = 10; // the answer is kept for a while, for each length
     const popular = async () => (await getPopularCities(db.client, { limit: limit++ })).map((place) => place.name);
+    // One person too few for the list tell of the town, so the post of the author decides.
+    const others: PressedUser[] = [];
+    for (let n = 1; n < PRIVACY_THRESHOLD_V1.minUniqueActors; n++) others.push(await db.seedUser(`town-other-${n}`));
+    const othersPost = () => db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status, location_city, location_country, location_privacy_mode)
+      VALUES ${others.map((one) => `(${lit(one.id)}, 'also there', 'public', 'active', 'published', 'Otherhaven', ${lit(COUNTRY)}, 'city_only')`).join(", ")}`);
+    await othersPost();
+    assert.ok(!(await popular()).includes("Otherhaven"));
     await townOnly(await post({ locationCity: "Otherhaven" }));
     assert.ok((await popular()).includes("Otherhaven"));
     await nothingPosted();
+    await othersPost();
     await post({ locationCity: "Otherhaven", locationPrivacyMode: "hidden" });
     assert.ok(!(await popular()).includes("Otherhaven"));
   });
