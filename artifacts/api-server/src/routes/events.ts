@@ -2409,7 +2409,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
   // Caller must be an accepted trip member
   const { data: mem, error: memErr } = await sc.from("trip_members").select("role, permissions")
     .eq("trip_id", tripId).eq("status", "accepted").eq("user_id", user.id).maybeSingle(); if (memErr) throw new EventAccessUnavailableError("trip_members", memErr); // wave 5 (event reads): was 403
-  if (!mem || (await tripIdsThatStand(sc, [{ trip_id: tripId, permissions: (mem as any).permissions }])).length === 0 || !["owner", "member"].includes((mem as any).role)) {
+  if (!mem || (await tripIdsThatStand(sc, [{ trip_id: tripId, permissions: (mem as any).permissions }])).length === 0 || !["owner", "co_host", "member", "viewer"].includes((mem as any).role)) {
     sendError(res, "forbidden", "Must be a trip member to see nearby events"); return;
   }
 
@@ -6715,9 +6715,9 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
     sendError(res, "forbidden", "Cannot add a cancelled or archived event to a trip"); return;
   }
 
-  // Verify user is an accepted trip member (owner or member)
+  // Verify user is on the trip in a role that writes its plan (tripPolicy.ts CONTRIBUTING_ROLES)
   const membership = await requireTripMember(sc, tripId, user.id);
-  if (!membership || !["owner", "member"].includes(membership.role)) {
+  if (!membership || !["owner", "co_host", "member"].includes(membership.role)) {
     sendError(res, "forbidden", "You must be an accepted trip member to add events"); return;
   } if (await refuseTripActionIfRestricted(res, sc, tripId, user.id, "change_shared_plan")) return; // census-trips §85 (lead ruling D-24/D-24a): adding to a group trip's plan is hosting it
 

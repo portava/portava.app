@@ -21,7 +21,7 @@ const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: 
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
 let doors: Doors;
-before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief"]); });
+before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief", "routes/events"]); });
 after(() => doors.close());
 
 function world(over: Row = {}) {
@@ -113,4 +113,28 @@ describe("the brief of the day", () => {
     assert.equal(body.brief.activeTripId, trip.id, text);
     return true;
   });
+});
+
+describe("events beside a trip", () => {
+  const EVENT = thing(60);
+  const events = ({ w }: World) => {
+    w.tables.feature_flags!.push({ flag: "events_enabled", enabled: true });
+    w.tables.events = [{ id: EVENT, host_id: PEOPLE.host, title: "Lanterns", visibility: "public", state: "open", status: "active", city: "Kyoto", location_name: "Gion", starts_at: `${day(2)}T18:00:00Z`, ends_at: `${day(2)}T20:00:00Z`, circle_id: null, trip_id: null }];
+    for (const t of ["event_roles", "event_bans", "trip_plan_items", "user_restrictions", "trust_restrictions", "event_media"]) w.tables[t] ??= [];
+  };
+  countsEverybody("those near it are for everybody on it", async (who, at) => {
+    events(at);
+    const { status, text } = await doors.ask(who, `/events/near-trip/${at.trip.id}`);
+    assert.ok(status === 200 || status === 403, text);
+    return status === 200;
+  });
+  /** A viewer reads the trip and does not write its plan (domain/trips/policies/tripPolicy.ts, CONTRIBUTING_ROLES). */
+  for (const [who, right] of Object.entries({ host: true, cohost: true, member: true, viewer: false, invited: false, record: false, stranger: false }) as [Who, boolean][]) {
+    it(`one of them ${right ? "goes" : "does not go"} into its plan when a ${who} adds it`, async () => {
+      const at = world(); events(at);
+      const { status, text } = await doors.ask(who, `/events/${EVENT}/add-to-trip`, { tripId: at.trip.id });
+      assert.equal(status, right ? 201 : 403, text);
+      assert.equal(at.w.tables.trip_plan_items!.length, right ? 1 : 0);
+    });
+  }
 });
