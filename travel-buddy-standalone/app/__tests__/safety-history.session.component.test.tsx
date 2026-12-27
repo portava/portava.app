@@ -1,7 +1,9 @@
 import React from 'react';
 import { Alert, AppState } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import SafetyHistory from '../safety-history.tsx';
+import { returnAlertsKey } from '../../src/components/layover/layoverReturnAlerts.ts';
 import { OwnSafeReturnTimer } from '../../src/components/safeReturn/OwnSafeReturnTimer.tsx';
 import { invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
@@ -525,6 +527,17 @@ describe("the person's own timer above the history", () => {
       expect(sent).toEqual([['/api/airport/sessions/layover-1/checkpoints', { type: 'AIRPORT_REENTRY', operationId: expect.any(String) }]]);
       expect(screen.queryByText("I'm back at the airport")).toBeNull();
       expect(historyReads()).toHaveLength(2);
+    });
+
+    it('an arrival reported here also takes back the alerts that the layover page had set', async () => {
+      const alerts = returnAlertsKey('layover-1');
+      await AsyncStorage.setItem(alerts, JSON.stringify({ version: 1, sessionId: 'layover-1', hardReturnTime: '2026-12-09T16:00:00Z', ids: ['soon', 'now'], alerts: [] }));
+      timer = open();
+      layover = { live: 'layover-1', product: product(timer) };
+      await show();
+      expect(await AsyncStorage.getItem(alerts)).not.toBeNull();
+      await press("I'm back at the airport");
+      await waitFor(async () => expect(await AsyncStorage.getItem(alerts)).toBeNull());
     });
 
     it('goes away at once when a timer that was never started is closed by the arrival', async () => {

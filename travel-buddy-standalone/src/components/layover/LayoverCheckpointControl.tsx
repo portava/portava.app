@@ -65,9 +65,11 @@ interface Props {
   /** A layover that has ended takes no reports (the server refuses them too). */
   canReport: boolean;
   timezone: string | null;
+  /** A report was stored. What the page says of the layover, and the alerts it keeps on the phone, follow it. */
+  onReported?: () => void;
 }
 
-export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Props) {
+export function LayoverCheckpointControl({ sessionId, canReport, timezone, onReported }: Props) {
   const [read, setRead] = useState<LayoverCheckpointsRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -90,6 +92,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
       const r = await reportLayoverCheckpoint(sessionId, type, pendingOp.current.id);
       if (r.ok) {
         pendingOp.current = null;
+        onReported?.();
         await load();
       } else {
         setNotice(r.message);
@@ -97,7 +100,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
     } finally {
       setBusy(false);
     }
-  }, [sessionId, load]);
+  }, [sessionId, load, onReported]);
 
   if (!read) {
     return <ActivityIndicator size="small" color={color.mute} testID="layover-checkpoints-loading" />;

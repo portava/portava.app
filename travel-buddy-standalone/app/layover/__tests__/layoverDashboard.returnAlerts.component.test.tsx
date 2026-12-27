@@ -95,7 +95,7 @@ jest.mock('../../../src/services/layover', () => ({
   getLayoverCrew: jest.fn(async () => ({ inCrew: false, city: 'Bangkok', crews: [] })),
   createLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
   joinLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
-  leaveLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
+  leaveLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })), getLayoverCheckpoints: jest.fn(async () => ({ ok: true, available: true, checkpoints: [], airportPresence: 'landside' })), reportLayoverCheckpoint: jest.fn(async () => ({ ok: true, duplicate: false, airportPresence: 'airside' })),
   updateLayoverSession: jest.fn(async () => ({
     session: (global as any).__overview.session,
     replan: { ran: false, reason: 'window_unchanged', detail: 'no feasibility input moved' },
@@ -383,4 +383,27 @@ it.each(['while the server saves the reminder', 'while the phone sets the alert'
   await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-enable')); });
   expect(layoverService.setReturnDeadline).toHaveBeenCalled();
   expect([...waiting]).toEqual([]);
+});
+
+it('"I\'m back at the airport" takes the alerts back, and leaving once more sets them again', async () => {
+  notifications.getPermissionsAsync.mockResolvedValue({ granted: true, status: 'granted' });
+  notifications.scheduleLocalNotificationAt.mockClear();
+  notifications.scheduleLocalNotificationAt.mockImplementation(async () => `notif-${notifications.scheduleLocalNotificationAt.mock.calls.length}`);
+  await AsyncStorage.clear();
+  (global as any).__bundle = bundle();
+  const out = { ...overviewBody(undefined), persisted: { state: 'stored' } };
+  (global as any).__overview = out;
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByTestId('layover-checkpoint-back')).toBeTruthy());
+  notifications.cancelScheduledNotification.mockClear();
+  (global as any).__overview = { ...out, reentry: { state: 'reentered', reportedAt: new Date(NOW).toISOString(), refreshedAt: new Date(NOW).toISOString(), flight: { state: 'unavailable', reason: 'no_trip' }, security: { state: 'no_live_reading' } } };
+  layoverService.getLayoverCheckpoints.mockResolvedValueOnce({ ok: true, available: true, checkpoints: [], airportPresence: 'airside' });
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-back')); });
+  await waitFor(() => expect(notifications.cancelScheduledNotification.mock.calls.map((c: [string | null]) => c[0])).toEqual(expect.arrayContaining(['notif-1', 'notif-2'])));
+  expect(await AsyncStorage.getItem(returnAlertsKey('sess-1'))).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('layover-return-alerts-text')).toBeNull());
+  (global as any).__overview = out;
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-left')); });
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(4));
 });

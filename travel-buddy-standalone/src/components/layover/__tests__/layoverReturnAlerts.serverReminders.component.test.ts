@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   arrivedRemindersKey, cancelReturnAlerts, describeReturnAlerts, planReturnAlerts, returnAlertId, returnAlertsKey,
-  serverReminderArrived, syncReturnAlerts, type ReturnAlertDeps, type ReturnAlertRung,
+  serverReminderArrived, setReturnAlertsBy, syncReturnAlerts, type ReturnAlertDeps, type ReturnAlertRung,
 } from '../layoverReturnAlerts.ts';
 
 const MIN = 60_000;
@@ -129,6 +129,18 @@ test('ending the layover forgets which reminders had arrived', async () => {
   await serverReminderArrived(push('RETURN_SOON'), f.deps);
   await cancelReturnAlerts('s1', f.deps);
   expect([f.held.size, f.store.size]).toEqual([0, 0]);
+});
+
+test('a traveler who reported being back at the airport keeps no alert; one whose report could not be read does', async () => {
+  const f = phone(), hardReturnTime = new Date(Date.now() + 3 * 60 * MIN).toISOString();
+  const overview = (reentry?: { state: string }) => ({ session: { status: 'returning' }, airport: { iataCode: 'TPE' }, offlineBundle: { returnDeadline: { hardReturnTime } }, localTimes: {}, reentry }) as never;
+  await setReturnAlertsBy('s1', overview(), f.deps);
+  expect((await setReturnAlertsBy('s1', overview({ state: 'unknown' }), f.deps))?.state).toBe('scheduled');
+  expect([...f.held.keys()]).toEqual([SOON, LEAVE]);
+  expect(await setReturnAlertsBy('s1', overview({ state: 'reentered' }), f.deps)).toBeNull();
+  expect(f.held.size).toBe(0);
+  await setReturnAlertsBy('s1', overview(), f.deps); // out once more
+  expect([...f.held.keys()]).toEqual([SOON, LEAVE]);
 });
 
 test('the root layout hands over every notification that comes while the app is open', () => {

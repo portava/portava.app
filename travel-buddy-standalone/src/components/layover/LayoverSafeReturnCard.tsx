@@ -53,7 +53,7 @@ interface Props {
    * L123. This card is still the only place the return CONTRACT is rendered,
    * which is what §13.4 said a second control must not cost.
    */
-  abort: SafeReturnAbortController;
+  abort: SafeReturnAbortController; /** The traveler reported leaving or being back here, and the report was stored. */ onReported?: () => void;
 }
 
 const TONE_COLOR: Record<PostureTone, string> = {
@@ -63,7 +63,7 @@ const TONE_COLOR: Record<PostureTone, string> = {
   critical: color.signal,
 };
 
-export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: controller }: Props) {
+export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: controller, onReported }: Props) {
   const busy = controller.busy;
   const abort = controller.state;
   const handleReturnNow = controller.run;
@@ -166,7 +166,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         </Text>
       )}
 
-      {/* ── Outcome ── */}{canAbort && controller.runWithOrigin ? <LayoverReturnRouteAction sessionId={overview.session.id} controller={controller} /> : null}{overview.safeReturnProduct ? <LayoverReturnProduct key={overview.session.id} sessionId={overview.session.id} initial={overview.safeReturnProduct} /> : null}
+      {/* ── Outcome ── */}{canAbort && controller.runWithOrigin ? <LayoverReturnRouteAction sessionId={overview.session.id} controller={controller} /> : null}{overview.safeReturnProduct ? <LayoverReturnProduct key={overview.session.id} sessionId={overview.session.id} initial={overview.safeReturnProduct} onReported={onReported} /> : null}
       {outcome?.kind === 'partial' ? (
         <View style={[styles.notice, styles.noticeBad]} testID="abort-partial-notice">
           <AlertTriangle size={14} color={color.signal} />
@@ -265,6 +265,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           sessionId={overview.session.id}
           canReport={overview.session.status === 'active' || (overview.session.status as string) === 'returning'}
           timezone={tz ?? null}
+          onReported={onReported}
         />
       ) : null}
     </View>
@@ -344,7 +345,7 @@ function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortRetu
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { getLayoverSafeReturnProduct, reportLayoverCheckpoint, type LayoverSafeReturnProductState } from '../../services/layover.ts';
-function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:LayoverSafeReturnProductState}) {
+function LayoverReturnProduct({sessionId,initial,onReported}:{sessionId:string;initial:LayoverSafeReturnProductState;onReported?:()=>void}) {
   const [state,setState]=React.useState(initial), [setup,setSetup]=React.useState(false), [error,setError]=React.useState<string|null>(null);
   const alive=React.useRef(true), arrival=React.useRef<KeptReport>(null);
   React.useEffect(() => {setState(initial);},[initial]);
@@ -352,7 +353,7 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   const refresh=async () => {try {const next=await getLayoverSafeReturnProduct(sessionId);if(alive.current){setState(next);setError(null);}} catch {if(alive.current)setError('Safe Return could not be checked. Open it again to retry.');}};
   const arrive=async () => {
     arrival.current=reportFor(arrival.current,'AIRPORT_REENTRY');
-    const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrival.current.id); if(result.ok) arrival.current=null; // stored, also when the timer could not be closed
+    const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrival.current.id); if(result.ok) {arrival.current=null;onReported?.();} // stored, also when the timer could not be closed
     if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError('Your return timer could not be closed. Please retry the airport check-in.');return {ok:false};}
     // The server's receipt is enough. The read that follows has no time limit, and nothing waits for it.
     if(alive.current){setError(null);setState(s=>s.session?{...s,session:{...s.session,status:'safe'}}:s);}

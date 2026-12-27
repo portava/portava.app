@@ -439,17 +439,17 @@ export function phoneCannotWarn(status: ReturnAlertStatus | null): boolean {
 
 /**
  * What this phone should hold for a layover, by the server's overview of it: the one rule, for the layover's own page and
- * for whoever changes the layover from somewhere else. Null: it is over, and its alerts are cancelled. Undefined: the
+ * for whoever changes the layover from somewhere else. Null: it is over or the traveler is back at the airport, and its alerts are cancelled. Undefined: the
  * overview has no return time, so nothing was decided and nothing was touched. It never asks for permission.
  */
 export async function setReturnAlertsBy(
-  sessionId: string, overview: Pick<LayoverOverview, 'session' | 'airport' | 'offlineBundle' | 'localTimes' | 'returnAlertPolicy'>, deps: ReturnAlertDeps = defaultReturnAlertDeps,
+  sessionId: string, overview: Pick<LayoverOverview, 'session' | 'airport' | 'offlineBundle' | 'localTimes' | 'returnAlertPolicy' | 'reentry'>, deps: ReturnAlertDeps = defaultReturnAlertDeps,
 ): Promise<ReturnAlertStatus | null | undefined> {
   // An ended layover has no deadline to warn about, though its overview still serves the old bundle.
   if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
     await cancelReturnAlerts(sessionId, deps);
     return null;
-  }
+  } if (overview.reentry?.state === 'reentered') { await cancelReturnAlerts(sessionId, deps); return null; } // back at the airport by their own report: nobody to call back
   const hardReturnTime = overview.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
   if (!hardReturnTime) return undefined;
   return syncReturnAlerts(planReturnAlerts({

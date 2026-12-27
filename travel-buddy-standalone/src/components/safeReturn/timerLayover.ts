@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 import { getActiveLayoverSession, getLayoverSafeReturnProduct, reportLayoverCheckpoint } from '../../services/layover.ts';
+import { cancelReturnAlerts } from '../layover/layoverReturnAlerts.ts';
 
 export type LayoverRule = 'none' | 'live' | 'over' | 'unknown';
 
@@ -92,6 +93,7 @@ export function useLayoverArrival(session: SafeReturnSession): (() => Promise<Ar
     operation.current ??= `safe-return-arrival-${Date.now()}`;
     const result = await reportLayoverCheckpoint(layoverId, 'AIRPORT_REENTRY', operation.current);
     if (!result.ok) return { ok: false, ...(result.reason === 'ended' && { reason: 'layover_ended' }) };
+    void cancelReturnAlerts(layoverId).catch(() => {}); // set by the layover's page, which may not be open: nobody has to head back any more
     return result.safeReturn?.ok === true && result.safeReturn.closed === true ? { ok: true } : { ok: false, reason: 'arrival_saved_timer_open' };
   }, [layoverId]);
   return layoverId ? arrive : undefined;

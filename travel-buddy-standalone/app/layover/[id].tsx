@@ -408,7 +408,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
 
   // The abort cancels landside stops and may flip the session status, so the
   // screen must re-read rather than keep rendering the plan it just cleared.
-  const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
+  const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const reloadAfterReport = useCallback(() => { void load(true, false, true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
   const returnAbort = useSafeReturnAbort(id, reloadAfterAbort);
 
   const canEdit = overview?.session.status === 'active'; const journey = useLayoverJourney(id, { live: canEdit || sessionStatus === 'returning', refreshKey: Math.max(1, dataEpoch), onChanged: reloadAfterAbort, onUnsure: () => { void load(true, false, true); } }), warning = useFlightWarning({ journey, overview, failure: loadFailure, kept: { returnTime: cachedDeadline !== null, plan: cachedPlan }, nowMs, say: showToast }); // the trip around this layover: one read for the warning at the top and the card further down (the page's own first load, epoch 1, is no reason to ask again)
@@ -784,7 +784,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
       overview={overview}
       nowMs={nowMs}
       canAbort={!!canEdit}
-      abort={returnAbort}
+      abort={returnAbort} onReported={reloadAfterReport}
     /><LayoverLiveReturnCard sessionStatus={session.status} returnState={overview.safeReturn?.returnState ?? win.returnState ?? null} airport={{ name: airport.name, lat: airport.lat, lng: airport.lng }} />{/* census-layover L157 — live return assistance: adaptive one-shot location sensing, only after the traveller turns it on (L164) */}</>
   );
   // §13 L123 — what the map's airport element needs in order to be the return

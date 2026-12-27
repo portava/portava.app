@@ -18,7 +18,7 @@
  * and keeps warning by itself.
  *
  * WHAT IS NEVER SENT: anything for a layover that is over or whose flight has
- * left; a reminder whose instant had passed when this server started to send;
+ * left, or whose traveler reported being back at the airport; a reminder whose instant had passed when this server started to send;
  * one that is more than REMINDER_WINDOW_MIN minutes late (the push's own
  * lifetime); one whose return time cannot be certified now. None is made up
  * for later: the phone's backup is there for that.
@@ -45,7 +45,7 @@ import {
 } from "./LayoverReturnEscalation.js";
 import { RETURN_SOON_LEAD_MIN } from "./LayoverSafetyEngine.js";
 import { getSession, LAYOVER_LIVE_SESSION_STATUSES } from "./LayoverSessionService.js";
-import { consumerLayoverRecord, resolveSessionAirport } from "./LayoverSnapshot.js";
+import { consumerLayoverRecord, resolveSessionAirport } from "./LayoverSnapshot.js"; import { landsideSuppressionFor } from "../layover/LayoverCheckpointStore.js";
 
 const logger = rootLogger.child({ service: "LayoverReturnReminders" });
 const MIN = 60_000;
@@ -140,6 +140,7 @@ export async function sendDueReturnReminder(
     if (certified.state !== "live") return certified.state === "over" ? "over" : "failed";
     const due = dueReturnReminder(certified.deadlineMs, nowMs, sinceMs);
     if (!due) return "not_due";
+    if (await backAtTheAirport(db, layover.id, nowMs)) return "over";
 
     const sourceId = returnWarningSourceId(layover.id, due.action);
     const before = await alreadySaid(db, layover.userId, sourceId, due, certified.deadlineMs);
@@ -198,7 +199,12 @@ export async function sendDueReturnReminder(
   }
 }
 
-/** Asked at the last moment before the push: is the sender still on, does the layover still run, is the return time still this one? */
+/** The traveler's newest report counts, as on the overview. When it cannot be read the reminder goes out. */
+async function backAtTheAirport(db: SupabaseClient, layoverId: string, nowMs: number): Promise<boolean> {
+  return (await landsideSuppressionFor(db, layoverId, nowMs)).state === "suppressed";
+}
+
+/** Asked at the last moment before the push: is the sender still on, does the layover still run, is the return time still this one, is the traveler still out? */
 async function stillDue(
   db: SupabaseClient, layover: { id: string; userId: string }, due: DueReminder, deadlineMs: number, sinceMs: number, clock: () => number,
 ): Promise<boolean> {
@@ -206,7 +212,8 @@ async function stillDue(
   const nowMs = clock();
   const again = await certifiedReturn(db, layover.id, layover.userId, nowMs);
   return again.state === "live" && Math.abs(again.deadlineMs - deadlineMs) < REMINDER_MATERIAL_DRIFT_MIN * MIN
-    && dueReturnReminder(again.deadlineMs, nowMs, sinceMs)?.action === due.action;
+    && dueReturnReminder(again.deadlineMs, nowMs, sinceMs)?.action === due.action
+    && !await backAtTheAirport(db, layover.id, nowMs);
 }
 
 /** Off until somebody switches it on (4462 seeds it off). A switch that cannot be read is off. */

@@ -201,6 +201,38 @@ describe("read again just before the push", () => {
   });
 });
 
+describe("a traveler who reported being back at the airport", () => {
+  const report = (w: World, checkpoint_type: string, at: number) => {
+    (w.tables.layover_checkpoints ??= []).push({ id: `c${w.tables.layover_checkpoints?.length ?? 0}`, session_id: LAYOVER, checkpoint_type,
+      observed_at: new Date(at).toISOString(), source: "TRAVELLER", confidence: "MEDIUM", expires_at: new Date(at + 24 * 60 * MIN).toISOString() });
+  };
+  const reporting = async () => { const w = await world(); w.tables.feature_flags!.push({ flag: "layover_decision_persistence_enabled", enabled: true }); return w; };
+
+  it("is not told to head back, soon or now", async () => {
+    const w = await reporting();
+    report(w, "LANDSIDE_EXIT", START); report(w, "AIRPORT_REENTRY", w.deadline - 40 * MIN);
+    at(w.deadline - 30 * MIN); assert.equal(await send(w), "over");
+    at(w.deadline); assert.equal(await send(w), "over");
+    assert.deepEqual([pushed, w.tables.notifications], [[], []]);
+  });
+  it("is told again after leaving the airport once more", async () => {
+    const w = await reporting();
+    report(w, "AIRPORT_REENTRY", w.deadline - 60 * MIN); report(w, "LANDSIDE_EXIT", w.deadline - 50 * MIN);
+    at(w.deadline); assert.equal(await send(w), "sent");
+  });
+  it("and one whose reports cannot be read is told", async () => {
+    const w = await reporting(); w.failures["layover_checkpoints:select"] = { message: "connection reset" };
+    at(w.deadline); assert.equal(await send(w), "sent");
+  });
+  it("gets no push when the report comes after the notice was written", async () => {
+    const w = await reporting(); at(w.deadline);
+    const rows = w.tables.notifications!;
+    rows.push = (...added: any[]) => { const n = Array.prototype.push.apply(rows, added); report(w, "AIRPORT_REENTRY", w.deadline); return n; };
+    assert.equal(await send(w), "withdrawn");
+    assert.deepEqual([pushed, rows.length], [[], 0]);
+  });
+});
+
 describe("which phones", () => {
   it("only the ones whose app reported that it knows these reminders; an address without a phone row counts as an older app", async () => {
     const w = await world({ phones: [phone(NEW_PHONE, true), phone(OLD_PHONE, null), phone("ExponentPushToken[no]", false)], profileToken: "ExponentPushToken[legacy]" });
