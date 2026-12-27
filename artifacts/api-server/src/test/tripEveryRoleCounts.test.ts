@@ -21,7 +21,7 @@ const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: 
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
 let doors: Doors;
-before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief", "routes/events"]); });
+before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief", "routes/events", "routes/follows"]); });
 after(() => doors.close());
 
 function world(over: Row = {}) {
@@ -136,5 +136,19 @@ describe("events beside a trip", () => {
       assert.equal(status, right ? 201 : 403, text);
       assert.equal(at.w.tables.trip_plan_items!.length, right ? 1 : 0);
     });
+  }
+});
+
+describe("who is going to the same place", () => {
+  const going = ({ w }: World) => { for (const t of ["user_suggestion_seen", "circle_memberships", "user_restrictions", "event_rsvps", "posts", "user_mutes", "recommendation_hides"]) w.tables[t] ??= []; };
+  const both = "Both going to Kyoto";
+  const PAGES: Record<string, (who: Who, other: Who) => Promise<boolean>> = {
+    "on a profile": async (who, other) => { const { status, text } = await doors.ask(who, `/users/${PEOPLE[other]}`); assert.equal(status, 200, text); return text.includes(both); },
+    "in a search": async (who, other) => { const { status, body, text } = await doors.ask(who, `/users/search?q=${other}`); assert.equal(status, 200, text); return JSON.stringify(body.users.find((u: Row) => u.id === PEOPLE[other]) ?? {}).includes(both); },
+    "among the suggestions": async (who, other) => { const { status, body, text } = await doors.ask(who, "/users/suggestions"); assert.equal(status, 200, text); return JSON.stringify((body.users ?? body.suggestions).find((u: Row) => u.id === PEOPLE[other]) ?? {}).includes(both); },
+  };
+  for (const [page, told] of Object.entries(PAGES)) {
+    countsEverybody(`${page}: everybody on the trip is told of it`, async (who, at) => { going(at); return told(who, "host"); });
+    countsEverybody(`${page}: and everybody on it is named`, async (who, at) => { going(at); return told("host", who); });
   }
 });

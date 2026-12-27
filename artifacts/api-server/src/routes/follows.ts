@@ -817,7 +817,7 @@ router.get("/users/search", async (req, res) => {
       sc.from("trip_members")
         .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -845,7 +845,7 @@ router.get("/users/search", async (req, res) => {
 
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", ids).in("role", ["owner", "member"]).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", ids).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", ids).gte("end_date", today),
       ]);
 
@@ -1375,7 +1375,7 @@ router.get("/users/suggestions", async (req, res) => {
       sc.from("trip_members")
         .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1405,7 +1405,7 @@ router.get("/users/suggestions", async (req, res) => {
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       // Fetch candidate trips — both owned and joined as member.
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", safeIds).in("role", ["owner", "member"]).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", safeIds).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", safeIds).gte("end_date", today),
       ]);
 
@@ -1551,7 +1551,7 @@ async function getSharedDestinationReason(
       sc.from("trip_members")
         .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", callerId)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1583,7 +1583,7 @@ async function getSharedDestinationReason(
       sc.from("trip_members")
         .select("trip_id, permissions")
         .eq("user_id", targetId)
-        .in("role", ["owner", "member"]).eq("status", "accepted"),
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
       sc.from("trips")
         .select("id")
         .eq("owner_id", targetId)
