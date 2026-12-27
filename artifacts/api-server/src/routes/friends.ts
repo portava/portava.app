@@ -92,7 +92,7 @@ router.post("/users/:userId/friend-request", async (req, res) => {
   // so an unreadable table refuses the send.
   const { data: existing, error: existingErr } = await sc
     .from("friend_requests")
-    .select("id, status")
+    .select("id, status, updated_at")
     .eq("requester_id", user.id)
     .eq("recipient_id", recipientId)
     .maybeSingle();
@@ -112,16 +112,16 @@ router.post("/users/:userId/friend-request", async (req, res) => {
       res.status(200).json({ requestId: existing.id, status: "friends" });
       return;
     }
-    // Re-activate declined/cancelled
+    // Re-activate declined/cancelled, as it was read: an answer stored since then stands (the same answer again has another updated_at)
     const now = new Date().toISOString();
-    const { error: reactivateErr } = await sc.from("friend_requests")
-      .update({ status: "pending", responded_at: null, updated_at: now })
-      .eq("id", existing.id);
+    const reactivation = sc.from("friend_requests").update({ status: "pending", responded_at: null, updated_at: now }).eq("id", existing.id).eq("status", existing.status);
+    const { data: reactivated, error: reactivateErr } = await (existing.updated_at ? reactivation.eq("updated_at", existing.updated_at) : reactivation.is("updated_at", null))
+      .select("id");
     if (reactivateErr) {
       req.log.error({ err: reactivateErr }, "friend request reactivation update failed");
       sendError(res, "db_error", reactivateErr.message);
       return;
-    }
+    } if (!reactivated?.length) { await answerSentAgain(res, sc, existing.id); return; }
     res.status(200).json({ requestId: existing.id, status: "outgoing_pending", reactivated: true });
     return;
   }
@@ -1102,6 +1102,14 @@ async function alreadyFriends(res: Response, sc: any, requestId: string): Promis
   if (data?.status !== "accepted") return false;
   res.status(200).json({ requestId, status: "friends" });
   return true;
+}
+
+/** A request that was to be sent again was changed meanwhile, by another send or by an answer. That is what is stored, and it is told. */
+async function answerSentAgain(res: Response, sc: any, requestId: string): Promise<void> {
+  const { data, error } = await sc.from("friend_requests").select("status").eq("id", requestId).maybeSingle();
+  if (!error && data?.status === "pending") { res.status(200).json({ requestId, status: "outgoing_pending", idempotent: true }); return; }
+  if (!error && data?.status === "accepted") { res.status(200).json({ requestId, status: "friends" }); return; }
+  await refuseAnsweredFriendRequest(res, sc, requestId);
 }
 
 import { readByIds } from "../lib/idParts.js";

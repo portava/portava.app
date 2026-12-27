@@ -13,7 +13,7 @@
  *   src/services/trips.ts                        accept-invite and decline-invite, which it reads in its own way
  *   features/trips/joinRequests/tripJoinRequests.ts with features/trips/shared/tripApi.ts
  *   src/services/events.ts                       join requests, answers to an invitation, and accepting a waiting-list offer
- * Not covered: sending an invitation or a friend request (only what an answer needs), leaving, removing, invite links,
+ * Not covered: sending an invitation or a friend request (only what an answer needs, and sending one again), leaving, removing, invite links,
  * RSVP and joining the waiting list, invitations to be a co-host, and Rent a Buddy.
  *
  * Real: the mounted routes, supabase-js, PostgREST and the installed SQL, with the trip kernel off and on.
@@ -579,6 +579,33 @@ describe("the released app's join requests and invitations, answered by today's 
       ], [stored[first], first === "accept" ? 1 : 0, first === "decline" ? 1 : 0]);
     });
   }
+
+  for (const before of ["declined", "cancelled"] as const) for (const between of ["accepted", "declined", "cancelled", "pending"] as const) {
+    it(`a friend request that was ${before} is sent again: an answer that is stored meanwhile (${between}) stands`, async () => {
+      const from = await person("from"), to = await person("to");
+      const id = await w.root.one<string>("INSERT INTO public.friend_requests(requester_id,recipient_id,status,updated_at) VALUES ($1,$2,$3,now()-interval '1 day') RETURNING id", [from, to, before]);
+      const other = await w.session("owner");
+      await other.all("BEGIN");
+      await other.all("UPDATE public.friend_requests SET status=$2, updated_at=now() WHERE id=$1", [id, between]);
+      const again = send(from, "POST", `/api/users/${to}/friend-request`, undefined, { "Content-Type": "application/json" });
+      await waiting(1);
+      await other.all("COMMIT");
+      const answer = await again;
+      assert.equal(await w.root.one("SELECT status FROM public.friend_requests WHERE id=$1", [id]), between, JSON.stringify(answer));
+      assert.deepEqual([answer.status, answer.body.requestId ?? answer.body.error, answer.body.status ?? answer.body.message], between === "accepted" ? [200, id, "friends"]
+        : between === "pending" ? [200, id, "outgoing_pending"] : [400, "invalid_payload", `Request is already ${between}`]);
+    });
+  }
+
+  it("a declined or withdrawn friend request that nobody answered meanwhile is sent again", async () => {
+    for (const before of ["declined", "cancelled"]) for (const updated of ["now()", "NULL"]) {
+      const from = await person("from"), to = await person("to");
+      const id = await w.root.one<string>(`INSERT INTO public.friend_requests(requester_id,recipient_id,status,updated_at) VALUES ($1,$2,$3,${updated}) RETURNING id`, [from, to, before]);
+      const answer = await send(from, "POST", `/api/users/${to}/friend-request`, undefined, { "Content-Type": "application/json" });
+      assert.deepEqual([answer.status, answer.body.status, answer.body.reactivated], [200, "outgoing_pending", true], JSON.stringify(answer));
+      assert.equal(await w.root.one("SELECT status FROM public.friend_requests WHERE id=$1", [id]), "pending");
+    }
+  });
 
   it("two people who ask each other: a request that is withdrawn meanwhile makes nobody friends, and the new one waits for its answer", async () => {
     const from = await person("from"), to = await person("to");

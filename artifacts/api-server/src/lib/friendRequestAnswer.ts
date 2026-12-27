@@ -1,7 +1,8 @@
 /**
  * A friend request is answered once. Every accept, decline and withdrawal writes only a request that is still
  * pending (routes/requests.ts and routes/friends.ts); what follows from an answer, such as the friendship or the pause
- * after a decline, is written only when that update matched a row.
+ * after a decline, is written only when that update matched a row. Sending a declined or withdrawn request again writes only
+ * the request as it was read, too: an answer that was stored meanwhile stands.
  */
 import type { Response } from "express";
 import { sendError } from "./http.js";
