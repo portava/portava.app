@@ -56,6 +56,15 @@ const STATE_COLOR: Record<string, string> = {
   cancelled: '#DC2626',
 };
 
+/** The same in words: a stripe alone tells nobody who cannot see its colour that the event is off. */
+const STATE_WORD: Record<string, string> = {
+  full:      'Full',
+  waitlist:  'Waitlist',
+  started:   'Happening now',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+
 export function EventCard({
   title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
   category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
@@ -63,6 +72,7 @@ export function EventCard({
 }: EventCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const stateColor = (state && STATE_COLOR[state]) ?? color.signal;
+  const stateWord = state ? STATE_WORD[state] : undefined;
   const isOpen = state === 'open' || state === 'started';
   const location = locationName ?? city ?? null;
 
@@ -119,8 +129,9 @@ export function EventCard({
           style={({ pressed }) => [{ gap: 4 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`} accessibilityValue={{ text: [category, eventWhen(startsAt, timezone), `${maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going`].filter(Boolean).join(', ') }}
+          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`} accessibilityValue={{ text: [stateWord, category, eventWhen(startsAt, timezone), `${maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going`].filter(Boolean).join(', ') }}
         >
+          {stateWord ? <Text style={[styles.meta, { color: color.ink, fontWeight: '700' }]}>{stateWord}</Text> : null}
           {category ? (
             <Text style={styles.category} numberOfLines={1}>{category}</Text>
           ) : null}
