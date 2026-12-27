@@ -707,7 +707,7 @@ router.get('/tags/places/:id', async (req, res) => {
   const id = req.params.id;
   if (!isUuid(id)) { sendError(res, 'invalid_payload', 'Invalid place ID'); return; }
   try {
-    const [place] = await currentMentionPlaces(auth.client, [id]);
+    const [place] = await currentMentionPlaces(auth.client, auth.user.id, [id]);
     if (!place || place.id !== id) { sendError(res, 'not_found', 'Place unavailable'); return; }
     res.json({ id, name: place.name, city: place.city ?? null, placeType: place.place_type ?? null });
   } catch {

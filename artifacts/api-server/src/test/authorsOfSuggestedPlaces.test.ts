@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Routes } from "./helpers/readersWorld.js";
 import { rankSharedMomentsForViewer } from "../lib/discoveryCandidates/outputKinds.js";
 import { generateRecommendations, getRecommendations } from "../services/airport/LayoverRecommendationService.js";
+import { checkPostMentions, enrichPostSpans } from "../routes/postEntityMentions.js";
 
 const ANNA = person(1), BEN = person(2), CARL = person(3);
 const HERS = idOf("d", 1), NOBODYS = idOf("d", 2), HIS = idOf("d", 3), TRIP = idOf("e", 1), OWN_TRIP = idOf("e", 2), CIRCLE = idOf("e", 3), EVENT = idOf("e", 4), POST = idOf("b", 1), MOMENT = idOf("b", 2), TAG = idOf("c", 1);
@@ -120,6 +121,51 @@ describe("the mention picker", () => {
     world(); w.readErrors.blocks = { code: "57014", message: "timeout" };
     assert.deepEqual(await mention("user")(), []);
     assert.deepEqual(await mention("place")(), [NOBODYS, HIS].sort());
+  });
+});
+
+/** CARL named the place in a post and saved the link. BEN reads the post: his questions about ANNA count, as in the picker. */
+describe("a place that a post links to", () => {
+  const post = { id: POST, author_id: CARL, content: "@Harbour hers and @Harbour nobodys", location_privacy_mode: "none" };
+  const req = { log: { warn() {} } } as any;
+  const linked: List = async () => {
+    w.add("post_entity_mentions", { post_id: POST, start_char: 0, end_char: 13, event_id: null, place_id: HERS }, { post_id: POST, start_char: 18, end_char: 34, event_id: null, place_id: NOBODYS });
+    return (await enrichPostSpans(w.client as any, req, [post], BEN))[POST]!.tags.map((tag) => tag.id).sort();
+  };
+  const page: List = async () => {
+    const answers = await Promise.all([HERS, NOBODYS].map(async (id) => ({ id, r: await routes.call("ben", `/api/tags/places/${id}`) })));
+    for (const { r } of answers) assert.ok(r.status === 200 || r.status === 404, r.text);
+    return answers.filter(({ r }) => r.status === 200).map(({ id }) => id);
+  };
+
+  it("is no link when the person who added it is behind a block or closed", () => holds(linked, [HERS, NOBODYS], [NOBODYS], [HERS, NOBODYS]));
+  it("and its own answer is that it is not there", () => holds(page, [HERS, NOBODYS], [NOBODYS], [HERS, NOBODYS]));
+
+  it("cannot be named in a new post either", async () => {
+    const check = (id: string, name: string) => checkPostMentions(w.client as any, req, BEN, { content: name, entityMentions: [{ type: "place", id, startChar: 0, endChar: name.length }] } as any);
+    world(); assert.equal(await check(HERS, "@Harbour hers"), "ok", "control");
+    world(); w.block(ANNA, BEN);
+    assert.deepEqual([await check(HERS, "@Harbour hers"), await check(NOBODYS, "@Harbour nobodys")], ["invalid", "ok"]);
+  });
+
+  it("is withheld, and its answer the retryable one, when that could not be asked", async () => {
+    const timeout = { code: "57014", message: "timeout" };
+    for (const [what, breaks] of Object.entries({
+      blocks: () => { w.readErrors.blocks = timeout; },
+      accounts: () => { // only the list of them: the reader's own account is read on the way in
+        const from = w.client.from.bind(w.client);
+        (w.client as any).from = (table: string) => {
+          const read: any = from(table), select = read.select.bind(read);
+          if (table === "profiles") read.select = (...columns: any[]) => Object.assign(select(...columns), { in: () => Promise.resolve({ data: null, error: timeout }) });
+          return read;
+        };
+      },
+    })) {
+      world(); breaks();
+      assert.ok(!(await linked()).includes(HERS), what);
+      const r = await routes.call("ben", `/api/tags/places/${HERS}`);
+      assert.deepEqual([r.status, r.body?.error], [503, "degraded_unavailable"], what);
+    }
   });
 });
 

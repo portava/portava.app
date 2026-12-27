@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { enrichSpans } from '../lib/enrichSpans.js';
 import { postPlaceWithheld, type CreatePostInput } from '../lib/postSchemas.js';
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { placesOfOpenAuthors } from '../lib/discoveryCacheEligibility.js';
 import { readBlockExclusions } from '../lib/exclusionSet.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { BROWSE_STATES, visibleMentionEvents } from './events.js'; import { isTableAbsentError } from '../lib/tableAbsence.js';
@@ -11,14 +11,14 @@ type Mention = NonNullable<CreatePostInput['entityMentions']>[number];
 type Post = { id: string; content?: string | null; author_id?: string; location_privacy_mode?: string | null };
 const keyOf = (m: Mention) => m.type + ':' + m.id;
 
-export async function currentMentionPlaces(sc: SupabaseClient, ids: string[]) {
+export async function currentMentionPlaces(sc: SupabaseClient, viewer: string, ids: string[]) {
   if (!ids.length) return [];
-  const { data, error } = await sc.from('discovery_places').select('id,name,city,place_type')
+  const { data, error } = await sc.from('discovery_places').select('id,name,city,place_type,submitted_by')
     .in('id', ids).eq('status', 'active').limit(ids.length);
   if (error || !Array.isArray(data)) throw new Error('Place read unavailable');
   const visible = await governDiscoveryPlaces(sc, data, row => row.id);
-  if (!visible.readable) throw new Error('Place visibility unavailable');
-  return visible.rows;
+  const open = visible.readable ? await placesOfOpenAuthors(sc, viewer, visible.rows, 'post mention places', { suggested: false }) : null; if (!open?.readable) throw new Error('Place visibility unavailable');
+  return open.rows; // as the picker of tags.ts: nothing from behind a block or of a closed account; a muted author's place stays
 }
 
 // Resolve only the selected IDs. A title search cannot distinguish two events
@@ -37,7 +37,7 @@ async function currentNames(sc: SupabaseClient, req: Request, viewer: string, re
     for (const e of rows) names.set('event:' + e.id, e.title);
   }
   async function places(batch: string[]) {
-    for (const p of await currentMentionPlaces(sc, batch)) names.set('place:' + p.id, p.name);
+    for (const p of await currentMentionPlaces(sc, viewer, batch)) names.set('place:' + p.id, p.name);
   }
   async function resolve(list: string[], read: (batch: string[]) => Promise<void>) {
     for (let i = 0; i < list.length; i += 100) {
