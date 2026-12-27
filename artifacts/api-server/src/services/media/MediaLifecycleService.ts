@@ -1485,10 +1485,16 @@ export async function recordMeasuredMediaSize(sc: SupabaseClient, claim: Process
  * with an empty picture. Not `retire_media_asset`, which marks a file that can still be restored.
  * Only a record of the owner is touched, and only a "ready" one, so it can be asked again.
  *
+ * `deleted_at` says the same to everybody who reads the record: there is no file. It can only be
+ * restored with `purge_status` "retained", which is not set. And while the owner's account is closed
+ * the database takes no other change of a record of a stamped or draft upload (4028): without it the
+ * story stayed behind for as long as the account was closed.
+ *
  * Null when it is done or there is no such record; otherwise why not.
  */
 export async function expireRecordOfRemovedFile(sc: SupabaseClient, file: { ownerId: string; bucket: string; path: string }): Promise<string | null> {
-  const { error } = await sc.from("media_assets").update({ processing_status: "expired", updated_at: new Date().toISOString() })
+  const now = new Date().toISOString();
+  const { error } = await sc.from("media_assets").update({ processing_status: "expired", deleted_at: now, updated_at: now })
     .eq("owner_user_id", file.ownerId).eq("storage_bucket", file.bucket).eq("storage_path", file.path).eq("processing_status", "ready");
   return error ? error.message : null;
 }
