@@ -7436,3 +7436,13 @@ The migration also corrects nonterminal `USER_CREATED` Memories with explicit ow
 Nine actual PostgreSQL tests cover upgrade/replay, resulting origin, transaction identity, two independent sessions, current ownership, pre-upgrade refusal, old-link repair, preserved histories and grants.341 existing regressions pass; a negative control fails when persistence is removed. No production schema/data/flag was changed by this work.
 
 Rollback: stop candidate confirmations and drain in-flight commands before restoring the pre-application kernel definition and previous application release. The readiness probe then returns false or may have its service grant revoked. Retain corrected origin metadata, events and receipts; do not erase confirmed history or relabel it to the old wrong default.
+
+## 4463 · Personalized Passport stamps
+
+Production recorded `4463_passport_stamp_styles.sql` as `passport_stamp_styles_4463` at 2026-12-27 16:13:36 UTC, version `20261227161336`. The file checksum matched the migration ledger. The shared CI database has a separate migration history and has not received this change.
+
+The award owns its design. The server checks the owner and the current revision before saving. A reset retains the revision to prevent an older device from restoring the previous design. Public previews follow the award and profile visibility rules.
+
+Production checks confirmed row security, server access, refusal of a save with no owner, and no direct anonymous or signed-in client access. The public API rejected an unauthenticated edit. Automated tests used synthetic records for conflicts, second-device reads, resets and private share previews.
+
+To roll back the feature, revert the API and client changes while preserving the table and its revision history.
