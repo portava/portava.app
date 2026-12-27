@@ -182,6 +182,25 @@ describe('a new event', () => {
     expect(cover).toBeNull();
   });
 
+  it.each([
+    ['is about another event', false, { id: 'ev-2' }, 'Could not confirm the event update. Refresh the event or try again.'],
+    ['still shows the removed cover', true, { coverUrl: picture('vis-1'), coverMediaType: 'image' }, 'Could not confirm removal of the cover. Refresh the event or try again.'],
+  ])('is not taken as created on an answer that %s', async (_what, removeCover, answer, message) => {
+    const onCreated = jest.fn();
+    await render(<EventComposerSheet onDismiss={jest.fn()} onCreated={onCreated} />);
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Sunset hike at Mount Batang'), 'Picnic');
+    await generate();
+    if (removeCover) await press('Remove cover image');
+    mockUpdate.mockResolvedValueOnce({ ok: true, data: event(answer) });
+    await publish();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.getByText(message)).toBeTruthy();
+    await fireEvent.press(screen.getByText(/^Publish/));
+    await act(async () => {});
+    expect(mockUpdate.mock.calls.map(([id]) => id)).toEqual(['ev-1', 'ev-1']);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
   it('does not get a removed picture back from an answer that was already on its way', async () => {
     await open();
     await generate();

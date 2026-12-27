@@ -83,6 +83,13 @@ function formatDateTimeReview(dateISO: string | null, timeHHmm: string | null, z
   return timeHHmm ? eventWhen(buildISODateTime(dateISO, timeHHmm, zone), zone) : formatDateDisplay(dateISO);
 }
 
+/** What to say when the answer to an update is about another event, or still has the cover that was removed; null when it fits. */
+function unconfirmedUpdate(eventId: string, sent: UpdateEventInput, answer: EventSummary): string | null {
+  const coverRemoved = sent.coverUrl === null;
+  if (answer.id === eventId && !(coverRemoved && (answer.coverUrl !== null || answer.coverMediaType !== null))) return null;
+  return `Could not confirm ${coverRemoved ? 'removal of the cover' : 'the event update'}. Refresh the event or try again.`;
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdated }: Props) {
@@ -405,13 +412,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         setError(errorCopy(res.message, 'Failed to save event', UNCONFIRMED_CHANGE)); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
         return;
       }
-      if (res.data.id !== initialEvent.id ||
-          (updateInput.coverUrl === null && (res.data.coverUrl !== null || res.data.coverMediaType !== null))) {
-        setError(updateInput.coverUrl === null
-          ? 'Could not confirm removal of the cover. Refresh the event or try again.'
-          : 'Could not confirm the event update. Refresh the event or try again.');
-        return;
-      }
+      const doubt = unconfirmedUpdate(initialEvent.id, updateInput, res.data);
+      if (doubt) { setError(doubt); return; }
       onUpdated?.(res.data);
       return;
     }
@@ -429,6 +431,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         setError(errorCopy(res.message, 'Failed to create event', UNCONFIRMED_CHANGE)); if (isTicketLinkRefusal(res.message)) setStep('settings');
         return;
       }
+      const doubt = unconfirmedUpdate(draftEventId, updateInput, res.data);
+      if (doubt) { setError(doubt); return; }
       onCreated(res.data);
       return;
     }
