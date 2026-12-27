@@ -63,7 +63,7 @@ import { GroupSharedContext } from '../features/telegraph/sharedContext/Conversa
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
 import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { senderText } from '../lib/identityLine.ts';
 
 
 function formatDayLabel(isoDay: string): string {
@@ -367,8 +367,8 @@ function GroupMessageBubble({
 
   return (
     <View>
-      {!mine && item.senderName ? (
-        <Text style={styles.senderName}>{item.senderName}</Text>
+      {!mine && senderText(item) ? (
+        <Text style={styles.senderName}>{senderText(item)}</Text>
       ) : null}
       <Pressable
         style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
@@ -826,7 +826,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   thumbnailUrl={m.mediaThumbnailUrl}
                   durationSeconds={m.mediaDurationSeconds}
                   mine={mine}
-                  senderName={!mine ? m.senderName : null}
+                  senderName={!mine ? senderText(m) : null}
                   createdAt={m.createdAt}
                   uploadState={m.uploadState ?? null}
                   uploadProgress={m.uploadProgress ?? 0}
@@ -844,7 +844,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
             >
               {!mine && (
-                <UserIdentityLink accessibilityLabel={m.senderName?.trim() || m.senderHandle || 'Message sender'}
+                <UserIdentityLink accessibilityLabel={senderText(m) ?? 'Message sender'}
                   userId={m.senderId}
                   handle={m.senderHandle}
                   currentUserId={userId}
@@ -953,7 +953,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <View style={styles.replyBarAccent} />
           <View style={{ flex: 1 }}>
             <Text style={styles.replyBarSender} numberOfLines={1}>
-              {replyingTo.senderName ?? 'Someone'}
+              {senderText(replyingTo) ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
               {actionPreview(replyingTo) ?? replyingTo.body ?? ''}

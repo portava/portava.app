@@ -96,6 +96,8 @@ describe('R2: the NOW strip says WHO asked for help', () => {
     const plain: LayerMessage = { id: 'x', senderId: 'bob', senderName: 'Bob', senderHandle: null };
     expect(senderLabelFor([nina, plain], 'nina-uuid', 'me')).toBe('Nina @nina');
     expect(senderLabelFor([nina, plain], 'bob', 'me')).toBe('Bob');
+    // Somebody who does not show a name: the server sends the handle alone.
+    expect(senderLabelFor([{ id: 'y', senderId: 'ben', senderName: null, senderHandle: 'lab_ben' }], 'ben', 'me')).toBe('@lab_ben');
     expect(senderLabelFor([nina], 'me', 'me')).toBe('You');
     expect(senderLabelFor([nina], 'carol', 'me')).toBeNull();
     expect(senderLabelFor([nina], null, 'me')).toBeNull();

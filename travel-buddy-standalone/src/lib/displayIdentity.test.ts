@@ -24,6 +24,8 @@ describe('displayIdentity', () => {
       assert.equal(identityHandle({ handle: '@kai' }), 'kai');
     });
     it('returns null for empty/blank values', () => {
+      assert.equal(identityHandle({ handle: `deleted_${'0a'.repeat(16)}` }), null); // the stand-in of a deleted account
+      assert.equal(identityHandle({ handle: 'deleted_scenes' }), 'deleted_scenes');
       assert.equal(identityHandle({ handle: '  ', username: '' }), null);
       assert.equal(identityHandle(null), null);
       assert.equal(identityHandle(undefined), null);

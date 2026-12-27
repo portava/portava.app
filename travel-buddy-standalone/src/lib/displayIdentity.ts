@@ -27,11 +27,13 @@ function clean(v: string | null | undefined): string | null {
   return s.length > 0 ? s : null;
 }
 
+/** What a deleted account's handle becomes: a stand-in made of its id, which names nobody. */
+const DELETED_HANDLE = /^deleted_[0-9a-f]{32}$/;
+
 /** Bare handle (no leading @) from whichever field the API used. */
 export function identityHandle(id: DisplayIdentity | null | undefined): string | null {
-  const h = clean(id?.handle) ?? clean(id?.username);
-  if (!h) return null;
-  return h.startsWith('@') ? clean(h.slice(1)) : h;
+  const h = clean((clean(id?.handle) ?? clean(id?.username))?.replace(/^@/, ''));
+  return h && !DELETED_HANDLE.test(h) ? h : null;
 }
 
 /** Real name if the subject opted in (server sends null otherwise). */

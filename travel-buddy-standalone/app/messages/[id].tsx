@@ -79,7 +79,7 @@ import { useThreadReadState } from '../../src/features/telegraph/lifecycle/useTh
 import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
 import { useReaderAvatars } from '../../src/features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../../src/features/telegraph/lifecycle/readState.ts'; import { TelegraphConnectionBanner } from '../../src/features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.ts';
-import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
+import { primaryIdentityText } from '../../src/lib/displayIdentity.ts'; import { knownIdentityText, senderLine, senderText } from '../../src/lib/identityLine.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; import { newShareAttempts } from '../../src/features/telegraph/sharing/shareAttempts.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
@@ -567,7 +567,7 @@ function MessageBubble({
           subtype={payload?.subtype ?? item.subtype ?? null}
           venueLabel={payload?.venueLabel ?? null}
           approxArea={payload?.approxArea ?? null}
-          senderName={item.senderName}
+          senderName={senderText(item)}
           mine={mine}
           isCircleMember={isCircleMember}
           onPress={onCircleCardPress}
@@ -638,10 +638,10 @@ function MessageBubble({
 
   return (
     <View>
-      {isGroupThread && !mine && item.senderName && groupStart && (
+      {/* The handle alone for somebody who does not show a name, which is most people; nothing when the server names nobody. */}
+      {isGroupThread && !mine && senderLine(item) && groupStart && (
         <Text style={styles.senderLabel}>
-          {item.senderName}
-          {item.senderHandle ? ` @${item.senderHandle}` : ''}
+          {senderLine(item)}
         </Text>
       )}
       <Pressable
@@ -1408,7 +1408,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     const res = await send(text, { isE2ee: encrypted, ...(currentReply ? {
       replyToId: currentReply.id,
       replyToBody: actionPreview(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
-      replyToSenderName: currentReply.senderName ?? null,
+      replyToSenderName: senderText(currentReply),
     } : {}) });
     if (res?.ok && res.data?.threadId === id && res.data.senderId === userId && !res.data.deleted
       && activeRoute.current && canSuggest && telegraphHeader.isCurrent()) {
@@ -1851,7 +1851,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                     thumbnailUrl={m.mediaThumbnailUrl}
                     durationSeconds={m.mediaDurationSeconds}
                     mine={mine}
-                    senderName={!mine && isGroupThread ? m.senderName : null}
+                    senderName={!mine && isGroupThread ? senderText(m) : null}
                     createdAt={m.createdAt}
                     uploadState={m.uploadState ?? null}
                     uploadProgress={m.uploadProgress ?? 0}
@@ -1949,8 +1949,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {typingUserIds.length > 0 && dataSaver.mayLoad('typing') && (
         <View style={styles.typingRow} testID="chat-typing" accessibilityLiveRegion="polite">
           <Text style={styles.typingText}>
-            {typingUserIds.length === 1 && dmProfile?.name
-              ? `${dmProfile.name} is typing…`
+            {typingUserIds.length === 1 && knownIdentityText(dmProfile)
+              ? `${knownIdentityText(dmProfile)} is typing…`
               : 'Someone is typing…'}
           </Text>
         </View>
@@ -2050,7 +2050,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <View style={styles.replyBarAccent} />
           <View style={{ flex: 1 }}>
             <Text style={styles.replyBarSender} numberOfLines={1}>
-              {replyingTo.senderName ?? 'Someone'}
+              {senderText(replyingTo) ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
               {actionPreview(replyingTo) ?? replyingTo.displayBody ?? replyingTo.body ?? ''}

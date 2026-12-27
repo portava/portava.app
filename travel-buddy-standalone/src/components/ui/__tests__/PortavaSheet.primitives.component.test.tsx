@@ -120,6 +120,7 @@ describe('Avatar', () => {
   it('derives initials defensively', () => {
     expect(initialsFor('Maya Chen')).toBe('MC');
     expect(initialsFor('maya')).toBe('M');
+    expect(initialsFor('@maya')).toBe('M');
     expect(initialsFor('  Maya   Chen  Lee ')).toBe('MC');
     expect(initialsFor('')).toBe('?');
     expect(initialsFor(null)).toBe('?');

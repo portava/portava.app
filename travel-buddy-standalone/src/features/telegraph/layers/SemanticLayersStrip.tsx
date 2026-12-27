@@ -42,7 +42,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
-import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
+import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { senderLine } from '../../../lib/identityLine.ts';
 import {
   PANEL_DRAWN_KINDS,
   fetchLayers,
@@ -63,8 +63,8 @@ export interface LayerMessage {
 
 /**
  * Who sent it, as the conversation stream shows that sender: "You" for the
- * viewer, otherwise the name (and @handle) a loaded message from them carries.
- * Null when no loaded message names them — the caller says "Someone" rather
+ * viewer, otherwise the name and @handle a loaded message from them carries, or
+ * the @handle alone. Null when no loaded message says either — the caller says "Someone" rather
  * than inventing a name or showing an id.
  */
 export function senderLabelFor(
@@ -76,7 +76,7 @@ export function senderLabelFor(
   if (viewerId !== null && senderId === viewerId) return 'You';
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.senderId === senderId && m.senderName) return m.senderHandle ? `${m.senderName} @${m.senderHandle}` : m.senderName;
+    const label = m.senderId === senderId ? senderLine(m) : null; if (label) return label;
   }
   return null;
 }
