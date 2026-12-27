@@ -73,9 +73,9 @@ function deferRetry(attempt: number, body: string, apiBase: string): void {
  * - In development: logs a restricted object to console.error only.
  * - In production: POSTs to POST /api/crash-report so the error appears in
  *   the API server log, then also writes to console.error for device logs,
- *   and forwards to Sentry with userId and componentStack attached.
+ *   and forwards to Sentry. redactCrashInput takes userId and componentStack off there.
  *
- * PRIVACY: only userId (not email, name, or any other PII) is included.
+ * PRIVACY: only userId (no email, name or other PII) is included, for the API and device logs.
  */
 export function reportCrash(
   error: Error,
