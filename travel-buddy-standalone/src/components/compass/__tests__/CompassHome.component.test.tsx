@@ -62,6 +62,16 @@ describe('CompassHome', () => {
     jest.clearAllMocks();
   });
 
+  it('its actions and cards are buttons with the name a person reads', async () => {
+    mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
+    await render(<CompassHome onAsk={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('Best next move')).toBeTruthy());
+    for (const a of CORE_ACTIONS) expect(screen.getByRole('button', { name: a.label })).toBeTruthy();
+    for (const name of [
+      /^Best next move.*Rooftop DJ set/, /^Your circle.*@mika/, "Event Sunset run club", 'Event Vinyl night', /^Tomorrow's window.*Sunny tomorrow/,
+    ]) expect(screen.getByRole('button', { name })).toBeTruthy();
+  });
+
   it('renders all six core actions and prefills intents via onAsk', async () => {
     mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
     const onAsk = jest.fn();

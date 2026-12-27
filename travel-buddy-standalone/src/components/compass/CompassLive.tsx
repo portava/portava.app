@@ -209,7 +209,7 @@ export function CompassLive({
         <Text style={styles.summaryLine}>
           {summary.durationMinutes} min{summary.city ? ` in ${summary.city}` : ''} · {summary.stopsReached} stop{summary.stopsReached === 1 ? '' : 's'} reached · {summary.nudgesDelivered} nudge{summary.nudgesDelivered === 1 ? '' : 's'}
         </Text>
-        <Pressable style={styles.dismissBtn} onPress={() => setSummary(null)}>
+        <Pressable accessibilityRole="button" style={styles.dismissBtn} onPress={() => setSummary(null)}>
           <Text style={styles.dismissText}>Dismiss</Text>
         </Pressable>
       </View>

@@ -66,7 +66,7 @@ describe('CompassRediscover', () => {
 
     // Retry now succeeds → error clears, data renders.
     mockFetchRediscover.mockResolvedValueOnce({ ok: true, data: MEMORIES });
-    fireEvent.press(screen.getByTestId('rediscover-retry'));
+    fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText('You saved A Brasileira')).toBeTruthy());
     expect(mockFetchRediscover).toHaveBeenCalledTimes(2);
   });

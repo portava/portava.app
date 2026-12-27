@@ -86,6 +86,28 @@ async function answer() {
 }
 const finish = () => fireEvent.press(screen.getByText(/finish|done|start/i));
 
+it('every step is left by buttons, and those that wait for the save say so', async () => {
+  const named = (names: string[]) => names.forEach((name) => expect(screen.getAllByRole('button', { name })).not.toHaveLength(0));
+  await render(<CompassOnboardingCard />);
+  await screen.findByText(FIRST);
+  named(['Not now']);
+  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(2);
+  await fireEvent.press(screen.getByText('food'));
+  named(['Skip', 'Next']);
+  await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+  named(['Back']);
+  expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(2);
+  await fireEvent.press(screen.getByText('Solo'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+  named(['Back', 'Skip', 'Not now', 'Done']);
+
+  save.mockReturnValue(new Promise(() => {}));
+  await act(async () => { void fireEvent.press(screen.getByRole('button', { name: 'Skip' })); });
+  for (const name of ['Skip', 'Not now']) {
+    expect(screen.getByRole('button', { name }).props.accessibilityState).toMatchObject({ disabled: true });
+  }
+});
+
 it('O2 CONTROL: a newcomer gets the questions, and the answers are sent', async () => {
   await answer();
   await finish();

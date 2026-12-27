@@ -126,6 +126,17 @@ describe('CompassLive', () => {
     await findByTestId('live-start');
   });
 
+  it('the summary of an ended session is put away with a button', async () => {
+    mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
+    mockCheck.mockResolvedValue({ ok: true, active: true, session: ACTIVE_SESSION, delivered: [] });
+    mockStop.mockResolvedValue({ ok: true, active: false, summary: { durationMinutes: 30, city: 'Cebu City', stopsReached: 1, nudgesDelivered: 1 } });
+    const { findByTestId, getByRole, queryByTestId } = await render(<CompassLive />);
+    await fireEvent.press(await findByTestId('live-stop'));
+    await findByTestId('live-summary');
+    await fireEvent.press(getByRole('button', { name: 'Dismiss' }));
+    expect(queryByTestId('live-summary')).toBeNull();
+  });
+
   it('refreshes in the moment when a live notification event arrives — and ignores unrelated events', async () => {
     mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
     mockCheck.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION, delivered: [] });

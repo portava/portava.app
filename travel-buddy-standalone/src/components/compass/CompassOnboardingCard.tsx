@@ -219,10 +219,10 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           ))}
         </View>
         <View style={s.footer}>
-          <Pressable style={s.secondaryBtn} onPress={skipStep}>
+          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[s.nextBtn, interests.size === 0 && s.nextBtnDisabled]}
             onPress={() => interests.size > 0 ? setStep(1) : skipStep()}
           >
@@ -258,13 +258,13 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           ))}
         </View>
         <View style={s.footer}>
-          <Pressable style={s.secondaryBtn} onPress={() => setStep(0)}>
+          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={() => setStep(0)}>
             <Text style={s.secondaryText}>Back</Text>
           </Pressable>
-          <Pressable style={s.secondaryBtn} onPress={skipStep}>
+          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[s.nextBtn, !travelStyle && s.nextBtnMuted]}
             onPress={() => travelStyle ? setStep(2) : skipStep()}
           >
@@ -298,10 +298,10 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           />
         </View>
         <View style={s.footer}>
-          <Pressable style={s.secondaryBtn} onPress={() => setStep(1)}>
+          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={() => setStep(1)}>
             <Text style={s.secondaryText}>Back</Text>
           </Pressable>
-          <Pressable style={s.secondaryBtn} onPress={skipStep}>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} style={s.secondaryBtn} onPress={skipStep}>
             <Text style={s.secondaryText}>Skip</Text>
           </Pressable>
           <Pressable
@@ -331,7 +331,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           <Sparkles size={16} color={color.signal} />
         </View>
         <Text style={s.cardTitle}>Personalise Compass</Text>
-        <Pressable style={s.notNowBtn} onPress={handleNotNow} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} style={s.notNowBtn} onPress={handleNotNow} hitSlop={8}>
           <Text style={s.notNowText}>Not now</Text>
         </Pressable>
       </View>

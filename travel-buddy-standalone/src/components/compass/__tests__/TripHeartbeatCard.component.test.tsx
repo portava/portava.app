@@ -8,7 +8,7 @@
  *  - hidden entirely when Compass is disabled (honest fallback)
  */
 import React from 'react';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react-native';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react-native';
 
 const mockFetchHeartbeat = jest.fn();
 const mockRunCheck = jest.fn();
@@ -94,6 +94,29 @@ describe('TripHeartbeatCard', () => {
     await waitFor(() => expect(screen.getByTestId('autopilot-confirm-prop-1')).toBeTruthy());
     fireEvent.press(screen.getByTestId('autopilot-confirm-prop-1'));
     await waitFor(() => expect(mockResolve).toHaveBeenCalledWith('prop-1', 'confirm'));
+  });
+
+  it('its controls are buttons, busy and disabled while they work', async () => {
+    let answered!: (answer: unknown) => void, checked!: (answer: unknown) => void;
+    mockResolve.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    mockRunCheck.mockReturnValue(new Promise((resolve) => { checked = resolve; }));
+    await render(<TripHeartbeatCard tripId="trip-1" />);
+    await waitFor(() => expect(screen.getByTestId('autopilot-confirm-prop-1')).toBeTruthy());
+    const button = (name: string) => screen.getByRole('button', { name });
+
+    expect(button('Autopilot permissions').props.accessibilityState).toMatchObject({ expanded: false });
+    await fireEvent.press(button('Autopilot permissions'));
+    expect(button('Autopilot permissions').props.accessibilityState).toMatchObject({ expanded: true });
+
+    for (const name of ['Apply', 'Keep as is']) expect(button(name).props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+    await act(async () => { void fireEvent.press(button('Apply')); });
+    for (const name of ['Apply', 'Keep as is']) expect(button(name).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await act(async () => { answered({ ok: true, applied: 1, blocked: [] }); });
+
+    await act(async () => { void fireEvent.press(button('Check my trip now')); });
+    expect(button('Checking…').props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await act(async () => { checked({ ok: true }); });
+    expect(button('Check my trip now').props.accessibilityState).toMatchObject({ busy: false, disabled: false });
   });
 
   it('says what was not done, and why, until the next answer', async () => {

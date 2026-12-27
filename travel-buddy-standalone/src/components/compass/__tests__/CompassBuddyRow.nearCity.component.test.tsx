@@ -105,6 +105,7 @@ describe('CompassBuddyRow headerSuffix — near-city label', () => {
       expect(screen.getByText('Compass Picks')).toBeTruthy();
       expect(screen.getByText('· matched for you')).toBeTruthy();
     });
+    expect(screen.getByRole('button', { name: /Ana/ })).toBeTruthy();
     expect(screen.queryByText(/near/)).toBeNull();
   });
 

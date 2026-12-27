@@ -80,7 +80,7 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
     <Pressable
       style={({ pressed }) => [s.eventRow, { flex: 1 }, pressed && { opacity: 0.8 }]}
       onPress={() => router.push(`/event/${ev.id}` as any)}
-      accessibilityLabel={`Event ${ev.title}`}
+      accessibilityRole="button" accessibilityLabel={`Event ${ev.title}`}
     >
       <View style={{ flex: 1 }}>
         <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>
@@ -200,7 +200,7 @@ export function CompassHome({
             key={a.key}
             style={({ pressed }) => [s.actionChip, pressed && { opacity: 0.8 }]}
             onPress={() => onAsk(a.prompt)}
-            accessibilityLabel={a.label}
+            accessibilityRole="button" accessibilityLabel={a.label}
           >
             {ACTION_ICONS[a.key]}
             <Text style={s.actionLabel}>{a.label}</Text>
@@ -215,7 +215,7 @@ export function CompassHome({
       {/* Best next move */}
       {showData && home?.bestNextMove ? (
         <View>
-        <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={bestMoveTap}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={bestMoveTap}>
           <SectionTitle icon={<Sparkles size={13} color={color.signal} />} label="Best next move" />
           <Text style={s.cardTitle} numberOfLines={2}>
             {home.bestNextMove.title ?? 'Your top pick'}
@@ -236,7 +236,7 @@ export function CompassHome({
 
       {/* Circle activity */}
       {showData && home?.circleActivity?.people?.length ? (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
           onPress={() => onAsk("Who's around from my circles right now, and what could we do together?")}
         >
@@ -270,7 +270,7 @@ export function CompassHome({
 
       {/* Tomorrow's weather window */}
       {showData && home?.weatherWindow ? (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
           onPress={() =>
             onAsk(`Tomorrow looks like ${home!.weatherWindow!.summary.toLowerCase()} in ${home!.weatherWindow!.city} — what should I plan?`)

@@ -55,7 +55,7 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
   const rating = d.averageRating != null ? d.averageRating.toFixed(1) : null;
 
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
       onPress={() => router.push(`/(rent-a-buddy)/buddy/${item.id}` as any)}
     >

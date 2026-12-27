@@ -101,7 +101,7 @@ export function CompassRediscover({ city, collapseWhenEmpty = false }: CompassRe
       ) : error ? (
         <View style={s.stateBlock} testID="rediscover-error">
           <Text style={s.stateText}>Couldn't load your memories just now.</Text>
-          <Pressable onPress={() => void load()} testID="rediscover-retry" hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={() => void load()} testID="rediscover-retry" hitSlop={8}>
             <Text style={s.retry}>Try again</Text>
           </Pressable>
         </View>
