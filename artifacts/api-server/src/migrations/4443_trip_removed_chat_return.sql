@@ -30,7 +30,8 @@
 -- It also lets a co-host and a viewer into the chat. 4329's guard gives a seat only to the organizer and to members, and
 -- the server asks for one for everybody on the trip. This file replaces the one condition in guard_trip_chat_access.
 -- Whoever was only invited, left or was removed stays refused, and only the organizer administers the chat. A co-host or
--- viewer who holds only the record of an ended trip gets the chat while the trip is over; for a member nothing changes.
+-- viewer who holds only the record of an ended trip gets the chat while the trip is over; for a member nothing changes. Over
+-- is what the server calls over (tripHasEnded): by its status, or its last day is past in its own time zone, UTC without one.
 -- It adds nobody itself: the next sync of the chat does. A chat that is closed stays closed. Until this file is installed
 -- the server goes on without the people the guard refuses.
 --
@@ -113,7 +114,8 @@ $was$;
     PERFORM FROM public.trip_members c WHERE c.trip_id=trip AND c.user_id=NEW.user_id AND c.status='accepted'
       AND (c.role IN ('member','owner') OR (c.role IN ('co_host','viewer')
         AND (c.permissions->>'access' IS DISTINCT FROM 'retained_record_only' OR EXISTS (SELECT FROM public.trips t
-          WHERE t.id=trip AND t.status::text IN ('completed','archived','cancelled'))))) FOR SHARE NOWAIT;
+          WHERE t.id=trip AND (t.status::text IN ('completed','archived','cancelled') OR t.end_date < (clock_timestamp() AT TIME ZONE coalesce(
+            (SELECT name FROM pg_catalog.pg_timezone_names WHERE name=t.timezone),'UTC'))::date))))) FOR SHARE NOWAIT;
 $now$;
 BEGIN
   IF length(body)-length(replace(body,needle,''))<>length(needle) THEN
@@ -121,7 +123,7 @@ BEGIN
   END IF;
   EXECUTE replace(body,needle,replacement);
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.guard_trip_chat_access()'::regprocedure)
-     IS DISTINCT FROM 'a78c5fe83bc52474688aed044f64067e' THEN
+     IS DISTINCT FROM '9b4290a95927d56c9fc13953fdfe96f7' THEN
     RAISE EXCEPTION 'the trip chat guard is not the reviewed body';
   END IF;
 END $seats$;

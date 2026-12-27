@@ -14,6 +14,7 @@ import { createClient } from "@supabase/supabase-js";
 import express from "express";
 
 import { syncTripChatMembers as fromLib } from "../../lib/chatSync.ts";
+import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.ts";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import groupChat from "../../routes/groupChat.ts";
@@ -72,7 +73,7 @@ it("the chat of a trip opens for the crew whatever their role, with 4443 and wit
     };
 
     /** A trip with an accepted co-host and viewer, and a chat in which nobody has a seat yet. */
-    function world(status = "planning") {
+    function world(status = "planning", dates = "") {
       const host = person("roles_host"), trip = randomUUID(), thread = randomUUID();
       const made = kernel(command({ trip_id: trip, actor_user_id: host, type: "CREATE_TRIP", payload: { title: "Porto", destination_city: "Porto", visibility: "private" } }));
       assert.equal(made.ok, true, JSON.stringify(made));
@@ -82,7 +83,7 @@ it("the chat of a trip opens for the crew whatever their role, with 4443 and wit
         exec(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${trip}','${id[who]}','${role}','accepted')`);
       }
       exec(`INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ('${thread}','trip','${trip}','Porto','active');
-        UPDATE public.trips SET status='${status}' WHERE id='${trip}'`);
+        UPDATE public.trips SET status='${status}'${dates} WHERE id='${trip}'`);
       const names = new Map(Object.entries(id).map(([who, user]) => [user, who]));
       const seats = () => (scalar(`SELECT coalesce(string_agg(user_id||':'||role,',' ORDER BY user_id),'') FROM public.message_thread_members WHERE thread_id='${thread}' AND left_at IS NULL`) ?? "")
         .split(",").filter(Boolean).map((s) => { const [user, role] = s.split(":"); return `${names.get(user!) ?? user}:${role}`; }).sort();
@@ -158,6 +159,25 @@ it("the chat of a trip opens for the crew whatever their role, with 4443 and wit
           for (const [name, sync] of syncs) {
             assert.equal(await sync(at.trip), at.thread, `${name}, ${status}`);
             assert.deepEqual(at.seats(), expected, `${name}, ${status}`);
+          }
+        }
+      });
+      if (installed) await t.test("the record of a trip that is over by its dates alone: the seat follows the server's own rule, tripHasEnded", async () => {
+        const record = `permissions='{"access":"retained_record_only"}'`, others = ["host:admin", "late:member", "member:member"];
+        // The day before today on Kiritimati (UTC+14) is over there, and never yet over on Pago Pago (UTC-11).
+        const eve = scalar("SELECT ((clock_timestamp() AT TIME ZONE 'Pacific/Kiritimati')::date-1)::text")!;
+        for (const [end_date, timezone, over] of [["2026-01-05", null, true], ["2026-01-05", "No/Such_Zone", true], ["2999-01-05", null, false], [null, null, false],
+          [eve, "Pacific/Kiritimati", true], [eve, "Pacific/Pago_Pago", false]] as const) {
+          for (const status of ["planning", "active"]) {
+            const at = world(status, `,start_date=NULL,end_date=${end_date ? `'${end_date}'` : "NULL"},timezone=${timezone ? `'${timezone}'` : "NULL"}`);
+            at.place("cohost", record); at.place("viewer", record);
+            const what = `${status}, ends ${end_date} in ${timezone}`;
+            assert.equal(tripHasEnded({ status, end_date, timezone }), over, what);
+            assert.equal((await ask(at.id.cohost, `/api/trips/${at.trip}/chat`)).status, over ? 200 : 403, what);
+            for (const [name, sync] of syncs) {
+              assert.equal(await sync(at.trip), at.thread, `${name}, ${what}`);
+              assert.deepEqual(at.seats(), over ? everybody : others, `${name}, ${what}`);
+            }
           }
         }
       });

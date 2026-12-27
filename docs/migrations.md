@@ -7589,9 +7589,10 @@ messages of their absence. Turning the flag on opens the chats that waited, from
 
 **It also gives co-hosts and viewers a seat in the chat.** The guard of 4329 gives one only to the organizer and to
 members. 4443 changes that one condition: every accepted role of somebody on the trip. A co-host or viewer who holds only
-the record of an ended trip gets the chat while the trip is over; for a member nothing changes. Nobody is added by the
-file itself, and a closed chat stays closed. Until 4443 is installed the server goes on without the people the guard
-refuses: the chat opens for the others, and an open seat stays open. 4442 accepts either guard.
+the record of an ended trip gets the chat while the trip is over; for a member nothing changes. Over means what it means
+to the server (`tripHasEnded`): completed, archived or cancelled, or the last day is past in the trip's own time zone, UTC
+without one. Nobody is added by the file itself, and a closed chat stays closed. Until 4443 is installed the server goes
+on without the people the guard refuses: the chat opens for the others, and an open seat stays open. 4442 accepts either guard.
 
 **Rollback.** `db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql`, before that of 4329, which refuses
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard

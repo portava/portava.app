@@ -14,7 +14,7 @@ import { bodyOf, chatsOff, md5, migration, noticesOff, orderOf, rollback } from 
 const LAYER = migration(4443), UNDO = rollback(4443);
 const RECOVERY = migration(4442), LEAVE = migration(4440);
 /** guard_trip_chat_access as 4443 leaves it: a seat for everybody on the trip (tripChatEveryRole.db.test.ts). */
-const SEATS = "a78c5fe83bc52474688aed044f64067e";
+const SEATS = "9b4290a95927d56c9fc13953fdfe96f7";
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace

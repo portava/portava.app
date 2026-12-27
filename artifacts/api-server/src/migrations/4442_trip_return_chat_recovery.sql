@@ -27,7 +27,7 @@ DO $pre$
 BEGIN
   -- The guard of 4329, or the one 4443 puts in its place.
   IF coalesce((SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.guard_trip_chat_access()')),'')
-       NOT IN ('0cca299b9316e5d77eb35ac4e2f7e9d3','a78c5fe83bc52474688aed044f64067e')
+       NOT IN ('0cca299b9316e5d77eb35ac4e2f7e9d3','9b4290a95927d56c9fc13953fdfe96f7')
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_trip_chat_after_acceptance()'))
        IS DISTINCT FROM '2a726cd64c39cfa2bfd1c8ef3ad68a28' THEN
     RAISE EXCEPTION 'the trip chat departure functions are not the 4329 bodies';

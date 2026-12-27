@@ -14,7 +14,7 @@ BEGIN
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_members_end_thread_membership()'))
        IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.guard_trip_chat_access()'))
-       IS DISTINCT FROM 'a78c5fe83bc52474688aed044f64067e' THEN
+       IS DISTINCT FROM '9b4290a95927d56c9fc13953fdfe96f7' THEN
     RAISE EXCEPTION 'the trip chat return after a removal is not the 4443 one';
   END IF;
 END
@@ -73,7 +73,8 @@ DECLARE
     PERFORM FROM public.trip_members c WHERE c.trip_id=trip AND c.user_id=NEW.user_id AND c.status='accepted'
       AND (c.role IN ('member','owner') OR (c.role IN ('co_host','viewer')
         AND (c.permissions->>'access' IS DISTINCT FROM 'retained_record_only' OR EXISTS (SELECT FROM public.trips t
-          WHERE t.id=trip AND t.status::text IN ('completed','archived','cancelled'))))) FOR SHARE NOWAIT;
+          WHERE t.id=trip AND (t.status::text IN ('completed','archived','cancelled') OR t.end_date < (clock_timestamp() AT TIME ZONE coalesce(
+            (SELECT name FROM pg_catalog.pg_timezone_names WHERE name=t.timezone),'UTC'))::date))))) FOR SHARE NOWAIT;
 $now$;
   replacement text:=$was$    PERFORM FROM public.trip_members WHERE trip_id=trip AND user_id=NEW.user_id
       AND status='accepted' AND role IN ('member','owner') FOR SHARE NOWAIT;
