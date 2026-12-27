@@ -2,7 +2,8 @@
  * useLivePulse — manages state for the Live Pulse smart rail.
  *
  * Features:
- *  - Fetch on mount, on context change, and every 3 minutes while active.
+ *  - Fetch on mount, on context change, every 3 minutes while the app is in front, and on a return after that long.
+ *  - After a return a position goes out only once it is known that it still may (watchReturns).
  *  - Dismissed items are excluded from the returned list.
  *  - Exposes refresh(), dismiss(id), and changeContext(ctx).
  *  - Post-action refresh trigger via triggerRefresh().
@@ -21,6 +22,7 @@ import {
 import { fromFeedback, isHiddenCard, useHiddenChoices } from '../services/hiddenChoices.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useTripWindowClock } from './useTripWindowClock.ts';
+import { watchReturns, type ReturnWatch } from './watchReturns.ts';
 
 const EMPTY_ITEMS: LivePulseItem[] = [];
 const AUTO_REFRESH_MS = 3 * 60 * 1000; // 3 minutes
@@ -84,8 +86,17 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const sequence = useRef(0);
   const [, setDismissedVersion] = useState(0);
 
+  const returns = useRef<ReturnWatch | null>(null);
+  const askedAt = useRef(0);
+  const carriesPosition = lat != null || lng != null;
+
   const refresh = useCallback(async () => {
     if (active.current !== scope) return;
+    if (carriesPosition && returns.current && !returns.current.ready()) {
+      askedAt.current = 0; // read as soon as the position may be sent
+      return;
+    }
+    askedAt.current = Date.now();
     const id = ++sequence.current;
     setRequest({ scope, loading: true, error: null });
     try {
@@ -98,12 +109,25 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
     } catch {
       if (active.current === scope && sequence.current === id) setRequest({ scope, loading: false, error: 'Live plans unavailable' });
     }
-  }, [scope, context, citySlug, lat, lng]);
+  }, [scope, context, citySlug, lat, lng, carriesPosition]);
+
+  const latest = useRef({ refresh, paused, carriesPosition });
+  useEffect(() => { latest.current = { refresh, paused, carriesPosition }; }, [refresh, paused, carriesPosition]);
+  useEffect(() => {
+    const watch = watchReturns(() => {
+      if (!latest.current.paused && Date.now() - askedAt.current >= AUTO_REFRESH_MS) void latest.current.refresh();
+    }, () => latest.current.carriesPosition);
+    returns.current = watch;
+    return () => { watch.stop(); returns.current = null; };
+  }, []);
 
   useEffect(() => {
     if (paused) return;
     void refresh();
-    const timer = setInterval(refresh, AUTO_REFRESH_MS);
+    const timer = setInterval(() => {
+      // The tick that was due while the app was away does not read again right after the return did.
+      if (returns.current?.tick() && Date.now() - askedAt.current >= AUTO_REFRESH_MS / 2) void refresh();
+    }, AUTO_REFRESH_MS);
     return () => {
       sequence.current++;
       clearInterval(timer);

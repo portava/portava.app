@@ -70,7 +70,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
   // Monotonic guard so a slow response for a previous destination can't clobber
   // a newer one.
   const loadIdRef = useRef(0);
-  const returns = useReturns();  // each one asks again: the posts stay until the answer is here, and go when there is none
+  const returns = useReturns(lat != null || lng != null);  // each one asks again: the posts stay until the answer is here, and go when there is none
   useEffect(() => {
     if (!destination && (lat == null || lng == null)) {
       setPosts([]);

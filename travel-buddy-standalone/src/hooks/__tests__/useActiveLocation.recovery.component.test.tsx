@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useActiveLocation } from '../useActiveLocation.ts';
 import { EMPTY_PLACE } from '../activeLocation.state.ts';
+import { permissionNow, positionGoneFor } from '../positionHeld.ts';
 import { getCurrentGps, checkLocationPermission, reverseGeocodeToPlace } from '../../services/location.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { freshToken } from '../../services/apiToken.ts';
@@ -116,6 +117,25 @@ it('rechecks a granted session after background without silently requesting GPS'
   expect(hook.result.current.locationState.place.lat).toBeNull();
   expect(gps).toHaveBeenCalledTimes(1);
   expect(writes.filter(w => w.coords === null)).toHaveLength(1);
+});
+
+it('says that a position of the phone is held until it is withdrawn, and not that a chosen city is one', async () => {
+  const hook = await mount();
+  expect(positionGoneFor()).toBeGreaterThan(0);
+  await act(async () => { await hook.result.current.requestLocation(); });
+  expect(positionGoneFor()).toBe(0);
+  expect(await permissionNow()).toBe('granted');
+  perm.mockResolvedValue('denied');
+  expect(await permissionNow()).toBe('denied');
+  const before = Date.now();
+  await act(async () => { stateChange?.('background'); stateChange?.('active'); });
+  const now = jest.spyOn(Date, 'now').mockReturnValue(before + 10_000);
+  expect(positionGoneFor()).toBeGreaterThan(5_000);
+  now.mockRestore();
+  await act(async () => { await hook.result.current.setManualCity(city); });
+  expect(hook.result.current.locationState.coords).toMatchObject({ lat: 7, lng: 10 });
+  (jest.spyOn(Date, 'now')).mockReturnValue(before + 10_000);
+  expect(positionGoneFor()).toBeGreaterThan(5_000);
 });
 
 it.each(['next', 'first'])('drops late GPS after a new login for %s', async viewer => {

@@ -264,7 +264,7 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
     if (!city) return;
     if (cKey) _communityCache.delete(cKey);
     void load(city, true);
-  });
+  }, true, false); // it names the city, never a position
 
   // An account switch, sign-out or invalidation while this hook is MOUNTED:
   // the bylines and blocks on screen predate that scope, so they

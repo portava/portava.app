@@ -30,7 +30,7 @@ import {
   coordsPrecisionOf,
   type CoordsPrecision,
 } from './activeLocation.state';
-import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts';
+import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts'; import { answerPermissionWith, notePositionHeld } from './positionHeld.ts';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -341,6 +341,15 @@ export function useActiveLocation(): UseActiveLocationResult {
     });
     return () => subscription.remove();
   }, [begin, revoke]);
+
+  // What reads again on a return asks here whether the permission stands, and waits until a withdrawn position is gone (watchReturns).
+  useEffect(() => answerPermissionWith(checkLocationPermission), []);
+  const holdsPosition = locationState.coords != null
+    && ['gps', 'gps_fresh', 'gps_cached', 'last_known'].includes(locationState.source);
+  useEffect(() => {
+    notePositionHeld(holdsPosition);
+    return () => notePositionHeld(false);
+  }, [holdsPosition]);
 
   const acquire = useCallback(async (prompt: boolean) => {
     if (!mountedRef.current || acquiring.current) return;

@@ -5,17 +5,16 @@
 import React from 'react';
 import { AppState, Text } from 'react-native';
 import { act, render } from '@testing-library/react-native';
-import { checkLocationPermission } from '../../services/location.ts';
+import { answerPermissionWith } from '../positionHeld.ts';
 import { useMapTravelers } from '../useMapTravelers.ts';
 
-// NOTE: intentionally exhaustive — the hook reads only the permission.
-jest.mock('../../services/location.ts', () => ({ checkLocationPermission: jest.fn() }));
 // NOTE: intentionally exhaustive — the request is what is under test.
 jest.mock('../../lib/supabase.ts', () => ({ isSupabaseConfigured: true, supabase: null }));
 // NOTE: intentionally exhaustive — a signed-in traveler.
 jest.mock('../../services/apiToken.ts', () => ({ freshToken: async () => 'token', refreshedToken: async () => 'token' }));
 
-const permission = checkLocationPermission as jest.Mock;
+/** The phone's answer, which useActiveLocation passes on. */
+const permission = jest.fn();
 const asked: string[] = [];
 let change: (state: string) => void = () => {};
 function Page({ lat, lng }: { lat: number | null; lng: number | null }) {
@@ -33,6 +32,7 @@ const base = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   jest.useFakeTimers();
+  answerPermissionWith(permission);
   asked.length = 0;
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
     change = listener;

@@ -68,7 +68,7 @@ export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKe
 function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destination'>) {
   const [items, setItems] = useState<OutputKindItem[]>([]);
   const [failed, setFailed] = useState(false);
-  const returns = useReturns();  // each one asks again: the items stay until the answer is here, and go when there is none
+  const returns = useReturns(false);  // each one asks again: the items stay until the answer is here, and go when there is none
   useEffect(() => {
     let cancelled = false;
     getOutputKindRecommendations(kind, { destination })

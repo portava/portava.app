@@ -318,7 +318,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
   }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
-  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0);  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
+  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0, [lat, lng, nearestUserLat, nearestUserLng].some((at) => at != null));  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);

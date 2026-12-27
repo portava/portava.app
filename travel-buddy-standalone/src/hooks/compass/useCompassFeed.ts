@@ -127,7 +127,7 @@ export function useCompassFeed({
   // another request, and receiving data must not change this callback's identity.
   const refreshIfStale = useCallback(() => {
     if (Date.now() - lastRequestedAt.current >= 60_000) void load(true);
-  }, [load]); useRefreshOnReturn(refreshIfStale);
+  }, [load]); useRefreshOnReturn(refreshIfStale, false); // it names the city, never a position
 
   return {
     owner: scope?.owner ?? null,

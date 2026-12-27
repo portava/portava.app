@@ -14,6 +14,7 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const mockServer = { gone: new Set<string>(), down: false, reads: [] as string[], answer: null as Promise<void> | null, places: [] as typeof mockPlaces };
+const mockSentAt: unknown[][] = [];
 /** One read of one list: noted, then answered (or not) with what is there when the answer leaves. */
 async function mockRead<T extends object>(list: string, rows: (T & { by?: string })[]): Promise<T[] | null> {
   mockServer.reads.push(list);
@@ -35,7 +36,8 @@ const mockBoth = (label: string) => [mockShared('mai', label), mockShared('tom',
 jest.mock('../../../services/discovery', () => ({
   getCachedDiscoveryPlaces: () => null,
   getSavedPlaceIds: async () => ({ ok: true, ids: [] }),
-  getDiscoveryPlaces: async () => {
+  getDiscoveryPlaces: async (...args: unknown[]) => {
+    mockSentAt.push(args.slice(8, 12)); // the centre, and the traveler's own position for Nearest
     const places = await mockRead('places', mockServer.places);
     return places ? { ok: true, data: { places } } : { ok: false, error: 'offline' };
   },
@@ -117,6 +119,7 @@ jest.mock('../../compass/CompassOnboardingCard', () => ({ CompassOnboardingCard:
 // NOTE: intentional stub — pulls the SVG native module.
 jest.mock('../../icons/TelegraphSendIcon', () => ({ TelegraphSendIcon: Null }));
 
+import { answerPermissionWith } from '../../../hooks/positionHeld.ts';
 import { ForYouTab } from '../ForYouTab.tsx';
 
 const LISTS = ['community', 'emerging_discoveries', 'event posts', 'places', 'shared_moments', 'trails'];
@@ -230,6 +233,27 @@ it('asks nothing while the page is not in front, and once when it is again', asy
   await settle();
   expect(asked()).toEqual(LISTS);
   expect(linesOf(/mai/i)).toBe(0);
+});
+
+it.each(['granted', 'denied'])('reads the places again with the position of the traveler only while it stands (%s)', async (permission) => {
+  const at = { lat: 16.054407, lng: 108.202167, userLat: 16.054407, userLng: 108.202167 };
+  const tab = (where: object) => (
+    <NavigationContext.Provider value={page as never}><ForYouTab destination="Da Nang" sortBy="nearest" onAddToPlan={jest.fn()} {...where} /></NavigationContext.Provider>
+  );
+  const view = await render(tab(at));
+  await settle();
+  mockSentAt.length = 0;
+  answerPermissionWith(async () => permission);
+  clock += 61_000;
+  await app('background', 'active');
+  await settle();
+  const here = [at.lat, at.lng, at.userLat, at.userLng];
+  expect(mockSentAt).toEqual(permission === 'granted' ? [here] : []);
+  if (permission === 'granted') return;
+  await view.rerender(tab({ lat: null, lng: null, userLat: null, userLng: null })); // LocationContext takes it away
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 1_300); }); });
+  expect(mockSentAt.length).toBeGreaterThan(0);
+  expect(mockSentAt.flat().every((value) => value === null)).toBe(true);
 });
 
 it('asks nothing after a short absence or a system dialog', async () => {
