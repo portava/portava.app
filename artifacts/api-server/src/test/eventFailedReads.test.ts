@@ -1695,7 +1695,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const reviewedOptionsSql=migration('4340_trip_reviewed_options');
     await db.exec(reviewedOptionsSql);
     const rollbackOptions=readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4340-trip-reviewed-options-rollback.sql'),'utf8');
+    await db.exec(`CREATE TABLE schema_migration_ledger(filename text PRIMARY KEY);
+      INSERT INTO schema_migration_ledger VALUES ('4275_trail_review_parties.sql'),
+        ('4340_trip_reviewed_options.sql'),('4342_trail_option_bookings.sql'),('4349_trail_title_history.sql')`);
+    const receipts=async()=>(await db.query<{filename:string}>('SELECT filename FROM schema_migration_ledger ORDER BY 1')).rows.map(row=>row.filename.slice(0,4));
     await db.exec(rollbackOptions);
+    assert.deepEqual(await receipts(),['4275','4342','4349']);
     const removed=await db.query<{reader:string|null}>("SELECT to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') AS reader");
     assert.equal(removed.rows[0]!.reader,null);
     await db.exec(reviewedOptionsSql);
@@ -1703,6 +1708,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(bookingSql);
     const undoBooking=readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4342-trail-option-bookings-rollback.sql'),'utf8');
     await db.exec(undoBooking);
+    assert.deepEqual(await receipts(),['4275','4349']);
     assert.deepEqual((await db.query(`SELECT to_regprocedure('public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)') IS NULL gone,
       to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') IS NOT NULL original`)).rows,[{gone:true,original:true}]);
     await db.exec(bookingSql);
@@ -1716,11 +1722,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         'public.trail_review_binding_matches(uuid,jsonb,jsonb)','EXECUTE') usable
         FROM unnest(ARRAY['anon','authenticated','service_role']) role ORDER BY role`);
       assert.deepEqual(roles.rows.map(row=>row.usable),[false,false,true]);
-      await db.exec(`CREATE TABLE schema_migration_ledger(filename text PRIMARY KEY);
-        INSERT INTO schema_migration_ledger VALUES ('4275_trail_review_parties.sql'),('4349_trail_title_history.sql')`);
       await db.exec(readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4349-trail-title-history-rollback.sql'),'utf8'));
       assert.deepEqual((await definitions()).rows,earlier);
-      assert.deepEqual((await db.query('SELECT filename FROM schema_migration_ledger')).rows,[{filename:'4275_trail_review_parties.sql'}]);
+      assert.deepEqual(await receipts(),['4275']);
       await db.exec(titleSql);
     }
     const fenceSql=migration('4385_trail_capture_withdrawal_fence');
