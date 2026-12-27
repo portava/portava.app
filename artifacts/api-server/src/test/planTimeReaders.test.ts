@@ -129,6 +129,34 @@ describe("readers that decide by the moment", () => {
     assert.match(conflicts[0]!.detail, /2026-09-14/);
   });
 
+  it("the preview finds a plan by its moments where the stage has another date than the trip's own zone", async () => {
+    const EVENT = id(70), BOOKED = id(71), z = (day: number, hhmm: string) => `2026-09-${day}T${hhmm}:00.000Z`;
+    const met = async (base: string, stage: string, plan: Row, slot: [string, string], tables: Record<string, Row[]> = {}) => {
+      const stages = [{ id: id(80), trip_id: TRIP, timezone: stage, starts_at: z(14, "18:00"), ends_at: z(17, "00:00"), state: "planned" }];
+      const loaded = await loadImpactState(client([plan], base, { trip_stages: stages, ...tables }), TRIP, { viewerId: OWNER });
+      assert.ok(loaded.ok, JSON.stringify(loaded));
+      return { day: loaded.state.plans[0]!.dayDate, pairs: previewImpact({ kind: "add_plan", targetId: null, startsAt: slot[0], endsAt: slot[1] }, loaded.state, NOW.getTime()).commitmentConflicts.map((c) => c.planIds) };
+    };
+    const show = (o: Row = {}) => item(1, { source_type: "event", source_id: EVENT, starts_at: z(14, "19:00"), ends_at: z(14, "21:00"), day_date: null, ...o });
+    const events = { events: [{ id: EVENT, starts_at: z(14, "19:00"), ends_at: z(14, "21:00") }] };
+    const slot: [string, string] = [z(14, "19:30"), z(14, "20:30")], clash = [[id(1), "proposed"]];
+    for (const day_date of [null, "2026-09-14"]) {
+      assert.deepEqual(await met("Asia/Tokyo", "America/Los_Angeles", show({ day_date }), slot, events), { day: "2026-09-14", pairs: clash }, "the stage is a date behind");
+    }
+    assert.deepEqual(await met("America/Los_Angeles", "Asia/Tokyo", show(), slot, events), { day: "2026-09-15", pairs: clash }, "the stage is a date ahead");
+    assert.deepEqual((await met("Asia/Tokyo", "America/Los_Angeles", show(), [z(14, "21:00"), z(14, "22:00")], events)).pairs, [], "CONTROL: it begins when the event ends");
+
+    // From Tokyo on the 14th at 17:00 to Los Angeles, where it is 11:00 on the same date. At 01:00 on the 15th in Tokyo they are in the air.
+    const flight = item(1, { category: "transport", source_id: BOOKED, starts_at: z(14, "08:00"), ends_at: z(14, "18:00"), day_date: "2026-09-14" });
+    const booking = { id: BOOKED, trip_id: TRIP, title: "Flight", type: "flight", status: "confirmed", created_from: "paste", user_id: OWNER, starts_at: z(14, "08:00"), ends_at: z(14, "18:00"),
+      extraction: { startsAt: "2026-09-14T17:00+09:00", endsAt: "2026-09-14T11:00-07:00" } };
+    assert.deepEqual(await met("Asia/Tokyo", "America/Los_Angeles", flight, [z(14, "16:00"), z(14, "17:00")], { trip_reservations: [booking] }), { day: "2026-09-14", pairs: clash }, "a flight that lands on the date it left");
+
+    const hotel = show({ category: "accommodation", starts_at: z(14, "19:00"), ends_at: z(17, "17:00") });
+    const nights = { events: [{ id: EVENT, starts_at: z(14, "19:00"), ends_at: z(17, "17:00") }] };
+    assert.deepEqual((await met("Asia/Tokyo", "America/Los_Angeles", hotel, [z(15, "19:30"), z(15, "20:30")], nights)).pairs, [], "CONTROL: a guest goes out on the days after the first");
+  });
+
   it("a meeting point is shown until it is over on every clock, each trip on its own", async () => {
     const c = client([], "Asia/Bangkok"); const from = c.from;
     const trips = [{ id: TRIP, timezone: "Asia/Bangkok" }, { id: OTHER_TRIP, timezone: "America/Los_Angeles" }];

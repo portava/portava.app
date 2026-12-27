@@ -173,7 +173,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
       // Group only this pair on the day they meet. No copies per elapsed day.
       const meetingDay = plan.dayDate && plan.dayDate > day ? plan.dayDate : day;
       if (plan.layover === undefined && target?.layover === undefined) {
-        if (plan.overlapThrough && plan.overlapThrough < day) continue;
+        if (plan.firstDayOnly && plan.overlapThrough && plan.overlapThrough < day) continue; // its day can be on another stage's clock: for all others the moments decide
         if (target?.firstDayOnly && meetingDay > day) continue;
       }
       conflicts.push(...overlapsToTell([{ ...plan, dayDate: meetingDay }, { ...proposed, dayDate: meetingDay }], layovers));
