@@ -6,9 +6,9 @@
  * One rule decides what still counts: a decision of this phone ends only with something that is surely newer and surely
  * not from this phone itself. In doubt it is sent (again).
  *
- * Of a withdrawal only the time is kept, of a city its names: never a position. After a sign-out the city goes, like
- * the unsent messages (lib/endedLogins.ts). The withdrawal waits for its account, like an unfinished upload: without it
- * the server would go on showing the position.
+ * Of a withdrawal and of the last position only the time is kept, of a city its names: never a position. After a
+ * sign-out only the withdrawal stays, as the unsent messages go too (lib/endedLogins.ts). It waits for its account,
+ * like an unfinished upload: without it the server would go on showing the position.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Place } from '../lib/location/placeTypes.ts';
@@ -29,6 +29,8 @@ interface CityBody {
 /** The times are those of this phone, in ms. */
 export interface UnsentLocation {
   withdrawnAt?: number;
+  /** The last position that a screen of this phone saved for the account. It stays when nothing is unsent. */
+  positionAt?: number;
   /** `earlier`: the choices of this phone before it that had no clear answer. The server can still get them late. */
   city?: { at: number; body: CityBody; earlier?: CityNames[] };
 }
@@ -55,8 +57,8 @@ export function unsentCity({ source, manualCity, manualCountry, place }: CityBod
 }
 
 /** `unsent` without what is also in `done`. A decision is the same only with the same time. */
-export function without({ withdrawnAt, city }: UnsentLocation, done: UnsentLocation): UnsentLocation {
-  return { ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}) };
+export function without({ withdrawnAt, city, ...rest }: UnsentLocation, done: UnsentLocation): UnsentLocation {
+  return { ...rest, ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}) };
 }
 
 /** What of `sent` is still kept `now`. Any withdrawal counts: its time only tells which positions it is about. */
@@ -85,8 +87,9 @@ const withWaiting = (ownerId: string, from: UnsentLocation) => (waiting.get(owne
 
 function parsed(raw: string | null): UnsentLocation {
   try {
-    const { withdrawnAt, city } = JSON.parse(raw ?? '{}') as UnsentLocation;
+    const { withdrawnAt, positionAt, city } = JSON.parse(raw ?? '{}') as UnsentLocation;
     return {
+      ...(Number.isFinite(positionAt) ? { positionAt } : {}),
       ...(Number.isFinite(withdrawnAt) ? { withdrawnAt } : {}),
       ...(city && Number.isFinite(city.at) && city.body && typeof city.body === 'object' ? { city } : {}),
     };
@@ -99,7 +102,7 @@ async function read(ownerId: string): Promise<UnsentLocation> {
   return withWaiting(ownerId, parsed(await AsyncStorage.getItem(key).catch(() => AsyncStorage.getItem(key))));
 }
 async function write(ownerId: string, unsent: UnsentLocation): Promise<void> {
-  await (nothingUnsent(unsent) ? AsyncStorage.removeItem(keyOf(ownerId)) : AsyncStorage.setItem(keyOf(ownerId), JSON.stringify(unsent)));
+  await (nothingUnsent(unsent) && !unsent.positionAt ? AsyncStorage.removeItem(keyOf(ownerId)) : AsyncStorage.setItem(keyOf(ownerId), JSON.stringify(unsent)));
   waiting.delete(ownerId);
 }
 
@@ -120,18 +123,25 @@ export const readUnsent = (ownerId: string): Promise<UnsentLocation> => (
 export function keepUnsent(ownerId: string | null, change: UnsentLocation): Promise<UnsentLocation> {
   if (!ownerId) return Promise.resolve(change);
   return apply(ownerId, unsent => {
-    if (!change.city || !unsent.city) return { ...unsent, ...change };
-    const { body: { manualCity, manualCountry }, earlier = [] } = unsent.city;
-    return { ...unsent, ...change, city: { ...change.city, earlier: [...earlier, { manualCity, manualCountry }] } };
+    const next = { ...unsent, ...change };
+    const { withdrawnAt = 0, positionAt = 0 } = unsent;
+    if (change.positionAt) next.positionAt = Math.max(change.positionAt, positionAt);
+    // Never earlier than a position of this phone, whatever its clock says now, and never the same as an older withdrawal.
+    if (change.withdrawnAt) next.withdrawnAt = Math.max(change.withdrawnAt, positionAt, withdrawnAt + 1);
+    if (change.city && unsent.city) {
+      const { body: { manualCity, manualCountry }, earlier = [] } = unsent.city;
+      next.city = { ...change.city, earlier: [...earlier, { manualCity, manualCountry }] };
+    }
+    return next;
   });
 }
 
 /** The server has `done`, or something newer. What was decided meanwhile stays. */
 export const settleUnsent = (ownerId: string, done: UnsentLocation): Promise<unknown> => apply(ownerId, unsent => without(unsent, done));
 
-/** The login has ended. Answers whether its city is gone. */
+/** The login has ended: only a withdrawal waits for its account. Answers whether the rest is gone. */
 export function forgetUnsentCity(ownerId: string): Promise<boolean> {
-  return inOrder(keyOf(ownerId), async () => { await write(ownerId, { ...await read(ownerId), city: undefined }); return true; }).catch(() => false);
+  return inOrder(keyOf(ownerId), async () => { await write(ownerId, { withdrawnAt: (await read(ownerId)).withdrawnAt }); return true; }).catch(() => false);
 }
 
 // ── Against the server ───────────────────────────────────────────────────────

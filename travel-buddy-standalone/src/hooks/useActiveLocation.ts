@@ -329,7 +329,7 @@ export function useActiveLocation(): UseActiveLocationResult {
   /** Kept before it is sent, so that neither a lost connection nor the end of the app loses it. */
   const record = useCallback(async (read: LocationRead, change: UnsentLocation, body: object) => {
     const kept = await keepUnsent(read.account, change);
-    if (kept.city && kept.withdrawnAt) return sendKept(read, kept, change);
+    if (kept.city && kept.withdrawnAt) return sendKept(read, kept, stillKept(kept, change));
     await saveInTurn(read, now => { const heard = stillKept(now, change); return nothingUnsent(heard) ? null : { body, heard }; });
   }, [sendKept]);
 
@@ -413,7 +413,7 @@ export function useActiveLocation(): UseActiveLocationResult {
         ? new Date(measured).toISOString() : undefined;
       const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
-      const kept = await keepUnsent(read.account, { city: undefined }); // the position replaces a city chosen before
+      const kept = await keepUnsent(read.account, { city: undefined, positionAt: Date.parse(next.lastUpdatedAt ?? '') }); // the position replaces a city chosen before
       await saveInTurn(read, now => (nothingUnsent(without(now, kept)) ? { body: buildGpsSavePayload(next, gps, observedAt), heard: kept } : null)); // null: decided otherwise since
     } finally {
       if (mountedRef.current && ticket === revision.current) {

@@ -520,7 +520,7 @@ describe('what the server did not hear', () => {
     const hook = await chooseOffline();
     expect(await kept()).toContain('Porto');
     await act(async () => { await hook.result.current.requestLocation(); });
-    expect(await kept()).toBe('');
+    expect(await kept()).toMatch(/^\{"positionAt":\d+\}$/);
   });
 
   /** Holds back the first request that `which` picks. The answer is what the server held when it was asked. */
@@ -591,7 +591,7 @@ describe('what the server did not hear', () => {
     await retry();
     await reading.held();
     await act(async () => { await screen.result.current.requestLocation(); });
-    expect(await kept()).toBe('');
+    expect(await kept()).toMatch(/^\{"positionAt":\d+\}$/);
     await reading.release();
     await act(async () => { await new Promise(done => { setTimeout(done, 50); }); });
     expect(writes).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
@@ -765,5 +765,23 @@ describe('what the server did not hear', () => {
     it('is not saved once the permission is gone', async () => {
       expect(await waiting(async () => { perm.mockResolvedValue('denied'); await goAway(); await comeBack(); })).toEqual([withdrawn]);
     });
+  });
+
+  it.each(['another screen', 'a later start'])('withdraws a position with a time ahead of the clock that this phone saved: %s', async who => {
+    const first = await mount();
+    const measured = Date.now() + 120_000;
+    gps.mockResolvedValueOnce({ ...fix, granted: true, observedAtMs: measured });
+    await act(async () => { await first.result.current.requestLocation(); });
+    writes.length = 0;
+    if (who === 'another screen') await secondScreen();
+    offline = true;
+    if (who === 'a later start') { await first.unmount(); await mount(); }
+    perm.mockResolvedValue('denied');
+    await goAway();
+    await comeBack();
+    offline = false;
+    stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: new Date(measured).toISOString(), updatedAt: ago(1) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
   });
 });
