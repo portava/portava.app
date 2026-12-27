@@ -292,7 +292,8 @@ describe('An attempt that never reported back', () => {
     m.listDeletionRequests.mockResolvedValueOnce({ ok: true, data: [stuck], switchedOff: true }).mockResolvedValue({ ok: true, data: [after], switchedOff: true });
     m.reconcileDeletionRequest.mockResolvedValue({ ok: true, data: { released: true, alreadyReleased: false } });
     await press();
-    await screen.findByText('The interrupted attempt was released. Nothing was deleted. Permanent deletion needs a new review.');
+    // The attempt may have removed content before it stopped. Only the release itself deletes nothing.
+    await screen.findByText('The interrupted attempt was released. The release deleted nothing, but the attempt may already have removed part of the account. Recovery stays closed. Permanent deletion needs a new review.');
     expect(m.reconcileDeletionRequest).toHaveBeenCalledWith('stuck-1', REQ.recovery_generation, 'The worker was stopped', session);
     expect(screen.getByText(/Permanent deletion incomplete/)).toBeTruthy(); expect(screen.queryByTestId('deletion-release-stuck-1')).toBeNull();
     expect(m.executeDeletionRequest).not.toHaveBeenCalled(); expect(alertSpy).not.toHaveBeenCalled(); expect(m.listDeletionRequests).toHaveBeenCalledTimes(2);

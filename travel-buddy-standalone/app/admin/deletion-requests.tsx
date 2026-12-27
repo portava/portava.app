@@ -161,7 +161,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
       }
       if ('released' in r.data) { // The request is still there, and waits for a new review.
         await load();
-        if (current(version + 1)) setRecoveredNotice('The interrupted attempt was released. Nothing was deleted. Permanent deletion needs a new review.');
+        if (current(version + 1)) setRecoveredNotice('The interrupted attempt was released. The release deleted nothing, but the attempt may already have removed part of the account. Recovery stays closed. Permanent deletion needs a new review.');
         return;
       }
       if (action !== 'recover') setFinished(old => old + 1);
