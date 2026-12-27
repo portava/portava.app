@@ -9,6 +9,7 @@
  * whoever saves takes `savedCopyGuard` before asking, and saves only while it still holds.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { _rewriteSnapshot, _snapshotWrites } from '../../../hooks/snapshotCacheUtils.ts';
 
 const EVERY_COPY = 'snap:v1:messages';
 const THREAD_COPY = 'snap:v1:messages:thread:';
@@ -38,12 +39,40 @@ async function copiesOf(ownerId: string, prefix: string): Promise<string[]> {
 /** `snap:v1:messages:thread:<version>:<thread>:<owner>`; older versions named none. */
 const threadOf = (key: string, ownerId: string) => key.slice(THREAD_COPY.length, -ownerId.length - 1).split(':').pop() ?? '';
 
+let losses = 0;
+const lostAt = new Map<string, number>();
+
+/** Take it before asking for the inbox: it takes the conversations that were lost since out of the answer. */
+export function withoutLostSince(ownerId: string | null): <T extends { id: string }>(threads: T[]) => T[] {
+  const then = losses;
+  return threads => threads.filter(thread => (lostAt.get(threadKey(ownerId ?? '', thread.id)) ?? 0) <= then);
+}
+
 /** The person has lost this conversation, or has left it. A failure is not reported: a later inbox erases it as well. */
 export async function forgetSavedThread(ownerId: string, threadId: string): Promise<void> {
-  erase(threadKey(ownerId, threadId));
+  erase(threadKey(ownerId, threadId)); lostAt.set(threadKey(ownerId, threadId), ++losses);
   try {
     await AsyncStorage.multiRemove((await copiesOf(ownerId, THREAD_COPY)).filter(key => threadOf(key, ownerId) === threadId));
   } catch { /* storage can be unavailable */ }
+  try {
+    for (const key of await copiesOf(ownerId, EVERY_COPY)) if (!key.startsWith(THREAD_COPY)) await takeOutOfInbox(key, ownerId, threadId);
+  } catch { /* storage can be unavailable */ }
+}
+
+/** The saved inbox holds the title, the people and the last words of each conversation. The others keep theirs, and the copy its age. */
+async function takeOutOfInbox(key: string, ownerId: string, threadId: string): Promise<void> {
+  for (;;) {
+    const writes = _snapshotWrites(), signedIn = savedCopyGuard(ownerId);
+    const raw = await AsyncStorage.getItem(key);
+    if (raw === null || !signedIn()) return;
+    if (writes !== _snapshotWrites()) continue; // a newer inbox was saved meanwhile, or the copy was dropped
+    let copy: { data?: unknown } | null = null;
+    try { copy = JSON.parse(raw); } catch { /* damaged */ }
+    if (!Array.isArray(copy?.data)) return AsyncStorage.removeItem(key);
+    const others = copy.data.filter(thread => thread?.id !== threadId);
+    if (others.length === copy.data.length) return;
+    return _rewriteSnapshot(AsyncStorage, key, JSON.stringify({ ...copy, data: others }));
+  }
 }
 
 /** For live events: a departure of this person, told by another of their devices or by the server. */

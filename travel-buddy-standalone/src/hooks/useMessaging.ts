@@ -46,7 +46,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard, withoutLostSince } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -252,11 +252,11 @@ export function useMyThreads() {
     }
     if (mode === 'load') setLoading(true);
     if (mode !== 'poll') { pending.current = true; setError(null); setUnchecked(null); }
-    const request = ++scope.issued; const askedAt = Date.now(); const mayKeep = savedCopyGuard(userId);
+    const request = ++scope.issued; const askedAt = Date.now(); const mayKeep = savedCopyGuard(userId), stillTheirs = withoutLostSince(userId);
     const res = await getMyThreads();
     if (inbox.current !== scope || request <= scope.applied) return; if (mode === 'refresh' && !signInUnchecked(res) && (!res.ok || !res.data || res.data.degraded?.length)) clearRef.current(); // a refresh drops the offline list, but not when nothing could be asked
     if (res.ok && res.data) {
-      const threads = res.data.threads ?? [];
+      const threads = stillTheirs(res.data.threads ?? []); // not what they left while this was on its way
       const missing = !!res.data.degraded?.length; const signature = JSON.stringify(missing ? [threads, 'incomplete'] : threads);
       scope.applied = request;
       networkFetchedRef.current = true;

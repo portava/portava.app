@@ -188,6 +188,80 @@ describe('a conversation the person has lost', () => {
   });
 });
 
+describe('the saved inbox after the person left or deleted a conversation', () => {
+  const INBOX = 'snap:v1:messages_v3:owner-a';
+  const list = (...ids: string[]) => ({ status: 200, body: { threads: ids.map(id => summary(id, { title: `title of ${id}`, lastMessagePreview: `end of ${id}` })) } });
+  const saved = async (key = INBOX) => { const raw = await AsyncStorage.getItem(key); return raw === null ? null : (JSON.parse(raw).data as Array<{ id: string }>).map(thread => thread.id); };
+  const leave = () => act(async () => { expect((await leaveThread('t1')).ok).toBe(true); });
+  /** Opens the inbox online once, so that the phone keeps a copy. */
+  const inboxOnce = async () => { const view = await openInbox(); await view.unmount(); expect(await saved()).toEqual(['t1', 't2']); };
+  beforeEach(() => { inbox = () => list('t1', 't2'); });
+
+  it('no longer names it, before any other inbox is read; the others stay, and so does the age of the copy', async () => {
+    await inboxOnce();
+    const { savedAt } = JSON.parse((await AsyncStorage.getItem(INBOX))!);
+    await AsyncStorage.setItem('snap:v1:messages_v3:owner-b', JSON.stringify({ data: [summary('t1')], savedAt: 1 }));
+    await pass(1_000);
+    await leave();
+    const raw = (await AsyncStorage.getItem(INBOX))!;
+    expect(raw).not.toContain('of t1'); expect(await saved()).toEqual(['t2']);
+    expect(JSON.parse(raw).savedAt).toBe(savedAt);
+    expect(await saved('snap:v1:messages_v3:owner-b')).toEqual(['t1']);
+    offline = true;
+    const view = await openInbox(); expect(view.result.current.data.map(thread => thread.id)).toEqual(['t2']); await view.unmount();
+  });
+
+  it('is not given it back by an answer that was asked for before; one asked for since counts', async () => {
+    const view = await openInbox();
+    const release = holdNext('/api/me/threads');
+    await act(async () => { void view.result.current.reload(); await jest.advanceTimersByTimeAsync(0); });
+    await leave();
+    await release();
+    expect(await saved()).toEqual(['t2']); expect(view.result.current.data.map(thread => thread.id)).toEqual(['t2']);
+    await pass(7_100); // they are in it again, and the list is the one that came too late
+    expect(await saved()).toEqual(['t1', 't2']);
+    await view.unmount();
+  });
+
+  it('goes at once on their other devices as well, and not when somebody else left', async () => {
+    await inboxOnce();
+    const view = await openThread('t2');
+    offline = true;
+    await say({ type: 'member.left', threadId: 't1', payload: { userId: 'u2' }, ts: '' }); await pass(10);
+    expect(await saved()).toEqual(['t1', 't2']);
+    await say({ type: 'member.left', threadId: 't1', payload: { userId: 'owner-a' }, ts: '' }); await pass(10);
+    expect(await saved()).toEqual(['t2']);
+    await view.unmount();
+  });
+
+  it('does not replace a newer inbox that is saved meanwhile', async () => {
+    await inboxOnce();
+    const read = AsyncStorage.getItem as jest.Mock; const usual = read.getMockImplementation()!; let go!: () => void;
+    read.mockImplementationOnce(async (key: string) => { const old = await usual(key); await new Promise<void>(resolve => { go = resolve; }); return old; });
+    try {
+      let leaving!: ReturnType<typeof leaveThread>;
+      await act(async () => { leaving = leaveThread('t1'); await jest.advanceTimersByTimeAsync(10); });
+      inbox = () => list('t2', 't3');
+      const view = await openInbox(); await view.unmount();
+      await act(async () => { go(); await leaving; });
+      expect(await saved()).toEqual(['t2', 't3']);
+    } finally { read.mockImplementation(usual); }
+  });
+
+  it('is dropped as a whole when it cannot be read', async () => {
+    await AsyncStorage.setItem(INBOX, '[{"id":"t1","title":"title of t1"');
+    await leave();
+    expect(await AsyncStorage.getItem(INBOX)).toBeNull();
+  });
+
+  it('stays when leaving failed', async () => {
+    await inboxOnce();
+    offline = true;
+    await act(async () => { expect((await leaveThread('t1')).ok).toBe(false); });
+    expect(await saved()).toEqual(['t1', 't2']);
+  });
+});
+
 describe('sign-out', () => {
   it("removes every saved conversation and inbox of that account, and nobody else's", async () => {
     await readOnce('t1');
