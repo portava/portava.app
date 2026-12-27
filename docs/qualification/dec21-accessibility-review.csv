@@ -207,46 +207,46 @@ minor,src/components/ui/MediaAttachmentTray.tsx,132 169 175,MediaCardContent,sma
 minor,src/features/media/components/MediaMapCanvas.tsx,99,MediaMapCanvas,small-target 26 by 26,Try with a finger on a phone,left small: a pin on the map with other pins around it
 minor,src/features/telegraph/components/InboxHeaderActions.tsx,26 29,InboxHeaderActions,small-target 35 by 35,Try with a finger on a phone,left small: 27 wide with the padding and 4 from the next icon
 minor,src/features/telegraph/components/MessageSafetyBanner.tsx,116,MessageSafetyBanner,small-target 41 by 41,Try with a finger on a phone,repaired: 45 by 45 with a padding of 2 in the themed styles that the checker does not read
-other-screen,app/(tabs)/ai.tsx,537,CompassConversation,small-target 36 by 36,Not decided,not reviewed
-other-screen,app/admin/feature-flags.tsx,133,FlagHistorySheet,small-target 40 by 42,Not decided,not reviewed
-other-screen,app/admin/feature-flags.tsx,421,FlagList,small-target 32 by 32,Not decided,not reviewed
-other-screen,app/admin/moderation-reports.tsx,495,ModerationQueue,state-visual-only,Not decided,not reviewed
-other-screen,app/admin/place-images/index.tsx,704,PlaceImagesAdminScreen,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/portava-post-edit.tsx,238,PortavaPostEditScreen,small-target 48 by 28,Not decided,not reviewed
-other-screen,app/admin/portava-post.tsx,267,OfficialPostEditor,small-target 48 by 28,Not decided,not reviewed
-other-screen,app/admin/stamps/[catalogId].tsx,172,StampCatalogDetail,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/stamps/duplicates.tsx,146,StampDuplicatesScreen,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/stamps/failed.tsx,188,FailedJobsScreen,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/stamps/index.tsx,132,StampStudioIndex,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/stamps/queue.tsx,127,StampQueueScreen,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/stamps/reconciler-runs.tsx,133,ReconcilerRunsScreen,small-target 38 by 38,Not decided,not reviewed
-other-screen,app/admin/visuals/index.tsx,806,HistoryTab,small-target 30 by 30,Not decided,not reviewed
-other-screen,app/availability.tsx,107,AvailabilityScreen,small-target 48 by 28,Not decided,not reviewed
-other-screen,app/availability.tsx,212,AvailabilityScreen,small-target 29 by 29,Not decided,not reviewed
-other-screen,app/circle-presence.tsx,484,CirclePresence,small-target 32 by 32,Not decided,not reviewed
-other-screen,app/circle.tsx,389,CircleContent,small-target 60 by 42,Not decided,not reviewed
-other-screen,app/map/index.tsx,2885,FullScreenMapScreenInner,small-target 34 by 34,Not decided,not reviewed
-other-screen,app/reminders/index.tsx,37,ReminderRow,state-visual-only,Not decided,not reviewed
-other-screen,app/route/[id].tsx,540,ActiveRoute,small-target 37 by 37,Not decided,not reviewed
-other-screen,src/components/RouteMinimapView.tsx,160,RouteMinimapView,small-target 42 by 42,Not decided,not reviewed
-other-screen,src/components/admin/AdminConsoleParts.tsx,65,AdminButton,state-visual-only,Not decided,not reviewed
-other-screen,src/components/circle/MeetingPointCard.tsx,168 179,MeetingPointCard,small-target 40 by 40,Not decided,not reviewed
-other-screen,src/components/circle/MeetingPointCard.tsx,201,MeetingPointCard,small-target 38 by 38,Not decided,not reviewed
-other-screen,src/components/layover/LayoverAirportLayout.tsx,23,LayoverAirportLayout,state-visual-only,Not decided,not reviewed
-other-screen,src/components/layover/LayoverAirportLayout.tsx,32,AirportLayoutLayer,GeoJSONSource could not be traced to a component,Not decided,not reviewed
-other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,27,LayoverGoogleRouteMap,Polygon could not be traced to a component,Not decided,not reviewed
-other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,28,LayoverGoogleRouteMap,Polyline could not be traced to a component,Not decided,not reviewed
-other-screen,src/components/layover/LayoverPlanSection.tsx,193 196 199,LayoverPlanEditor,small-target 28 by 28,Not decided,not reviewed
-other-screen,src/components/layover/LayoverPlanSection.tsx,229,LayoverPlanEditor,small-target 32 by 32,Not decided,not reviewed
-other-screen,src/components/layover/LayoverRecsSection.tsx,149,LayoverRecsSection,small-target 34 by 34,Not decided,not reviewed
-other-screen,src/components/map/AskCompassBar.tsx,220,AskCompassBar,small-target 29 by 29,Not decided,not reviewed
-other-screen,src/components/map/LivePlaceSheet.tsx,499,LivePlaceSheet,gesture-without-equivalent,Not decided,not reviewed
-other-screen,src/components/map/LivePulseCard.tsx,96,LivePulseCard,state-visual-only,Not decided,not reviewed
-other-screen,src/components/map/MapCarousel.tsx,284,PeekStrip,the gesture handlers arrive through a spread,Not decided,not reviewed
-other-screen,src/components/map/MapContributionSheet.tsx,360,MapContributionSheet,small-target 42 by 42,Not decided,not reviewed
-other-screen,src/components/map/MapSearchSheet.tsx,294,MapSearchSheet,small-target 42 by 42,Not decided,not reviewed
-other-screen,src/components/map/MeetHereSheet.tsx,195 303,MeetHereSheet,small-target 42 by 42,Not decided,not reviewed
-other-screen,src/components/map/WhyShownSheet.tsx,79,WhyShownSheet,small-target 42 by 42,Not decided,not reviewed
-other-screen,src/components/primitives.tsx,60,TravelCard,no caller found,Not decided,not reviewed
-other-screen,src/features/discovery/trails/TrailDetailView.tsx,199,TrailDetailContent,small-target 38 by 44,Not decided,not reviewed
-other-screen,src/features/discovery/trails/TrailsBrowser.tsx,82,TrailsBrowser,state-visual-only,Not decided,not reviewed
+other-screen,app/(tabs)/ai.tsx,537,CompassConversation,small-target 36 by 36,Try with a finger on a phone,repaired: 44 by 44 with a hitSlop of 4; the field beside it is 8 away
+other-screen,app/admin/feature-flags.tsx,133,FlagHistorySheet,small-target 40 by 42,Try with a finger on a phone,repaired: 44 by 46 with a hitSlop of 12
+other-screen,app/admin/feature-flags.tsx,421,FlagList,small-target 32 by 32,Try with a finger on a phone,repaired: 44 by 44; only 4 of it reach towards the field and the rest is padding and free edge
+other-screen,app/admin/moderation-reports.tsx,495,ModerationQueue,state-visual-only,Check name role state and activation,fine because the paler button is Dismiss and its word says so; saving is a spinner with a label
+other-screen,app/admin/place-images/index.tsx,704,PlaceImagesAdminScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/portava-post-edit.tsx,238,PortavaPostEditScreen,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a field follows below
+other-screen,app/admin/portava-post.tsx,267,OfficialPostEditor,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a field follows below
+other-screen,app/admin/stamps/[catalogId].tsx,172,StampCatalogDetail,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44 inside the gap before the title
+other-screen,app/admin/stamps/duplicates.tsx,146,StampDuplicatesScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/stamps/failed.tsx,188,FailedJobsScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/stamps/index.tsx,132,StampStudioIndex,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/stamps/queue.tsx,127,StampQueueScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/stamps/reconciler-runs.tsx,133,ReconcilerRunsScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
+other-screen,app/admin/visuals/index.tsx,806,HistoryTab,small-target 30 by 30,Try with a finger on a phone,repaired: 44 by 44; the search row is now 44 high so that the list below does not take the touch
+other-screen,app/availability.tsx,107,AvailabilityScreen,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44
+other-screen,app/availability.tsx,212,AvailabilityScreen,small-target 29 by 29,Try with a finger on a phone,repaired: 44 by 45 inside its own row
+other-screen,app/circle-presence.tsx,484,CirclePresence,small-target 32 by 32,Try with a finger on a phone,repaired: 44 by 44 with a hitSlop of 14
+other-screen,app/circle.tsx,389,CircleContent,small-target 60 by 42,Try with a finger on a phone,repaired: 60 by 44
+other-screen,app/map/index.tsx,2897,FullScreenMapScreenInner,small-target 34 by 34,Try with a finger on a phone,repaired: 44 by 44
+other-screen,app/reminders/index.tsx,37,ReminderRow,state-visual-only,Check name role state and activation,repaired: the date of an overdue reminder now begins with Overdue; seen and spoken
+other-screen,app/route/[id].tsx,540,ActiveRoute,small-target 37 by 37,Try with a finger on a phone,repaired: 44 by 45; 8 towards Arrived and the rest away from it
+other-screen,src/components/RouteMinimapView.tsx,160,RouteMinimapView,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44 inside the corner of the map
+other-screen,src/components/admin/AdminConsoleParts.tsx,65,AdminButton,state-visual-only,Check name role state and activation,repaired: where it is one of several to choose from it now says selected; four pages use it like that
+other-screen,src/components/circle/MeetingPointCard.tsx,168 179,MeetingPointCard,small-target 40 by 40,Try with a finger on a phone,repaired: each 44 by 44; both grow away from the other one
+other-screen,src/components/circle/MeetingPointCard.tsx,201,MeetingPointCard,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44 with a hitSlop of 11; so is Save at the other end
+other-screen,src/components/layover/LayoverAirportLayout.tsx,23,LayoverAirportLayout,state-visual-only,Check name role state and activation,repaired: the chosen place says selected; before only the line below the list named it
+other-screen,src/components/layover/LayoverAirportLayout.tsx,32,AirportLayoutLayer,GeoJSONSource could not be traced to a component,Check name role state and activation,fine because every place on the map is also a button in the list below with the same result
+other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,27,LayoverGoogleRouteMap,Polygon could not be traced to a component,Check name role state and activation,fine because a tap says nothing that the text below the map does not say already
+other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,28,LayoverGoogleRouteMap,Polyline could not be traced to a component,Check name role state and activation,repaired: the names of the lines came only after a tap on a line and now stand below the map
+other-screen,src/components/layover/LayoverPlanSection.tsx,193 196 199,LayoverPlanEditor,small-target 28 by 28,Try with a finger on a phone,repaired: Move up and Remove are 44 by 44. Move down stays small at 28 by 44: it stands between the two with 12 on each side
+other-screen,src/components/layover/LayoverPlanSection.tsx,229,LayoverPlanEditor,small-target 32 by 32,Try with a finger on a phone,repaired: 44 by 44; it grows mostly upwards because a field follows below
+other-screen,src/components/layover/LayoverRecsSection.tsx,149,LayoverRecsSection,small-target 34 by 34,Try with a finger on a phone,repaired: 44 by 44 with a hitSlop of 5
+other-screen,src/components/map/AskCompassBar.tsx,220,AskCompassBar,small-target 29 by 29,Try with a finger on a phone,repaired: 44 by 44
+other-screen,src/components/map/LivePlaceSheet.tsx,499,LivePlaceSheet,gesture-without-equivalent,Open and fold with the button; close with Escape,repaired: the handle is now a button of 88 by 44 that says Show more or Show less. The drag stays
+other-screen,src/components/map/LivePulseCard.tsx,96,LivePulseCard,state-visual-only,Check name role state and activation,fine because the state is the first part of its spoken name
+other-screen,src/components/map/MapCarousel.tsx,284,PeekStrip,the gesture handlers arrive through a spread,Check name role state and activation,fine because a button in the strip opens and folds the cards and an action closes them
+other-screen,src/components/map/MapContributionSheet.tsx,360,MapContributionSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44; 6 downwards because a field follows below
+other-screen,src/components/map/MapSearchSheet.tsx,294,MapSearchSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44; only 8 of it reach towards the search field
+other-screen,src/components/map/MeetHereSheet.tsx,195 303,MeetHereSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44 in both headers
+other-screen,src/components/map/WhyShownSheet.tsx,79,WhyShownSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44
+other-screen,src/components/primitives.tsx,60,TravelCard,no caller found,Check name role state and activation,fine because its one caller with a tap is the booking card of the buddy dashboard: a button with the words of the card and no button inside
+other-screen,src/features/discovery/trails/TrailDetailView.tsx,199,TrailDetailContent,small-target 38 by 44,Try with a finger on a phone,repaired: 44 by 44; 3 on each side of a gap of 8
+other-screen,src/features/discovery/trails/TrailsBrowser.tsx,82,TrailsBrowser,state-visual-only,Check name role state and activation,fine because the words of the review say it; only their colour changes
