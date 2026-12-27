@@ -388,7 +388,7 @@ export function useThreadMessages(threadId: string | null) {
   useEffect(() => {
     if (snapshot === null) return;
     if (networkFetchedRef.current) return; // network already painted fresher data
-    setMessages(offlineHistory(snapshot));
+    setMessages(previous => mergePendingMessages(offlineHistory(snapshot), previous)); // a request that failed at once may have left time to write a message
     setLoading(false);
     if (__DEV__) {
       const elapsed = Date.now() - mountedAtRef.current;
@@ -417,7 +417,7 @@ export function useThreadMessages(threadId: string | null) {
     } else {
       (signInUnchecked(res) ? setUnchecked : setError)(errorCopy(res.message, 'Failed to load messages')); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
-    if (!signInUnchecked(res)) networkFetchedRef.current = true; // the stored copy may still be on its way
+    if (res.ok && res.data) networkFetchedRef.current = true; // without an answer the stored copy, which may still be on its way, is all there is; a refusal is denyHistory's
     setLoading(false);
   }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory]);
 

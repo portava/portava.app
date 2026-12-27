@@ -208,3 +208,38 @@ describe('sign-out', () => {
     await view.unmount(); await list.unmount();
   });
 });
+
+describe('a conversation the person still has', () => {
+  /** Storage answers after the request has already failed. */
+  const slowStorage = () => {
+    const read = AsyncStorage.getItem as jest.Mock; const usual = read.getMockImplementation()!;
+    read.mockImplementation(async (key: string) => { if (key.startsWith('snap:')) await new Promise(resolve => setTimeout(resolve, 200)); return usual(key); });
+    return () => read.mockImplementation(usual);
+  };
+
+  it('shows its saved history offline, also when the request fails before the copy is read', async () => {
+    await readOnce('t1');
+    const restore = slowStorage();
+    try { expect(await readOffline('t1')).toEqual(['text of t1']); } finally { restore(); }
+  });
+
+  it('does not show it when the server refused before the copy is read', async () => {
+    await readOnce('t1');
+    refused.add('t1');
+    const restore = slowStorage();
+    try { const view = await openThread('t1'); await pass(300); expect(texts(view)).toEqual([]); await view.unmount(); } finally { restore(); }
+  });
+
+  it('keeps a message that waits to be sent when the copy arrives after it', async () => {
+    await readOnce('t1');
+    const restore = slowStorage();
+    try {
+      offline = true;
+      const view = await openThread('t1');
+      await act(async () => { await view.result.current.send('still here?'); });
+      await pass(300);
+      expect(texts(view)).toEqual(['text of t1', 'still here?']);
+      await view.unmount();
+    } finally { restore(); }
+  });
+});
