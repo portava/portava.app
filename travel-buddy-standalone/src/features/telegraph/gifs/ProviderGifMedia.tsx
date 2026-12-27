@@ -5,7 +5,7 @@ import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {resolveGif,validGifId,type GifItem} from './giphyApi.ts';
-import {GiphyAttribution} from './GiphyAttribution.tsx';
+import {GiphyAttribution} from './GiphyAttribution.tsx'; import {spokenValue} from '../../../lib/spokenValue.ts';
 interface Props {providerId:string;reduceMotion:boolean;dataSaver:boolean;style:StyleProp<ViewStyle>;textStyle:StyleProp<TextStyle>}
 export function ProviderGifMedia(props:Props){const scope=usePrivateSurfaceKey();return <OwnedProviderGif key={`${scope}:${props.providerId}`} {...props}/>;}
 function OwnedProviderGif({providerId,reduceMotion,dataSaver,style,textStyle}:Props){
@@ -26,7 +26,7 @@ function OwnedProviderGif({providerId,reduceMotion,dataSaver,style,textStyle}:Pr
  // No recipient contacts a provider merely because a sender posted an id.
  if(!item)return <View style={style}><Text style={textStyle}>{busy?'Loading GIF…':error?'GIF unavailable. Try again.':'Load this GIF from GIPHY.'}</Text>{button(error?'Retry GIF':'Load GIF',()=>void load())}</View>;
  const uri=playing?item.url:item.stillUrl;
- return <View>{!full&&<Pressable accessibilityRole="button" accessibilityLabel="View GIF full screen" style={style} onPress={()=>{if(current())setFull(true);}}><Image source={{uri}} cachePolicy="none" contentFit="contain" style={StyleSheet.absoluteFill} accessibilityLabel={item.title}/></Pressable>}
+ return <View>{!full&&<Pressable accessibilityRole="button" accessibilityLabel="View GIF full screen" accessibilityValue={spokenValue(item.title)} style={style} onPress={()=>{if(current())setFull(true);}}><Image source={{uri}} cachePolicy="none" contentFit="contain" style={StyleSheet.absoluteFill} accessibilityLabel={item.title}/></Pressable>}
  {button(playing?'Pause GIF':'Play GIF',()=>setPlaying(!playing))}<GiphyAttribution/>
- <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><ClockRoom ground="#000" /><View style={{flex:1,backgroundColor:'#000',paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen GIF" onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>Close</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessibilityLabel={item.title}/><Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause GIF':'Play GIF'} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?'Pause GIF':'Play GIF'}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
+ <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><ClockRoom ground="#000" /><View style={{flex:1,backgroundColor:'#000',paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen GIF" onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>Close</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessible accessibilityLabel={item.title||'GIF'}/><Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause GIF':'Play GIF'} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?'Pause GIF':'Play GIF'}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
 }
