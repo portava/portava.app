@@ -228,7 +228,8 @@ describe("Live during activity", () => {
 
     it("is that of the stage the trip is in, and none where two could be meant or none is known", async () => {
       const home = { ...undated, timezone: "America/Los_Angeles" };
-      const [tokyo, bangkok] = ["Asia/Tokyo", "Asia/Bangkok"].map((timezone) => ({ trip_id: undated.id, state: "active", timezone, starts_at: "2031-06-10T00:00:00Z", ends_at: "2031-06-20T00:00:00Z" })) as [Row, Row];
+      const stageIn = (timezone: string): Row => ({ trip_id: undated.id, state: "active", timezone, starts_at: "2031-06-10T00:00:00Z", ends_at: "2031-06-20T00:00:00Z" });
+      const tokyo = stageIn("Asia/Tokyo"), bangkok = stageIn("Asia/Bangkok");
       const on = (zone: string, of: Row, trip_stages: Row[]) => counts(inTrip(of, written(zone, -1), written(zone, 1), { trip_stages }));
       assert.deepEqual([await on("Asia/Tokyo", home, [tokyo]), await on("America/Los_Angeles", home, [tokyo])], [true, false]);
       assert.equal(await on("America/Los_Angeles", home, [{ ...tokyo, state: "cancelled" }]), true);
