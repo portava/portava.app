@@ -1,0 +1,45 @@
+/**
+ * The postcards of a Passport are pictures without words, so a screen reader used to call every one of them "Image" and
+ * every menu "Postcard options". Each says its own caption or place now, and what its small signs show.
+ */
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { PostcardsTab } from '../PostcardsTab.tsx';
+
+const mockPush = jest.fn();
+// NOTE: intentionally exhaustive — the only surface of expo-router that the tab uses.
+jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+// NOTE: intentionally exhaustive — the picture itself is not under test.
+jest.mock('../CachedImage', () => ({ CachedImage: () => null }));
+// NOTE: intentionally exhaustive — the only export the tab uses; the real one asks a server.
+jest.mock('../../services/mediaUrl', () => ({ useHydratedMedia: () => ({ resolved: {} }) }));
+
+const item = (id: string, processing_status = 'ready', media_type = 'image') => ({ id, media_type, url: `https://x.test/${id}`, processing_status });
+const card = (id: string, more: object) => ({ id, postId: id, mediaUrl: null, caption: null, locationName: null, locationCity: null, locationCountry: null, visibility: 'public', pinnedAt: null, createdAt: '2026-12-01T00:00:00Z', media: [item(id)], primaryMediaType: 'image', ...more });
+const actions = { run: jest.fn(), busyId: null } as never;
+const show = (...cards: object[]) => render(<PostcardsTab postcards={cards as never} isOwner actions={actions} />);
+const said = (name: string) => screen.getByRole('button', { name }).props.accessibilityValue.text;
+
+it('names a postcard by its caption, else by its place, and says what its signs show', async () => {
+  await show(
+    card('a', { caption: ' Lantern night ', locationCity: 'Hoi An', locationCountry: 'Vietnam', pinnedAt: '2026-12-02T00:00:00Z' }),
+    card('b', { locationCity: 'Porto', media: [item('b1'), item('b2')] }),
+    card('c', { caption: 'Still going', media: [item('c', 'pending')] }),
+    card('d', { caption: 'Lost', media: [item('d', 'failed')] }),
+    card('e', {}),
+  );
+  expect(said('Postcard: Lantern night')).toBe('Photo, Hoi An, Vietnam, Pinned');
+  expect(said('Postcard from Porto')).toBe('Photo, 2 photos or videos');
+  expect(said('Postcard: Still going')).toBe('Photo, Processing');
+  expect(said('Postcard: Lost')).toBe('Photo, Failed');
+  expect(said('Postcard')).toBe('Photo');
+  expect(screen.queryByRole('button', { name: 'Image' })).toBeNull();
+});
+
+it('names each menu after its postcard, and a tile still opens the post', async () => {
+  await show(card('a', { caption: 'Lantern night' }), card('b', { locationCity: 'Porto' }));
+  expect(screen.getByRole('button', { name: 'Options, Postcard: Lantern night' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Options, Postcard from Porto' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Postcard from Porto' }));
+  expect(mockPush).toHaveBeenCalledWith('/post/b');
+});

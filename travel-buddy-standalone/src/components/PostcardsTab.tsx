@@ -230,7 +230,7 @@ function PostcardTile({
   const isCarousel = allMedia.length > 1;
 
   const location = [card.locationCity ?? card.locationName, card.locationCountry]
-    .filter(Boolean).join(', ');
+    .filter(Boolean).join(', '); const called = card.caption?.trim() ? `Postcard: ${card.caption.trim()}` : location ? `Postcard from ${location}` : 'Postcard'; // the tile itself draws no words
 
   // Suppress MediaCard's built-in badge when we're showing our own state badge
   const hideBadge = hasPending || hasFailed;
@@ -240,7 +240,7 @@ function PostcardTile({
       <MediaCard
         id={card.id}
         thumbnailUrl={displayUri}
-        thumbnailWidth={400}
+        thumbnailWidth={400} spokenTitle={called} spokenMore={[!!card.caption?.trim() && location, isPinned && 'Pinned', isCarousel && `${allMedia.length} photos or videos`, hasPending && 'Processing', hasFailed && 'Failed'].filter(Boolean).join(', ')}
         mediaType={isVideo ? 'video' : 'image'}
         onPress={() => card.postId && router.push(`/post/${card.postId}` as any)}
         onLongPress={isOwner && actions ? () => setMenuOpen(true) : undefined}
@@ -273,7 +273,7 @@ function PostcardTile({
             onPress={() => setMenuOpen(true)}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Postcard options"
+            accessibilityLabel={`Options, ${called}`}
           >
             <MoreHorizontal size={14} color="#fff" />
           </Pressable>
