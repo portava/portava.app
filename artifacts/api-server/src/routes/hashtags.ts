@@ -386,7 +386,7 @@ router.get<HashtagParams>(['/hashtags/:slug', '/hashtags/:slug/by-id/:hashtagId'
   let topCity: string | null = null;
   if (cityRes.data && cityRes.data.length > 0) {
     const cityCount: Record<string, number> = {};
-    for (const row of await usagesThatNameTheirTown(sc, cityRes.data as any[])) {
+    for (const row of (await usagesThatNameTheirTown(sc, cityRes.data as any[], user.id)).named) {
       if (row.city) cityCount[row.city] = (cityCount[row.city] ?? 0) + 1;
     }
     const topEntry = Object.entries(cityCount).sort((a, b) => b[1] - a[1])[0];
@@ -535,19 +535,19 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
   const sourceType = SOURCE_TYPE_MAP[tab];
 
   // Fetch source_ids via hashtag_usage (with optional scope + cursor filters)
-  let usageQ = sc
-    .from('hashtag_usage')
-    .select('source_id, created_at')
-    .eq('hashtag_id', htId)
-    .eq('source_type', sourceType);
-
-  if ((scope === 'city' || scope === 'nearby') && city) usageQ = usageQ.eq('city', city);
-  if (before) usageQ = usageQ.lt('created_at', before);
-
-  usageQ = usageQ.order('created_at', { ascending: false }).limit(limit);
-
-  const { data: usageRows, error: usageErr } = await usageQ;
-
+  const readUsages: ReadUsages = (from, most) => {
+    let usageQ = sc
+      .from('hashtag_usage').select('source_type, source_id, created_at')
+      .eq('hashtag_id', htId)
+      .eq('source_type', sourceType);
+    if ((scope === 'city' || scope === 'nearby') && city) usageQ = usageQ.eq('city', city);
+    if (from) usageQ = usageQ.lt('created_at', from);
+    return usageQ.order('created_at', { ascending: false }).limit(most);
+  };
+  const { data: usageRows, error: usageErr, unread } = scope === 'global'
+    ? { ...await readUsages(before, limit), unread: false }
+    : await usagesOfOneTown(sc, user.id, readUsages, before, limit);
+  if (unread) { sendError(res, 'degraded_unavailable', 'Could not check what is in this city. Please try again.'); return; }
   if (usageErr) {
     req.log.error({ err: usageErr }, 'hashtag feed usage failed');
     sendError(res, 'db_error', usageErr.message);
@@ -1084,16 +1084,15 @@ router.patch('/admin/hashtags/:slug', async (req, res) => {
 export default router;
 
 /**
- * The hashtag uses whose town may count: all but those of posts whose author hid
- * the place. New ones are written without a town (lib/postReleaseEffects); this
- * is for those written before. If the posts cannot be read, no post counts.
+ * The hashtag uses whose town this reader may know: all but those of posts whose
+ * author hid the place (new ones are written without a town, lib/postReleaseEffects)
+ * and of trips that do not tell it to this reader. What cannot be read is not named.
  */
-async function usagesThatNameTheirTown<Usage extends { source_type: string; source_id: string }>(sc: any, usages: Usage[]): Promise<Usage[]> {
-  const postIds = [...new Set(usages.filter((use) => use.source_type === 'post').map((use) => use.source_id))];
-  if (postIds.length === 0) return usages;
-  const { data, error } = await sc.from('posts').select('id, location_privacy_mode').in('id', postIds);
-  const named = new Set(error ? [] : ((data ?? []) as any[]).filter((post) => !postTownWithheld(post)).map((post) => String(post.id)));
-  return usages.filter((use) => use.source_type !== 'post' || named.has(use.source_id));
+async function usagesThatNameTheirTown<Usage extends TaggedUse>(sc: any, usages: Usage[], readerId: string): Promise<{ named: Usage[]; unread: boolean }> {
+  const idsOf = (kind: string) => [...new Set(usages.filter((use) => use.source_type === kind).map((use) => use.source_id))];
+  const posts = await postsWithTheirTown(sc, idsOf('post')), trips = await tripsWithTheirTown(sc, idsOf('trip'), readerId);
+  const named = usages.filter((use) => use.source_type === 'post' ? posts?.has(use.source_id) : use.source_type === 'trip' ? trips?.has(use.source_id) : true);
+  return { named, unread: !posts || !trips };
 }
 
 /**
@@ -1108,4 +1107,47 @@ async function openToReader<Row>(
   const accounts = await askOwners(sc, readerId, rows.flatMap((row) => theirs(row) ?? []), undefined, 'hashtags/feed');
   if (accounts.unreadable) { sendError(res, 'degraded_unavailable', 'Could not check these accounts. Please try again.'); return null; }
   return rows.filter((row) => { const person = theirs(row); return !person || (!isExcluded(muted, person) && accounts.isOpen(person)); });
+}
+
+type TaggedUse = { source_type: string; source_id: string };
+type ReadUsages = (from: string | null, most: number) => PromiseLike<{ data: (TaggedUse & { created_at: string })[] | null; error: { message: string } | null }>;
+
+/** Null: they could not be read. */
+async function postsWithTheirTown(sc: any, ids: string[]): Promise<Set<string> | null> {
+  if (ids.length === 0) return new Set();
+  const { data, error } = await sc.from('posts').select('id, location_privacy_mode').in('id', ids);
+  return error ? null : new Set(((data ?? []) as any[]).filter((post) => !postTownWithheld(post)).map((post) => String(post.id)));
+}
+
+/** As the list of trips: a public trip whose organizer shows the town, and every trip that the reader owns or is on. Null: they could not be read. */
+async function tripsWithTheirTown(sc: any, ids: string[], readerId: string): Promise<Set<string> | null> {
+  if (ids.length === 0) return new Set();
+  const [trips, seats] = await Promise.all([
+    sc.from('trips').select('id, owner_id, visibility, show_destination_city').in('id', ids),
+    sc.from('trip_members').select('trip_id, permissions').eq('user_id', readerId).eq('status', 'accepted').neq('role', 'invited').in('trip_id', ids),
+  ]);
+  if (trips.error || seats.error) return null;
+  const on = await tripIdsThatStand(sc, (seats.data ?? []) as any[]).then((their) => new Set(their), () => null);
+  return on && new Set(((trips.data ?? []) as any[])
+    .filter((trip) => (trip.visibility === 'public' && trip.show_destination_city !== false) || trip.owner_id === readerId || on.has(trip.id))
+    .map((trip) => String(trip.id)));
+}
+
+const TOWN_ROWS = 100;
+
+/**
+ * One page of the uses in a town. That a row is on it tells the reader the town, and so do the length of the page and its
+ * cursor. So what does not name its town to this reader is left out before both are made, and the page is filled up again.
+ */
+async function usagesOfOneTown(sc: any, readerId: string, read: ReadUsages, before: string | null, limit: number) {
+  const page: (TaggedUse & { created_at: string })[] = [];
+  for (let from = before; ;) {
+    const { data, error } = await read(from, TOWN_ROWS);
+    if (error) return { data: null, error, unread: false };
+    const rows = data ?? [], { named, unread } = await usagesThatNameTheirTown(sc, rows, readerId);
+    if (unread) return { data: null, error: null, unread };
+    page.push(...named);
+    if (page.length >= limit || rows.length < TOWN_ROWS) return { data: page.slice(0, limit), error: null, unread: false };
+    from = rows.at(-1)!.created_at;
+  }
 }
