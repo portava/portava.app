@@ -27,17 +27,18 @@ interface FakePrefsRow {
   hotel_blur_enabled: boolean;
 }
 
-interface FakeSessionRow {
+/** Where the person stays: an accommodation of a trip of theirs. */
+interface FakeStayRow {
   lat: number;
   lng: number;
 }
 
 function makeFakeDb(opts: {
   prefs: FakePrefsRow;
-  locationSessions?: FakeSessionRow[];
+  stays?: FakeStayRow[];
   insertCapture?: (table: string, row: any) => void;
 }): any {
-  const { prefs, locationSessions = [], insertCapture } = opts;
+  const { prefs, stays = [], insertCapture } = opts;
 
   return {
     from(table: string) {
@@ -49,6 +50,7 @@ function makeFakeDb(opts: {
         },
         eq:        () => self,
         is:        () => self,
+        in:        () => self,
         limit:     () => self,
         order:     () => self,
         maybeSingle: async () => {
@@ -68,11 +70,15 @@ function makeFakeDb(opts: {
           }
           return { data: null, error: null };
         },
-        // location_sessions uses chained query ending in .then (supabase builder)
+        // lists use a chained query ending in .then (supabase builder)
         then: (onF: any) => {
-          if (table === "location_sessions") {
-            return Promise.resolve({ data: locationSessions, error: null }).then(onF);
+          if (table === "trips") {
+            return Promise.resolve({ data: stays.length ? [{ id: "trip-1", status: "active", start_date: null, end_date: null, timezone: "UTC" }] : [], error: null }).then(onF);
           }
+          if (table === "trip_plan_items") {
+            return Promise.resolve({ data: stays.map((stay) => ({ ...stay, trip_id: "trip-1", creator_id: "user-3", status: "confirmed" })), error: null }).then(onF);
+          }
+          if (table === "trip_members") return Promise.resolve({ data: [], error: null }).then(onF);
           return Promise.resolve({ data: null, error: null }).then(onF);
         },
       };
@@ -149,8 +155,8 @@ describe("PulseGeoTagService — hotel / private-stay blur", () => {
         pulse_visibility: "venue_tagged",  // more precise than neighborhood
         hotel_blur_enabled: true,
       },
-      // Private stay session near the user's GPS
-      locationSessions: [{ lat: 10.31001, lng: 123.88001 }],
+      // Private stay near the user's GPS
+      stays: [{ lat: 10.31001, lng: 123.88001 }],
       insertCapture: (_t, r) => { captured = r; },
     });
 
@@ -176,12 +182,12 @@ describe("PulseGeoTagService — hotel / private-stay blur", () => {
         pulse_visibility: "venue_tagged",
         hotel_blur_enabled: false,       // blur disabled by user
       },
-      locationSessions: [{ lat: 10.31001, lng: 123.88001 }],
+      stays: [{ lat: 10.31001, lng: 123.88001 }],
       insertCapture: (_t, r) => { captured = r; },
     });
 
     await writePulseGeoTag(db, {
-      postId: "post-4", userId: "user-4",
+      postId: "post-4", userId: "user-3",
       userGpsLat: 10.31, userGpsLng: 123.88,
       locationCity: "Cebu", locationCountry: "PH",
     });
@@ -200,14 +206,14 @@ describe("PulseGeoTagService — hotel / private-stay blur", () => {
         pulse_visibility: "venue_tagged",
         hotel_blur_enabled: true,
       },
-      // Private stay session far from the user's GPS (~2km away)
-      locationSessions: [{ lat: 10.33, lng: 123.88 }],
+      // Private stay far from the user's GPS (~2km away)
+      stays: [{ lat: 10.33, lng: 123.88 }],
       insertCapture: (_t, r) => { captured = r; },
     });
 
     await writePulseGeoTag(db, {
-      postId: "post-5", userId: "user-5",
-      userGpsLat: 10.31, userGpsLng: 123.88,  // ~2.2km from session
+      postId: "post-5", userId: "user-3",
+      userGpsLat: 10.31, userGpsLng: 123.88,  // ~2.2km from the stay
       locationCity: "Cebu", locationCountry: "PH",
     });
 

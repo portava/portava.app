@@ -671,7 +671,6 @@ const SHOWS_NOTHING: Readonly<Record<string, string>> = {
   "CompassProfileService.ts:buildProfile": "whether the caller's own Safe Return is on, to rank suggestions",
   "conversationCapabilityPolicy.ts:resolveConversationCapabilities": "how precisely the caller shares, not where they are",
   "PresenceVerifier.ts:verifyPresence": "compares the caller's report with their own last positions",
-  "GeoZoneService.ts:checkNearPrivateStay": "keeps a private stay out of the caller's new post",
   "tripCompletionPresence.ts:readTripPresenceEvidence": "whether a trip really happened, for a stamp",
   "tripCompletionPresence.ts:readTripPresenceEvidenceForPairs": "whether a trip really happened, for a stamp",
   "tripCompletionPresence.ts:countEvidencedCompletedTrips": "how many trips really happened, for a stamp",

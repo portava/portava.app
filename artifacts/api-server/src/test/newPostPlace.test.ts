@@ -6,6 +6,8 @@
  *   Afterwards the post shows what the composer said.
  *   A WORD that the person chose, for this post or for "Pulse posts", stays with it.
  *   SETTINGS THAT CANNOT BE READ: nothing is posted, and the app can try again.
+ *   "Privacy blur near stays": beside the place where they sleep, others are not
+ *   told the venue, and the author hears so in the answer.
  *
  * Run: node --import tsx/esm --test src/test/newPostPlace.test.ts
  */
@@ -222,5 +224,114 @@ describe("a postcard is a post with a place too", () => {
     world.rpc = rpc;
     assert.equal((await as(ANA, "POST", `/postcards/${id}/publish`)).status, 200);
     assert.deepEqual([post(id).post_status, post(id).visibility, post(id).location_privacy_mode], ["pending_location_exit", "public", "hidden"]);
+  });
+});
+
+describe("privacy blur near stays", () => {
+  const TRIP = "00000000-0000-4000-8000-0000000000d1", CAT = "e0000000-0000-4000-8000-000000000003";
+  const day = (from: number) => new Date(Date.now() + from * 86_400_000).toISOString().slice(0, 10);
+  const trip = (over: Row = {}) => ({ id: TRIP, owner_id: ANA, status: "active", start_date: day(-2), end_date: day(3), timezone: "UTC", ...over });
+  const stay = (over: Row = {}) => ({ id: "00000000-0000-4000-8000-0000000000d9", trip_id: TRIP, creator_id: ANA, category: "accommodation", status: "confirmed", removed_at: null,
+    location_is_private: true, privacy_scope: "crew", source_id: null, title: "Hotel", lat: AT.lat, lng: AT.lng, ...over });
+  /** About 100 m, and about 1.1 km, north of the stay. */
+  const BESIDE = AT.lat + 0.0009, AWAY = AT.lat + 0.01;
+  const during = (trips: Row[], stays: Row[]) => Object.assign(world.tables, { trips, trip_plan_items: stays, trip_members: trips.map((one) => ({ trip_id: one.id, user_id: ANA, role: one.owner_id === ANA ? "owner" : "member", status: "accepted", permissions: null })) });
+  const made = async (over: Row = {}) => {
+    const answer = await as(ANA, "POST", "/posts", { ...cafe, ...over });
+    assert.equal(answer.status, 201, JSON.stringify(answer.body));
+    await settled();
+    return { told: answer.body.exactPlaceHidden, others: await reads(BEN, answer.body.id), own: await reads(ANA, answer.body.id), id: answer.body.id as string };
+  };
+  const hidden = async (over?: Row, why = "") => { const { told, others, own } = await made(over); assert.deepEqual([told, others, own], ["near_stay", [TOWN, COUNTRY], ALL], why); };
+  const shown = async (over?: Row, why = "") => { const { told, others } = await made(over); assert.deepEqual([told, others], [undefined, ALL], why); };
+
+  it("at the hotel, and 100 m beside it", async () => {
+    during([trip()], [stay()]);
+    await hidden();
+    await hidden({ locationLat: BESIDE });
+    assert.deepEqual(world.tables.pulse_geo_tags.map((tag: Row) => [tag.location_visibility, tag.hotel_blur_applied, tag.venue_name]), [["neighborhood", true, null], ["neighborhood", true, null]]);
+  });
+  it("by the phone's own position, when what is tagged has another point or none", async () => {
+    during([trip()], [stay()]);
+    await hidden({ locationLat: AWAY, userGpsLat: BESIDE, userGpsLng: AT.lng });
+    await hidden({ locationLat: undefined, locationLng: undefined, userGpsLat: AT.lat, userGpsLng: AT.lng });
+  });
+  it("far away it does not act, and neither without a stay that counts", async () => {
+    during([trip()], [stay()]);
+    await shown({ locationLat: AWAY, userGpsLat: AWAY, userGpsLng: AT.lng });
+    during([], []); await shown({}, "no trip");
+    during([trip()], [stay({ category: "dining" })]); await shown({}, "a restaurant of the plan");
+    for (const status of ["cancelled", "skipped"]) { during([trip()], [stay({ status })]); await shown({}, status); }
+    during([trip()], [stay({ removed_at: new Date().toISOString() })]); await shown({}, "removed");
+    during([trip()], [stay({ lat: null, lng: null })]); await shown({}, "a stay without a point");
+    during([trip({ start_date: day(-9), end_date: day(-3) })], [stay()]); await shown({}, "a trip that is over");
+    during([trip({ status: "cancelled" })], [stay()]); await shown({}, "a trip that was cancelled");
+    during([trip({ start_date: day(20), end_date: day(25) })], [stay()]); await shown({}, "a trip in some weeks");
+  });
+  it("also on somebody else's trip: a stay the person may see, and only such a one", async () => {
+    during([trip({ owner_id: CAT })], [stay({ creator_id: CAT, location_is_private: false })]);
+    await hidden({}, "the crew's hotel");
+    during([trip({ owner_id: CAT })], [stay({ creator_id: CAT })]);
+    await shown({}, "a private stay of somebody else: a notice would tell where they sleep");
+    during([trip({ owner_id: CAT })], [stay({ creator_id: CAT, location_is_private: false })]);
+    world.tables.trip_members[0].status = "pending";
+    await shown({}, "invited only");
+  });
+  it("switched off it does not act", async () => {
+    during([trip()], [stay()]);
+    save({ hotel_blur_enabled: false });
+    await shown();
+  });
+  it("what cannot be read counts as near, and the author is told", async () => {
+    for (const table of ["trips", "trip_members", "trip_plan_items"]) {
+      during([trip()], [stay()]);
+      world.unreadable.add(table);
+      const { told, others, own } = await made();
+      assert.deepEqual([told, others, own], ["near_stay_unknown", [TOWN, COUNTRY], ALL], table);
+      world.unreadable.clear();
+    }
+  });
+  it("a narrower word that the person chose holds, and there is nothing to add to it", async () => {
+    during([trip()], [stay()]);
+    for (const [over, word] of [[{ locationVisibility: "exact_hidden" }, "everyone"], [{}, "nobody"], [{ locationPrivacyMode: "hidden" }, "everyone"]] as const) {
+      save({ pulse_visibility: word });
+      const { told, others } = await made(over);
+      assert.deepEqual([told, others], [undefined, []]);
+    }
+    save({ pulse_visibility: "city_only" });
+    const { told, others } = await made();
+    assert.deepEqual([told, others], [undefined, [TOWN, COUNTRY]]);
+  });
+  it("a post that waits: neither when it goes out nor when its author lets it out early", async () => {
+    during([trip()], [stay()]);
+    const later = { locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + 3_600_000).toISOString() };
+    const wait = async (over: Row) => { const answer = await as(ANA, "POST", "/posts", { ...cafe, ...over }); assert.deepEqual([answer.status, answer.body.exactPlaceHidden], [201, "near_stay"]); await settled(); return answer.body.id as string; };
+    const timed = await wait(later), left = await wait({ locationPrivacyMode: "delayed_until_exit" }), early = await wait(later);
+    assert.deepEqual([timed, left].map((id) => post(id).post_status), ["pending_delay", "pending_location_exit"]);
+    for (const id of [timed, left]) Object.assign(post(id), { post_status: "pending_delay", publish_eligible_at: new Date(Date.now() - 1000).toISOString() });
+    assert.equal((await runDelayedPostPublisher({ client: world })).published, 2);
+    assert.equal((await as(ANA, "PATCH", `/posts/${early}/location-privacy`, { locationPrivacyMode: "none" })).status, 200);
+    for (const id of [timed, left, early]) assert.deepEqual(await reads(BEN, id), [TOWN, COUNTRY]);
+  });
+  it("a postcard, at once and with delayed posting", async () => {
+    during([trip()], [stay()]);
+    const card = { caption: "Coffee", locationName: VENUE, locationCity: TOWN, locationCountry: COUNTRY, locationLat: BESIDE, locationLng: AT.lng, deferPublication: true };
+    for (const delayed of [false, true]) {
+      await choose(world, { delayed_post_default: delayed }, ANA);
+      const drafted = await as(ANA, "POST", "/postcards", card);
+      assert.deepEqual([drafted.status, drafted.body.exactPlaceHidden], [201, "near_stay"]);
+      const id = drafted.body.id as string;
+      assert.equal((await as(ANA, "POST", `/postcards/${id}/publish`)).status, 200);
+      assert.equal(post(id).post_status, delayed ? "pending_location_exit" : "published");
+      if (delayed) { Object.assign(post(id), { post_status: "pending_delay", publish_eligible_at: new Date(Date.now() - 1000).toISOString() }); await runDelayedPostPublisher({ client: world }); }
+      assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [[TOWN, COUNTRY], ALL]);
+    }
+  });
+  it("an answer that was lost says it again", async () => {
+    during([trip()], [stay()]);
+    const again = { ...cafe, composerPublicationOperationId: "00000000-0000-4000-8000-0000000000ab" };
+    const first = await as(ANA, "POST", "/posts", again); await settled();
+    const second = await as(ANA, "POST", "/posts", again);
+    assert.deepEqual([second.body.id, first.body.exactPlaceHidden, second.body.exactPlaceHidden], [first.body.id, "near_stay", "near_stay"]);
   });
 });

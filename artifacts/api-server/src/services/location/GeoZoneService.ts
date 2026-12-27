@@ -6,6 +6,11 @@
  * Falls back gracefully if the table doesn't exist yet.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../../lib/logger.js";
+import { readByIds } from "../../lib/idParts.js";
+import { roundedPointSlackMeters } from "../../lib/phonePosition.js";
+import { todayInTimezone, tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
+import { canSeePlanItemLocation, gemsUndecided, PLAN_ITEM_PRIVACY_COLUMNS } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../server/trips/privateAnchorShares.js";
 
 export interface GeoZone {
   id: string;
@@ -177,66 +182,88 @@ export async function getVerifiedPlaces(
 }
 
 /**
- * Is this coordinate within ~200 m of a known private stay?
+ * Is one of these points within ~200 m of where this person stays on a trip of
+ * today?
+ *
+ * WHERE A STAY IS KEPT: an accommodation of the plan (trip_plan_items) of one of
+ * their own current trips, or of one whose crew they belong to. A trip that is
+ * over, was cancelled, or begins later than tomorrow does not count, and neither
+ * does an item that was removed, cancelled or skipped. An item that somebody else
+ * added counts only if this person may see its place: else the answer would tell
+ * them where somebody else sleeps.
  *
  * ── WHY THE THIRD ANSWER EXISTS ─────────────────────────────────────────────
- * The one caller is PulseGeoTagService's hotel blur: `true` caps the stored
- * `location_visibility` at `neighborhood`, so a post made from where someone
- * SLEEPS is not published at venue precision. supabase-js RESOLVES on a
- * database error, so `if (error || !data) return false` answered "not near a
- * private stay" for a read that never happened — and `false` is the answer that
- * SKIPS the blur. An unreadable `location_sessions` therefore published a
- * hotel-precision pin, silently, exactly for the users whose accommodation the
- * table would have named.
- *
- * "We could not check" is not "we checked and they are not there", so the
+ * The answer decides whether a post made from where someone SLEEPS may name the
+ * venue. "We could not check" is not "we checked and they are not there", so the
  * result is a three-state union rather than a boolean. `unknown` is a distinct
  * value precisely so a caller cannot spend it as `false` by writing `?? false`
  * — the caller decides, in the open, what an unperformed check means for it,
  * and for the blur that is: BLUR ANYWAY.
  *
- * `near: false` is still a real answer: the read succeeded and found no live
- * private-stay session.
+ * `near: false` is still a real answer: the reads succeeded and found no stay.
  */
 export type PrivateStayProximity =
   | { near: true }
   | { near: false }
   | { near: "unknown"; reason: string };
 
+/** A pair without both numbers is no point. */
+export type MaybePoint = { lat?: number | null; lng?: number | null } | null | undefined;
+
+const STAY_METERS = 200;
+
 export async function checkNearPrivateStay(
   db: SupabaseClient,
   userId: string,
-  lat: number,
-  lng: number,
+  points: readonly MaybePoint[],
+  now: Date = new Date(),
 ): Promise<PrivateStayProximity> {
+  const at = points.map(pointOf).filter((point) => point !== null);
+  if (at.length === 0) return { near: false };
   try {
-    const { data, error } = await db
-      .from("location_sessions")
-      .select("lat, lng")
-      .eq("user_id", userId)
-      .eq("session_type", "private_stay")
-      .is("ended_at", null)
-      .limit(10);
+    const crew = await db.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", userId);
+    if (crew.error) return { near: "unknown", reason: errorText(crew.error) };
+    if (!Array.isArray(crew.data)) return { near: "unknown", reason: "trip_members read returned no rows array" };
+    const joined = (crew.data as any[]).filter((row) => row.role !== "invited" && (row.status == null || row.status === "accepted") && row.permissions?.access !== "retained_record_only").map((row) => row.trip_id as string);
+    const columns = "id, status, start_date, end_date, timezone";
+    const [owned, shared] = await Promise.all([
+      db.from("trips").select(columns).eq("owner_id", userId),
+      readByIds<any>(joined, (part) => db.from("trips").select(columns).in("id", part)),
+    ]);
+    const failed = owned.error ?? shared.error;
+    if (failed || !Array.isArray(owned.data) || !Array.isArray(shared.data)) return { near: "unknown", reason: failed ? errorText(failed) : "trips read returned no rows array" };
+    const tomorrow = new Date(now.getTime() + 86_400_000);
+    const current = [...owned.data as any[], ...shared.data].filter((trip) => !tripHasEnded(trip, now) && !(trip.start_date && trip.start_date > todayInTimezone(trip.timezone, tomorrow)));
 
-    if (error) {
-      return {
-        near: "unknown",
-        reason: errorText(error),
-      };
-    }
-    if (!Array.isArray(data)) {
-      return { near: "unknown", reason: "location_sessions read returned no rows array" };
-    }
-
-    const near = (data as any[]).some((row) => {
-      if (!row.lat || !row.lng) return false;
-      return haversineKm(lat, lng, row.lat, row.lng) * 1000 < 200;
+    const stays = await readByIds<any>(current.map((trip) => trip.id as string), (part) => db.from("trip_plan_items")
+      .select("id, trip_id, status, removed_at, source_id, source_type, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .in("trip_id", part).eq("category", "accommodation").is("removed_at", null));
+    if (stays.error || !Array.isArray(stays.data)) return { near: "unknown", reason: stays.error ? errorText(stays.error) : "trip_plan_items read returned no rows array" };
+    const beside = stays.data.filter((stay) => {
+      const there = pointOf(stay);
+      return there !== null && stay.status !== "cancelled" && stay.status !== "skipped" && at.some((point) =>
+        haversineKm(point.lat, point.lng, there.lat, there.lng) * 1000 < STAY_METERS + roundedPointSlackMeters(point.lat, point.lng) + roundedPointSlackMeters(there.lat, there.lng));
     });
-    return near ? { near: true } : { near: false };
+    if (beside.some((stay) => stay.creator_id === userId)) return { near: true };
+
+    let unread: string | null = null;
+    for (const tripId of new Set(beside.map((stay) => stay.trip_id as string))) {
+      const access = await planItemAccessFor(db, tripId, userId), rows = beside.filter((stay) => stay.trip_id === tripId);
+      if (rows.some((stay) => canSeePlanItemLocation(access, stay))) return { near: true };
+      if (access.status === "unread" || access.selectionUnread || gemsUndecided(access, rows)) unread = access.reason ?? access.selectionUnread ?? "who may see this stay could not be read";
+    }
+    return unread === null ? { near: false } : { near: "unknown", reason: unread };
   } catch (err) {
     // Transport-level rejection only; PostgREST failures arrive via `error`.
     return { near: "unknown", reason: errorText(err) };
   }
+}
+
+/** Zero is a real coordinate; an absent one is not. */
+function pointOf(row: MaybePoint): { lat: number; lng: number } | null {
+  if (row?.lat == null || row.lng == null) return null;
+  const lat = Number(row.lat), lng = Number(row.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
 /**
@@ -249,10 +276,9 @@ export async function checkNearPrivateStay(
 export async function isNearPrivateStay(
   db: SupabaseClient,
   userId: string,
-  lat: number,
-  lng: number,
+  points: readonly MaybePoint[],
 ): Promise<boolean> {
-  const result = await checkNearPrivateStay(db, userId, lat, lng);
+  const result = await checkNearPrivateStay(db, userId, points);
   return result.near !== false;
 }
 

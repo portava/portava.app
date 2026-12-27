@@ -123,18 +123,10 @@ export const KNOWN_DEAD_LITERALS: Record<string, { count: number; note: string }
   //
   // Both of those PRs are on main as of this branch's merge, so both sites are
   // repaired here and the ratchet is 4 -> 2.
-  "src/services/location/GeoZoneService.ts:location_sessions.session_type:private_stay": {
-    count: 1,
-    note:
-      "isNearPrivateStay powers PulseGeoTagService's hotel blur — a real " +
-      "production caller. location_sessions_session_type_check permits " +
-      "live_share | trip_check_in | auto, and LocationSessionService's own " +
-      "SessionType union (private_stay | safe_return | trusted_circle | " +
-      "plan_checkin) shares NOT ONE value with it, so every session that " +
-      "service would create is rejected 23514 and it has no production caller " +
-      "either. That is a whole-vocabulary divergence, not a literal to swap; " +
-      "fixing it means deciding what location_sessions is for.",
-  },
+  // STRUCK OFF (2026-12-27): `src/services/location/GeoZoneService.ts:
+  // location_sessions.session_type:private_stay`. The privacy blur near stays asked for a
+  // session of a kind that the CHECK refuses, so it never acted. It now reads the stay where
+  // it is stored, in trip_plan_items. That was the last entry.
 };
 
 /**

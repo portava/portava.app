@@ -301,30 +301,30 @@ describe("LocationPermissionService.loadPreferences — an unreadable preference
 
 describe("GeoZoneService hotel blur — an unperformed check must not skip the blur", () => {
   it("a read error yields near: 'unknown', which is not false", async () => {
-    const db = makeRowFake({ rows: { location_sessions: [] }, failReads: () => DB_ERROR });
+    const db = makeRowFake({ rows: { trip_plan_items: [] }, failReads: () => DB_ERROR });
 
-    const result = await checkNearPrivateStay(db as any, USER, 16.05, 108.2);
+    const result = await checkNearPrivateStay(db as any, USER, [{ lat: 16.05, lng: 108.2 }]);
 
     assert.equal(result.near, "unknown");
     assert.notEqual(result.near, false);
   });
 
   it("the boolean form resolves 'unknown' to TRUE — the blur-applying direction", async () => {
-    const db = makeRowFake({ rows: { location_sessions: [] }, failReads: () => DB_ERROR });
+    const db = makeRowFake({ rows: { trip_plan_items: [] }, failReads: () => DB_ERROR });
 
     assert.equal(
-      await isNearPrivateStay(db as any, USER, 16.05, 108.2), true,
+      await isNearPrivateStay(db as any, USER, [{ lat: 16.05, lng: 108.2 }]), true,
       "returning false here published a hotel-precision pin for exactly the users the table would have named",
     );
   });
 
   it("a successful read with no private stay is still a real false", async () => {
-    const db = makeRowFake({ rows: { location_sessions: [] } });
+    const db = makeRowFake({ rows: { trips: [], trip_members: [], trip_plan_items: [] } });
 
-    const result = await checkNearPrivateStay(db as any, USER, 16.05, 108.2);
+    const result = await checkNearPrivateStay(db as any, USER, [{ lat: 16.05, lng: 108.2 }]);
 
     assert.equal(result.near, false);
-    assert.equal(await isNearPrivateStay(db as any, USER, 16.05, 108.2), false);
+    assert.equal(await isNearPrivateStay(db as any, USER, [{ lat: 16.05, lng: 108.2 }]), false);
   });
 });
 

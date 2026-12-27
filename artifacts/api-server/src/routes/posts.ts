@@ -29,7 +29,7 @@ import {
   safeLocationLabel,
   mapPublicPost,
   type LocationPrivacyMode,
-} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { placeOfNewPost, PLACE_SETTINGS_UNREAD } from "../lib/newPostPlace.js";
+} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { exactPlaceHiddenOf, placeOfNewPost, PLACE_SETTINGS_UNREAD } from "../lib/newPostPlace.js";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
   loadGemPlaceContext,
@@ -636,7 +636,7 @@ router.post("/posts", async (req, res) => {
     const links = row.content !== content ? 'other' : !refs.length && !content.includes('@') ? 'same' : await savedMentionReceipt(client, row, refs).catch(() => 'unreadable' as const), sameLinks = links === 'same';
     if (!sameLinks && refs.length && row.content === content && !(await noteUnsavedNames(client, row, refs)) && !isOut(row)) { sendError(res, 'degraded_unavailable', LINKS_UNFINISHED_MESSAGE); return; } // the first request stopped before its links were saved
     if (sameLinks || links === 'none') await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
-    res.status(201).json(refs.length ? { ...original, entityMentionsSaved: sameLinks } : original); };
+    res.status(201).json({ ...original, ...(refs.length ? { entityMentionsSaved: sameLinks } : {}), exactPlaceHidden: await exactPlaceHiddenOf(flagSc!, row.id) }); };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
@@ -663,7 +663,7 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), place = await placeOfNewPost(flagSc!, user.id, { mode: askedMode, placed: carriesPlace(parsed.data), waits, asked: locationVisibility }); if (!place) { sendError(res, "degraded_unavailable", PLACE_SETTINGS_UNREAD); return; } const privacyMode = place.mode; // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/newPostPlace
+  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), place = await placeOfNewPost(flagSc!, user.id, { mode: askedMode, placed: carriesPlace(parsed.data), waits, asked: locationVisibility, points: [{ lat: locationLat, lng: locationLng }, { lat: userGpsLat, lng: userGpsLng }, watchedAt] }); if (!place) { sendError(res, "degraded_unavailable", PLACE_SETTINGS_UNREAD); return; } const privacyMode = place.mode; // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/newPostPlace
   const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat ?? watchedAt?.lat, locationLng ?? watchedAt?.lng); // a point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
@@ -674,7 +674,7 @@ router.post("/posts", async (req, res) => {
   if (waits) {
     const wait = waitingColumns(watchedAt, radius); delayedStatus = wait.post_status;
     publishAfterExitFlag = wait.publish_after_exit; publishEligibleAt = wait.publish_eligible_at;
-  } else if (privacyMode === 'delayed_until_time' && publishAfterTime) {
+  } else if (askedMode === 'delayed_until_time' && publishAfterTime) {
     delayedStatus = 'pending_delay';
     publishEligibleAt = publishAfterTime;
   }
@@ -871,7 +871,7 @@ router.post("/posts", async (req, res) => {
   }
 
   // Pulse GPS tag — write fire-and-forget after the post is committed.
-  // Enforces privacy rules: off mode → no_location; hotel blur → neighborhood cap.
+  // Enforces privacy rules: the word that was chosen; hotel blur → neighborhood cap.
   // Never blocks the response; a failure must not corrupt the post.
   {
     const sc = getServiceClient();
@@ -884,7 +884,7 @@ router.post("/posts", async (req, res) => {
         locationCity:              locationCity ?? null,
         locationCountry:           locationCountry ?? null,
         venueName:                 locationName ?? null,
-        locationVisibilityOverride: (locationVisibility ?? null) as any, settings: place.settings,
+        locationVisibilityOverride: (locationVisibility ?? null) as any, settings: place.settings, nearStay: place.nearStay,
       }).catch((err) => {
         req.log.warn({ err }, "pulse_geo_tag write failed (non-fatal)");
       });
@@ -948,7 +948,7 @@ router.post("/posts", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard, entityMentionsSaved }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
+  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard, entityMentionsSaved, exactPlaceHidden: place.exactPlaceHidden }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
 
   // Fire-and-forget: resolve the post's tagged location to a canonical venue-level
   // place record. Fail-soft — a resolution failure must never affect the post.
