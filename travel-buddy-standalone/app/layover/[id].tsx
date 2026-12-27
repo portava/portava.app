@@ -435,8 +435,8 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
     action: string; reason: string; driftMinutes: number; materialChange: boolean;
     firesAt: string | null; staleFiresAt: string | null;
   } } | null)?.reminder ?? null;
-  const reminderStale = reminderDrift?.action === 'reschedule' || reminderDrift?.action === 'cancel';
-  const reminderSet = !!overview?.returnReminderAt && !reminderStale && !phoneCannotWarn(returnAlerts);
+  const backAtAirport = overview?.reentry?.state === 'reentered', reminderStale = !backAtAirport && (reminderDrift?.action === 'reschedule' || reminderDrift?.action === 'cancel');
+  const reminderSet = !!overview?.returnReminderAt && !reminderStale && !phoneCannotWarn(returnAlerts) && !backAtAirport; // back at the airport by their own report: neither this phone nor the server warns any more
   const city = overview
     ? (overview.airport.city !== 'Unknown' ? overview.airport.city : overview.session.manualCity)
     : null;
@@ -577,10 +577,10 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
   }, [id, remindMeId, overview, showToast, syncAlerts]);
 
   const handleReminder = useCallback(async () => {
-    if (!id || !overview) return;
+    if (!id || !overview) return; if (overview.reentry?.state === 'reentered') { showToast('You are back at the airport, so there is nothing to remind you of.'); return; }
     if (await notificationPromptWouldAppear()) { setNotifRationaleOpen(true); return; }
     await scheduleReminder();
-  }, [id, overview, scheduleReminder]);
+  }, [id, overview, scheduleReminder, showToast]);
 
   /**
    * census-layover L271 — NAVIGATE TO THE CHAT ONLY IF THE MESSAGE IS IN IT.

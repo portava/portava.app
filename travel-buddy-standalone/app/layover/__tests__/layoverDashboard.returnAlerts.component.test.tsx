@@ -403,7 +403,28 @@ it('"I\'m back at the airport" takes the alerts back, and leaving once more sets
   await waitFor(() => expect(notifications.cancelScheduledNotification.mock.calls.map((c: [string | null]) => c[0])).toEqual(expect.arrayContaining(['notif-1', 'notif-2'])));
   expect(await AsyncStorage.getItem(returnAlertsKey('sess-1'))).toBeNull();
   await waitFor(() => expect(screen.queryByTestId('layover-return-alerts-text')).toBeNull());
+  // The server still keeps the time of the reminder. Neither it nor this phone will warn now.
+  expect(screen.queryByText('Reminder set')).toBeNull();
+  layoverService.setReturnDeadline.mockClear();
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-remind-me')); });
+  expect(screen.getByText('You are back at the airport, so there is nothing to remind you of.')).toBeTruthy();
+  expect(layoverService.setReturnDeadline).not.toHaveBeenCalled();
   (global as any).__overview = out;
   await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-left')); });
   await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(screen.getByText('Reminder set')).toBeTruthy());
+});
+
+it('a reminder that a moved flight has overtaken is not offered again to a traveler who is back at the airport', async () => {
+  notifications.getPermissionsAsync.mockResolvedValue({ granted: true, status: 'granted' });
+  await AsyncStorage.clear();
+  (global as any).__bundle = bundle();
+  (global as any).__overview = {
+    ...overviewBody({ action: 'reschedule', reason: 'moved', driftMinutes: 45, materialChange: true, firesAt: HARD_RETURN, staleFiresAt: HARD_RETURN }),
+    reentry: { state: 'reentered', reportedAt: new Date(NOW).toISOString(), refreshedAt: new Date(NOW).toISOString(), flight: { state: 'unavailable', reason: 'no_trip' }, security: { state: 'no_live_reading' } },
+  };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-remind-me')).toBeTruthy());
+  expect(screen.queryByTestId('reminder-drift')).toBeNull();
+  expect(screen.queryByText('Reminder out of date')).toBeNull();
 });
