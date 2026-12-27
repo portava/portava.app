@@ -83,7 +83,7 @@ function EventBadges({ events }: { events: SafeReturnSessionEvents }) {
   const items: Array<{ label: string; value: number; color: string }> = [
     { label: 'Alerts sent', value: events.alertsSent, color: '#F5A623' },
     { label: 'Missed', value: events.missedCount, color: color.signal },
-    { label: 'Live share', value: events.liveShareStarted, color: color.deep },
+    { label: events.liveShareStarted === 1 ? 'Live share' : 'Live shares', value: events.liveShareStarted, color: color.deep },
   ].filter((i) => i.value > 0);
 
   if (items.length === 0) return null;

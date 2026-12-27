@@ -75,7 +75,7 @@ function ContactPickerModal({
                   onPress={() => onSelect(c)}
                 >
                   <View style={picker.avatar}>
-                    <Text style={picker.avatarText}>{(c.contactName ?? 'C')[0].toUpperCase()}</Text>
+                    <Text style={picker.avatarText}>{(c.contactName?.replace(/^@/, '') || 'C')[0].toUpperCase()}</Text>
                   </View>
                   <Text style={picker.contactName}>{c.contactName ?? 'Trusted contact'}</Text>
                   <View style={picker.livePill}>

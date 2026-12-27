@@ -390,7 +390,7 @@ export function WallPostText({ projection, lines, style }: { projection: WallPro
 // ── Actor byline ─────────────────────────────────────────────────────────────
 
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
+  const parts = name.trim().replace(/^@/, '').split(/\s+/).slice(0, 2);
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 

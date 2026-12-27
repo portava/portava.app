@@ -454,7 +454,7 @@ function ActiveRoute() {
                       <View key={m.userId} style={styles.memberRow}>
                         <View style={styles.memberAvatar}>
                           <Text style={styles.memberAvatarText}>
-                            {(m.displayName ?? 'T')[0]?.toUpperCase()}
+                            {(m.displayName ?? 'T').replace(/^@/, '')[0]?.toUpperCase()}
                           </Text>
                         </View>
                         <Text style={styles.memberName} numberOfLines={1}>{m.displayName}</Text>

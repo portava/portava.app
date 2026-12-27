@@ -52,9 +52,9 @@ export interface AvatarProps {
   testID?: string;
 }
 
-/** "Maya Chen" → "MC"; "maya" → "M"; nothing usable → "?". */
+/** "Maya Chen" → "MC"; "maya" and "@maya" → "M"; nothing usable → "?". */
 export function initialsFor(name: string | null | undefined): string {
-  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = String(name ?? '').trim().replace(/^@/, '').split(/\s+/).filter(Boolean);
   if (words.length === 0) return '?';
   return words.slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase() || '?';
 }
