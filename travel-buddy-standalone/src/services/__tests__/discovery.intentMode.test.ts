@@ -29,6 +29,7 @@ import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  getDiscoveryCategoryCountsBatch,
   getDiscoveryPlaces,
   getCachedDiscoveryPlaces,
   isDiscoveryCacheFresh,
@@ -94,6 +95,15 @@ describe('the vocabulary is Sensing §8\'s eight, in its order and words', () =>
   it('the capability flag is migration 2850\'s', () => {
     assert.equal(DISCOVERY_LIVE_RANK_FLAG, 'discovery_live_rank_enabled');
   });
+});
+
+it('sends the centre as coarse as the server uses it, and only the position for Nearest exactly', async () => {
+  await getDiscoveryPlaces('Austin', 'food', { ...BASE_FILTERS }, 1, null, null, null, null, 30.267153, -97.743057, 30.267153, -97.743057);
+  await getDiscoveryCategoryCountsBatch('Austin', 10, 30.267153, -97.743057);
+  const [places, counts] = urls.map((url) => new URL(url).searchParams);
+  assert.deepEqual([places.get('lat'), places.get('lng')], ['30.27', '-97.74']);
+  assert.deepEqual([places.get('userLat'), places.get('userLng')], ['30.267153', '-97.743057']);
+  assert.deepEqual([counts.get('lat'), counts.get('lng')], ['30.27', '-97.74']);
 });
 
 describe('no selection: the request is byte-identical to the one sent before', () => {

@@ -140,8 +140,9 @@ export async function getLivePulseItems(
 
   const qs = new URLSearchParams();
   if (params.context)  qs.set('context', params.context);
-  if (params.lat != null) qs.set('lat', String(params.lat));
-  if (params.lng != null) qs.set('lng', String(params.lng));
+  // The server uses a position only for "near me", to put the nearest first; no other context sends one.
+  if (params.context === 'nearMe' && params.lat != null) qs.set('lat', String(params.lat));
+  if (params.context === 'nearMe' && params.lng != null) qs.set('lng', String(params.lng));
   if (params.citySlug) qs.set('citySlug', params.citySlug);
 
   try {

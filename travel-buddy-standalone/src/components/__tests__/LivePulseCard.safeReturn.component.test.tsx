@@ -190,6 +190,13 @@ it.each([401, 403, 503])('distinguishes an access refusal from a temporary Live 
   expect(await getLivePulseItems({})).toMatchObject({ ok: false, accessLost: status !== 503 });
 });
 
+it.each([['currentCity', null], ['myPlans', null], ['nearMe', '30.267153']] as const)('sends a position to Live Pulse only for what is near (%s)', async (context, lat) => {
+  api.mockResolvedValueOnce({ ...reply({}), json: async () => ({ items: [], sessionId: null }) });
+  await getLivePulseItems({ context, citySlug: 'austin', lat: 30.267153, lng: -97.743057 });
+  const sent = new URL(String(api.mock.calls[0][0])).searchParams;
+  expect([sent.get('context'), sent.get('lat'), sent.has('lng')]).toEqual([context, lat, lat !== null]);
+});
+
 const unchecked = {ok:false, status:503, json: async () => ({
   error:'degraded_unavailable', reason:'sign_in_unchecked', retryable:true,
 })};

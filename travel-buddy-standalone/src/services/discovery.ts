@@ -796,8 +796,8 @@ export async function getDiscoveryPlaces(
     ...(ageFilter && ageFilter !== 'any' ? { ageFilter } : {}),
     ...(ageFilter === 'custom' && customMinAge != null ? { customMinAge: String(customMinAge) } : {}),
     ...(ageFilter === 'custom' && customMaxAge != null ? { customMaxAge: String(customMaxAge) } : {}),
-    ...(lat != null ? { lat: String(lat) } : {}),
-    ...(lng != null ? { lng: String(lng) } : {}),
+    ...(lat != null ? { lat: searchCentre(lat) } : {}),
+    ...(lng != null ? { lng: searchCentre(lng) } : {}),
     ...(userLat != null ? { userLat: String(userLat) } : {}),
     ...(userLng != null ? { userLng: String(userLng) } : {}),
     // Last, and only when chosen: with no selection the URL is the one sent before modes existed.
@@ -973,8 +973,8 @@ async function readCategoryBatch(
   const base = apiBase();
   if (!base) return { counts: {} };
   const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
-  if (lat != null) params.set('lat', String(lat));
-  if (lng != null) params.set('lng', String(lng));
+  if (lat != null) params.set('lat', searchCentre(lat));
+  if (lng != null) params.set('lng', searchCentre(lng));
   const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
   try {
     const requested = currentDiscoveryScope();
@@ -1516,4 +1516,10 @@ function canOpenDiscoveryLease(requested: DiscoveryScope, token: string | null):
   const active = currentDiscoveryScope();
   return requested.viewer === undefined && active.epoch === requested.epoch + 1
     && active.viewer === viewerKeyForToken(token);
+}
+
+/** The centre may be where the phone is. The server rounds it to about 1 km before it uses it, so no more is sent.
+ *  The traveler's own position for Nearest is not rounded there: it orders the list and gives the distances. */
+function searchCentre(at: number): string {
+  return String(Math.round(at * 100) / 100);
 }
