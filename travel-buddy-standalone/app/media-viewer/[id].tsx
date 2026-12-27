@@ -56,7 +56,7 @@ import { useMediaSave } from '../../src/hooks/useMediaSave.ts';
 import { SaveToCollectionSheet } from '../../src/components/SaveToCollectionSheet.tsx';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { StampButton } from '../../src/components/stamps/StampButton.tsx';
-import { recordMediaShare } from '../../src/services/mediaInteractions.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../src/lib/unreadCount.ts';
+import { recordMediaShare } from '../../src/services/mediaInteractions.ts'; import { spokenCount, UNREAD_COUNT_MARK, unreadCountLabel } from '../../src/lib/unreadCount.ts';
 import { MediaCommentSheet } from '../../src/components/media/MediaCommentSheet.tsx'; import { ShareSheet } from '../../src/components/ShareSheet.tsx';
 import {
   getViewerContext,
@@ -315,13 +315,13 @@ function ViewerOverlay({
           ) : null}
 
           {/* Comment */}
-          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel="Comment">
+          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel="Comment" accessibilityValue={{ text: spokenCount(commentCount) }}>
             <MessageCircle size={28} color="#fff" strokeWidth={1.8} />
             {commentCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Comment')}>{UNREAD_COUNT_MARK}</Text> : commentCount > 0 ? <Text style={ov.actionCount}>{fmtCount(commentCount)}</Text> : null}
           </Pressable>
 
           {/* Save */}
-          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? 'Unsave' : 'Save'}>
+          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? 'Unsave' : 'Save'} accessibilityValue={{ text: spokenCount(saveCount) }}>
             <Bookmark size={28} color={isSaved ? color.signal : '#fff'} fill={isSaved ? color.signal : 'transparent'} strokeWidth={isSaved ? 0 : 1.8} />
             {saveCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Save')}>{UNREAD_COUNT_MARK}</Text> : saveCount > 0 ? <Text style={ov.actionCount}>{fmtCount(saveCount)}</Text> : null}
           </Pressable>

@@ -33,7 +33,7 @@ import { avatar, color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { GemsFeedItem } from '../../hooks/useGemsFeed.ts';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
-import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts';
+import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse, spokenCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts';
 
 // ── Helper: place type display label ─────────────────────────────────────────
 
@@ -264,7 +264,7 @@ export function GemsItemOverlay({
             so attribution is never silently blank. */}
         <View style={styles.creatorRow}>
           <Pressable style={styles.creatorOpen} accessibilityRole="button" disabled={!item.creator.username || !onViewCreator} onPress={() => onViewCreator?.(item)}
-            accessibilityLabel={`Open the profile of ${item.creator.displayName || item.creator.username || 'this traveler'}`}>
+            accessibilityLabel={`Open the profile of ${item.creator.displayName || item.creator.username || 'this traveler'}`} accessibilityValue={{ text: item.creator.displayName && item.creator.username ? `@${item.creator.username}` : undefined }}>
           <Avatar
             uri={item.creator.avatarUrl}
             name={item.creator.displayName || item.creator.username}
@@ -328,7 +328,7 @@ function ActionButton({ label, icon, sublabel, active, onPress, accessibilityLab
     <Pressable accessibilityRole="button"
       style={({ pressed }) => [styles.actionBtn, pressed && styles.chipPressed]}
       onPress={onPress}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel} accessibilityValue={{ text: sublabel === UNREAD_COUNT_MARK ? spokenCount(null) : sublabel || undefined }}
       accessibilityState={{ selected: active }}
     >
       {icon ?? <Text style={[styles.actionBtnIcon, active && styles.actionBtnIconActive]}>

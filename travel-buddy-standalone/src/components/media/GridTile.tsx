@@ -106,12 +106,12 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
     <View style={[styles.cell, { width: cellWidth, height: cellHeight }]}>
       <ImagePressable style={StyleSheet.absoluteFill}
         onPress={() => onPress(item, index)}
-        accessibilityRole="button"
+        accessibilityRole="button" accessibilityState={{ busy: isProcessing }}
         accessibilityLabel={
           isVideo
             ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
             : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-        } accessibilityValue={{ text: [isProcessing && (item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'), item.contentType, item.locationVerified && !!item.locationLabel && 'Verified location', isVideo && item.durationMs != null && formatDuration(item.durationMs)].filter(Boolean).join(', ') || undefined }}
+        } accessibilityValue={{ text: [isProcessing && (item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'), item.contentType, item.locationVerified && !!item.locationLabel && 'Verified location', isVideo && item.durationMs != null && formatDuration(item.durationMs), qualifiedViews > 0 && `${formatViewCount(qualifiedViews)} ${qualifiedViews === 1 ? 'view' : 'views'}`].filter(Boolean).join(', ') || undefined }}
       >
         {loadMedia && (
           <DisplayMediaImage

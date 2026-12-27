@@ -37,7 +37,7 @@ import {
 import { Avatar } from '../ui/Avatar.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal, emitMediaNorthStar } from '../../features/media/telemetry/mediaTelemetry.ts';
 import { ShareSheet } from '../ShareSheet.tsx'; import { withLink } from '../../lib/shareLink.ts'; import { canonicalUrl } from '../../constants/canonicalUrl.ts';
-import { formatCompactCount } from '../../lib/counterFormat.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../lib/unreadCount.ts';
+import { formatCompactCount } from '../../lib/counterFormat.ts'; import { spokenCount, UNREAD_COUNT_MARK, unreadCountLabel } from '../../lib/unreadCount.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx'; // census-media §40.11: the rail's vertical budget
 import { router } from 'expo-router';
@@ -127,7 +127,7 @@ function ActionBtn({ icon, count, onPress, onLongPress, label }: ActionBtnProps)
       delayLongPress={500}
       style={s.actionBtn}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={{ text: spokenCount(count) }}
       hitSlop={6}
     >
       {icon}
@@ -342,7 +342,7 @@ export function WatchItemOverlay({
               render as plain non-interactive text to avoid /place/undefined routes. */}
           {item.place && !contextFirst ? (
             item.place.id ? (
-              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={`Go to ${item.place.name}`}>
+              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={`Go to ${item.place.name}`} accessibilityValue={{ text: formatLocationLabel(item.place.name, item.place.city) === item.place.name ? undefined : item.place.city ?? undefined }}>
                 <MapPin size={11} color="rgba(255,255,255,0.85)" />
                 <Text style={s.chipText} numberOfLines={1}>
                   {formatLocationLabel(item.place.name, item.place.city, ' · ')}
@@ -722,7 +722,7 @@ function ContextPlaceHeader({ item }: { item: MediaFeedItem }) {
       onPress={open}
       style={ctx.placeHeader}
       accessibilityRole="link"
-      accessibilityLabel={`See ${place.name}'s perspectives`}
+      accessibilityLabel={`See ${place.name}'s perspectives`} accessibilityValue={{ text: label === place.name ? undefined : place.city ?? undefined }}
       hitSlop={4}
       testID="watch-context-place"
     >
