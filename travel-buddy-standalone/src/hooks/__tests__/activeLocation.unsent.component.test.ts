@@ -36,6 +36,7 @@ describe('a withdrawal', () => {
 describe('a city', () => {
   const beside = { kept: { withdrawnAt: AT - 1_000, city } };
   const afterClearing = { kept: { city: { ...city, earlier: [none] } } };
+  const afterOwnSave = { kept: { city: { ...city, savedAt: AT + 5 * MINUTE * 1_000 } } };
   const afterLima = { kept: { city: { ...city, earlier: [lima] } } };
   it.each<Case>([
     ['nothing is known on the server', null, true],
@@ -58,6 +59,10 @@ describe('a city', () => {
     ['chosen and cleared later, with a position there', { ...none, source: 'gps_fresh', manualSelectedAt: after(MINUTE), updatedAt: after(MINUTE) }, false],
     ['chosen and cleared later, beside a withdrawal', { ...none, source: 'none', manualSelectedAt: after(MINUTE), updatedAt: after(MINUTE) }, false, beside],
     ['chosen and cleared later, after an earlier clearing', { ...none, source: 'none', manualSelectedAt: after(MINUTE), updatedAt: after(MINUTE) }, false, afterClearing],
+
+    ['the withdrawal of this phone was confirmed since', { ...none, source: 'none', updatedAt: after(5 * MINUTE) }, true, afterOwnSave],
+    ['cleared after the withdrawal of this phone was confirmed', { ...none, source: 'none', updatedAt: after(6 * MINUTE) }, false, afterOwnSave],
+    ['chosen and cleared later, before the withdrawal of this phone was confirmed', { ...none, source: 'none', manualSelectedAt: after(MINUTE), updatedAt: after(5 * MINUTE) }, false, afterOwnSave],
   ])('%s', (_what, row, stands, { kept = { city }, permission = 'granted', aheadMs = 0 } = {}) => {
     const { city: left, withdrawnAt } = stillUnsent(kept, { row, aheadMs }, permission);
     expect(left).toEqual(stands ? kept.city : undefined);

@@ -34,7 +34,7 @@ export interface UnsentLocation {
   /** The last position that a screen of this phone saved for the account. It stays when nothing is unsent. */
   positionAt?: number;
   /** `earlier`: the choices of this phone before it, as far as the server can have got them late or has a newer time for them. */
-  city?: { at: number; body: CityBody; earlier?: CityNames[] };
+  city?: { at: number; body: CityBody; earlier?: CityNames[]; /** When the server last confirmed something else of this phone. */ savedAt?: number };
 }
 
 /** What the comparison needs of the server's state. */
@@ -147,10 +147,14 @@ export function keepUnsent(ownerId: string | null, change: UnsentLocation): Prom
   });
 }
 
-/** The server has `done`, or something newer. What was decided meanwhile stays. `body` is what it confirmed. */
-export function settleUnsent(ownerId: string, done: UnsentLocation, body: CityNames = {}): Promise<unknown> {
-  if (body.manualCity !== undefined) confirmed.set(ownerId, namesOf(body));
-  return apply(ownerId, unsent => without(unsent, done));
+/** The server has `done`, or something newer. What was decided meanwhile stays. `body` is what it confirmed just now. */
+export function settleUnsent(ownerId: string, done: UnsentLocation, body?: CityNames): Promise<unknown> {
+  if (body?.manualCity !== undefined) confirmed.set(ownerId, namesOf(body));
+  const savedAt = Date.now();
+  return apply(ownerId, unsent => {
+    const { city, ...rest } = without(unsent, done);
+    return city ? { ...rest, city: body ? { ...city, savedAt } : city } : rest;
+  });
 }
 
 /** The login has ended: only a withdrawal waits for its account. Answers whether the rest is gone. */
@@ -182,14 +186,15 @@ export function stillUnsent({ withdrawnAt, city }: UnsentLocation, { row, aheadM
     const ownPosition = row?.coordsPrecision === 'precise' && permission === 'denied';
     return !row?.coords || ownPosition || !movedSince(at);
   };
-  const cityStands = ({ at, body, earlier }: NonNullable<UnsentLocation['city']>) => {
+  const cityStands = ({ at, body, earlier, savedAt = at }: NonNullable<UnsentLocation['city']>) => {
     if (holdsCity(row, body)) return false; // only the answer was lost
     const ownBefore = !!earlier?.some(choice => holdsCity(row, choice));
     if (row?.manualCity) return ownBefore || !newer(row.manualSelectedAt, at);
     // No city there. An earlier choice, a position or the withdrawal of this phone leave that too when they arrive late,
-    // but only for a while: after it, and after any later choice, the city was cleared elsewhere.
+    // but only for a while: after it, and after any later choice, the city was cleared elsewhere. What the server
+    // confirmed to this phone since (`savedAt`) is no clearing either.
     const late = ownBefore || !!row?.source?.startsWith('gps') || (!!withdrawnAt && row?.source === 'none');
-    return !movedSince(at) && !newer(row?.manualSelectedAt, at) && !newer(row?.updatedAt, late ? at + LATE_MS : at);
+    return !movedSince(at) && !newer(row?.manualSelectedAt, at) && !newer(row?.updatedAt, Math.max(savedAt, late ? at + LATE_MS : at));
   };
   return { ...(withdrawnAt && withdrawalStands(withdrawnAt) ? { withdrawnAt } : {}), ...(city && cityStands(city) ? { city } : {}) };
 }

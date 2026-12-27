@@ -866,8 +866,16 @@ describe('what the server did not hear', () => {
       await waitFor(() => expect(writes.slice(1)).toEqual([withdrawn]));
     });
 
-    it('sends the withdrawal that was decided just now, and keeps the city', async () => {
+    /** The server as this phone's own withdrawal leaves it. */
+    const afterWithdrawal = () => ({ source: 'none', coords: null, manualCity: null, lastKnownAt: ago(60), updatedAt: ago(0) });
+    it.each([
+      ['with no state on the server', 0, () => null],
+      ['five minutes after the city, whose time the server then has', 5, afterWithdrawal],
+    ])('sends the withdrawal that was decided just now, and keeps the city: %s', async (_what, minutes, left) => {
+      const realNow = Date.now;
+      const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() - minutes * 60_000);
       await chooseOffline();
+      clock.mockRestore();
       offline = false;
       const readable = noReading();
       perm.mockResolvedValue('denied');
@@ -877,6 +885,7 @@ describe('what the server did not hear', () => {
       expect(writes[0]).not.toHaveProperty('manualCity');
       expect(await kept()).toContain('Porto');
       expect(await kept()).not.toContain('withdrawnAt');
+      stored = left();
       readable();
       await connected();
       await waitFor(() => expect(writes.slice(1)).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
