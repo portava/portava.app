@@ -2065,21 +2065,28 @@ describe("callGatewayAdapter — DB error paths (fail-closed)", () => {
     assert.equal(store.__sessions.size, 0, "no session persisted when denied by fail-closed preferences");
   });
 
-  it("wasRemovedFromCall returns true (denied) when the query errors", async () => {
-    const gw = makeCallGateway(makeAlwaysErrorClient());
-    const result = await gw.wasRemovedFromCall("call-id", "user-id");
-    assert.equal(result, true,
-      "fail-closed: a kicked participant must not be allowed back in during a DB outage");
+  it("wasRemovedFromCall says that it could not read, not that somebody was removed, when the query errors or throws", async () => {
+    const throwing: any = { from: () => { throw new Error("simulated DB outage"); } };
+    for (const client of [makeAlwaysErrorClient(), throwing]) {
+      assert.equal(await makeCallGateway(client).wasRemovedFromCall("call-id", "user-id"), "unreadable");
+    }
   });
 
-  it("join is denied (removed_from_room) when wasRemovedFromCall errors", async () => {
-    // Route-level: fail-closed wasRemovedFromCall → engine denies rejoin.
+  it("join is denied when the removal could not be read (503 to try again), and when there was one (403)", async () => {
+    // Fail-closed either way: a kicked participant must not get back in during a DB outage.
     const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
-    wireDepsKeepStore({ wasRemovedFromCall: async () => true });
-    const r = await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN);
-    assert.equal(r.status, 403);
-    assert.equal(r.body.reason, "removed_from_room",
-      "fail-closed wasRemovedFromCall must lock out the user, not let them rejoin silently");
+    const unread = makeCallGateway(makeAlwaysErrorClient());
+    for (const [wasRemovedFromCall, answer] of [
+      [(callId: string, userId: string) => unread.wasRemovedFromCall(callId, userId), [503, "degraded_unavailable", true]],
+      [async () => true, [403, "removed_from_room", undefined]],
+    ] as const) {
+      wireDepsKeepStore({ wasRemovedFromCall });
+      const tokens = mintedTokens.length;
+      const r = await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN);
+      assert.deepEqual([r.status, r.body.reason, r.body.retryable], answer);
+      assert.deepEqual([r.body.token, mintedTokens.length], [undefined, tokens], "must lock out the user, not let them rejoin silently");
+      assert.equal(await store.getParticipant(id, CALLEE_ID), null, "and no seat is taken");
+    }
   });
 
   it("lastDeclineAt returns a current timestamp (fail-closed) when the query errors", async () => {

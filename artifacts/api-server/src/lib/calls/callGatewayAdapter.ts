@@ -300,15 +300,15 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
           .eq("user_id", userId)
           .maybeSingle();
         if (error) {
-          // Fail closed: treat as removed so a DB outage never lets a kicked
-          // participant back into a room.
+          // Fail closed: "unreadable" admits nobody, so a DB outage never lets a
+          // kicked participant back into a room, and nobody is told they were removed.
           console.warn("[callGateway] wasRemovedFromCall query failed — failing closed", error);
-          return true;
+          return "unreadable";
         }
         return (data as any)?.status === "removed";
       } catch (err) {
         console.warn("[callGateway] wasRemovedFromCall threw — failing closed", err);
-        return true;
+        return "unreadable";
       }
     },
 

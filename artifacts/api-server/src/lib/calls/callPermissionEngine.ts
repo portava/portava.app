@@ -77,7 +77,7 @@ export interface CallContextGateway {
   isCallRestricted(userId: string, threadId?: string): Promise<{ restricted: boolean; degraded?: boolean }>; // D-24: in this thread
   /** Active session lookups for join/anti-abuse checks. */
   isSessionTerminated(callId: string): Promise<boolean | 'unreadable'>; // 'unreadable' admits nobody either, and is told as such
-  wasRemovedFromCall(callId: string, userId: string): Promise<boolean>;
+  wasRemovedFromCall(callId: string, userId: string): Promise<boolean | 'unreadable'>; // the same
   /** Most recent decline of caller by callee in this thread (ms since epoch), null if none. */
   lastDeclineAt(callerId: string, calleeId: string, threadId: string): Promise<number | null>;
   /** Call starts by this user in the past hour (rate limiting). */
@@ -236,7 +236,7 @@ export async function canUserJoinCall(
   // 9. Room state first — a terminated session admits no one, ever.
   const over = await gw.isSessionTerminated(input.callId); if (over) return deny(over === 'unreadable' ? 'degraded_unavailable' : 'room_terminated');
   // 4. Removed participants cannot rejoin.
-  if (await gw.wasRemovedFromCall(input.callId, input.userId)) return deny('removed_from_room');
+  const removed = await gw.wasRemovedFromCall(input.callId, input.userId); if (removed) return deny(removed === 'unreadable' ? 'degraded_unavailable' : 'removed_from_room');
 
   if (input.contextType === 'telegraph_dm' || input.contextType === 'rent_a_buddy') {
     if (!input.threadId) return deny('context_not_found');
