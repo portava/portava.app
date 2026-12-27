@@ -46,6 +46,6 @@ describe('the whole Compass feed is retired from the client', () => {
 
   it('control: the per-section feed the Compass tab uses is still there', () => {
     expect(typeof compass.fetchCompassSection).toBe('function');
-    expect(sourcesCalling(/\/api\/compass\/feed\/section\//)).toEqual(['src/services/compass.ts']);
+    expect(sourcesCalling(/\/api\/compass\/feed\/section\//)).toEqual(['src/services/cardRecheck.ts', 'src/services/compass.ts']); // the first asks only which of the shown cards may stay (?ids=)
   });
 });
