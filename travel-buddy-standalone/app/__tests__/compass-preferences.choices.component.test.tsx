@@ -188,11 +188,20 @@ it('the location choices say which of them stands for a mode that the page does 
   expect(says('Full sharing')).toMatch(/Also marked for Live during activity: then only while an activity is running, otherwise your city\./);
 });
 
-it('a tap on the location choice that is marked already sends nothing: it may stand for a narrower mode', async () => {
+it('a tap on City only sends nothing when it is marked already: it may stand for Trusted circle', async () => {
   await open();
   await tap('City only');
   await tap('Private');
   await waitFor(() => expect(sent).toEqual([{ location_privacy_mode: 'private' }]));
+});
+
+it('a tap on Full sharing is always sent: it can be marked only because the posts show more than the city', async () => {
+  await open();
+  await tap('Full sharing');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => expect(isPicked('Full sharing')).toBe(true));
+  await tap('Full sharing');
+  await waitFor(() => expect(sent).toEqual([{ location_privacy_mode: 'full_sharing' }, { location_privacy_mode: 'full_sharing' }]));
 });
 
 it('a refused change goes back to what is stored', async () => {

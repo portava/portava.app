@@ -126,14 +126,14 @@ function nextColumns(now: Row, patch: Omit<CompassPreferencesPatch, "boost_visib
   return next;
 }
 
-/** What each choice becomes in the real location settings. The page sends one only when it is changed. */
+/** What each choice becomes in the real location settings. The page marks "Full sharing" for "Live during activity" too, so choosing it there widens nothing. */
 function locationColumns(mode: LocationPrivacyMode, now: Row | null): Row {
   if (mode === "private") return { sharing_paused: true };
   if (mode === "city_only") {
     const opened = (["pulse_visibility", "discovery_visibility"] as const).filter((column) => WIDER_THAN_CITY.includes(now?.[column]));
     return { sharing_paused: false, location_mode: "city_only", ...Object.fromEntries(opened.map((column) => [column, visibilityToStore(null)])) };
   }
-  return { sharing_paused: false, location_mode: "nearby" };
+  return { sharing_paused: false, location_mode: now?.location_mode === "live_during_activity" ? now.location_mode : "nearby" };
 }
 
 /** `location_preferences` is what the map and the crew read. It is written first; its stricter copy here wins until both are saved. */

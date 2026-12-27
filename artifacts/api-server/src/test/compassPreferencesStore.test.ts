@@ -111,7 +111,7 @@ describe("one truth", () => {
       const shown = async () => ((await describePreferences(db as any, ME, stored(db))) as any).location_privacy_mode;
       assert.equal(await shown(), expected, mode);
       await save(db, { location_privacy_mode: "full_sharing" });
-      assert.deepEqual([db.tables.location_preferences[0]!.location_mode, await shown()], ["nearby", "full_sharing"], mode);
+      assert.deepEqual([db.tables.location_preferences[0]!.location_mode, await shown()], [mode === "live_during_activity" ? mode : "nearby", "full_sharing"], mode);
     }
   });
 
@@ -120,6 +120,9 @@ describe("one truth", () => {
       const db = world();
       db.tables.location_preferences = [{ user_id: ME, location_mode: "trusted_circle_live", sharing_paused: false, pulse_visibility: "everyone", discovery_visibility: "everyone", [column]: "neighborhood" }];
       assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, expected, column);
+      // Marked or not: who chooses Full sharing is seen nearby from now on.
+      await save(db, { location_privacy_mode: "full_sharing" });
+      assert.equal(db.tables.location_preferences[0]!.location_mode, "nearby", column);
     }
   });
 

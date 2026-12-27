@@ -18,7 +18,7 @@ export const SAFETY_PREFERENCES = [
 ];
 
 export const LOCATION_MODES = [
-  { key: 'full_sharing', label: 'Full sharing', sub: 'People nearby can see your neighborhood. Never your exact spot, unless you share it live yourself. Also marked for Live during activity: then only while an activity is running, otherwise your city.' },
+  { key: 'full_sharing', label: 'Full sharing', sub: 'People nearby can see your neighborhood. Never your exact spot, unless you share it live yourself. Also marked for Live during activity: then only while an activity is running, otherwise your city. And when your posts show more than the city.' },
   { key: 'city_only',    label: 'City only',    sub: "Others see at most your city, unless you share your location live yourself. Also marked for Trusted circle: then people nearby don't see where you are, and only your circle can see your area." },
   { key: 'private',      label: 'Private',      sub: 'Pauses sharing on the map and with your trip crew, and hides when you are free. Find Your Circle, Safe Return and places you send yourself keep working.' },
 ];
