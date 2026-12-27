@@ -67,6 +67,10 @@ describe('CompassMemoryScreen', () => {
     for (const kind of ['hide', 'not_interested', 'already_known', 'incorrect', 'forget']) {
       expect(screen.getByTestId(`memory-p1-${kind}`)).toBeTruthy();
     }
+    for (const name of [/^Export my memory data/, /^Reset personalization/]) {
+      expect(screen.getByRole('button', { name }).props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+    }
+    expect(screen.getAllByRole('button').filter((b) => /^memory-p1-/.test(b.props.testID ?? ''))).toHaveLength(5);
     expect(screen.queryByTestId('memory-empty')).toBeNull();
     expect(screen.queryByTestId('memory-error')).toBeNull();
   });

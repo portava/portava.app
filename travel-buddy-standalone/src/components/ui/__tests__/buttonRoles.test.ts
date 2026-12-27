@@ -11,7 +11,10 @@ import ts from 'typescript';
 import { appSources, attribute, isTag, lastName, place, readApp } from './appTree.ts';
 
 const FOLDERS = [
+  'app/compass-',
   'src/components/compass/',
+  'src/components/CompassTelegraphTray.tsx',
+  'src/components/map/AskCompassBar.tsx',
 ];
 
 const PRESSED = /^(Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;

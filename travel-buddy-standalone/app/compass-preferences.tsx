@@ -218,7 +218,7 @@ function SenseSection() {
     });
   }, []);
 
-  if (enabled && !sense && loadFailed) return (<Section title="Compass Sense" Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">Couldn't load your Compass Sense settings. This is not "off" — it could not be read.</Text><Pressable onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>Try again</Text></Pressable></Section>); if (!enabled || !sense) return null;
+  if (enabled && !sense && loadFailed) return (<Section title="Compass Sense" Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">Couldn't load your Compass Sense settings. This is not "off" — it could not be read.</Text><Pressable accessibilityRole="button" onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>Try again</Text></Pressable></Section>); if (!enabled || !sense) return null;
 
   return (
     <Section title="Compass Sense" Icon={Bell}>
@@ -475,7 +475,7 @@ function ViewerPreferences() {
               value={buddyDiscoverable}
               onChange={(v) => toggle('rent_buddy_discoverable', v)}
             />
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.linkRow}
               onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard' as any)}
             >
@@ -539,7 +539,7 @@ function ViewerPreferences() {
         <Section title="Memory" Icon={Sparkles}>
           <Pressable
             style={s.expandRow}
-            testID="compass-remembers-link"
+            testID="compass-remembers-link" accessibilityRole="button"
             onPress={() => router.push('/compass-memories')}
           >
             <View style={{ flex: 1 }}>
@@ -552,7 +552,7 @@ function ViewerPreferences() {
           </Pressable>
           <Pressable
             style={s.expandRow}
-            testID="compass-memory-link"
+            testID="compass-memory-link" accessibilityRole="button"
             onPress={() => router.push('/compass-memory' as any)}
           >
             <View style={{ flex: 1 }}>
@@ -569,7 +569,7 @@ function ViewerPreferences() {
         <Section title="Data & Privacy" Icon={Shield}>
           <Pressable
             style={s.expandRow}
-            testID="compass-settings-link"
+            testID="compass-settings-link" accessibilityRole="button"
             onPress={() => router.push('/compass-settings' as any)}
           >
             <View style={{ flex: 1 }}>

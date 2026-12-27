@@ -233,7 +233,7 @@ export function AskCompassBar({
             keyboardShouldPersistTaps="handled"
           >
             {PROMPT_CHIPS.map((chip) => (
-              <Pressable key={chip} style={s.chip} onPress={() => handleChipPress(chip)}>
+              <Pressable accessibilityRole="button" key={chip} style={s.chip} onPress={() => handleChipPress(chip)}>
                 <Text style={s.chipText}>{chip}</Text>
               </Pressable>
             ))}

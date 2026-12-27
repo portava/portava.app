@@ -140,7 +140,7 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
           style={s.backBtn}
           onPress={() => router.back()}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityRole="button" accessibilityLabel="Back"
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>

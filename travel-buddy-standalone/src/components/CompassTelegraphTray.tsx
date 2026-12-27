@@ -162,7 +162,7 @@ export function CompassTelegraphTray({
             <Text style={s.emptyBody}>
               Compass couldn't find relevant recommendations for this chat. Try again later.
             </Text>
-            <Pressable style={s.dismissBtn} onPress={onDismiss}>
+            <Pressable accessibilityRole="button" style={s.dismissBtn} onPress={onDismiss}>
               <Text style={s.dismissBtnText}>Dismiss</Text>
             </Pressable>
           </View>

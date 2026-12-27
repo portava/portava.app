@@ -203,7 +203,7 @@ export default function CompassMemoryScreen() {
         ) : error ? (
           <View style={styles.stateBlock} testID="memory-error">
             <Text style={styles.stateText}>Couldn't load your memories just now.</Text>
-            <Pressable onPress={() => void load()} testID="memory-retry" hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={() => void load()} testID="memory-retry" hitSlop={8}>
               <Text style={styles.retry}>Try again</Text>
             </Pressable>
           </View>
@@ -225,7 +225,7 @@ export default function CompassMemoryScreen() {
                   const Icon = a.Icon;
                   return (
                     <Pressable
-                      key={a.kind}
+                      key={a.kind} accessibilityRole="button"
                       style={styles.feedbackPill}
                       testID={`memory-${m.id}-${a.kind}`}
                       onPress={() => handleFeedback(m, a.kind)}
@@ -248,7 +248,7 @@ export default function CompassMemoryScreen() {
             style={styles.controlRow}
             testID="memory-export"
             onPress={handleExport}
-            disabled={exporting}
+            disabled={exporting} accessibilityRole="button" accessibilityState={{ busy: exporting }}
           >
             <Download size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
@@ -261,7 +261,7 @@ export default function CompassMemoryScreen() {
             style={styles.controlRow}
             testID="memory-reset"
             onPress={handleReset}
-            disabled={resetting}
+            disabled={resetting} accessibilityRole="button" accessibilityState={{ busy: resetting }}
           >
             <RotateCcw size={16} color={color.signal} />
             <View style={{ flex: 1 }}>
