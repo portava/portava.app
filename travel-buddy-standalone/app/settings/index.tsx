@@ -555,12 +555,12 @@ function ViewerSettings() {
                     returnKeyType="done"
                     maxLength={50}
                   />
-                  <Pressable style={styles.avoidAdd} onPress={addAvoid}><Text style={styles.avoidAddText}>Add</Text></Pressable>
+                  <Pressable accessibilityRole="button" style={styles.avoidAdd} onPress={addAvoid}><Text style={styles.avoidAddText}>Add</Text></Pressable>
                 </View>
                 {avoidList.length > 0 && (
                   <View style={styles.chipGrid}>
                     {avoidList.map((a) => (
-                      <Pressable key={a} style={[styles.chip, styles.chipDanger]} onPress={() => removeAvoid(a)}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${a}`} key={a} style={[styles.chip, styles.chipDanger]} onPress={() => removeAvoid(a)}>
                         <Text style={[styles.chipText, styles.chipTextDanger]}>{a} ×</Text>
                       </Pressable>
                     ))}
@@ -569,7 +569,7 @@ function ViewerSettings() {
               </View>
 
               {/* Reset learned */}
-              <Pressable style={styles.resetBtn} onPress={handleResetLearned}>
+              <Pressable accessibilityRole="button" style={styles.resetBtn} onPress={handleResetLearned}>
                 <Text style={styles.resetText}>Reset learned preferences</Text>
               </Pressable>
               <Text style={styles.resetSub}>Clears what Telegraph learned from your behaviour. Your explicit settings above are kept.</Text>
@@ -583,7 +583,7 @@ function ViewerSettings() {
             <Text style={styles.h}>Admin</Text>
             <Pressable
               style={({ pressed }) => [styles.row, styles.rowInline, pressed && { opacity: layout.pressedOpacity }]}
-              onPress={() => router.push('/admin/feature-flags' as any)}
+              accessibilityRole="button" onPress={() => router.push('/admin/feature-flags' as any)}
             >
               <Text style={styles.item}>Feature Flags</Text>
               {killSwitchCount > 0 && (
@@ -596,7 +596,7 @@ function ViewerSettings() {
             {rentBuddyEnabled && (
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                onPress={() => router.push('/(rent-a-buddy)/admin' as any)}
+                accessibilityRole="button" onPress={() => router.push('/(rent-a-buddy)/admin' as any)}
               >
                 <Text style={styles.item}>Rent a Buddy Admin</Text>
               </Pressable>
@@ -609,7 +609,7 @@ function ViewerSettings() {
           <Text style={styles.h}>Find Your Circle</Text>
           <Pressable
             style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={() => router.push('/profile/edit/location' as any)}
+            accessibilityRole="button" onPress={() => router.push('/profile/edit/location' as any)}
           >
             <Text style={styles.item}>Find Your Circle settings</Text>
           </Pressable>
@@ -620,7 +620,7 @@ function ViewerSettings() {
           <Text style={styles.h}>Privacy</Text>
           <Pressable
             style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={() => router.push('/profile/edit/privacy' as any)}
+            accessibilityRole="button" onPress={() => router.push('/profile/edit/privacy' as any)}
           >
             <Text style={styles.item}>Privacy settings</Text>
           </Pressable>
@@ -640,7 +640,7 @@ function ViewerSettings() {
         <View style={{ gap: space.sm }}>
           <Text style={styles.h}>Safety</Text>
           {SAFETY_ITEMS.map((i) => (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={i}
               style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => onItem(i)}
@@ -654,7 +654,7 @@ function ViewerSettings() {
         <View style={{ gap: space.sm }}>
           <Text style={styles.h}>Account</Text>
           {ACCOUNT_ITEMS.map((i) => (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={i}
               style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => onItem(i)}
@@ -673,7 +673,7 @@ function ViewerSettings() {
               {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'reactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                  onPress={handleReactivate}
+                  accessibilityRole="button" onPress={handleReactivate}
                 >
                   <Text style={[styles.item, { color: color.success }]}>Reactivate account</Text>
                 </Pressable>
@@ -690,7 +690,7 @@ function ViewerSettings() {
               {deletionScheduledAt === null && !statusUnread && resolveAccountButton(accountStatus) === 'deactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                  onPress={handleDeactivate}
+                  accessibilityRole="button" onPress={handleDeactivate}
                 >
                   <Text style={[styles.item, { color: color.mute }]}>Deactivate account</Text>
                 </Pressable>
@@ -713,14 +713,14 @@ function ViewerSettings() {
               ) : (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                  onPress={handleRequestDeletion}
+                  accessibilityRole="button" onPress={handleRequestDeletion}
                 >
                   <Text style={[styles.item, { color: color.signal }]}>Delete account</Text>
                 </Pressable>
               )}
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                onPress={() => onItem('Log out')}
+                accessibilityRole="button" onPress={() => onItem('Log out')}
               >
                 <Text style={[styles.item, styles.logout]}>Log out</Text>
               </Pressable>

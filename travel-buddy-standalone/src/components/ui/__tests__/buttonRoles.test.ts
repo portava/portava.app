@@ -12,6 +12,8 @@ import { appSources, attribute, isTag, lastName, place, readApp } from './appTre
 
 const FOLDERS = [
   'app/compass-',
+  'app/profile/edit/',
+  'app/settings/',
   'src/components/compass/',
   'src/components/CompassTelegraphTray.tsx',
   'src/components/map/AskCompassBar.tsx',

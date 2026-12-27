@@ -188,7 +188,7 @@ export default function HomeBaseScreen() {
       <SettingsSection title="Location" subtitle="Where you're from and where you are now">
         <View style={st.field}>
           <FieldLabel>Home City</FieldLabel>
-          <Pressable style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
+          <Pressable accessibilityRole="button" style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
             <Text style={form.homeCity ? st.locationText : st.locationPlaceholder}>
               {form.homeCity || 'Tap to select — or use GPS below'}
             </Text>
@@ -203,7 +203,7 @@ export default function HomeBaseScreen() {
                 ? <ActivityIndicator size="small" color={PP.ink} />
                 : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
             </Pressable>
-            <Pressable style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
+            <Pressable accessibilityRole="button" style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
               <Text style={st.locationBtnText}>≡ Choose from list</Text>
             </Pressable>
           </View>
@@ -240,7 +240,7 @@ export default function HomeBaseScreen() {
                 ? <ActivityIndicator size="small" color={PP.ink} />
                 : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
             </Pressable>
-            <Pressable style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
+            <Pressable accessibilityRole="button" style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
               <Text style={st.locationBtnText}>≡ Choose from list</Text>
             </Pressable>
           </View>

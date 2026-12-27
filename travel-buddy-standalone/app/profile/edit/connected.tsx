@@ -408,7 +408,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
               return (
                 <Pressable
                   style={({ pressed }) => [styles.langRow, pressed && { opacity: 0.7 }]}
-                  onPress={() => handleSelectLanguage(item.code)}
+                  accessibilityRole="button" accessibilityState={{ selected }} onPress={() => handleSelectLanguage(item.code)}
                 >
                   <Text style={styles.langLabel}>{item.label}</Text>
                   {selected && <Check size={18} color={PP.inkLight} />}

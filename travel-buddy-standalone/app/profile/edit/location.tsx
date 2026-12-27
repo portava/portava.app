@@ -335,7 +335,7 @@ function LocationAvailabilityScreenInner() {
               {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
             </Text>
             {(locLoadError || unsure === 'lost') && (
-              <Pressable style={sx.retryBtn} onPress={reloadLocationPrefs}>
+              <Pressable accessibilityRole="button" style={sx.retryBtn} onPress={reloadLocationPrefs}>
                 <Text style={sx.retryText}>Try again</Text>
               </Pressable>
             )}
@@ -445,7 +445,7 @@ function LocationAvailabilityScreenInner() {
         <SettingsSection title="Find Your Circle">
           <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
             <Text style={sx.errorText}>Failed to load settings.</Text>
-            <Pressable style={sx.retryBtn} onPress={() => { void loadCircle(); }}>
+            <Pressable accessibilityRole="button" style={sx.retryBtn} onPress={() => { void loadCircle(); }}>
               <Text style={sx.retryText}>Try again</Text>
             </Pressable>
           </View>

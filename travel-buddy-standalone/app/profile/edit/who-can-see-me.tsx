@@ -208,7 +208,7 @@ export default function WhoCanSeeMeScreen() {
       ) : loadError ? (
         <View style={s.center}>
           <Text style={s.errorText}>Failed to load. Check your connection.</Text>
-          <Pressable style={s.retryBtn} onPress={() => { void load(); }}>
+          <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => { void load(); }}>
             <Text style={s.retryText}>Try again</Text>
           </Pressable>
         </View>
@@ -219,7 +219,7 @@ export default function WhoCanSeeMeScreen() {
           <Text style={s.emptyBody}>
             No one can see you right now. Turn on Find Your Circle in settings to start sharing.
           </Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.deepBtn}
             onPress={() => router.push('/profile/edit/location' as any)}
           >

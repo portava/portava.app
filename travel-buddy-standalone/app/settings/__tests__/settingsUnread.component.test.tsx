@@ -111,6 +111,7 @@ describe('Settings, travel preferences', () => {
     await fireEvent.press(screen.getByText('Try again'));
     await waitFor(() => expect(picked('beach')).toBe(true));
     expect(screen.queryByText(UNREAD)).toBeNull();
+    for (const row of ['Reset learned preferences', 'Privacy settings', 'Blocked accounts', 'Reminders']) expect(chip(row)).toBeTruthy();
 
     savePrefs.mockResolvedValue({ ok: true });
     await fireEvent.press(chip('food')!);

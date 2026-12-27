@@ -189,7 +189,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
         {/* Header */}
         <View style={cs.header}>
           <Text style={cs.title}>Select Country</Text>
-          <Pressable style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
             <X size={20} color={PP.ink} />
           </Pressable>
         </View>
@@ -218,7 +218,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
             <Pressable
               style={({ pressed }) => [cs.countryRow, pressed && { opacity: 0.7 }]}
               onPress={() => { onSelect(item); setQuery(''); }}
-              testID={`country-option-${item.code}`}
+              testID={`country-option-${item.code}`} accessibilityRole="button"
             >
               <Text style={cs.countryFlag}>{isoToFlag(item.code)}</Text>
               <Text style={cs.countryName}>{item.name}</Text>
@@ -318,7 +318,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
           {/* Header */}
           <View style={fm.header}>
             <Text style={fm.title}>{isAdd ? 'Add Passport' : 'Edit Passport'}</Text>
-            <Pressable style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+            <Pressable accessibilityRole="button" style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
               <X size={20} color={PP.ink} />
             </Pressable>
           </View>

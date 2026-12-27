@@ -38,7 +38,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       <Text style={styles.emptyBody}>
         Save contact details for your own reference. Safe Return cannot alert people from this list.
       </Text>
-      <Pressable style={styles.emptyBtn} onPress={onAdd}>
+      <Pressable accessibilityRole="button" style={styles.emptyBtn} onPress={onAdd}>
         <Plus size={15} color={color.onInk} />
         <Text style={styles.emptyBtnText}>Add a contact</Text>
       </Pressable>
@@ -377,7 +377,7 @@ export default function EmergencyContactsScreen() {
           ))}
 
           {contacts.length < 10 && (
-            <Pressable style={styles.addRowBtn} onPress={openAdd}>
+            <Pressable accessibilityRole="button" style={styles.addRowBtn} onPress={openAdd}>
               <Plus size={15} color={color.deep} />
               <Text style={styles.addRowText}>Add another contact</Text>
             </Pressable>
