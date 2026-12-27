@@ -241,7 +241,7 @@ export const staff: GroupProposals = { group: {
     table: 'rent_buddy_city_rollouts', fate: 'unname', steps: [],
     holds: 'In which cities Rent a Buddy is open, paused or closed, with staff notes',
     why: "The service needs this list to know where it is open. The staff member's name is not needed for it.",
-    evidence: 'measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:601, 656, 742, 776, 815, src/routes/rentABuddySpec.ts:1758, 2251, 2323. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.',
+    evidence: 'measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:601, 656, 742, 776, 815, src/routes/rentABuddySpec.ts:1758, 2205, 2277. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.',
   },
   {
     table: 'rent_buddy_global_controls', fate: 'unname', steps: [],

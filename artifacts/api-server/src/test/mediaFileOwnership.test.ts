@@ -853,12 +853,6 @@ describe("saving: a file whose path names another person is refused", () => {
       stored: () => buddyStored(field),
       untouched: () => assert.ok(!buddyStored(field)),
     })),
-    ...(["coverPhotoUrl", "galleryUrls"] as const).map((field) => ({
-      name: `POST /rent-a-buddy/me/profile (${field})`,
-      send: (ref: string) => { buddyOn(); w.tables.rent_buddy_profiles = []; return call("POST", "/rent-a-buddy/me/profile", { displayName: "Ana", city: "Lisbon", country: "Portugal", [field]: field === "galleryUrls" ? [ref] : ref }); },
-      stored: () => buddyStored(field),
-      untouched: () => assert.equal(w.tables.rent_buddy_profiles!.length, 0),
-    })),
     {
       name: "POST /rent-a-buddy/apply (photos)",
       send: (ref) => { buddyOn(); w.tables.rent_buddy_profiles = []; return call("POST", "/rent-a-buddy/apply", { city: "Lisbon", country: "Portugal", photos: [ref] }); },

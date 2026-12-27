@@ -516,7 +516,7 @@ not the buyer's, and a data product would immediately be in tension with all of 
 | Not built | Why it is not built |
 |---|---|
 | **Payment collection** (`pay-deposit`, `pay-full`) | Deliberate 503 stub so no booking is falsely marked paid (`routes/rentABuddy.ts:1724-1742`). Design is `09_Payment_Architecture.md`. |
-| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2159-2229`); disbursement does not. `09`. |
+| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2113-2183`); disbursement does not. `09`. |
 | **Traveller service fee** | Schema present, `_usd` column never seeded, `_pct` column never read (§2.4). |
 | **A single take rate** | Three disagreeing constants (§2.3); reconciliation is a product decision, not a refactor. |
 | **Buddy level progression** | No writer for `rising`, no automatic promotion, admin route accepts a level with no fee row (§2.5). |

@@ -153,7 +153,7 @@ vocabulary admits three of `09` §3's eight states and can never produce `payabl
 | `routes/adminCreatorLedger.ts` | 5: audit read, hold, release, recompute, `artifacts/api-server/src/routes/adminCreatorLedger.ts:104#asyncHandler(async` | `artifacts/api-server/src/routes/adminCreatorLedger.ts:88#requireAdmin(req,` + the flag re-checked in every service function |
 | `routes/rentABuddy.ts` pay | `pay-deposit` / `pay-full`, both **503**, no side effects (`artifacts/api-server/src/routes/rentABuddy.ts:2565#async`) | none needed — constant responses |
 | `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:5111#async`) | none |
-| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2460#asyncHandler(async`), release (`:2510#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
+| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2414#asyncHandler(async`), release (`:2464#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
 | `routes/verification.ts` | session create, status, webhook | rate-limited, signature-enforced, key-mode-gated |
 
 **Three independent locks hold the creator ledger closed**, all currently shut:
@@ -471,7 +471,7 @@ about §1 and §11's framing, not new defects:
 
 1. **Payout hold/release are no longer unguarded transitions.** Both are now compare-and-swap with
    the predicate in the same statement as the write
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2417#PAYOUT_NOT_HOLDABLE_FROM`), answering
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2371#PAYOUT_NOT_HOLDABLE_FROM`), answering
    404/409 on zero rows and writing the audit row only when a transition happened. The predicates
    are a denylist rather than an allowlist because `status` is still free text.
 2. **The tip path is no longer three non-transactional writes with an overwriting upsert.** It is

@@ -367,11 +367,11 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/location/reverse-geocode` | `artifacts/api-server/src/routes/location.ts:195` |
 | POST | `/api/map/compass-command` | `artifacts/api-server/src/routes/mapSearch.ts:230` |
 | GET | `/api/map/search` | `artifacts/api-server/src/routes/mapSearch.ts:132` |
-| PATCH | `/api/me/buddy-availability` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2086` |
+| PATCH | `/api/me/buddy-availability` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2090` |
 | GET, PATCH, POST | `/api/me/buddy-availability-exceptions` | `artifacts/api-server/src/routes/rentABuddySpec.ts:254` |
 | DELETE, PATCH | `/api/me/buddy-availability-exceptions/:exceptionId` | `artifacts/api-server/src/routes/rentABuddySpec.ts:319` |
 | GET | `/api/me/buddy-bookings` | `artifacts/api-server/src/routes/rentABuddySpec.ts:963` |
-| GET | `/api/me/buddy-requests` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2047` |
+| GET | `/api/me/buddy-requests` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2051` |
 | GET, POST | `/api/me/buddy-services` | `artifacts/api-server/src/routes/rentABuddySpec.ts:80` |
 | DELETE, PATCH | `/api/me/buddy-services/:serviceId` | `artifacts/api-server/src/routes/rentABuddySpec.ts:146` |
 | GET, POST | `/api/me/crypto-devices` | `artifacts/api-server/src/routes/devices.ts:29` |
@@ -632,15 +632,15 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1804` |
 | GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6849` |
 | GET | `/api/rent-a-buddy/admin/buddies/pending` | `artifacts/api-server/src/routes/rentABuddySpec.ts:992` |
-| GET | `/api/rent-a-buddy/admin/buddy-reports` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2166` |
+| GET | `/api/rent-a-buddy/admin/buddy-reports` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2120` |
 | GET, POST | `/api/rent-a-buddy/admin/category-status` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1743` |
 | PATCH, POST | `/api/rent-a-buddy/admin/category-status/:category` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1764` |
 | GET, POST | `/api/rent-a-buddy/admin/city-status` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1680` |
 | PATCH, POST | `/api/rent-a-buddy/admin/city-status/:city` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1699` |
 | POST | `/api/rent-a-buddy/admin/kill-switch` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1632` |
 | GET | `/api/rent-a-buddy/admin/marketplace/cities` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2452` |
-| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/hold` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2410` |
-| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/release` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2459` |
+| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/hold` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2364` |
+| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/release` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2413` |
 | GET | `/api/rent-a-buddy/admin/pricing/outliers` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2607` |
 | POST | `/api/rent-a-buddy/admin/profiles/:id/city-ambassador` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2515` |
 | DELETE, POST | `/api/rent-a-buddy/admin/profiles/:id/feature` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2473` |

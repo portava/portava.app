@@ -291,7 +291,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** In which cities Rent a Buddy is open, paused or closed, with staff notes
 - **Why:** The service needs this list to know where it is open. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:601, 656, 742, 776, 815, src/routes/rentABuddySpec.ts:1758, 2251, 2323. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
+- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:601, 656, 742, 776, 815, src/routes/rentABuddySpec.ts:1758, 2205, 2277. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
 
 ## `rent_buddy_global_controls`
 

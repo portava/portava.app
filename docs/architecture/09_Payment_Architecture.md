@@ -25,7 +25,7 @@
 > **Three §1 claims have also gone stale, all in the safe direction.** §1.3.3's three disagreeing
 > fee constants are gone (one resolver, no numeric fallback). §1.4's *"unguarded transitions"* is
 > fixed — payout hold and release are compare-and-swap
-> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2417#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
+> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2371#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
 > is one accumulating transaction, not three best-effort writes.
 >
 > **What §11 still gets right, and why.** Portava moves no money. No payment processor is installed
@@ -178,8 +178,8 @@ so a second tip overwrites the first.
 
 ### 1.4 `rent_buddy_payouts`: a lifecycle nothing can enter
 
-Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:2163-2196`) and release
-(`:2197-2229`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
+Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:2117-2150`) and release
+(`:2151-2183`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
 repo-wide grep for the table finds only those two UPDATEs plus manifest/hash entries. The table
 can only ever be empty, so the hold/release routes operate on rows that no code creates. This is
 the same failure shape as the serve point with no caller in `00_STATUS.md` ("implemented,
@@ -559,7 +559,7 @@ view without ever claiming the platform holds it.
 **Audit.** Every transition is already-recorded by construction — the ledger is append-only (I2),
 `buddy_booking_events` records booking transitions with an actor (`baseline:3788-3797`), and
 `rent_buddy_admin_actions` records admin acts (`baseline:8875-8884`, written at
-`routes/rentABuddySpec.ts:2188-2194`). What is missing today and must not be missing here: an admin
+`routes/rentABuddySpec.ts:2142-2148`). What is missing today and must not be missing here: an admin
 money action's audit write is currently **fire-and-forget after** the state change, so a failed
 audit insert leaves an unlogged release. Under this design the audit row is inside the same
 transaction as the entries; if it cannot be written, the money does not move.

@@ -498,7 +498,6 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /rent-a-buddy/admin/buddies/:buddyId/approve",
     "POST /rent-a-buddy/admin/buddies/:buddyId/reject",
     "POST /rent-a-buddy/admin/buddies/:buddyId/unsuspend",
-    "POST /rent-a-buddy/me/profile",
     "POST /rent-a-buddy/me/profile/pause",
     "POST /rent-a-buddy/me/profile/resume",
     "POST /rent-a-buddy/me/profile/submit",

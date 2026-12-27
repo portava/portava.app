@@ -179,15 +179,11 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
   // with expires_at := now) and no longer write account_status at all; every
   // auth gate reads the row through lib/accountStateGate.ts. The CHECK is NOT
   // widened — a second, duplicate ban state is exactly what was decided against.
-  "src/routes/rentABuddySpec.ts:rent_buddy_profiles.status:draft": {
-    count: 1,
-    note:
-      "BUDDY-PROFILE CREATION VIA THIS ROUTE ALWAYS FAILS. rent_buddy_status is an " +
-      "ENUM (active | paused | pending | rejected | suspended) with no 'draft', so " +
-      "the upsert raises 22P02 and the handler returns db_error. 'pending' is the " +
-      "closest real label but means something different to the review queue, so " +
-      "this is a decision, not a rename.",
-  },
+  // STRUCK OFF (2026-12-27): `src/routes/rentABuddySpec.ts:rent_buddy_profiles.status:draft`.
+  // POST /rent-a-buddy/me/profile could only fail: rent_buddy_status is active | paused |
+  // pending | rejected | suspended. Nothing called it (a page is made by the application),
+  // so the route is gone. Another word would have reset a page that was already active,
+  // rejected or suspended, because the route wrote over an existing row.
   // STRUCK OFF (2026-12-23): `src/routes/mediaFeed.ts:hidden_gems.status:deleted`.
   // "Remove gem" always answered db_error, because hidden_gem_status is active |
   // hidden | merged | pending. It is not given another label: "hidden" is what

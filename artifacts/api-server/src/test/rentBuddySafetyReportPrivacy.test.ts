@@ -721,10 +721,10 @@ describe("the risk review that follows reports", () => {
         assert.doesNotMatch(r.text, PRIVATE);
       }
       assert.doesNotMatch((await get(BUDDY, "/api/rent-a-buddy/me/profile")).text, PRIVATE);
-      const r = await post(BUDDY, base, { displayName: "Synthetic Buddy", city: "Testville", country: "TT" });
-      assert.equal(r.status, 201, r.text);
-      assert.equal(r.body.profile.status, "draft");
-      assert.doesNotMatch(r.text, PRIVATE);
+      // There is no second way to make a page: it wrote a status the database does not have.
+      const before = JSON.stringify(profile);
+      const gone = await fetch(origin + base, { method: "POST", headers: { authorization: `Bearer ${BUDDY}`, "content-type": "application/json" }, body: JSON.stringify({ displayName: "Another Name", city: "Testville", country: "TT" }) });
+      assert.deepEqual([gone.status, JSON.stringify(profile)], [404, before]);
     }
   });
 

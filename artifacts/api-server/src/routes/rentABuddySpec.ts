@@ -2,7 +2,7 @@ import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { buddyAccountOpen, offerAudience } from "../lib/buddyOfferAudience.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
+import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js"; import { SETTINGS_DATE } from "../lib/buddyAvailabilitySettings.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -1502,9 +1502,9 @@ router.post("/rent-a-buddy/me/profile/submit", asyncHandler(async (req, res) => 
   if (!profile) return res.status(404).json({ error: "profile_not_found", message: "No buddy profile found. Apply first." });
 
   const p = profile as any;
-  // draft, pending, and paused profiles can all be submitted/re-submitted for review.
+  // pending and paused profiles can be submitted/re-submitted for review.
   // approved/rejected/suspended are terminal states that require an admin action first.
-  if (!["draft", "pending", "paused"].includes(p.status)) {
+  if (!["pending", "paused"].includes(p.status)) {
     return res.status(409).json({ error: "invalid_state", message: `Profile in '${p.status}' state cannot be submitted for review.` });
   }
 
@@ -2042,52 +2042,6 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
   }
 
   return res.json({ dispute, resolution, bookingStatus: newBookingStatus });
-}));
-
-// ── me/buddy-profile — create (initial profile setup) ─────────────────────────
-
-// POST /api/rent-a-buddy/me/profile — create (or upsert) the caller's buddy profile.
-// Spec route: POST /api/me/buddy-profile → rewritten by app.ts alias to this path.
-// Separate from /submit (which transitions an existing draft to pending_review).
-router.post("/rent-a-buddy/me/profile", asyncHandler(async (req, res) => {
-  const auth = await requireUser(req, res);
-  if (!auth) return;
-  const serviceClient = sc(auth.client);
-  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
-  const {
-    displayName, tagline, bio, city, country, categories,
-    languages, hourlyRateUsd, maxGroupSize, coverPhotoUrl,
-    galleryUrls, vibeTags,
-  } = req.body ?? {};
-  if (!displayName || !city || !country) {
-    return res.status(400).json({ error: "invalid_payload", message: "displayName, city, country are required." });
-  } if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [coverPhotoUrl, galleryUrls])) return;
-  const { data, error } = await serviceClient
-    .from("rent_buddy_profiles")
-    .upsert(
-      {
-        user_id: auth.user.id,
-        display_name: displayName,
-        tagline: tagline ?? null,
-        bio: bio ?? null,
-        city,
-        country,
-        categories: categories ?? [],
-        languages: languages ?? [],
-        hourly_rate_usd: hourlyRateUsd ?? null,
-        max_group_size: maxGroupSize ?? 4,
-        cover_photo_url: coverPhotoUrl ?? null,
-        gallery_urls: galleryUrls ?? [],
-        vibe_tags: vibeTags ?? [],
-        status: "draft",
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" }
-    )
-    .select()
-    .single();
-  if (error) return sendError(res, "db_error", error.message);
-  return res.status(201).json({ profile: toOwnBuddyProfileRow(data) });
 }));
 
 // ── me/buddy-requests — list booking requests for me-as-buddy ──────────────────
