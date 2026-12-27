@@ -6,7 +6,7 @@ December 17, 2026 · app base `44190b478` · local candidate `ee8617503` · [com
 
 The tables below record what the code of December 17 did. The owner has since decided that a timer is missed at its exact deadline everywhere, airport and Pulse timers included, and that an overdue timer is never started. In [SafeReturnService.ts](../../artifacts/api-server/src/services/safeReturn/SafeReturnService.ts):
 
-- The scheduled scan and the direct missed check both take a timer at the deadline, no longer one after it.
+- The scheduled scan takes a timer at its deadline, as the direct missed check does. It used to wait until after it.
 - A start at or after the deadline is refused, with or without a review. The timer stays pending.
 - A running timer can no longer be canceled from its deadline on. One that never started always can.
 - "I'm safe" and the person's own extension still work after the deadline.
