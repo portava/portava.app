@@ -221,7 +221,11 @@ describe("cross-viewer denial — every owner-bearing type, both block direction
       fresh();
       const { status, ids } = await searchIds(type);
       assert.equal(status, 200);
-      for (const n of CONTENT_VISIBLE) assert.ok(ids.includes(`${kind}-${n}`), `${type}: ${n}'s row must be served (control)`);
+      // Gus keeps a private account and the viewer does not follow him: his profile and his feed keep his posts to
+      // themselves (lib/postAuthorAudience.ts), and so does search. It used to serve them, and this test said so.
+      const served = kind === "post" ? CONTENT_VISIBLE.filter((n) => n !== "gus") : CONTENT_VISIBLE;
+      for (const n of served) assert.ok(ids.includes(`${kind}-${n}`), `${type}: ${n}'s row must be served (control)`);
+      if (kind === "post") assert.ok(!ids.includes("post-gus"), "posts: the post of a private account that is not followed leaked");
       for (const n of CONTENT_DENIED) assert.ok(!ids.includes(`${kind}-${n}`), `${type}: ${n}'s row leaked`);
     });
   }

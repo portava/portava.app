@@ -168,7 +168,8 @@ describe("an unreadable venue read is an unreadable path, never 'no venue posts'
     assert.equal(p.readStatus!.readFailed, false);
     const readsAfter = f.reads.length;
     await fetchEventPostsForDiscovery(params(f.db));
-    assert.equal(f.reads.length, readsAfter, "a healthy read is cached");
+    // Whose account opens the post to this reader is asked on every serve, never cached: one read of `profiles`.
+    assert.deepEqual(f.reads.slice(readsAfter), ["profiles"], "a healthy read is cached");
   });
 
   it("FAILURE: readFailed is set, nothing is cached, and the next call reads the venues again", async () => {

@@ -508,7 +508,7 @@ export async function fetchEventPostsForDiscovery(
   //   • block lists (differ per viewer) are always current
   //   • seen-post sets (differ per viewer) are always current
   //   • proximity uses the actual viewer lat/lng, not the cached requester's coords
-  const filtered: RawPost[] = [];
+  const near: RawPost[] = [];
   for (const post of cachedPosts) {
     // Proximity gate — re-applied per request using the viewer's actual position
     if (post.proximityLat != null && post.proximityLng != null) {
@@ -520,8 +520,8 @@ export async function fetchEventPostsForDiscovery(
     if (blockedIds.has(post.authorId)) continue;
     if (seenPostIds.has(post.id)) continue;
 
-    filtered.push(post);
-  }
+    near.push(post);
+  } const filtered = await openToReader(params, near);
 
   // Score
   const maxEngagement = filtered.reduce(
@@ -659,3 +659,20 @@ async function readEventVenuesByOsmId(
     return null;
   }
 }
+
+/**
+ * Of the stored list, which is everybody's, the posts whose author's account opens them to this reader. Asked on every
+ * serve: a list stays for five minutes, and an account can turn private or close in between. Unread accounts show nothing,
+ * and the caller hears that a part could not be read.
+ */
+async function openToReader(params: FetchEventPostsParams, posts: RawPost[]): Promise<RawPost[]> {
+  if (posts.length === 0) return posts;
+  try {
+    const open = await filterCurrentPostAuthors(params.db, params.viewerId ?? ANYBODY, posts.map((post) => ({ author_id: post.authorId, post })), { throwOnUnavailable: true });
+    return open.map(({ post }) => post);
+  } catch {
+    if (params.readStatus) params.readStatus.readFailed = true;
+    return [];
+  }
+}
+import { ANYBODY, filterCurrentPostAuthors } from "./postAuthorAudience.js";

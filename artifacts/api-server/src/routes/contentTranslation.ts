@@ -18,7 +18,7 @@ import { isBlockedBetween } from '../lib/blockGuard.js'; import { retainedAccess
 import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
-import { decidePostReadable } from '../lib/postVisibility.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
+import { decidePostReadable } from '../lib/postVisibility.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js';
 import {
   type ContentEntityType,
   type TranslatedFields,
@@ -121,7 +121,7 @@ async function authorizeComment(
 
   // Delegate post-level authorization
   const post = await authorizePost(sc, (comment as any).post_id, viewerId);
-  if (!post) return null;
+  if (!post || (await refusedOwners(sc, viewerId, [(comment as any).user_id], undefined, 'content translation')).size) return null;
 
   return comment as any;
 }

@@ -30,7 +30,7 @@ import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js';
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
 
 const router = Router();
 type HashtagParams = { slug: string; hashtagId?: string };
@@ -598,7 +598,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     const { data: posts, error: postsErr } = await postsQ;
     if (postsErr) { req.log.error({ err: postsErr }, 'hashtag feed posts failed'); sendError(res, 'db_error', postsErr.message); return; }
 
-    const visiblePosts = (posts ?? []).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !(scope !== 'global' && postTownWithheld(p))); // a post that hides its town is not listed by it
+    const visiblePosts = await filterCurrentPostAuthors(sc, user.id, ((posts ?? []) as any[]).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !(scope !== 'global' && postTownWithheld(p))), { throwOnUnavailable: true }).catch(() => null); if (visiblePosts === null) { sendError(res, 'degraded_unavailable', 'Could not check who may see these posts.'); return; } // a post that hides its town is not listed by it, and one of a private or closed account only to whoever may read it
 
     const authorIds = [...new Set(visiblePosts.map((p: any) => p.author_id))];
     let profileMap: Record<string, any> = {};
@@ -636,7 +636,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
         hashtagUsages: spans.hashtagUsages,
       };
     });
-    res.status(200).json({ items, posts: items, hasMore: items.length === limit, nextCursor, tab, scope });
+    res.status(200).json({ items, posts: items, hasMore: sourceIds.length === limit, nextCursor, tab, scope }); // counted before anything is left out, or one post that is left out would end the list
 
   } else if (tab === 'people') {
     // Exclude blocked/blocking profiles

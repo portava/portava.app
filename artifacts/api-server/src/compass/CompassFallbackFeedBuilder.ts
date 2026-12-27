@@ -34,7 +34,7 @@ import { runSafetyFilterBatch }                              from "./CompassSafe
 import { sanitizeItem }                                      from "./CompassPrivacyGuard.js";
 import { getFlags }                                          from "./flags.js";
 import { isPostPublished }                                   from "../lib/postVisibility.js"; import { readBlockDirections, readMuteExclusions } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: mutes); on this line so no cited line moves
-import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
+import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -500,9 +500,9 @@ async function fetchVerifiedEvents(
       .eq("category", "event")
       .eq("location_verified", true)
       .eq("location_city", city)
-      .eq("post_status", "published")
+      .eq("post_status", "published").eq("visibility", "public").eq("status", "active")
       .limit(5);
-    return (await onlySuggestable(db, viewerId, (data as any[]) ?? [], (r: any) => ({ type: "event", personId: r.author_id })))
+    return (await onlySuggestable(db, viewerId, await filterCurrentPostAuthors(db, viewerId, (data as any[]) ?? []),(r: any) => ({ type: "event", personId: r.author_id })))
       // In-memory re-check of the same canonical predicate, as every other
       // serving surface does: a row fed past the query filter must still never
       // be served. Unlike fetchPopularPosts these items are typed "event", so
@@ -548,7 +548,7 @@ async function fetchCityGuide(
 }
 
 async function fetchPopularPosts(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
   try {
@@ -574,7 +574,7 @@ async function fetchPopularPosts(
       .eq("post_status", "published")
       .order("like_count", { ascending: false })
       .limit(8);
-    return ((data as any[]) ?? [])
+    return (await filterCurrentPostAuthors(db, viewerId, (data as any[]) ?? []))
       // No in-memory publish filter here on purpose: this module's second layer
       // IS the safety filter, and `isDelayedPost` below is what feeds it. A row
       // fed past the query predicate is refused there, so duplicating the check
@@ -712,7 +712,7 @@ export async function buildFallbackFeed(
       fetchTelegraphThreads(db, userId, blockedIds),
       fetchVerifiedEvents(db, userId, city, blockedIds),
       fetchCityGuide(db, city, blockedIds),
-      fetchPopularPosts(db, blockedIds),
+      fetchPopularPosts(db, userId, blockedIds),
       fetchPassportSummary(db, userId),
       fetchBasicDiscovery(db, userId, city, blockedIds),
     ]);

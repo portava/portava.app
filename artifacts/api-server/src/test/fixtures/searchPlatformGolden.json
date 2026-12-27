@@ -1228,31 +1228,6 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
-          "type": "posts",
-          "title": "zork post gus",
-          "subtitle": null,
-          "avatarUrl": null,
-          "imageUrl": null,
-          "fallbackInitials": "P",
-          "locationPreview": null,
-          "matchedReason": null,
-          "actionState": null,
-          "privacyState": {
-            "isPublic": true
-          },
-          "accessState": {
-            "canAccess": true
-          },
-          "destinationRoute": "/post/post-gus",
-          "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
-            "likeCount": 3
-          },
-          "createdAt": "2026-01-01T00:00:00Z",
-          "startsAt": null
-        },
-        {
           "id": "post-hal",
           "type": "posts",
           "title": "zork post hal",
@@ -1291,6 +1266,7 @@
         "user_privacy_settings",
         "posts",
         "profiles",
+        "user_follows",
         "post_media",
         "feature_flags"
       ],
@@ -1313,7 +1289,11 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
         },
         {
           "table": "post_media",
@@ -2835,9 +2815,9 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
+          "id": "post-hal",
           "type": "posts",
-          "title": "zork post gus",
+          "title": "zork post hal",
           "subtitle": null,
           "avatarUrl": null,
           "imageUrl": null,
@@ -2851,9 +2831,9 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/post/post-gus",
+          "destinationRoute": "/post/post-hal",
           "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
+            "authorId": "c4000000-0000-4000-a000-000000000004",
             "likeCount": 3
           },
           "createdAt": "2026-01-01T00:00:00Z",
@@ -2897,10 +2877,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -2908,6 +2888,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -3012,7 +2993,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -3035,6 +3016,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -3045,10 +3030,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -3073,6 +3054,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -3388,10 +3373,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -3399,6 +3384,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -3502,7 +3488,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -3525,6 +3511,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -3535,10 +3525,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -3563,6 +3549,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -4484,9 +4474,9 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
+          "id": "post-hal",
           "type": "posts",
-          "title": "zork post gus",
+          "title": "zork post hal",
           "subtitle": null,
           "avatarUrl": null,
           "imageUrl": null,
@@ -4500,9 +4490,9 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/post/post-gus",
+          "destinationRoute": "/post/post-hal",
           "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
+            "authorId": "c4000000-0000-4000-a000-000000000004",
             "likeCount": 3
           },
           "createdAt": "2026-01-01T00:00:00Z",
@@ -4599,10 +4589,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -4610,6 +4600,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -4708,7 +4699,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -4731,6 +4722,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -4741,10 +4736,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -4769,6 +4760,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -5383,9 +5378,9 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
+          "id": "post-hal",
           "type": "posts",
-          "title": "zork post gus",
+          "title": "zork post hal",
           "subtitle": null,
           "avatarUrl": null,
           "imageUrl": null,
@@ -5399,9 +5394,9 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/post/post-gus",
+          "destinationRoute": "/post/post-hal",
           "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
+            "authorId": "c4000000-0000-4000-a000-000000000004",
             "likeCount": 3
           },
           "createdAt": "2026-01-01T00:00:00Z",
@@ -5445,10 +5440,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -5456,6 +5451,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -5560,7 +5556,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -5583,6 +5579,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -5593,10 +5593,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -5621,6 +5617,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -6261,9 +6261,9 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
+          "id": "post-hal",
           "type": "posts",
-          "title": "zork post gus",
+          "title": "zork post hal",
           "subtitle": null,
           "avatarUrl": null,
           "imageUrl": null,
@@ -6277,9 +6277,9 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/post/post-gus",
+          "destinationRoute": "/post/post-hal",
           "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
+            "authorId": "c4000000-0000-4000-a000-000000000004",
             "likeCount": 3
           },
           "createdAt": "2026-01-01T00:00:00Z",
@@ -6373,10 +6373,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -6384,6 +6384,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -6488,7 +6489,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -6511,6 +6512,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -6521,10 +6526,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -6549,6 +6550,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -7141,9 +7146,9 @@
           "startsAt": null
         },
         {
-          "id": "post-gus",
+          "id": "post-hal",
           "type": "posts",
-          "title": "zork post gus",
+          "title": "zork post hal",
           "subtitle": null,
           "avatarUrl": null,
           "imageUrl": null,
@@ -7157,9 +7162,9 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/post/post-gus",
+          "destinationRoute": "/post/post-hal",
           "metadata": {
-            "authorId": "c3000000-0000-4000-a000-000000000003",
+            "authorId": "c4000000-0000-4000-a000-000000000004",
             "likeCount": 3
           },
           "createdAt": "2026-01-01T00:00:00Z",
@@ -7262,10 +7267,10 @@
         "trips",
         "location_preferences",
         "compass_user_preferences",
+        "user_follows",
         "profile_privacy_settings",
         "event_rsvps",
         "trips",
-        "post_media",
         "profiles",
         "hidden_gems",
         "location_preferences",
@@ -7273,6 +7278,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "post_media",
         "profiles",
         "profiles",
         "profile_privacy_settings",
@@ -7377,7 +7383,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -7400,6 +7406,10 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -7410,10 +7420,6 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
-        },
-        {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -7438,6 +7444,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "profiles",
@@ -8243,8 +8253,8 @@
         "compass_user_preferences",
         "event_rsvps",
         "profile_privacy_settings",
-        "post_media",
         "trips",
+        "post_media",
         "hidden_gems",
         "profiles",
         "location_preferences",
@@ -8361,7 +8371,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",
@@ -8396,12 +8406,12 @@
           "cols": "user_id"
         },
         {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
-        },
-        {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "hidden_gems",
@@ -9900,8 +9910,8 @@
         "compass_user_preferences",
         "event_rsvps",
         "profile_privacy_settings",
-        "post_media",
         "trips",
+        "post_media",
         "hidden_gems",
         "profiles",
         "location_preferences",
@@ -10018,7 +10028,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "trip_plan_items",
@@ -10049,12 +10059,12 @@
           "cols": "user_id"
         },
         {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
-        },
-        {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "hidden_gems",
@@ -10777,8 +10787,8 @@
         "compass_user_preferences",
         "event_rsvps",
         "profile_privacy_settings",
-        "post_media",
         "trips",
+        "post_media",
         "hidden_gems",
         "profiles",
         "location_preferences",
@@ -10895,7 +10905,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "trip_plan_items",
@@ -10926,12 +10936,12 @@
           "cols": "user_id"
         },
         {
-          "table": "post_media",
-          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
-        },
-        {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "post_media",
+          "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
         },
         {
           "table": "hidden_gems",
@@ -11466,7 +11476,7 @@
         },
         {
           "table": "profiles",
-          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+          "cols": "id,is_private,account_status,user_account_states!user_account_states_user_id_fkey(state,expires_at)"
         },
         {
           "table": "profiles",

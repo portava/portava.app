@@ -405,14 +405,14 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("posts")
-        .select("content, visibility, status, post_status, deleted_at")
+        .select("content, visibility, status, post_status, deleted_at, author_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
       if (data.deleted_at) return null;
       if (data.visibility !== "public") return null;
       if (data.status !== "active") return null;
-      if (data.post_status !== "published") return null;
+      if (data.post_status !== "published" || !(await filterCurrentPostAuthors(sc, ANYBODY, [data])).length) return null; // nobody is signed in here: a private or closed account shows nothing
       const body = clamp(data.content, 200);
       return {
         title: body ? `${clamp(body, 60)} · ${APP_NAME}` : `Post · ${APP_NAME}`,
@@ -775,4 +775,4 @@ function readShareToken(raw: unknown): ShareToken {
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
 
-import { refusedOwners } from "../lib/contentOwnerAccounts.js";
+import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";

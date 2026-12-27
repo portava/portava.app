@@ -32,7 +32,7 @@ import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
  */
 import { logger as rootLogger } from "../logger";
 import { resolveMediaForPosts } from "../postMediaResolve.js";
-import { isPostPublished } from "../postVisibility.js";
+import { isPostPublished } from "../postVisibility.js"; import { filterCurrentPostAuthors } from "../postAuthorAudience.js";
 import {
   matchTier,
   rankByMatchTier,
@@ -1719,15 +1719,15 @@ async function searchPosts(
     );
     if (rows.length === 0) return [];
 
-    const authorIds = [...new Set(rows.map((p: any) => p.author_id as string))];
-    const activeAuthorSet = await fetchActiveOwnerSet(sc, authorIds);
+    // Its author's account decides too: closed, or private and not followed (lib/postAuthorAudience.ts).
+    const openTo = new Set(await filterCurrentPostAuthors(sc, userId, rows, { throwOnUnavailable: true }).catch((err) => { throw new DiscoverySearchReadError("profiles", err); }));
 
     // post_media is canonical for storage-backed media; posts.media_urls holds
     // external references only (ruled 2026-08-12). See lib/postMediaResolve.ts.
     const mediaByPost = await resolveMediaForPosts(sc, rows as any[]);
 
     return rows
-      .filter((p: any) => activeAuthorSet.has(p.author_id as string))
+      .filter((p: any) => openTo.has(p))
       .map((p: any): SearchResult => {
         const preview = ((p.content as string) ?? "").slice(0, 120);
         return {

@@ -500,7 +500,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const readsAfterFill = reads.length;
     clock.mock.mockImplementation(() => realNow + 2 * 60_000);
     const second = await fetchEventPostsForDiscovery(discoveryParams(db, VIEWER));
-    assert.equal(reads.length, readsAfterFill, "precondition: served from the cache, nothing re-read");
+    assert.deepEqual(reads.slice(readsAfterFill), ["profiles"], "precondition: served from the cache, nothing re-read but the authors' accounts");
     assert.deepEqual(second.find((p) => p.id === "a-edge"), { ...pathAShape(post, EVENT_WITH_VENUE), publicLat: null, publicLng: null }, "two minutes later, from the same cache entry: withheld");
   });
 
@@ -553,7 +553,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const owner = await fetchEventPostsForDiscovery(discoveryParams(f.db, AUTHOR));
     const readsAfterOwner = f.reads.length;
     const other = await fetchEventPostsForDiscovery(discoveryParams(f.db, VIEWER));
-    assert.equal(f.reads.length, readsAfterOwner, "precondition: the second call was served from the (city, radius) cache");
+    assert.deepEqual(f.reads.slice(readsAfterOwner), ["profiles"], "precondition: the second call was served from the (city, radius) cache; only the authors' accounts are asked again");
     const mine = new Map(owner.map((p) => [p.id, p]));
     assert.deepEqual(mine.get("a-own"), pathAShape(a, EVENT_NO_VENUE), "owner: event link in full, own venue included");
     assert.deepEqual(mine.get("b-own"), pathBShape(b), "owner: venue category in full");

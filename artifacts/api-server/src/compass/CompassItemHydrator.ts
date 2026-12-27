@@ -103,11 +103,11 @@ async function fetchPosts(
       for (const row of [...(cityData ?? []).filter((r) => !postTownWithheldFrom(r, profile.userId)), ...(globalData ?? [])]) { // mode `hidden`: not among the city's posts; among all of them it has no place
         if (!seen.has(row.id)) { seen.add(row.id); merged.push(postRowForViewer(row, profile.userId)); }
       }
-      return merged.filter(isPostPublished).slice(0, MAX_POSTS).map(postToItem);
+      return (await filterCurrentPostAuthors(db, profile.userId, merged.filter(isPostPublished))).slice(0, MAX_POSTS).map(postToItem);
     }
 
     const { data } = await query;
-    return ((data as any[]) ?? []).filter(isPostPublished).map((row) => postToItem(postRowForViewer(row, profile.userId)));
+    return (await filterCurrentPostAuthors(db, profile.userId, ((data as any[]) ?? []).filter(isPostPublished))).map((row) => postToItem(postRowForViewer(row, profile.userId)));
   } catch (err) {
     logCompassSourceFailure("posts", err, profile.userId);
     return [];
@@ -467,7 +467,7 @@ export async function hydrateCompassItems(
 import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js";
-import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js";
+import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
@@ -573,7 +573,7 @@ export async function currentCompassSources(
       if (batch.size > 100) return false;
       const column = table === "buddy_profiles" || table === "rent_buddy_profiles" ? "user_id" : "id";
       const {data,error} = await tables[table]().in(column,[...batch.keys()]).limit(batch.size);
-      if (error || !Array.isArray(data) || data.length !== batch.size) return false;
+      if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false;
       const seen = new Set<string>();
       for (const row of data as unknown as Row[]) {
         const id = row[column];

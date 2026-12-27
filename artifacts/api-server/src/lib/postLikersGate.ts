@@ -113,7 +113,7 @@ export async function decidePostLikersAccess(sc: any, viewerId: string, postId: 
   }
 
   const decision = decidePostReadable(row, viewerId, viewerIsTripMember, viewerIsFollower);
-  if (!decision.readable) return POST_NOT_FOUND;
+  if (!decision.readable || (await filterCurrentPostAuthors(sc, viewerId, [row])).length === 0) return POST_NOT_FOUND; // GET's last question: the author's account, closed or private and not followed
   if (row.visibility === "public") return true;
   if (row.visibility === "trip_only" && decision.reason === "trip_member") return true;
   return false;

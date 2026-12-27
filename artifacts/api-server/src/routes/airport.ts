@@ -112,7 +112,7 @@ import {
   type CompassCrewMeetGate,
   type CrewMeetFacts,
 } from "../services/layover/LayoverCrewVisibility.js";
-import { readBlockExclusions } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
+import { readBlockExclusions } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { safetyLabel, isNightBandHour, type TravelTimeSource } from "../services/airport/LayoverSafetyEngine.js";
 // §10 the traveller observation channel (census L82). The DECISION rules live
 // in services/airport/LayoverAirportTruth.ts and are pure; this import is the
@@ -3847,7 +3847,7 @@ router.get("/airport/pulse", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)); // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
+  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = await filterCurrentPostAuthors(sc, user.id, ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)), { throwOnUnavailable: true }).catch(() => null); if (rows === null) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
   const authorIds = [...new Set(rows.map((r: any) => r.author_id as string))];
   const allowedNames = await nameVisibilitySet(sc, authorIds);
 

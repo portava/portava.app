@@ -350,7 +350,7 @@ describe("E: entity share landing pages", () => {
   it("renders a public post's content as the title and description", async () => {
     _setTestServiceClient(makeEntitySc({
       posts: [{
-        id: EID, content: "Sunrise over Batad rice terraces.",
+        id: EID, content: "Sunrise over Batad rice terraces.", author_id: USER_ID,
         visibility: "public", status: "active", post_status: "published", deleted_at: null,
       }],
     }) as any);
@@ -423,7 +423,7 @@ describe("E: entity share landing pages", () => {
 
   it("serves the generic card for a private post, trip, event, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({
-      posts: [{ id: EID, content: "SECRET-POST", visibility: "private", status: "active", post_status: "published", deleted_at: null }],
+      posts: [{ id: EID, author_id: USER_ID, content: "SECRET-POST", visibility: "private", status: "active", post_status: "published", deleted_at: null }],
     }) as any);
     let r = await getReq(`/posts/${EID}`);
     assertGenericCard(r.status, r.text, "SECRET-POST");
@@ -467,19 +467,19 @@ describe("E: entity share landing pages", () => {
 
   it("serves the generic card for deleted, cancelled, revoked and merged entities", async () => {
     _setTestServiceClient(makeEntitySc({
-      posts: [{ id: EID, content: "DELETED-POST", visibility: "public", status: "active", post_status: "published", deleted_at: "2026-01-01T00:00:00Z" }],
+      posts: [{ id: EID, author_id: USER_ID, content: "DELETED-POST", visibility: "public", status: "active", post_status: "published", deleted_at: "2026-01-01T00:00:00Z" }],
     }) as any);
     let r = await getReq(`/posts/${EID}`);
     assertGenericCard(r.status, r.text, "DELETED-POST");
 
     _setTestServiceClient(makeEntitySc({
-      posts: [{ id: EID, content: "REMOVED-POST", visibility: "public", status: "deleted", post_status: "published", deleted_at: null }],
+      posts: [{ id: EID, author_id: USER_ID, content: "REMOVED-POST", visibility: "public", status: "deleted", post_status: "published", deleted_at: null }],
     }) as any);
     r = await getReq(`/posts/${EID}`);
     assertGenericCard(r.status, r.text, "REMOVED-POST");
 
     _setTestServiceClient(makeEntitySc({
-      posts: [{ id: EID, content: "UNPUBLISHED-POST", visibility: "public", status: "active", post_status: "pending_delay", deleted_at: null }],
+      posts: [{ id: EID, author_id: USER_ID, content: "UNPUBLISHED-POST", visibility: "public", status: "active", post_status: "pending_delay", deleted_at: null }],
     }) as any);
     r = await getReq(`/posts/${EID}`);
     assertGenericCard(r.status, r.text, "UNPUBLISHED-POST");
@@ -530,7 +530,7 @@ describe("E: entity share landing pages", () => {
     const unknown = await getReq(`/posts/${EID}`);
 
     _setTestServiceClient(makeEntitySc({
-      posts: [{ id: EID, content: "SECRET", visibility: "private", status: "active", post_status: "published", deleted_at: null }],
+      posts: [{ id: EID, author_id: USER_ID, content: "SECRET", visibility: "private", status: "active", post_status: "published", deleted_at: null }],
     }) as any);
     const priv = await getReq(`/posts/${EID}`);
 
