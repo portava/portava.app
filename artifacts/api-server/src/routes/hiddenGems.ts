@@ -493,7 +493,7 @@ router.get("/hidden-gems", async (req, res) => {
             .order("created_at", { ascending: false })
             .limit(opts.limit), { order: newestFirst("created_at"), limit: opts.limit })
         : { data: [] as any[], error: null }; if (tripGemsErr) return sendError(res, "db_error", tripGemsErr.message);
-      const safe = await applyGemPrivacyBatch(withoutBlocked(tripGems, blocked), sc, viewer, callerTripId);
+      const open = await ofOpenSubmitters(req, res, sc, user.id, withoutBlocked(tripGems, blocked)); if (!open) return; const safe = await applyGemPrivacyBatch(open, sc, viewer, callerTripId);
       const gemIds = (safe as any[]).map((g: any) => g.id as string);
       const agg = await batchFetchGemAggregates(sc, gemIds);
       const enriched = (safe as any[]).map((g: any) => {
@@ -516,7 +516,7 @@ router.get("/hidden-gems", async (req, res) => {
         .eq("status", "active"))
         .order("created_at", { ascending: false })
         .limit(opts.limit)); if (userGemsErr) return sendError(res, "db_error", userGemsErr.message);
-      const safe = await applyGemPrivacyBatch(withoutBlocked(userGems, blocked), sc, viewer, callerTripId);
+      const open = await ofOpenSubmitters(req, res, sc, callerId, withoutBlocked(userGems, blocked)); if (!open) return; const safe = await applyGemPrivacyBatch(open, sc, viewer, callerTripId);
       const gemIds2 = (safe as any[]).map((g: any) => g.id as string);
       const agg2 = await batchFetchGemAggregates(sc, gemIds2);
       const enriched2 = (safe as any[]).map((g: any) => {
@@ -541,7 +541,7 @@ router.get("/hidden-gems", async (req, res) => {
       availableMinutes: opts.minLayoverMinutes,
       limit: opts.limit,
     });
-    const rawGems = await keepRecommendations(sc, callerId, ranked.map((r) => r.gem as any), recommendedGem);
+    const open = await ofOpenSubmitters(req, res, sc, callerId, ranked.map((r) => r.gem as any)); if (!open) return; const rawGems = await keepRecommendations(sc, callerId, open, recommendedGem);
     const gatedGems = await gemsUnderLayoverMode(sc, callerId, layoverWindow, await applyGemPrivacyBatch(rawGems, sc, viewer, callerTripId), "GET /hidden-gems"); if (!gatedGems.ok) { sendError(res, "degraded_unavailable", gatedGems.message); return; } const safe = gatedGems.gems;  // §56 (A14): in Layover mode, only the certified action universe
     const gemIds3 = (safe as any[]).map((g: any) => g.id as string);
     const [agg3, projections3] = await Promise.all([
@@ -600,7 +600,7 @@ router.get("/hidden-gems/saved", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = withoutBlocked(await listSavedGems(sc, viewer), blocked);
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await ofOpenSubmitters(req, res, sc, user.id, withoutBlocked(await listSavedGems(sc, viewer), blocked)); if (!gems) return;
     const safe = await applyGemPrivacyBatch(gems, sc, viewer);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);
@@ -640,7 +640,7 @@ router.get("/hidden-gems/layover-safe", async (req, res) => {
   const city = req.query.city as string | undefined;
   try {
     // A certified window with no usable minutes admits nothing — never "no filter", and never a 400 about the client.
-    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, callerId, availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes }), recommendedGem);
+    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const open = await ofOpenSubmitters(req, res, sc, callerId, availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes })); if (!open) return; const gems = await keepRecommendations(sc, callerId, open, recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer);
     const gated = await gemsUnderLayoverMode(sc, callerId, window, safe, "GET /hidden-gems/layover-safe"); if (!gated.ok) { sendError(res, "degraded_unavailable", gated.message); return; }
     res.json({ gems: gated.gems, total: gated.gems.length, availableMinutes, ...certifiedWindowKeys(window, gated.summary) });
@@ -684,7 +684,7 @@ router.get("/hidden-gems/trip-city/:tripId", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, user.id, await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 }), recommendedGem);
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const open = await ofOpenSubmitters(req, res, sc, user.id, await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 })); if (!open) return; const gems = await keepRecommendations(sc, user.id, open, recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer, tripId);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);
@@ -733,7 +733,7 @@ router.get("/hidden-gems/nearby", async (req, res) => {
       limit: parsed.data.limit,
     });
 
-    const ranked = await keepRecommendations(sc, user.id, near, (r) => recommendedGem(r.gem as any)); const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
+    const open = await ofOpenSubmitters(req, res, sc, user.id, near, (r) => r.gem as any); if (!open) return; const ranked = await keepRecommendations(sc, user.id, open, (r) => recommendedGem(r.gem as any)); const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
     const projected = await Promise.all(
       ranked.map(async ({ gem }) => {
         const safe = await applyGemPrivacy(gem, sc, viewer);
@@ -1882,3 +1882,18 @@ async function guideCardFor(sc: any, guideId: string, readerId: string | null | 
   if (!readerId || readerId === guideId) return guide;
   return isExcluded(await readPairExclusion(sc, readerId, guideId), guideId) ? null : guide;
 }
+
+/**
+ * The gems of a list whose submitter is not suspended, banned or otherwise closed; one's
+ * own stay, and so do gems nobody is named on. Null: the accounts could not be read and the
+ * answer has been sent, as for the blocks and the circles of the reader (listReader).
+ */
+async function ofOpenSubmitters<T extends object>(
+  req: any, res: any, sc: any, callerId: string | null, rows: T[], gemOf: (row: T) => { submitted_by?: unknown } = (row) => row,
+): Promise<T[] | null> {
+  const submitterOf = (row: T) => { const by = gemOf(row).submitted_by; return typeof by === "string" && by ? by : null; };
+  const accounts = await askOwners(sc, callerId, rows.flatMap((row) => submitterOf(row) ?? []), req.log, "gem lists");
+  if (accounts.unreadable) { sendError(res, "degraded_unavailable", "We could not check who shared these gems right now. Please try again shortly."); return null; }
+  return rows.filter((row) => { const by = submitterOf(row); return !by || accounts.isOpen(by); });
+}
+import { askOwners } from "../lib/contentOwnerAccounts.js";

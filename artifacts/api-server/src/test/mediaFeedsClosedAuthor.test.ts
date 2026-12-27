@@ -24,6 +24,7 @@ import { loadVideoMediaCandidates } from "../services/wall/WallCandidateLoaders.
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 import mediaFeedRouter from "../routes/mediaFeed.js";
 import mediaWorldRouter from "../routes/mediaWorld.js";
+import hiddenGemsRouter from "../routes/hiddenGems.js";
 
 type Row = Record<string, any>;
 const id = (kind: string, n: number) => `ab100000-0000-4000-${kind}-00000000000${n}`;
@@ -84,7 +85,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }; next(); });
-  app.use(mediaWorldRouter); app.use(mediaFeedRouter);
+  app.use(mediaWorldRouter); app.use(mediaFeedRouter); app.use(hiddenGemsRouter);
   await new Promise<void>((ready) => { server = app.listen(0, "127.0.0.1", () => ready()); });
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
@@ -166,6 +167,65 @@ for (const [what, flags] of [["the gems of Media", []], ["the gems of Media, fro
     });
   });
 }
+
+/** The accounts of a page cannot be read; the viewer's own account, asked for alone, can. */
+function accountsUnreadable(): void {
+  const from = w.client.from.bind(w.client);
+  (w.client as any).from = (table: string) => {
+    const read: any = from(table), select = read.select?.bind(read);
+    if (table === "profiles") read.select = (columns: string, ...rest: any[]) => {
+      const asked = select(columns, ...rest), among = asked.in.bind(asked);
+      asked.in = (...args: any[]) => columns.includes("user_account_states") ? Promise.resolve({ data: null, error: { code: "57014", message: "statement timeout" } }) : among(...args);
+      return asked;
+    };
+    return read;
+  };
+}
+
+/** The lists of gems themselves, outside Media. */
+describe("the lists of gems", () => {
+  const gemWorld = () => {
+    world(["hidden_gems_enabled", "hidden_gems_layover_enabled"]);
+    const t = w.tables as Record<string, Row[]>;
+    Object.assign(t.trips![0]!, { destination_city: "Lisbon" });
+    for (const gem of t.hidden_gems!) Object.assign(gem, { layover_safe: true, minimum_layover_minutes: 30, verification_level: "community", save_count: 0, visit_count: 0, report_count: 0 });
+    t.hidden_gem_saves = t.hidden_gems!.map((gem, n) => ({ gem_id: gem.id, user_id: VIEWER, saved_at: ago(n) }));
+    t.trip_plan_items = t.hidden_gems!.map((gem, n) => ({ id: id("9000", n), trip_id: TRIP, source_type: "hidden_gem", source_id: gem.id, removed_at: null, creator_id: VIEWER, location_is_private: false, privacy_scope: "members" }));
+    for (const table of ["blocks", "user_mutes", "circle_memberships", "gem_reviews", "hidden_gem_contributions", "layover_sessions", "recommendation_hides"]) t[table] ??= [];
+  };
+  const gemsOf = async (path: string) => {
+    const r = await fetch(`${base}${path}`, { headers: { authorization: "Bearer viewer" } }), body = await r.json() as any;
+    return { status: r.status, body, ids: ((body.gems ?? []) as Row[]).map((g) => g.id).sort() };
+  };
+  const PATHS: Record<string, string> = {
+    "to discover": "/hidden-gems?city=Lisbon",
+    "of a trip's plan": `/hidden-gems?tripId=${TRIP}`,
+    "one has saved": "/hidden-gems/saved",
+    "for a layover": "/hidden-gems/layover-safe?availableMinutes=90",
+    "in the city of a trip": `/hidden-gems/trip-city/${TRIP}`,
+    "near a point": "/hidden-gems/nearby?lat=38.7&lng=-9.1",
+  };
+  for (const [what, path] of Object.entries(PATHS)) {
+    it(`${what}: nothing of an account that is suspended, banned or deactivated; one that nobody is named on stays`, async () => {
+      gemWorld();
+      const { status, body, ids } = await gemsOf(path);
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.deepEqual(ids, [...SHOWN.map(post), NOBODYS_GEM]);
+    });
+    it(`${what}: asks to try again when the accounts cannot be read`, async () => {
+      gemWorld(); accountsUnreadable();
+      const { status, body } = await gemsOf(path);
+      assert.deepEqual([status, body.error], [503, "degraded_unavailable"], JSON.stringify(body));
+    });
+  }
+  it("of one person: none of somebody who is banned, and the viewer's own always", async () => {
+    gemWorld();
+    assert.deepEqual((await gemsOf(`/hidden-gems?submittedBy=${author("open")}`)).ids, [post("open")]);
+    assert.deepEqual((await gemsOf(`/hidden-gems?submittedBy=${author("banned")}`)).ids, []);
+    w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
+    assert.deepEqual((await gemsOf(`/hidden-gems?submittedBy=${VIEWER}`)).ids, [NOBODYS_GEM]);
+  });
+});
 
 describe("the gate behind the lists", () => {
   const gate = () => filterEligibleMediaCandidates(w.tables.posts as any, { viewerUserId: VIEWER, feedType: "for_you", followedCreatorIds: new Set() }, w.client, new Set());

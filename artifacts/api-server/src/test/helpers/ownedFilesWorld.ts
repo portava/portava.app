@@ -35,7 +35,7 @@ export interface OwnedFilesWorld {
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /** The parents a list may ask for beside its rows, `parent!inner(columns)`, with the column that names them. */
-const PARENT_KEY: Record<string, string> = { memories: "memory_id", posts: "post_id", media_assets: "media_asset_id", stories: "story_id" };
+const PARENT_KEY: Record<string, string> = { memories: "memory_id", posts: "post_id", media_assets: "media_asset_id", stories: "story_id", hidden_gems: "gem_id" };
 
 const asText = (v: unknown): string => (typeof v === "boolean" ? String(v) : String(v ?? ""));
 
@@ -65,10 +65,10 @@ function test(col: string, expr: string): (r: Row) => boolean {
     case "neq": return (r) => has(r) && asText(get(r)) !== raw;
     case "is": return (r) => (raw === "null" ? !has(r) : asText(get(r)) === raw);
     case "in": { const vals = listOf(raw); return (r) => has(r) && vals.includes(asText(get(r))); }
-    case "gt": return (r) => has(r) && asText(get(r)) > raw;
-    case "gte": return (r) => has(r) && asText(get(r)) >= raw;
+    case "gt": return (r) => has(r) && (typeof get(r) === "number" ? get(r) > Number(raw) : asText(get(r)) > raw);
+    case "gte": return (r) => has(r) && (typeof get(r) === "number" ? get(r) >= Number(raw) : asText(get(r)) >= raw);
     case "lt": return (r) => has(r) && (typeof get(r) === "number" ? get(r) < Number(raw) : asText(get(r)) < raw);
-    case "lte": return (r) => has(r) && asText(get(r)) <= raw;
+    case "lte": return (r) => has(r) && (typeof get(r) === "number" ? get(r) <= Number(raw) : asText(get(r)) <= raw);
     case "like": {
       const begins = /^([^%*]+)%$/.exec(raw);
       if (!begins) throw new Error(`ownedFilesWorld: a pattern in like on ${col} is not modelled`);
@@ -84,7 +84,7 @@ function test(col: string, expr: string): (r: Row) => boolean {
   }
 }
 
-function anyOf(expr: string): (r: Row) => boolean {
+function anyOf(expr: string, all = false): (r: Row) => boolean {
   const parts: string[] = [];
   let depth = 0, quoted = false, cur = "";
   for (const ch of expr.slice(1, -1)) {
@@ -96,14 +96,12 @@ function anyOf(expr: string): (r: Row) => boolean {
   }
   parts.push(cur);
   const tests = parts.map((p) => {
-    if (p.startsWith("and(")) {
-      const all = p.slice(4, -1).split(",").map((t) => test(t.slice(0, t.indexOf(".")), t.slice(t.indexOf(".") + 1)));
-      return (r: Row) => all.every((t) => t(r));
-    }
+    if (p.startsWith("and(")) return anyOf(p.slice(3), true);
+    if (p.startsWith("or(")) return anyOf(p.slice(2));
     const dot = p.indexOf(".");
     return test(p.slice(0, dot), p.slice(dot + 1));
   });
-  return (r) => tests.some((t) => t(r));
+  return (r) => (all ? tests.every((t) => t(r)) : tests.some((t) => t(r)));
 }
 
 export function ownedFilesWorld(): OwnedFilesWorld {
@@ -153,7 +151,7 @@ export function ownedFilesWorld(): OwnedFilesWorld {
     const filters: Array<(r: Row) => boolean> = [];
     for (const [k, v] of url.searchParams) {
       if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
-      filters.push(k === "or" ? anyOf(v) : test(k, v));
+      filters.push(k === "or" ? anyOf(v) : k.endsWith(".or") ? ((of, any) => (r: Row) => any(r[of]))(k.slice(0, -3), anyOf(v)) : test(k, v));
     }
     // An inner join, as PostgREST makes it: a row without its parent is not in the answer, and `parent.column` can be filtered on.
     const asked = url.searchParams.get("select") ?? "*";
