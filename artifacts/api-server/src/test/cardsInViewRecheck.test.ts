@@ -1483,6 +1483,17 @@ describe("trails, shared moments and emerging places in view", () => {
     }
   });
 
+  it("cannot tell about emerging places when there is no run of the trends at all, but an active protected zone still takes them away", async () => {
+    const kind = "emerging_discoveries";
+    tables.place_momentum = [];
+    const { status, body } = await ask(kind, card[kind]);
+    assert.deepEqual([status, body.still], [503, undefined]);
+    assert.deepEqual((await list(kind)) ?? [], []);
+    tables.protected_zones = [{ id: randomUUID(), active: true }];
+    const zoned = await ask(kind, card[kind]);
+    assert.deepEqual([zoned.status, zoned.body.still], [200, []]);
+  });
+
   it("names nothing once an operator switched these recommendations off", async () => {
     flag("discovery_output_kinds_enabled").enabled = false;
     for (const kind of KINDS) assert.deepEqual((await ask(kind, card[kind])).body.still, [], kind);

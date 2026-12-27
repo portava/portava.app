@@ -263,8 +263,8 @@ export const TREND_STATES_FOR_SOURCE = {
 export async function momentumPlaceIds(
   ctx: RetrievalContext, states: readonly string[], limit: number, read: string, disclosure = false,
 ): Promise<MomentumClaim[]> {
-  const run = await latestMomentumRun(ctx);
-  if (!run || !(await usableMomentumRun(ctx, run))) return [];  // 2026-10-17 privacy gate on 3988: the trend API's age bound, then the zone pass (foot of file)
+  const run = await latestMomentumRun(ctx); if (!run && ctx.onScreen && await momentumZonePass(ctx.sc)) throw new ReadFailed("place_momentum.head");  // no run at all says nothing about the items on a screen; a zone still withdraws them
+  if (!run ||!(await usableMomentumRun(ctx, run))) return [];  // 2026-10-17 privacy gate on 3988: the trend API's age bound, then the zone pass (foot of file)
   const data = await rows(read, ctx.sc
     .from("place_momentum")
     .select(disclosure ? "place_id, trend_state, recent_rate, computed_at, recent_unique_travelers, window_unique_travelers" : "place_id, trend_state, recent_rate, computed_at")
