@@ -2845,7 +2845,7 @@ function FullScreenMapScreenInner() {
         onPlacesRetry={legacyPlacesActive ? handlePlacesRetry : undefined}
         style={[
           s.carousel,
-          { bottom: bottom.card, maxHeight: bottom.cardMax }, (asking || choosing) && s.away, // where the bar is while the keyboard is open
+          { bottom: bottom.card, maxHeight: bottom.cardMax }, asking && s.away, choosing && s.away, // where the bar is while the keyboard is open
         ]}
       />
 
