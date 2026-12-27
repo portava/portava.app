@@ -26,7 +26,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { batchSignUrls, lastSignOutcome, signerRefused } from '../lib/batchSignMedia.ts';
 import { mediaSigningReference } from './playbackUri.ts';
 import { useMediaScopeKey } from '../hooks/useMediaScopeKey.ts';
-import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { resolveMediaRequestSources, type MediaRequestSource } from './mediaRequestSource.ts';
 
 /** The two Supabase storage buckets that are private. */
@@ -198,8 +198,8 @@ function hydrateMountedMedia(
  * - Returns `{ resolved, loading }`:
  *     resolved  — Record<originalUrl, signedUrl | null>
  *     loading   — true while the first async call is in-flight
- *     waiting   — true for a null that is not final: the signer gave this
- *                 signed-in viewer no answer about the picture
+ *     waiting   — true for a null that is not final: the signer gave no
+ *                 answer about the picture, or there was no token to ask with
  *
  * @param transform Optional size and quality for the authorized image request.
  * @param heldScopeKey An earlier key of the same scope, from a caller that keeps
@@ -260,9 +260,9 @@ export function useHydratedMedia(
     waiting: answer?.key === requestKey ? answer.waiting : NOTHING_WAITING,
     loading: stableKey.length > 0 && answer?.key !== requestKey };
 }
-/** Is the missing address of `url` only missing for the moment? Not after a refusal of the picture itself, and never for a signed-out viewer. */
+/** Is the missing address of `url` only missing for the moment? Always, but for a refusal of the picture itself: an anonymous scope can be a signed-in viewer whose token could not be refreshed (discoveryViewerScope.ts). */
 function mayStillBeSigned(url: string): boolean {
-  return isPrivateMediaRef(url) && currentDiscoveryScope().viewer !== ANONYMOUS_VIEWER && !signerRefused(mediaSigningReference(url));
+  return isPrivateMediaRef(url) && !signerRefused(mediaSigningReference(url));
 }
 const NOTHING_WAITING: Record<string, boolean> = Object.freeze({});
 const EMPTY_HYDRATED_MEDIA: Record<string, string | null> = Object.freeze({});

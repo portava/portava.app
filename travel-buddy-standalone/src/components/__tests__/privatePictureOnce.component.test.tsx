@@ -86,7 +86,8 @@ import { EventCard } from '../cards/EventCard.tsx';
 import { PostcardList } from '../PassportSections.tsx';
 import { _setTestSignTokenProvider } from '../../lib/batchSignMedia.ts';
 import { notifyMediaCredentialsChanged } from '../../hooks/useMediaScopeKey.ts';
-import { invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken } from '../../services/discoveryViewerScope.ts';
+import { _setDiscoveryTokenSourceForTests, getCommunityPlaces } from '../../services/discovery.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken } from '../../services/discoveryViewerScope.ts';
 
 const REF = 'post-media/u-1/1.jpg';
 /** A cover that is a video file, and the poster the server stores beside it. */
@@ -142,6 +143,7 @@ beforeEach(async () => {
   refused = () => false;
   down = null;
   _setTestSignTokenProvider(async () => token);
+  _setDiscoveryTokenSourceForTests(async () => token);
   await viewer('one');
   globalThis.fetch = (async (_url, init) => {
     const body = JSON.parse(String(init?.body)) as { urls: string[]; transform?: { width: number } };
@@ -159,6 +161,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await viewer(null);
   _setTestSignTokenProvider(null);
+  _setDiscoveryTokenSourceForTests(null);
   globalThis.fetch = originalFetch;
   if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
@@ -305,6 +308,34 @@ describe.each(cards)('%s, when the signer is away', (_name, _width, card) => {
     await refresh();
     expect(shown()).toEqual([]);
     expect(mockLoads).toHaveLength(before);
+  });
+
+  it('comes back when the token of a signed-in viewer could not be refreshed for a moment', async () => {
+    await render(card(REF));
+    await settle();
+    expect(shown()).toHaveLength(1);
+    token = null;
+    await act(async () => { await getCommunityPlaces('Cebu'); }); // the request is made for nobody, and so is the scope
+    expect(currentDiscoveryScope().viewer).toBe(ANONYMOUS_VIEWER);
+    await settle();
+    await refresh();
+    expect(shown()).toEqual([]);
+    await viewer('one');
+    await settle();
+    expect(shown()).toEqual([expect.stringContaining('/signed/one/')]);
+  });
+
+  it('shows the next account only the address signed for it, after a sign-out', async () => {
+    await render(card(REF));
+    await settle();
+    const before = mockLoads.length;
+    await viewer(null);
+    await settle();
+    expect(shown()).toEqual([]);
+    await viewer('two');
+    await settle();
+    expect(shown()).toEqual([expect.stringContaining('/signed/two/')]);
+    expect(mockLoads.slice(before)).toEqual([expect.stringContaining('/signed/two/')]);
   });
 });
 
