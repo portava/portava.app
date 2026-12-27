@@ -5,7 +5,7 @@
  * compassEnabled is false. Uses PlaceCard for full interaction parity.
  */
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
-import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import { VisibleRecommendation } from './VisibleRecommendation.tsx'; import { useContentTiming } from '../../lib/perf/deviceTiming.ts';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
@@ -133,7 +133,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const rows = personalized.length ? personalized : baseline;
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
-  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, row.kind === 'compass' ? fromCompass(row.item) : fromPlace(row.place))), [rows, dismissed, hidden]);
+  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, row.kind === 'compass' ? fromCompass(row.item) : fromPlace(row.place))), [rows, dismissed, hidden]); useContentTiming('Discovery For You', items.length > 0);
   const sourceLabel = useRef<Text>(null); const cardKey = (row: ForYouItem) => row.kind === 'compass' ? compassCardKey(row.item, page.session) : row.place.id; const focusOrder = items.map(cardKey); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);

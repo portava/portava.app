@@ -89,6 +89,14 @@ beforeEach(() => {
 
 afterEach(async () => { await act(async () => {}); });
 
+it('tells the release measurement when the first places are shown', async () => {
+  const timing = jest.spyOn(require('../../../lib/perf/deviceTiming.ts'), 'useContentTiming').mockImplementation(() => {});
+  await renderTab();
+  await waitFor(() => expect(timing).toHaveBeenLastCalledWith('Discovery', true));
+  expect(timing.mock.calls[0]).toEqual(['Discovery', false]);
+  timing.mockRestore();
+});
+
 describe('DiscoveryCategoryTab — refusal vs. empty category', () => {
   it('keeps a map available during the first request, and offers retry if that request fails', async () => {
     let finish!: (value: { ok: false; error: string }) => void;

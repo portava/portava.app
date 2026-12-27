@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { currentSocialVersion, useSocialVersion } from './useSocialVersion.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
+import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getPassportProjection,
@@ -64,6 +65,7 @@ export function usePassportProjection(
       setState({ key, data: null, loading: false, error: id ? 'Sign in to see this Passport.' : null });
       return;
     }
+    const openedAt = Date.now();
     let cancelled = false;
     let settled = false;
     let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -93,6 +95,7 @@ export function usePassportProjection(
         if (!settled && active() && stored?.data.userId === id && stored.data.identity?.userId === id
           && stored.data.viewerContext === 'self' && !stored.data.restricted) {
           show({ ...stored, data: scrubVolatile(stored.data) }, true);
+          recordScreen('Passport details', 'cold', 'saved', openedAt);
         }
       });
     }

@@ -102,7 +102,7 @@ import {
 } from '../features/map/projection/clientProjection.ts';
 import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEntityFilters.ts';
 import { mapCache } from '../features/map/cache/mapCache.ts';
-import type { Staleness } from '../features/map/cache/mapCache.ts';
+import type { Staleness } from '../features/map/cache/mapCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
 import { choicesSent, fromMapObject, hiddenNow, hiddenSince, isHiddenCard, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../services/hiddenChoices.ts';
 import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
@@ -679,7 +679,7 @@ export function useMapEntities(opts: {
   // so once any viewport had loaded, a seed for a DIFFERENT scope the user had
   // since panned or signed in to was suppressed forever — the map blanked on
   // every subsequent camera change instead of showing cached geography (§33).
-  const loadedScopeRef = useRef<string | null>(null); /** What the objects on screen belong to: the viewport (account included) and the access they were served under. */ const paintedRef = useRef<{ scope: string; access: ReturnType<typeof currentDiscoveryScope> } | null>(null);
+  const openedAt = useRef(Date.now()); const loadedScopeRef = useRef<string | null>(null); /** What the objects on screen belong to: the viewport (account included) and the access they were served under. */ const paintedRef = useRef<{ scope: string; access: ReturnType<typeof currentDiscoveryScope> } | null>(null);
   // One-shot, fire-and-forget: erase entries written under a SUPERSEDED cache
   // version. Bumping MAP_CACHE_VERSION already makes them unreachable, but
   // every device that has used the map is still holding v1 `place_intel`
@@ -695,7 +695,7 @@ export function useMapEntities(opts: {
     // No account resolved yet (or none at all): there is no key to read, and
     // inventing a shared one is the defect. Paint from the network instead.
     if (cacheScope === null) return;
-    let cancelled = false; const seedScope = currentDiscoveryScope();
+    let cancelled = false; const seedScope = currentDiscoveryScope(); const since = openedAt.current || Date.now(); openedAt.current = 0; // the first area counts from the opening of the map
     void (async () => {
       const cached = await mapCache.read('place_intel', cacheScope).catch(() => null);
       if (cancelled || !isCurrentDiscoveryScope(seedScope) || !cached || cached.objects.length === 0) return;
@@ -704,7 +704,7 @@ export function useMapEntities(opts: {
       setAnswered(NOTHING_HIDDEN); setObjects(cached.objects as MapObject[]); paintedRef.current = { scope: cacheScope, access: seedScope };
       setEntities(mapObjectsToEntities(cached.objects as MapObject[]));
       setStaleness(cached.staleness);
-      setStage((prev) => advanceStage(prev, 'cached_geography'));
+      setStage((prev) => advanceStage(prev, 'cached_geography')); recordScreen('Map', 'cold', 'saved', since);
     })();
     return () => { cancelled = true; };
   }, [cacheScope]);

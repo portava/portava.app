@@ -113,6 +113,25 @@ it('stale in-memory: static half shows at once, volatile blanked until refetch',
   expect(result.current.data?.actions.can_follow).toBe(true);
 });
 
+it('times the own Passport when it is shown from the copy on the phone', async () => {
+  const record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+  const own = view({ userId: 'me', identity: { ...view().identity!, userId: 'me' }, viewerContext: 'self' });
+  mockGet.mockResolvedValueOnce({ ok: true, data: own });
+  const online = await renderHook(() => usePassportProjection('me'));
+  await waitFor(() => expect(online.result.current.data).not.toBeNull());
+  await online.unmount();
+  expect(record).not.toHaveBeenCalled();
+
+  __clearMemoryCache(); // the app was ended; the copy on the phone is left
+  mockGet.mockReturnValue(new Promise(() => {}));
+  const before = Date.now();
+  const again = await renderHook(() => usePassportProjection('me'));
+  await waitFor(() => expect(again.result.current.data).not.toBeNull());
+  expect(record.mock.calls).toEqual([['Passport details', 'cold', 'saved', expect.any(Number)]]);
+  expect(record.mock.calls[0]![3]).toBeGreaterThanOrEqual(before);
+  record.mockRestore();
+});
+
 it('empty userId is a no-op — no fetch, null data', async () => {
   const { result } = await renderHook(() => usePassportProjection(null));
   expect(result.current.data).toBeNull();

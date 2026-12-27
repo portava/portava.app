@@ -410,11 +410,11 @@ export function TelegraphInboxScreen({ topInset }: Props) {
     void loadBlockList();
   }, [reload, reloadRequests, loadBlockList]));
 
-  // Perf timing: fire on every focus cycle when threads are loaded.
+  // Perf timing: fire on every focus cycle when threads are loaded, also when there are none.
   // epoch increments on each focus so warm opens fire even without data changes.
-  useEffect(() => {
-    if (threads.length > 0) markFirstContent();
-  }, [epoch, threads.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = threads.length > 0 || (!loading && !error); useEffect(() => {
+    if (listed) markFirstContent();
+  }, [epoch, listed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = threads.filter((th) => {
     // Hide direct threads where the other member is blocked (either direction).

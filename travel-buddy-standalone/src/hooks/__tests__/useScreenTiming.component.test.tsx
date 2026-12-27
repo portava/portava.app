@@ -111,6 +111,39 @@ it('does not log twice within the same focus cycle', async () => {
   expect(logSpy).toHaveBeenCalledTimes(1);
 });
 
+describe('in a release build', () => {
+  const dev = globalThis as unknown as { __DEV__: boolean };
+  let record: jest.SpyInstance;
+  beforeEach(() => {
+    dev.__DEV__ = false;
+    record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+  });
+  afterEach(() => { dev.__DEV__ = true; delete process.env.EXPO_PUBLIC_DEVICE_TIMING; });
+
+  it('does nothing without the build variable', async () => {
+    const { result } = await renderHook(() => useScreenTiming('TestScreen'));
+    await flushEffects();
+    await triggerFocus();
+    await act(async () => { result.current.markFirstContent(); });
+    expect(result.current.epoch).toBe(0);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('records each opening once with the build variable, and prints nothing', async () => {
+    process.env.EXPO_PUBLIC_DEVICE_TIMING = '1';
+    const { result } = await renderHook(() => useScreenTiming('TestScreen'));
+    await flushEffects();
+    for (let opening = 0; opening < 2; opening++) {
+      await triggerFocus();
+      await act(async () => { result.current.markFirstContent(); result.current.markFirstContent(); });
+    }
+    expect(record.mock.calls).toEqual([
+      ['TestScreen', 'cold', 'any', expect.any(Number)], ['TestScreen', 'warm', 'any', expect.any(Number)],
+    ]);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+});
+
 it('epoch starts at 0 and increments by 1 on each focus so screens can use it as a dep', async () => {
   const { result } = await renderHook(() => useScreenTiming('TestScreen'));
   await flushEffects();

@@ -24,6 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useMyThreads, useThreadMessages } from '../useMessaging.ts';
+import * as deviceTiming from '../../lib/perf/deviceTiming.ts';
 import { leaveThread } from '../../services/messaging.ts';
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 import { _resetTestSupabase, _setTestSupabase } from '../../services/apiToken.ts';
@@ -221,6 +222,17 @@ describe('a conversation the person still has', () => {
     await readOnce('t1');
     const restore = slowStorage();
     try { expect(await readOffline('t1')).toEqual(['text of t1']); } finally { restore(); }
+  });
+
+  it('times the inbox and the conversation when they are shown from the copy', async () => {
+    const record = jest.spyOn(deviceTiming, 'recordScreen').mockImplementation(() => {});
+    const online = await openInbox(); await online.unmount();
+    await readOnce('t1'); record.mockClear();
+    offline = true;
+    const opened = Date.now();
+    const list = await openInbox(); await list.unmount();
+    await readOffline('t1');
+    expect(record.mock.calls).toEqual([['Inbox', 'cold', 'saved', opened], ['Conversation', 'cold', 'saved', opened + 10]]);
   });
 
   it('does not show it when the server refused before the copy is read', async () => {

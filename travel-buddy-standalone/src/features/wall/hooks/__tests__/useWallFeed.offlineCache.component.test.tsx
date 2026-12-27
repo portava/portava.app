@@ -80,6 +80,18 @@ it('serves the cached page as stale when the initial fetch fails offline', async
   expect(result.current.hasMore).toBe(false);
 });
 
+it('times the Wall from the first request to the saved page', async () => {
+  const record = jest.spyOn(require('../../../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+  await writeFirstPageCache('for_you', [proj('x')]);
+  let asked = 0;
+  fetchWallMock.mockImplementation(async () => { asked = Date.now(); return { ok: false, error: 'Network error' }; });
+  const { result } = await renderHook(() => useWallFeed('for_you'));
+  await waitFor(() => expect(result.current.stale).toBe(true));
+  expect(record.mock.calls).toEqual([['Wall', 'cold', 'saved', expect.any(Number)]]);
+  expect(record.mock.calls[0]![3]).toBeLessThanOrEqual(asked);
+  record.mockRestore();
+});
+
 it('does NOT restore the cache for a typed session intent', async () => {
   await writeFirstPageCache('for_you', [proj('x')]);
   fetchWallMock.mockResolvedValue({ ok: false, error: 'Network error' } as FetchWallResult);

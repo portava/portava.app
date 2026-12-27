@@ -11,7 +11,7 @@ import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/dis
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import PlaceCard from './PlaceCard.tsx'; import { fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
-import { DiscoveryMapView } from './DiscoveryMapView';
+import { DiscoveryMapView } from './DiscoveryMapView'; import { useContentTiming } from '../../lib/perf/deviceTiming.ts';
 
 // ── Nearest chip press handler ────────────────────────────────────────────────
 //
@@ -693,7 +693,7 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
-  const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
+  const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null; useContentTiming('Discovery', shown.length > 0);
   const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
     if (loadingMore.current || reachedEnd) return;
     loadingMore.current = true;

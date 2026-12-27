@@ -14,7 +14,8 @@
  *   [PerfTiming] <screen> cold=Xms   (first open since component mount)
  *   [PerfTiming] <screen> warm=Xms   (subsequent focus cycles)
  *
- * In production the callbacks are no-ops and tree-shake cleanly.
+ * In a release build the callbacks do nothing, unless it was made for measuring:
+ * then the times go to a file on the phone (lib/perf/deviceTiming.ts).
  *
  * `epoch` increments by 1 on every focus event. Screens use it as a
  * useEffect dependency so the effect re-evaluates even when the data
@@ -23,6 +24,7 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
+import { deviceTimingOn, recordScreen } from '../lib/perf/deviceTiming.ts';
 
 export function useScreenTiming(screenName: string): {
   markFirstContent: () => void;
@@ -38,7 +40,7 @@ export function useScreenTiming(screenName: string): {
 
   useFocusEffect(
     useCallback(() => {
-      if (!__DEV__) return;
+      if (!__DEV__ && !deviceTimingOn()) return;
       focusedAt.current = Date.now();
       marked.current = false;          // reset so each focus cycle gets its own log
       setEpoch((e) => e + 1);          // drive dependent useEffects in the screen
@@ -46,14 +48,15 @@ export function useScreenTiming(screenName: string): {
   );
 
   const markFirstContent = useCallback(() => {
-    if (!__DEV__) return;
+    if (!__DEV__ && !deviceTimingOn()) return;
     if (marked.current) return;        // only fire once per focus cycle
     marked.current = true;
     const elapsed = Date.now() - focusedAt.current;
     const label = hasMounted.current ? 'warm' : 'cold';
     hasMounted.current = true;
+    recordScreen(screenName, label, 'any', focusedAt.current);
     // eslint-disable-next-line no-console
-    console.log(`[PerfTiming] ${screenName} ${label}=${elapsed}ms`);
+    if (__DEV__) console.log(`[PerfTiming] ${screenName} ${label}=${elapsed}ms`);
   }, [screenName]);
 
   return { markFirstContent, epoch };

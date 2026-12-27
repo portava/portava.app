@@ -188,6 +188,14 @@ describe('usePassport — snapshot pre-populates, API returns 401', () => {
     });
   });
 
+  it('times the Passport once when it is shown from the saved copy', async () => {
+    const record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+    const { result } = await renderHook(() => usePassport());
+    await waitFor(() => { expect(result.current.error).not.toBeNull(); });
+    expect(record.mock.calls).toEqual([['Passport', 'cold', 'saved', expect.any(Number)]]);
+    record.mockRestore();
+  });
+
   it('sets error after the 401 — loading is false, profile retains the snapshot value', async () => {
     const { result } = await renderHook(() => usePassport());
 

@@ -46,7 +46,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -239,7 +239,7 @@ export function useMyThreads() {
   useEffect(() => {
     if (!snapshot || networkFetchedRef.current) return;
     setData(offlineInbox(snapshot));
-    setLoading(false);
+    setLoading(false); recordScreen('Inbox', 'cold', 'saved', mountedAtRef.current);
     if (__DEV__) console.log(`[PerfTiming] Messages second=${Date.now() - mountedAtRef.current}ms`);
   }, [snapshot]);
 
@@ -389,7 +389,7 @@ export function useThreadMessages(threadId: string | null) {
     if (snapshot === null) return;
     if (networkFetchedRef.current) return; // network already painted fresher data
     setMessages(previous => mergePendingMessages(offlineHistory(snapshot), previous)); // a request that failed at once may have left time to write a message
-    setLoading(false);
+    setLoading(false); recordScreen('Conversation', 'cold', 'saved', mountedAtRef.current);
     if (__DEV__) {
       const elapsed = Date.now() - mountedAtRef.current;
       // eslint-disable-next-line no-console

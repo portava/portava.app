@@ -23,7 +23,7 @@ import {
   readFirstPageCache,
   revalidateFirstPageCache,
   writeFirstPageCache,
-} from '../services/wallPrefetch.ts';
+} from '../services/wallPrefetch.ts'; import { recordScreen } from '../../../lib/perf/deviceTiming.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import type { WallLane, WallMode, WallProjection } from '../types/wallProjection.ts';
 
@@ -154,7 +154,7 @@ export function useWallFeed(
       }
       const gen = genRef.current;
       const owner = currentDiscoveryScope();
-      const request = new AbortController();
+      const request = new AbortController(); const startedAt = Date.now();
       requestRef.current = request;
       const current = () => gen === genRef.current && isCurrentDiscoveryScope(owner);
       const cursor = reason === 'resume' ? resumeRef.current : reset ? null : cursorRef.current;
@@ -271,7 +271,7 @@ export function useWallFeed(
               seenRef.current = new Set();
               setItems(dedupe(cached.items, seenRef.current, hiddenRef.current));
               setStale(true);
-              setCachedAt(cached.cachedAt);
+              setCachedAt(cached.cachedAt); recordScreen('Wall', 'cold', 'saved', startedAt);
               setHasMore(false);
               setCaughtUp(false);
               // §37: the offline cached page is the ONE path on which a

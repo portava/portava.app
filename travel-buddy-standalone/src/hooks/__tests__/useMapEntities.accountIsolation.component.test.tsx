@@ -264,6 +264,25 @@ describe('entries from a superseded cache version are erased, not just orphaned'
   });
 });
 
+// ── Release measurement ──────────────────────────────────────────────────────
+
+describe('the saved map', () => {
+  it('is timed when the pins of the copy are shown, and not when there is no copy', async () => {
+    const record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+    fetchMapProjection.mockReturnValue(new Promise(() => {}));
+    const empty = await renderHook(() => useMapEntities({ enabledLayers: GEMS, ...CENTER }));
+    await waitFor(() => expect(mapCache.read).toHaveBeenCalled());
+    await empty.unmount();
+    expect(record).not.toHaveBeenCalled();
+
+    mapCache.read.mockResolvedValue({ objects: [GEM_OBJ], staleness: null });
+    const hook = await renderHook(() => useMapEntities({ enabledLayers: GEMS, ...CENTER }));
+    await waitFor(() => expect(hook.result.current.objects.length).toBe(1));
+    expect(record.mock.calls).toEqual([['Map', 'cold', 'saved', expect.any(Number)]]);
+    record.mockRestore();
+  });
+});
+
 // ── The viewer's own objects never enter the store ───────────────────────────
 
 describe('only place intelligence is written through', () => {

@@ -17,7 +17,7 @@ import type { OwnProfile, PassportPostcard, PassportStamp } from '../types/model
 import type { PassportMemory, PassportStampNew } from '../services/passportStamps.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import { _clearSnapshot } from './snapshotCacheUtils.ts';
 import { getMyProfile, getMyPassportPostcards } from '../services/profile.ts';
 import { getMyPassportMemories, getMyPassportSuggestions, getMyPassportStamps } from '../services/passportStamps.ts';
@@ -117,7 +117,7 @@ export function usePassport(): PassportState {
   const [stampsError, setStampsError] = useState<PassportState['stampsError']>(null);
   // Only a successful first page establishes an offset for this generation.
   const stampPage = useRef<symbol | null>(null);
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0); const openedAt = useRef(Date.now());
   // Ref tracks whether we already have data — always current, no stale closure.
   const hasDataRef = useRef(false);
   if (profile !== null) hasDataRef.current = true;
@@ -213,7 +213,7 @@ export function usePassport(): PassportState {
     setStampsTotal(passportSnapshot.stamps.length);
     setMemories(passportSnapshot.memories);
     setSectionLoading({ postcards: false, stamps: false, memories: false });
-    setLoading(false);
+    setLoading(false); recordScreen('Passport', 'cold', 'saved', openedAt.current);
   }, [passportSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
