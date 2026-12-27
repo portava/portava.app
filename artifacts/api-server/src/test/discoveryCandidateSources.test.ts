@@ -388,3 +388,36 @@ describe("2026-10-17 (wave 4) — the momentum retrievals read only source_surfa
     for (const r of reads) assert.ok(r.ops.includes("eq(source_surface)"), r.ops.join(" "));
   });
 });
+
+// A generated row passes the author policy of GET /discovery (census-discovery
+// §47), and mutes are part of it. Appended at the foot: the census cites lines above.
+import { AUTHOR_FOLLOWED, AUTHOR_NEW } from "./helpers/candidateWorld.js";
+
+describe("MU — a place added by somebody the viewer muted is never generated", () => {
+  const OTHER = "11111111-1111-4111-8111-1111111111d1";
+  const run = async (sc: unknown, userId = VIEWER) => {
+    const o = await rankForViewer(pool(), viewer({ userId }), { sc, served: true, nowMs: NOW, pipelineFlags: ON, category: "food" });
+    return { ids: new Set(o.ranked.map((p) => p.id)), failed: o.stages.candidateGeneration!.materialiseFailedReads };
+  };
+
+  it("MU1. it is left out for the viewer who muted, new creators included, and only for that viewer", async () => {
+    const w = world();
+    w["user_mutes"] = [{ muter_id: VIEWER, muted_id: AUTHOR_FOLLOWED }, { muter_id: VIEWER, muted_id: AUTHOR_NEW }];
+    const sc = makeFakeCandidateDb(w);
+    const mine = await run(sc), theirs = await run(sc, OTHER), again = await run(sc);
+    for (const id of [P.FOLLOWED, P.NEW_CREATOR_ROW]) {
+      assert.ok(!mine.ids.has(`db/${id}`), `db/${id}: a muted person's place was generated`);
+      assert.ok(theirs.ids.has(`db/${id}`), `db/${id}: one viewer's mute reached another viewer`);
+      assert.ok(!again.ids.has(`db/${id}`), `db/${id}`);
+    }
+    assert.ok(mine.ids.has(`db/${P.NEW_PLACE}`), "a place nobody is named on stays");
+    assert.deepEqual(mine.failed, []);
+  });
+
+  it("MU2. an unreadable mute list drops every authored row, keeps venue facts, and names the read", async () => {
+    const r = await run(db({ erroring: ["user_mutes"] }));
+    assert.ok(!r.ids.has(`db/${P.FOLLOWED}`), "an authored row was generated without the rule");
+    assert.ok(r.ids.has(`db/${P.NEW_PLACE}`));
+    assert.deepEqual(r.failed, ["user_mutes"]);
+  });
+});

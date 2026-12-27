@@ -696,3 +696,51 @@ describe("L-I — the explanation of a v2 run", () => {
     assert.deepEqual(t, { state: "trending", reason: { code: "trend_accelerating", text: "Picking up across independent groups in the last couple of days." } });
   });
 });
+
+// The lists apply the author policy of GET /discovery (census-discovery §47),
+// and mutes are part of it. Appended at the foot: the census cites lines above.
+describe("L-M — a list leaves out places added by somebody the viewer muted", () => {
+  const MUTED = "11111111-1111-4111-8111-1111111111c1";
+  const TRAIL = "44444444-4444-4444-8444-444444444451";
+  /** Places 1 (emerging), 3 (trending) and 20 (the Trail's only member) are by MUTED; only USER muted them. */
+  function mutedSeed(): Record<string, Row[]> {
+    const s = SEED();
+    s["profiles"]!.push({ id: MUTED, account_status: "active" });
+    s["user_mutes"] = [{ muter_id: USER, muted_id: MUTED }];
+    s["discovery_places"] = [...s["discovery_places"]!, dp(20)].map((p) => ([pid(1), pid(3), pid(20)].includes(p["id"]) ? { ...p, submitted_by: MUTED } : p));
+    s["trails"] = [{ id: TRAIL, destination: "lisbon", review_state: "approved", lifecycle_status: "active" }];
+    s["content_trails"] = [{ trail_id: TRAIL, source_type: "place", source_id: pid(20) }];
+    s["rank_events"] = [
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, user_id: `v${i % K}`, item_id: `db/${pid(20)}`, surface: "discovery", outcome: "impression", served_at: iso(3_600_000 + i * 60_000), outcome_at: null })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, user_id: `v${i}`, item_id: pid(20), surface: "discovery", outcome: "save", served_at: iso(7_300_000 + i * 900_000), outcome_at: iso(7_200_000 + i * 900_000) })),
+    ];
+    return s;
+  }
+
+  it("L-M1. each list leaves them out for the viewer who muted, and only for that viewer", async () => {
+    withDb(mutedSeed());
+    for (const [action, n] of [["places", 3], ["for-you", 3], ["emerging", 1]] as const) {
+      const mine = await get(action, "lisbon"), theirs = await get(action, "lisbon", OK_AUTHOR), again = await get(action, "lisbon");
+      assert.equal(mine.status, 200, mine.text);
+      assert.ok(!ids(mine.body).includes(`db/${pid(n)}`), `${action}: a muted person's place was named`);
+      assert.ok(ids(theirs.body).includes(`db/${pid(n)}`), `${action}: one viewer's mute reached another viewer`);
+      assert.deepEqual(ids(again.body), ids(mine.body), action);
+    }
+    assert.ok(ids((await get("places", "lisbon")).body).includes(`db/${pid(2)}`), "a place of somebody not muted stays");
+  });
+
+  it("L-M2. a muted person's place is not counted into an emerging Trail", async () => {
+    withDb(mutedSeed());
+    assert.deepEqual((await get("emerging", "lisbon")).body.trails, []);
+    assert.deepEqual((await get("emerging", "lisbon", OK_AUTHOR)).body.trails.map((t: any) => t.trailId), [TRAIL], "control");
+  });
+
+  it("L-M3. an unreadable mute list is a 503, never a list without the rule", async () => {
+    for (const action of ["places", "for-you", "emerging"]) {
+      withDb(mutedSeed(), { erroring: ["user_mutes"] });
+      const r = await get(action, "lisbon");
+      assert.equal(r.status, 503, `${action}: ${r.text}`);
+      assert.equal(r.body.reason, "eligibility_read_failed", action);
+    }
+  });
+});

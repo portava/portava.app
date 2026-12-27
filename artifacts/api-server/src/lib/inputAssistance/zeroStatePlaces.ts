@@ -37,7 +37,7 @@
  *     behaves as it did before the source existed.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchBlockedSet, submitterIsVisible } from '../blocks.js'; import { applySearchProtection, searchProtectionEnabled } from '../discoverySearchProtection.js'; import { loadActiveProtectedZones } from '../protectedZoneStore.js'; // §24 on nearby rows (wave-2 verification F3)
+import { fetchBlockedSet, submitterIsVisible } from '../blocks.js'; import { withMutedAuthors } from '../discoveryCacheEligibility.js'; import { applySearchProtection, searchProtectionEnabled } from '../discoverySearchProtection.js'; import { loadActiveProtectedZones } from '../protectedZoneStore.js'; // §24 on nearby rows (wave-2 verification F3)
 import { canSeePlanItemLocation, gemsUndecided, planItemAccessFor, PLAN_ITEM_PRIVACY_COLUMNS } from './planItemAccess';
 import type { InputContext, InputFieldPolicy, InputSuggestion } from './types';
 
@@ -160,8 +160,8 @@ function projectPlace(
 /**
  * NEARBY canonical places (G86, G89 "around you now", G90). Not personal: it
  * uses the position the request carries and reads only public places, so it
- * needs no `allowPersonalization` — which is what lets the Hidden Gem location
- * field have it. Nearest first; no distance is projected.
+ * needs no `allowPersonalization` (the Hidden Gem location field has it). Nearest
+ * first; no distance. The app picks these rows, so the viewer's mutes apply too.
  */
 export async function buildNearbyPlaceSuggestions(
   db: SupabaseClient,
@@ -179,7 +179,7 @@ export async function buildNearbyPlaceSuggestions(
   try {
     const dLat = NEARBY_RADIUS_KM / 111;
     const dLng = NEARBY_RADIUS_KM / (111 * Math.max(0.01, Math.cos((lat * Math.PI) / 180)));
-    const blocked = await fetchBlockedSet(db, opts.userId);
+    const blocked = await withMutedAuthors(db, opts.userId, await fetchBlockedSet(db, opts.userId));
     if (blocked === null) return unreadable(opts, 'nearby_places');
     const { data, error } = await db
       .from('discovery_places')

@@ -9,9 +9,9 @@
  *
  *   discovery_places  status = 'active'; the city prefix; demo/QA sources
  *                     excluded (DEMO_SOURCES mirrors DEMO_DISCOVERY_SOURCES);
- *                     a submitter blocked in either direction is not served
- *                     (lib/blocks submitterIsVisible — an unreadable block set
- *                     drops every authored row, fail closed); a submitter not
+ *                     a submitter blocked in either direction, or muted by the
+ *                     viewer, is not served (submitterIsVisible: an unreadable
+ *                     list drops every authored row, fail closed); one not
  *                     in good standing is not served
  *                     (lib/discoveryCacheEligibility — unreadable standing
  *                     drops every authored row, as the route reports it);
@@ -34,7 +34,7 @@
 import { canonicalDisplayType, readSpecificPlaceTypes } from "../discoveryPlaceType.js";
 import { toCanonicalCategory } from "../placeCategories.js";
 import { fetchBlockedSet, submitterIsVisible } from "../blocks.js";
-import { inactiveSubmitterIds, submitterInGoodStanding } from "../discoveryCacheEligibility.js";
+import { inactiveSubmitterIds, submitterInGoodStanding, withMutedAuthors } from "../discoveryCacheEligibility.js";
 import { IN_LIST_CAP } from "./retrievals.js"; import { servedDistanceKm, batchFetchVoteAndRatingAggregates } from "../discoveryPlaceAggregates.js";
 import { governDiscoveryPlaces } from '../discoveryPlaceGovernance.js';
 
@@ -202,9 +202,9 @@ export async function materialiseCandidates(
   let blocked: Set<string> | null = new Set();
   let inactive: Set<string> | null = new Set();
   if (authored.length > 0) {
-    blocked = await fetchBlockedSet(sc, ctx.viewerId);
+    const blocks = await fetchBlockedSet(sc, ctx.viewerId); blocked = await withMutedAuthors(sc, ctx.viewerId, blocks);
     inactive = await inactiveSubmitterIds(sc, authored);
-    if (blocked === null) out.failedReads.push("blocks");
+    if (blocked === null) out.failedReads.push(blocks === null ? "blocks" : "user_mutes");
     if (inactive === null) out.failedReads.push("profiles.standing");
   }
   const found = new Set<string>();

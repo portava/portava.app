@@ -326,7 +326,7 @@ export async function readTrendSnapshot(sc: any, itemIds: readonly string[]): Pr
 // `11` §4's three list actions plus Local Pulse (DC-21, DV-29, DV-33)
 // ═════════════════════════════════════════════════════════════════════════════
 import { fetchBlockedSet, submitterIsVisible } from "./blocks.js";
-import { inactiveSubmitterIds, submitterInGoodStanding } from "./discoveryCacheEligibility.js";
+import { inactiveSubmitterIds, submitterInGoodStanding, withMutedAuthors } from "./discoveryCacheEligibility.js";
 import { loadActiveProtectedZones } from "./protectedZoneStore.js";
 import { applyProtection, type ProtectedZone } from "./protectedLocations.js";
 import { toCanonicalCategory } from "./placeCategories.js"; import { keepRecommendations, taggedFeedback, type CardFeedback } from "./recommendationChoices.js";
@@ -478,7 +478,7 @@ interface EligiblePlace { id: string; category: string | null; place_type: strin
 
 /**
  * What a list may name, for THIS viewer: an active community place whose
- * submitter the viewer has not blocked (either way) and is in good standing
+ * submitter the viewer has not blocked (either way) or muted, in good standing
  * (lib/blocks, lib/discoveryCacheEligibility — the rules GET /discovery applies),
  * and which no protected zone suppresses or coarsens (lib/protectedLocations;
  * an unreadable zone policy withholds every positioned place). Null when a
@@ -491,7 +491,7 @@ export async function eligibleListPlaces(sc: any, viewerId: string, placeIds: re
   try {
     const data = await readDiscoveryPlaceFacts(sc, ids);
     if (data === null) return null;
-    const blocked = await fetchBlockedSet(sc, viewerId);
+    const blocked = await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId));
     const inactive = await inactiveSubmitterIds(sc, (data as Array<{ submitted_by?: unknown }>).map((r) => r.submitted_by));
     if (blocked === null || inactive === null) return null;
     const zones = await loadActiveProtectedZones(sc);

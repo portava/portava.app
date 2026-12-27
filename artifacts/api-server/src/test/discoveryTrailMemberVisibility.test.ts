@@ -567,3 +567,42 @@ describe("P — a post member says where it was only as its author chose", () =>
     }
   });
 });
+
+describe("M — a member added or made by somebody the viewer muted is not served to that viewer", () => {
+  const PLACE_2 = "33333333-3333-4333-8333-3333333333f2";
+  const post = { id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", deleted_at: null, tombstoned_at: null, publish_at: null, trip_id: null, canonical_place_id: null, location_place_id: null };
+  const members = [
+    member("m-place", { source_type: "place", source_id: PLACE, contributor_id: null }),
+    member("m-post", { source_type: "post", source_id: POST, contributor_id: null }),
+    member("m-event", { contributor_id: null }),
+    member("m-added", { source_type: "place", source_id: PLACE_2, contributor_id: HOST }),
+    member("m-venue", { source_type: "place", source_id: PLACE_2, contributor_id: null }),
+  ];
+  const seed = (erroring: string[] = []) => makeDb({
+    trails: [trail()], content_trails: members, events: [event()], posts: [post],
+    discovery_places: [{ id: PLACE, submitted_by: HOST }, { id: PLACE_2, submitted_by: null }],
+    user_mutes: [{ muter_id: STRANGER, muted_id: HOST }],
+  }, erroring);
+
+  it("M1. places, posts and events of the muted person, and what they added, are left out for that viewer only", async () => {
+    const db = seed(), all = members.map((m) => m.id).sort();
+    assert.deepEqual(await servedTo(db, members, STRANGER), ["m-venue"]);
+    assert.deepEqual(await servedTo(db, members, FRIEND), all, "one viewer's mute reached another viewer");
+    assert.deepEqual(await servedTo(db, members, HOST), all, "the person themselves");
+    assert.deepEqual(await servedTo(db, members, null), all, "an anonymous reader has no mutes");
+  });
+
+  it("M2. the Trail's member count and lists follow the same rule", async () => {
+    const db = seed();
+    assert.equal((await getTrail(db, T, NOW, { viewerId: STRANGER })).memberCount, 1);
+    assert.equal((await getTrail(db, T, NOW, { viewerId: FRIEND })).memberCount, members.length);
+    const shown = (await getTrailModules(db, T, { viewerId: STRANGER, nowMs: NOW, pageSize: 8 })).modules.flatMap((m) => m.items.map((i) => i.id));
+    assert.deepEqual([...new Set(shown)], ["m-venue"]);
+  });
+
+  it("M3. an unreadable mute list withholds every member that names a person, and is named", async () => {
+    const unread = new Set<string>();
+    assert.deepEqual(await servedTo(seed(["user_mutes"]), members, FRIEND, unread), ["m-venue"]);
+    assert.deepEqual([...unread], ["user_mutes"]);
+  });
+});

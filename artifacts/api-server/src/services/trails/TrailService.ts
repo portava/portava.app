@@ -67,7 +67,7 @@ import { commitTrailProposal } from "./trailProposal.js"; // census-discovery §
 import { verifyAttachSources, type AttachSourceRefusal } from "./trailAttachIntegrity.js"; // §61: DC-20's check that attached content exists
 
 import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTableError } from "../../lib/absentTableError.js";
-import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js";
+import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js"; import { withMutedAuthors } from "../../lib/discoveryCacheEligibility.js";
 import { decidePostReadable, isPostPublished } from "../../lib/postVisibility.js";
 import { NON_ACTIVE_ACCOUNT_STATUSES } from "../../lib/mediaEligibility.js";
 import { readBoundedTrailRows, TRAIL_READ_PAGE_SIZE } from "./trailRead.js";
@@ -326,9 +326,9 @@ export interface ServableMember extends MemberRow {
  *               plan is visible only to its owner inside a Trail. Trip access
  *               does not confer permission to share through Discovery.
  *  BLOCKS       lib/blocks.ts's symmetric rule (`submitterIsVisible`): a member
- *               contributed OR created by someone the viewer blocked, or who
- *               blocked the viewer, is not served to them; an unreadable block
- *               list withholds every member that carries a person.
+ *  AND MUTES    contributed OR created by someone the viewer blocked or muted, or
+ *               who blocked the viewer, is not served to them; an unreadable
+ *               block or mute list withholds every member that carries a person.
  *  STANDING     A creator whose account is not `active` is not distributed —
  *               the rule GET /discovery/community and the media feeds apply
  *               (NON_ACTIVE_ACCOUNT_STATUSES); unreadable standing withholds
@@ -413,7 +413,7 @@ export async function servableMembers(
       inactive = new Set(((data ?? []) as any[]).map((r) => String(r.id)));
     }
   }
-  const blocked = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (blocked === null) unread?.add("blocks");
+  const blocks = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(), blocked = viewerId ? await withMutedAuthors(sc, viewerId, blocks) : blocks; if (blocked === null) unread?.add(blocks === null ? "blocks" : "user_mutes");
 
   return resolved.filter((m) => {
     if (m.creatorId && (inactive === null || inactive.has(m.creatorId))) return false;

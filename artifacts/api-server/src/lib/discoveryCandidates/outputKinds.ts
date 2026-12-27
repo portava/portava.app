@@ -169,7 +169,7 @@ export async function rankEmergingForViewer(
   if (mat.failedReads.includes("discovery_places")) return { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: "discovery_places" };
   const state = new Map(found.map((f) => [f.id, f.state]));
   const rows = [...mat.rows.values()].map((p) => ({ place: p as PdePlace, item: { place: p, trendState: state.get(p.id) ?? "emerging" } }));
-  if (rows.length === 0) return { kind: "emerging_discoveries", status: "empty", rankedBy: "pde", items: [] };
+  if (rows.length === 0) { const unread = mat.failedReads.find((r) => r === "blocks" || r === "user_mutes" || r === "profiles.standing"); return unread ? { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: unread } : { kind: "emerging_discoveries", status: "empty", rankedBy: "pde", items: [] }; }  // everything withheld because an author rule could not be read is not "nothing emerging"
   return { kind: "emerging_discoveries", status: "ranked", rankedBy: "pde", items: await rankMapped(sc, viewer, rows, nowMs) };
 }
 
