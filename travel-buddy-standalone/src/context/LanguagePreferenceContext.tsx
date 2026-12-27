@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useSession } from './SessionContext.tsx';
 import { getMyLanguageSettings, updateMyLanguageSettings } from '../services/messaging.ts';
-import { supabase } from '../lib/supabase.ts';
+import { supabase } from '../lib/supabase.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 import { messagingSessionIdentity } from '../services/messagingOwnerRequest.ts';
 import { readAutomaticDubbingPreference, writeAutomaticDubbingPreference, type AutomaticDubbingPreference } from '../services/languagePreferences.ts';
 
@@ -130,20 +130,20 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     setAutomaticState({ session, enabled: false, loading: Boolean(viewerId) });
     if (!viewerId || !current()) return;
     const answered = (language: string | null, unread: boolean) => {
-      if (!current()) return;
+      if (!current()) return true;
       // A choice that was saved meanwhile is newer than this answer.
-      if (confirmedLanguage.current === beforeReading) confirmedLanguage.current = { language, loading: false, unread };
+      if (confirmedLanguage.current.loading || confirmedLanguage.current.unread) confirmedLanguage.current = { language, loading: false, unread };
       const known = confirmedLanguage.current;
       // A choice on its way stays on the page. If it fails, the page goes back to what was read here.
-      setState(shown => (shown.loading ? { session, ...known } : shown));
-    };
-    getMyLanguageSettings({ userId: viewerId, isCurrent: current })
+      setState(shown => (shown.loading || shown.unread ? { session, ...known } : shown)); return !known.unread;
+    }; // Read again until it is known: translation and captions go by it, and only the page where it is chosen has a Retry.
+    const stop = askUntilRead(() => getMyLanguageSettings({ userId: viewerId, isCurrent: current })
       .then((res) => answered(res.ok && res.data ? res.data.preferred_language ?? null : null, !(res.ok && res.data)))
-      .catch(() => answered(null, true));
+      .catch(() => answered(null, true)));
     void readAutomaticDubbingPreference(viewerId).then(enabled => {
       if (current() && automaticRequest === automaticOperation.current) setAutomaticState({ session, enabled, loading: false });
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; stop(); };
   }, [session, viewerId, isCurrentSession, attempt]);
 
   const validViewer = !!viewerId && session.viewerId === viewerId && session.identity?.ownerId === viewerId && observingAuth.current;

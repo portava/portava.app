@@ -147,6 +147,56 @@ it.each([[true, 'de'], [false, 'es']])('the language is read again while a choic
   expect(hook.result.current).toMatchObject({ preferredLanguage: stored, loading: false, unread: false });
 });
 
+describe('after a start without a server', () => {
+  beforeEach(() => { jest.useFakeTimers(); mockRead.mockResolvedValue({ ok: false }); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  it('reads the language again by itself, and until then goes on saying that it is unread', async () => {
+    const shown: string[] = [];
+    const hook = await renderHook(() => {
+      const value = useLanguagePreference();
+      const now = value.loading ? 'loading' : value.unread ? 'unread' : String(value.preferredLanguage);
+      if (shown[shown.length - 1] !== now) shown.push(now);
+      return value;
+    }, { wrapper });
+    await wait(6_000);
+    expect(mockRead).toHaveBeenCalledTimes(3);
+    mockRead.mockResolvedValue(settings('es'));
+    await wait(8_000);
+    expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', unread: false, loading: false });
+    expect(shown).toEqual(['loading', 'unread', 'es']);
+    await wait(300_000);
+    expect(mockRead).toHaveBeenCalledTimes(4);
+  });
+
+  it('a choice made meanwhile is newer than what is read again, and ends the asking once it is saved', async () => {
+    const save = deferred<{ ok: boolean }>();
+    mockUpdate.mockReturnValue(save.promise);
+    const hook = await renderHook(useLanguagePreference, { wrapper });
+    await wait(1_000);
+    let saving!: Promise<unknown>;
+    await act(async () => { saving = hook.result.current.updateLanguage('de'); });
+    await wait(1_000);
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.preferredLanguage).toBe('de');
+    await act(async () => { save.resolve({ ok: true }); await saving; });
+    mockRead.mockResolvedValue(settings('es'));
+    await wait(300_000);
+    expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', unread: false });
+    expect(mockRead.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  it('asks nothing more for an account that has left', async () => {
+    const hook = await renderHook(useLanguagePreference, { wrapper });
+    await wait(1_000);
+    mockUser = null;
+    await hook.rerender({});
+    await wait(300_000);
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  });
+});
+
 it('CONTROL: somebody without a language is not told that it could not be read', async () => {
   mockRead.mockResolvedValue({ ok: true, data: { preferred_language: null } });
   const hook = await renderHook(useLanguagePreference, { wrapper });
