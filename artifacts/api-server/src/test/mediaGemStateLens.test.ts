@@ -345,6 +345,27 @@ describe("who shared the gem, and what the person chose", () => {
     assert.deepEqual([out.gems, out.determined, out.undetermined], [[], false, ["gems"]]);
   });
 
+  // The accounts are the first read of `profiles`, the verification that a choice asks for is the second.
+  for (const [what, choice, table, nth] of [
+    ["the choices", {}, "compass_user_preferences", 1],
+    ["the trust scores", { safety_preference: "cautious" }, "trust_profiles", 1],
+    ["the verification", { min_trust_level: "verified" }, "profiles", 2],
+  ] as const) {
+    it(`does not say 'no gems here' when only ${what} could not be read`, async () => {
+      const rows = {
+        hidden_gems: [gemOf("theirs"), gemOf("mine", { submitted_by: VIEWER })], profiles: [account(STRANGER, "active", [], { verified: true })],
+        compass_user_preferences: [{ user_id: VIEWER, ...choice }], trust_profiles: [],
+      };
+      assert.deepEqual(await shown(makeFailClosedClient({ rows })), ["mine", "theirs"], "with every read working");
+      let reads = 0;
+      const out = await lens(makeFailClosedClient({
+        rows, failOn: (ctx) => (ctx.table === table && ++reads === nth ? { message: "boom", code: "57P01" } : null),
+      }));
+      assert.equal(reads >= nth, true, "the read was asked for");
+      assert.deepEqual([out.gems, out.determined, out.undetermined], [[], false, ["gems"]]);
+    });
+  }
+
   for (const [what, choice, over] of [
     ["a hidden category", { hidden_categories: ["viewpoint"] }, {}],
     ["a muted topic", { muted_topics: ["quiet"] }, {}],

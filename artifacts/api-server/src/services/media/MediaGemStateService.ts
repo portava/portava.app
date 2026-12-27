@@ -434,9 +434,19 @@ export interface MediaGemStateItem {
 /**
  * The two rules that the Gems list has beyond disclosure and blocks: nothing of somebody
  * whose account is closed or banned, and the person's Compass choices. One's own stay.
- * Null: the accounts could not be read, and the lens must not say that there is nothing.
+ * Null: the accounts, the choices, or what the choices ask of the submitters (trust score,
+ * verification) could not be read, and the lens must not say that there is nothing.
  */
 async function asInTheGemsList(sc: SupabaseClient, viewerId: string, gems: any[]): Promise<any[] | null> {
-  const open = await gemsOfOpenSubmitters(sc, viewerId, gems.map((gem) => ({ gem })), "media gems lens");
-  return open && keepRecommendations(sc, viewerId, open.map(({ gem }) => gem), recommendedGem);
+  const [open, read] = await Promise.all([
+    gemsOfOpenSubmitters(sc, viewerId, gems.map((gem) => ({ gem })), "media gems lens"), readCompassChoices(sc, viewerId),
+  ]);
+  if (!open || !read.ok) return null;
+  try {
+    return await keepRecommendations(sc, viewerId, open.map(({ gem }) => gem), recommendedGem, { choices: read.choices, mustRead: true });
+  } catch (err) {
+    logger.warn({ err }, "mediaGemLens: the choices could not be applied — the lens reports undetermined rather than 'no gems'");
+    return null;
+  }
 }
+import { readCompassChoices } from "../../lib/compassChoices.js";
