@@ -1,12 +1,40 @@
 # Accessibility controls on December 18, read again on December 27
 
-## Where it stands at `3648531f1`
+## Where it stands at `68f4f6b28`
 
-The strict checker reads 3,845 controls in 2,285 source files. The source digest is `a1906d1b1ba3c63f0838d6e695eaa7f924af169889e56739aeaa6c95d32df5d8`. It finds no open fault. It lists 34 controls that may have one, 20 that it cannot follow, and 125 that only a device can answer. All of them are in the [review list](dec21-accessibility-review.csv), with one result each.
+The strict checker reads 3,845 controls in 2,285 source files. The source digest is `6195861d380d6e48cf0aa24d8f3cdbf82704ba54081c91658a1fec8f271c30fa`. It confirms no fault. That does not mean that it has nothing to say. It lists:
 
-With `--require-reviewed` it still ends with a failure. Its own records are from an older source: 3 of the 17 groups pass and 14 ask for a new review, because 79 of their 398 markers point at source that has changed. All 14 groups were read again. No fault was left in them. With records renewed from that reading, 15 groups pass. Groups 07 and 15 still ask for a person: the checker cannot follow a name that a shared component receives from its callers. Those nine markers were read by hand and each one has a name. The renewed records are not part of this repository.
+| Class | Controls | Read one by one |
+| --- | ---: | --- |
+| May have a fault | 34 | yes |
+| Cannot be followed | 20 | yes |
+| Only a device can answer | 125 | needs a person |
+| Minor: small touch area or no role | 65, before 247 | yes, see below |
+| Flagged or not followed, on screens outside the ten areas | 47 of 655 | no |
 
-One fault outside these groups was found and repaired in `3648531f1`. Twenty-six buttons drew a spinner and had no label. Nine of them lost their name while busy, because the spinner takes the place of the words. The others kept their words and did not say that they were busy. `spokenStates.test.ts` now finds the next one.
+All 291 are in the [review list](dec21-accessibility-review.csv), with one result each. Of the 47, 35 have a small touch area, 6 show a state only by its look, 5 cannot be followed and 1 answers to a gesture alone. Nobody has decided on them.
+
+With `--require-reviewed` it still ends with a failure. Its own records are from an older source: 3 of the 17 groups pass and 14 ask for a new review, because 84 of their 398 markers point at source that has changed. At `3648531f1` there were 79, and all 14 groups were read again. No fault was left in them. The larger touch areas below change six more, because the records quote the old number. One marker of the reservation import counts as found again, but only because its quote now stands at another button. With records renewed from the reading at `3648531f1`, 15 groups passed. Groups 07 and 15 still asked for a person: the checker cannot follow a name that a shared component receives from its callers. Those nine markers were read by hand and each one has a name. The renewed records are not part of this repository, and that run was not repeated.
+
+One fault outside these groups was found and repaired in `3648531f1`. Twenty-six buttons drew a spinner and had no label. Nine of them lost their name while busy, because the spinner takes the place of the words. The others kept their words and did not say that they were busy. One more was found later: the circle card in a chat. Since `ff11382b5` it says Checking your circle… in words. The wider guard of `0f33a1d01` named two other buttons, and both were changed: a flag action of the buddy admin whose label could be empty, and the retry of a saved post, which shared a spinner that it never draws.
+
+`spokenStates.test.ts` finds the next one only where it can follow the source. It follows a spinner in a const, in a function that draws it, in a component of the app, and a press handed over in a spread. It takes a label with an empty branch as missing. It does not see a spinner handed over in a prop, made by a hook, kept in an object or drawn by a package, nor a label that a caller or a function leaves empty.
+
+### The 247 minor results
+
+At `58bd4c61f` the checker called 247 controls minor: 245 for a touch area under 44 by 44 points and 3 for a missing role, one of them for both. The size of each was worked out again from the source: what is drawn, padding, minimum size and hitSlop.
+
+| Result | Controls |
+| --- | ---: |
+| Repaired in `68f4f6b28` by a larger hitSlop | 185 |
+| Large enough already: the checker does not read the themed styles or the height of the row | 16 |
+| No size at all: a deleted message, where only a long press does something | 2 |
+| Left small, because the room belongs to a neighbour or is cut off | 44 |
+| **Total** | **247** |
+
+The checker still lists 65: the last three rows and three repaired ones whose size it cannot read. The review list gives the file and the reason for each of the 44. In the header of a chat the icons are 28 wide and 2 apart. Their areas overlap, so each has about 30 points across for itself.
+
+`touchRoom.test.ts` fails when a small icon button is added without a reason. It covers 35 of the 44; the size or the shape of the other nine is outside what it reads. It also counts 132 small icon buttons outside the 247 that nobody has judged: 70 on the buddy screens, 12 in the admin and 50 elsewhere. Some of them are also among the 47 above. It does not see plain text that is drawn later over a hitSlop, and that text would take the touch.
 
 These are results from reading the source and from mounted tests. They do not establish what a screen reader says on a phone.
 

@@ -164,3 +164,89 @@ unresolved,src/components/ui/SmallButton.tsx,10,SmallButton,accessibilityState c
 unresolved,src/components/ui/TextBox.tsx,11,TextBox,role arrives through a spread,Check name role state and activation,fine because callers give the label and namedFields.test.ts asks for it
 unresolved,src/features/media/components/MediaActionRail.tsx,414,ActiveMediaActionRail,accessibilityState could not be read,Check name role state and activation,fine because disabled busy and selected are given
 unresolved,src/platform/input-assistance/components/SmartInput.tsx,452,SmartInput,role arrives through a spread,Check name role state and activation,fine because the label falls back to the placeholder and then to the field
+minor,app/(tabs)/events.tsx,650,EventsTabScreen,small-target 30 by 30,Try with a finger on a phone,left small: between the text field and the Search button with 8 to each
+minor,app/(tabs)/events.tsx,734,EventsTabScreen,small-target 28 by 28,Try with a finger on a phone,left small: 42 points between the header and the invitations banner
+minor,app/events/create/index.tsx,887,EventWizard,small-target 22 by 22,Try with a finger on a phone,left small: in a chip of a row that wraps with 4 to the button beside it
+minor,app/events/create/index.tsx,987,EventWizard,small-target 31 by 31,Try with a finger on a phone,left small: 39 points between the time field and the edge of the screen
+minor,app/meetup/[id].tsx,923,MeetupScreen,small-target 34 by 34,Try with a finger on a phone,left small: three votes in a row with 8 between them
+minor,app/memory/[id].tsx,331 341,MemoryDetail,small-target 36 and 38,Try with a finger on a phone,left small: the search button and the owner menu touch each other
+minor,app/memory/[id].tsx,345,MemoryDetail,small-target 36 by 36,Try with a finger on a phone,left small: 16 from the search button and both use 8 of it
+minor,app/messages/[id].tsx,455,MessageBubble,missing-role,Hear the deleted message,fine because a tap does nothing; only a long press opens the message menu
+minor,app/messages/[id].tsx,1498 1600 1611 1623 1632 1643 1646 1660 2147 2160 2172,ThreadContent,small-target 30 to 36,Try with a finger on a phone,large enough by the source: the checker does not read the padding or the size in the themed styles; the header icons are 2 apart and share the space between them
+minor,src/components/AvailabilityGrid.tsx,288,AvailabilityGrid,small-target 50 by 40,Try with a finger on a phone,left small: a cell of a grid whose cells touch each other and the day buttons above
+minor,src/components/CommentsSheet.tsx,365 377,ReplyRow,small-target 32 by 28,Try with a finger on a phone,left small: in a column of small buttons with 6 between them
+minor,src/components/CommentsSheet.tsx,627,CommentItem,small-target 33 by 29,Try with a finger on a phone,left small: in a column of small buttons with 6 between them
+minor,src/components/CommentsSheet.tsx,914,CommentsSectionContent,small-target 30 by 30,Try with a finger on a phone,left small: a line of 24 points between the comments and the text field
+minor,src/components/CommentsSheet.tsx,1370,CommentsSheetContent,small-target 40 by 40,Try with a finger on a phone,left small: right under the grip of the sheet which is a button too
+minor,src/components/CommentsSheet.tsx,1435,CommentsSheetContent,small-target 30 by 30,Try with a finger on a phone,left small: a line of 24 points between the comments and the text field
+minor,src/components/DailyBriefCard.tsx,149,DailyBriefReader,small-target 37 by 37,Try with a finger on a phone,left small: between the title and the arrow which are buttons too
+minor,src/components/DailyBriefCard.tsx,154,DailyBriefReader,small-target 32 by 32,Try with a finger on a phone,left small: the arrow repeats the title beside it and is not read out
+minor,src/components/DatePickerField.tsx,80,DatePickerField,small-target 30 by 30,Try with a finger on a phone,left small: 8 from the date and 12 from the edge of a field that often has another beside it
+minor,src/components/DiscoveryWall.tsx,447 454,HiddenGemCard,small-target 42 by 42,Try with a finger on a phone,left small: in a row of buttons with 4 between them
+minor,src/components/DiscoveryWall.tsx,576,TravelerPickCard,small-target 42 by 42,Try with a finger on a phone,left small: in a row of buttons with 8 between them
+minor,src/components/GroupChatScreen.tsx,338,GroupMessageBubble,missing-role,Hear the deleted message,fine because a tap does nothing; only a long press opens the message menu
+minor,src/components/GroupChatScreen.tsx,607 641 648 1004,GroupChatScreen,small-target 30 to 36,Try with a finger on a phone,large enough by the source: the checker does not read the padding or the size in the themed styles; the header icons are 2 apart and share the space between them
+minor,src/components/HighlightComposer.tsx,365,HighlightDraft,small-target 44 by 29,Try with a finger on a phone,repaired: 44 wide; the row stretches it in height and the checker does not read that
+minor,src/components/HighlightRing.tsx,88,HighlightRing,small-target 20 by 20,Try with a finger on a phone,left small: the caller gives the size (72 or 40 or 32 or 18) and the name beside it opens the same profile
+minor,src/components/LivePulseCard.tsx,388,LivePulseCard,small-target 32 by 32,Try with a finger on a phone,left small: 8 from the hide menu beside it and 8 from the edge of the card
+minor,src/components/MeetupCreationSheet.tsx,97,SelectedChips,small-target 28 by 28,Try with a finger on a phone,left small: in a chip of a row that wraps
+minor,src/components/PassportHero.tsx,214,PassportHero,small-target 24 by 24,Try with a finger on a phone,left small: lies on the ring around the photo which is a button too
+minor,src/components/PeopleYouMayKnow.tsx,201,SuggestionCard,small-target 36 by 36,Try with a finger on a phone,left small: lies on the corner of the person who is a button too
+minor,src/components/PostcardComposer.tsx,825,PostcardComposerContent,small-target 34 by 34,Try with a finger on a phone,left small: 26 wide and 8 from the next corner
+minor,src/components/TelegraphChatCard.tsx,82,TelegraphChatCard,small-target 40 by 40,Try with a finger on a phone,repaired: 44 by 44 with a padding of 2 in the themed styles that the checker does not read
+minor,src/components/cards/EventCard.tsx,161,EventCard,small-target 36 by 36,Try with a finger on a phone,left small: between the hide menu and the RSVP button
+minor,src/components/discovery/PlaceCard.tsx,516 530 552,PlaceCard,small-target 34 by 44,Try with a finger on a phone,left small: six buttons in one row with 6 between them
+minor,src/components/discovery/SubmitPlaceSheet.tsx,331,SubmitPlaceSheet,small-target 40 by 40,Try with a finger on a phone,left small: each star is 28 wide and 8 from the next
+minor,src/components/media/AddGemForm.tsx,548,AddGemForm,small-target 50 by 30,Try with a finger on a phone,large enough by the source: the row stretches it in height and the checker does not read that
+minor,src/components/passport/PassportTabReorderSheet.tsx,179,PassportTabReorderSheet,small-target 38 by 52,Try with a finger on a phone,left small: between the left arrow and the grip with 6 to each
+minor,src/components/trip/DestinationListEditor.tsx,250,DestinationListEditor,missing-role | small-target 34 by 34,Try with a finger on a phone,left small: the grip is dragged and stands beside the two arrows that do the same as buttons
+minor,src/components/trip/DestinationListEditor.tsx,262 271,DestinationListEditor,small-target 30 by 30,Try with a finger on a phone,left small: one arrow is 2 above the other
+minor,src/components/trip/DestinationListEditor.tsx,313,DestinationListEditor,small-target 24 by 24,Try with a finger on a phone,left small: beside the dates and 8 from the bin
+minor,src/components/trip/DestinationListEditor.tsx,325,DestinationListEditor,small-target 31 by 33,Try with a finger on a phone,left small: 35 points between the fields and the edge that the list cuts off
+minor,src/components/ui/MediaAttachmentTray.tsx,132 169 175,MediaCardContent,small-target 36 by 36,Try with a finger on a phone,left small: three buttons on a picture of 80 points that cuts off what stands out
+minor,src/features/media/components/MediaMapCanvas.tsx,99,MediaMapCanvas,small-target 26 by 26,Try with a finger on a phone,left small: a pin on the map with other pins around it
+minor,src/features/telegraph/components/InboxHeaderActions.tsx,26 29,InboxHeaderActions,small-target 35 by 35,Try with a finger on a phone,left small: 27 wide with the padding and 4 from the next icon
+minor,src/features/telegraph/components/MessageSafetyBanner.tsx,116,MessageSafetyBanner,small-target 41 by 41,Try with a finger on a phone,repaired: 45 by 45 with a padding of 2 in the themed styles that the checker does not read
+other-screen,app/(tabs)/ai.tsx,537,CompassConversation,small-target 36 by 36,Not decided,not reviewed
+other-screen,app/admin/feature-flags.tsx,133,FlagHistorySheet,small-target 40 by 42,Not decided,not reviewed
+other-screen,app/admin/feature-flags.tsx,421,FlagList,small-target 32 by 32,Not decided,not reviewed
+other-screen,app/admin/moderation-reports.tsx,495,ModerationQueue,state-visual-only,Not decided,not reviewed
+other-screen,app/admin/place-images/index.tsx,704,PlaceImagesAdminScreen,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/portava-post-edit.tsx,238,PortavaPostEditScreen,small-target 48 by 28,Not decided,not reviewed
+other-screen,app/admin/portava-post.tsx,267,OfficialPostEditor,small-target 48 by 28,Not decided,not reviewed
+other-screen,app/admin/stamps/[catalogId].tsx,172,StampCatalogDetail,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/stamps/duplicates.tsx,146,StampDuplicatesScreen,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/stamps/failed.tsx,188,FailedJobsScreen,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/stamps/index.tsx,132,StampStudioIndex,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/stamps/queue.tsx,127,StampQueueScreen,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/stamps/reconciler-runs.tsx,133,ReconcilerRunsScreen,small-target 38 by 38,Not decided,not reviewed
+other-screen,app/admin/visuals/index.tsx,806,HistoryTab,small-target 30 by 30,Not decided,not reviewed
+other-screen,app/availability.tsx,107,AvailabilityScreen,small-target 48 by 28,Not decided,not reviewed
+other-screen,app/availability.tsx,212,AvailabilityScreen,small-target 29 by 29,Not decided,not reviewed
+other-screen,app/circle-presence.tsx,484,CirclePresence,small-target 32 by 32,Not decided,not reviewed
+other-screen,app/circle.tsx,389,CircleContent,small-target 60 by 42,Not decided,not reviewed
+other-screen,app/map/index.tsx,2885,FullScreenMapScreenInner,small-target 34 by 34,Not decided,not reviewed
+other-screen,app/reminders/index.tsx,37,ReminderRow,state-visual-only,Not decided,not reviewed
+other-screen,app/route/[id].tsx,540,ActiveRoute,small-target 37 by 37,Not decided,not reviewed
+other-screen,src/components/RouteMinimapView.tsx,160,RouteMinimapView,small-target 42 by 42,Not decided,not reviewed
+other-screen,src/components/admin/AdminConsoleParts.tsx,65,AdminButton,state-visual-only,Not decided,not reviewed
+other-screen,src/components/circle/MeetingPointCard.tsx,168 179,MeetingPointCard,small-target 40 by 40,Not decided,not reviewed
+other-screen,src/components/circle/MeetingPointCard.tsx,201,MeetingPointCard,small-target 38 by 38,Not decided,not reviewed
+other-screen,src/components/layover/LayoverAirportLayout.tsx,23,LayoverAirportLayout,state-visual-only,Not decided,not reviewed
+other-screen,src/components/layover/LayoverAirportLayout.tsx,32,AirportLayoutLayer,GeoJSONSource could not be traced to a component,Not decided,not reviewed
+other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,27,LayoverGoogleRouteMap,Polygon could not be traced to a component,Not decided,not reviewed
+other-screen,src/components/layover/LayoverGoogleRouteMap.tsx,28,LayoverGoogleRouteMap,Polyline could not be traced to a component,Not decided,not reviewed
+other-screen,src/components/layover/LayoverPlanSection.tsx,193 196 199,LayoverPlanEditor,small-target 28 by 28,Not decided,not reviewed
+other-screen,src/components/layover/LayoverPlanSection.tsx,229,LayoverPlanEditor,small-target 32 by 32,Not decided,not reviewed
+other-screen,src/components/layover/LayoverRecsSection.tsx,149,LayoverRecsSection,small-target 34 by 34,Not decided,not reviewed
+other-screen,src/components/map/AskCompassBar.tsx,220,AskCompassBar,small-target 29 by 29,Not decided,not reviewed
+other-screen,src/components/map/LivePlaceSheet.tsx,499,LivePlaceSheet,gesture-without-equivalent,Not decided,not reviewed
+other-screen,src/components/map/LivePulseCard.tsx,96,LivePulseCard,state-visual-only,Not decided,not reviewed
+other-screen,src/components/map/MapCarousel.tsx,284,PeekStrip,the gesture handlers arrive through a spread,Not decided,not reviewed
+other-screen,src/components/map/MapContributionSheet.tsx,360,MapContributionSheet,small-target 42 by 42,Not decided,not reviewed
+other-screen,src/components/map/MapSearchSheet.tsx,294,MapSearchSheet,small-target 42 by 42,Not decided,not reviewed
+other-screen,src/components/map/MeetHereSheet.tsx,195 303,MeetHereSheet,small-target 42 by 42,Not decided,not reviewed
+other-screen,src/components/map/WhyShownSheet.tsx,79,WhyShownSheet,small-target 42 by 42,Not decided,not reviewed
+other-screen,src/components/primitives.tsx,60,TravelCard,no caller found,Not decided,not reviewed
+other-screen,src/features/discovery/trails/TrailDetailView.tsx,199,TrailDetailContent,small-target 38 by 44,Not decided,not reviewed
+other-screen,src/features/discovery/trails/TrailsBrowser.tsx,82,TrailsBrowser,state-visual-only,Not decided,not reviewed
