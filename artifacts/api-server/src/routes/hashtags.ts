@@ -30,7 +30,7 @@ import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js'; import { readMuteExclusions, type ExclusionSet } from '../lib/exclusionSet.js'; import { askOwners } from '../lib/contentOwnerAccounts.js';
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js'; import { readMuteExclusions, type ExclusionSet } from '../lib/exclusionSet.js'; import { askOwners } from '../lib/contentOwnerAccounts.js'; import { readByIds, ROWS_PER_READ } from '../lib/idParts.js';
 
 const router = Router();
 type HashtagParams = { slug: string; hashtagId?: string };
@@ -177,46 +177,46 @@ router.get('/hashtags/trending', async (req, res) => {
   // Fetch usage rows in window
   let usageQ = sc
     .from('hashtag_usage')
-    .select('hashtag_id, author_id, city')
+    .select('hashtag_id, author_id, city, source_type, source_id')
     .gte('created_at', since);
 
   if (scope === 'city' && cityId) usageQ = usageQ.eq('city', cityId);
-
-  const { data: usageRows, error: usageErr } = await usageQ;
-
+  const { data: usageRows, error: usageErr } = await usageQ.order('created_at', { ascending: false }).limit(ROWS_PER_READ);
   if (usageErr) {
     req.log.error({ err: usageErr }, 'hashtags/trending usage failed');
     sendError(res, 'db_error', usageErr.message);
     return;
   }
 
-  // Aggregate per hashtag: total count, unique authors, city count
+  const { named, unread } = await usagesThatNameTheirTown(sc, ((usageRows ?? []) as any[]).filter((row) => cityId && row.city === cityId), auth.user.id), inTown = new Set(named);
+  if (unread) { sendError(res, 'degraded_unavailable', 'Could not check what is in this city. Please try again.'); return; }
+  // Aggregate per hashtag: total count, unique authors, city count. A use counts for the city only if this reader may know its town.
   const usageByHt: Record<string, { total: number; authors: Set<string>; cityCount: number }> = {};
-  for (const row of (usageRows ?? []) as any[]) {
+  for (const row of (scope === 'city' && cityId ? named : usageRows ?? []) as any[]) {
     if (!usageByHt[row.hashtag_id]) {
       usageByHt[row.hashtag_id] = { total: 0, authors: new Set(), cityCount: 0 };
     }
     usageByHt[row.hashtag_id].total++;
     usageByHt[row.hashtag_id].authors.add(row.author_id);
-    if (cityId && row.city === cityId) usageByHt[row.hashtag_id].cityCount++;
+    if (inTown.has(row)) usageByHt[row.hashtag_id].cityCount++;
   }
 
-  // City→global fallback: when city scope yields no trending items, silently
-  // retry with all global usage in the same 48 h window and note the fallback.
+  // City→global fallback: when city scope yields no trending items, silently retry with all global
+  // usage in the same 48 h window and note the fallback. None of it counts for the city: that would tell what was left out.
   let effectiveScope: 'global' | 'city' = scope;
   if (scope === 'city' && Object.keys(usageByHt).length === 0) {
     effectiveScope = 'global';
     const { data: fbRows } = await sc
       .from('hashtag_usage')
-      .select('hashtag_id, author_id, city')
-      .gte('created_at', since);
+      .select('hashtag_id, author_id')
+      .gte('created_at', since)
+      .order('created_at', { ascending: false }).limit(ROWS_PER_READ);
     for (const row of (fbRows ?? []) as any[]) {
       if (!usageByHt[row.hashtag_id]) {
         usageByHt[row.hashtag_id] = { total: 0, authors: new Set(), cityCount: 0 };
       }
       usageByHt[row.hashtag_id].total++;
       usageByHt[row.hashtag_id].authors.add(row.author_id);
-      if (cityId && row.city === cityId) usageByHt[row.hashtag_id].cityCount++;
     }
   }
 
@@ -1115,7 +1115,7 @@ type ReadUsages = (from: string | null, most: number) => PromiseLike<{ data: (Ta
 /** Null: they could not be read. */
 async function postsWithTheirTown(sc: any, ids: string[], readerId: string): Promise<Set<string> | null> {
   if (ids.length === 0) return new Set();
-  const { data, error } = await sc.from('posts').select('id, author_id, location_privacy_mode').in('id', ids);
+  const { data, error } = await readByIds(ids, (part) => sc.from('posts').select('id, author_id, location_privacy_mode').in('id', part));
   return error ? null : withPlaceWords<any>(sc, (data ?? []) as any[], readerId, { orThrow: true })
     .then((posts) => new Set(posts.filter((post) => !postTownWithheld(post)).map((post) => String(post.id))), () => null);
 }
@@ -1124,8 +1124,8 @@ async function postsWithTheirTown(sc: any, ids: string[], readerId: string): Pro
 async function tripsWithTheirTown(sc: any, ids: string[], readerId: string): Promise<Set<string> | null> {
   if (ids.length === 0) return new Set();
   const [trips, seats] = await Promise.all([
-    sc.from('trips').select('id, owner_id, visibility, show_destination_city').in('id', ids),
-    sc.from('trip_members').select('trip_id, permissions').eq('user_id', readerId).eq('status', 'accepted').neq('role', 'invited').in('trip_id', ids),
+    readByIds(ids, (part) => sc.from('trips').select('id, owner_id, visibility, show_destination_city').in('id', part)),
+    readByIds(ids, (part) => sc.from('trip_members').select('trip_id, permissions').eq('user_id', readerId).eq('status', 'accepted').neq('role', 'invited').in('trip_id', part)),
   ]);
   if (trips.error || seats.error) return null;
   const on = await tripIdsThatStand(sc, (seats.data ?? []) as any[]).then((their) => new Set(their), () => null);

@@ -1,7 +1,8 @@
 /**
  * The trips and events of a hashtag tell no more than their own pages: no town
  * that the organizer of a trip does not show, and no event whose page is closed
- * to the reader.
+ * to the reader. And what counts the uses in a town leaves out those whose town
+ * the reader may not see.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/hashtagFeedClosedDetails.test.ts
@@ -98,6 +99,79 @@ describe("the trips of a hashtag", () => {
     w.readErrors.trips = { code: "57014", message: "canceled" };
     const r = await doors.ask("stranger", "/hashtags/harvest/feed?tab=trips&scope=city&city=Kyoto");
     assert.equal(r.status, 503, r.text);
+  });
+});
+
+/** The lists that count the uses in a town. A rare word on one of them tells the town as well as its name would. */
+describe("the hashtags of a town", () => {
+  const RARE = TAG, COMMON = thing(52), HERE = "Kyoto", NOWHERE = "Osaka";
+  const use = (hashtag_id: string, source_type: string, source_id: string, city: string | null = HERE, secondsAgo = 0): Row =>
+    ({ hashtag_id, source_type, source_id, author_id: PEOPLE.host, city, created_at: new Date(Date.now() - secondsAgo * 1_000).toISOString() });
+
+  /** The rare word is used once, in Kyoto; the common one has no town. */
+  function town(kind: "trip" | "post", over: Row) {
+    const w = world(kind, thing(1)), open = { is_blocked: false, is_hidden_from_trending: false };
+    w.tables.hashtags = [{ id: RARE, slug: "harvest", name: "harvest", usage_count: 1, ...open }, { id: COMMON, slug: "harvesting", name: "harvesting", usage_count: 9, ...open }];
+    w.tables.hashtag_usage = [use(RARE, kind, thing(1)), use(COMMON, "profile", PEOPLE.host, null)];
+    const trip = tripRow({ owner_id: PEOPLE.host, visibility: "public", ...(kind === "trip" ? over : {}) });
+    w.tables.trips = [trip];
+    w.tables.trip_members = [seatRow(trip, PEOPLE.host, "owner"), seatRow(trip, PEOPLE.crew)];
+    w.tables.posts = [{ id: thing(1), author_id: PEOPLE.host, like_count: 0, comment_count: 0, location_privacy_mode: "none", ...(kind === "post" ? over : {}) }];
+    return w;
+  }
+  const answer = async (who: string, path: string) => { const r = await doors.ask(who, `/hashtags/${path}`); assert.equal(r.status, 200, r.text); return r.body; };
+  const slugs = (tags: Row[]) => tags.map((tag) => tag.slug);
+  const trending = async (who: string, city: string, scope = "city") => {
+    const { city: asked, ...told } = await answer(who, `trending?scope=${scope}&city_id=${city}`);
+    assert.equal(asked, city);
+    return told;
+  };
+
+  const cases: [name: string, kind: "trip" | "post", over: Row, to: string[]][] = [
+    ["a public trip that shows its town", "trip", {}, ["host", "crew", "stranger"]],
+    ["a trip that does not show its town", "trip", { show_destination_city: false }, ["host", "crew"]],
+    ["a private trip", "trip", { visibility: "private" }, ["host", "crew"]],
+    ["a post that shows its town", "post", { location_privacy_mode: "city_only" }, ["host", "crew", "stranger"]],
+    ["a post that hides its town", "post", { location_privacy_mode: "hidden" }, []],
+  ];
+  for (const [name, kind, over, to] of cases) for (const who of Object.keys(PEOPLE)) {
+    const told = to.includes(who);
+    it(`${told ? "count" : "do not count"} ${name}, trending for the ${who}`, async () => {
+      town(kind, over);
+      const here = await trending(who, HERE), nowhere = await trending(who, NOWHERE);
+      if (told) assert.deepEqual([here.scope, slugs(here.trending)], ["city", ["harvest"]]);
+      else assert.deepEqual(here, nowhere, "as in a town where nothing is");
+    });
+    it(`${told ? "count" : "do not count"} ${name}, by the score in all towns for the ${who}`, async () => {
+      town(kind, over);
+      const [here, nowhere] = [await trending(who, HERE, "global"), await trending(who, NOWHERE, "global")];
+      if (told) assert.notDeepEqual(here, nowhere);
+      else assert.deepEqual(here, nowhere);
+    });
+  }
+
+  const DOORS = [`trending?scope=city&city_id=${HERE}`, `trending?scope=global&city_id=${HERE}`];
+  for (const [kind, table] of [["trip", "trips"], ["trip", "trip_members"], ["post", "posts"]] as const) it(`are not called none when ${table} cannot be read`, async () => {
+    town(kind, {}).readErrors[table] = { code: "57014", message: "canceled" };
+    for (const path of DOORS) {
+      const r = await doors.ask("stranger", `/hashtags/${path}`);
+      assert.equal(r.status, 503, `${path}: ${r.text}`);
+    }
+  });
+
+  it("are counted from many uses with few reads, and those left out do not hide the others", async () => {
+    const w = town("trip", {}), many = Array.from({ length: 600 }, (_, n) => thing(100 + n));
+    w.tables.trips!.push(...many.map((id) => tripRow({ id, owner_id: PEOPLE.host, visibility: "public", show_destination_city: false })));
+    w.tables.hashtag_usage = [...many.map((id, n) => use(COMMON, "trip", id, HERE, n)), use(RARE, "trip", thing(1), HERE, 1_000)];
+    const from = w.client.from.bind(w.client);
+    let reads = 0;
+    (w.client as any).from = (table: string) => { if (["trips", "trip_members"].includes(table)) reads++; return from(table); };
+    for (const path of DOORS) {
+      reads = 0;
+      const [first] = slugs(Object.values(await answer("stranger", path)).find(Array.isArray)!);
+      assert.ok(reads > 0 && reads <= 10, `${path}: ${reads} reads`);
+      if (!path.includes("global")) assert.equal(first, "harvest", path);
+    }
   });
 });
 
