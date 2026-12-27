@@ -45,7 +45,7 @@ import {
   getCachedFilter,
   type MapFilter,
 } from './discoverMapFilterStorage.ts';
-import { useMapTravelers } from '../../hooks/useMapTravelers.ts';
+import { useMapTravelers } from '../../hooks/useMapTravelers.ts'; import { useTravelersCenter } from '../../hooks/useTravelersCenter.ts';
 import { TravelerClusterMarkers } from './TravelerMapLayer.tsx';
 import { TravelerPreviewCard } from './TravelerPreviewCard.tsx';
 import type { MapTraveler } from '../../services/mapTravelers.ts';
@@ -423,11 +423,11 @@ export function DiscoveryMapView({
     return () => { if (emptyHintTimer.current) clearTimeout(emptyHintTimer.current); };
   }, []);
 
+  const searchCenter = useTravelersCenter(mapCenter, vp?.center ?? null, userLat, userLng); // never where the phone was, once that is withdrawn
   const { travelers, loading: travelersLoading } = useMapTravelers({
-    lat: mapCenter ? mapCenter[1] : vp ? vp.center[1] : null,
-    lng: mapCenter ? mapCenter[0] : vp ? vp.center[0] : null,
+    lat: searchCenter?.[1] ?? null, lng: searchCenter?.[0] ?? null,
     radiusKm: 50,
-    enabled: travelersOn && !!(mapCenter || vp),
+    enabled: travelersOn && !!searchCenter,
   });
 
   const setTravelersOn = (on: boolean) => {
