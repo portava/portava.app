@@ -18,8 +18,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { getMapTravelers, type MapTraveler } from '../services/mapTravelers.ts';
+import { checkLocationPermission } from '../services/location.ts';
 
 const POLL_MS = 45_000;
+/** How long LocationContext gets on a return to take a position away whose permission was withdrawn in Settings. */
+const WITHDRAWAL_MS = 1_000;
 
 /** Rough distance in km between two coords (equirectangular — fine at city scale). */
 function roughKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -80,18 +83,32 @@ export function useMapTravelers(opts: {
     if (lat != null && lng != null && enabled) void doFetch(lat, lng);
   }, [lat, lng, enabled, doFetch]);
 
+  const asked = useRef({ enabled, lat, lng });
+  useEffect(() => { asked.current = { enabled, lat, lng }; }, [enabled, lat, lng]);
+
   // Track app foreground/background so we never poll in the background.
   useEffect(() => {
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refetchIfStale = () => {
+      const { enabled: on, lat: aLat, lng: aLng } = asked.current;
+      if (gone || !appActive.current || !on || aLat == null || aLng == null) return;
+      if (Date.now() - lastFetchAt.current > POLL_MS) void doFetch(aLat, aLng);
+    };
     const sub = AppState.addEventListener('change', (s) => {
       const wasActive = appActive.current;
       appActive.current = s === 'active';
-      // Coming back to foreground with stale data → refresh immediately.
-      if (!wasActive && appActive.current && enabled && lat != null && lng != null) {
-        if (Date.now() - lastFetchAt.current > POLL_MS) void doFetch(lat, lng);
-      }
+      if (wasActive || !appActive.current) return;
+      // Coming back to foreground with stale data → refresh, but not with a position the traveler
+      // just withdrew: the centre may be the phone's own, and Settings is where one returns from.
+      clearTimeout(timer);
+      void checkLocationPermission().then((permission) => {
+        if (permission === 'granted') refetchIfStale();
+        else if (!gone) timer = setTimeout(refetchIfStale, WITHDRAWAL_MS);
+      });
     });
-    return () => sub.remove();
-  }, [enabled, lat, lng, doFetch]);
+    return () => { gone = true; clearTimeout(timer); sub.remove(); };
+  }, [doFetch]);
 
   // Main poll loop + significant-move refetch.
   useEffect(() => {
