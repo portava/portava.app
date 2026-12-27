@@ -8,8 +8,8 @@
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+} from 'react-native'; import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Link } from 'lucide-react-native';
@@ -186,9 +186,9 @@ function StampDetailContent({
               {pending?.key === 'displayOnPassport' && (
                 <ActivityIndicator size="small" color={color.signal} />
               )}
-              <Switch
+              <SavingSwitch
                 accessibilityLabel="Show on Passport"
-                accessibilityState={{ busy: pending?.key === 'displayOnPassport' }}
+                busy={pending?.key === 'displayOnPassport'}
                 value={stamp.displayOnPassport}
                 disabled={locked}
                 onValueChange={value => change({key:'displayOnPassport',value})}

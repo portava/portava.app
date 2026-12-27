@@ -5,8 +5,8 @@
  */
 import React, { useState, useCallback } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator,
-} from 'react-native';
+  Modal, View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+} from 'react-native'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { X, Link, Route, Globe } from 'lucide-react-native';
@@ -249,9 +249,9 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                   {pending?.key === 'displayOnPassport' && (
                     <ActivityIndicator size="small" color={color.signal} />
                   )}
-                  <Switch
+                  <SavingSwitch
                     accessibilityLabel="Show on Passport"
-                    accessibilityState={{ busy: pending?.key === 'displayOnPassport' }}
+                    busy={pending?.key === 'displayOnPassport'}
                     value={stamp.displayOnPassport}
                     disabled={locked}
                     onValueChange={value => change({ key: 'displayOnPassport', value })}

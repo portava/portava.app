@@ -63,7 +63,11 @@ export const buttonsWithoutRole = (sources: Map<string, string>) => eachTag(sour
 
 /** A switch says that it is one and whether it is on, but not what it is for: the words beside it are another element. */
 export const switchesWithoutName = (sources: Map<string, string>) => eachTag(sources, (_file, n) =>
-  lastName(n) === 'Switch' && !attribute(n, 'accessibilityLabel') && !attribute(n, 'aria-label') && !handedOn(n) && !hidden(n));
+  /^(Saving)?Switch$/.test(lastName(n)) && !attribute(n, 'accessibilityLabel') && !attribute(n, 'aria-label') && !handedOn(n) && !hidden(n));
+
+/** `busy` on React Native's own switch is not said on iOS: SavingSwitch says it in the hint. */
+export const switchesSilentlyBusy = (sources: Map<string, string>) => eachTag(sources, (file, n) =>
+  lastName(n) === 'Switch' && file !== 'src/components/ui/SavingSwitch.tsx' && (/\bbusy\b/.test(attribute(n, 'accessibilityState')?.getText() ?? '') || !!attribute(n, 'aria-busy')));
 
 /** The files that a page of the app leads to, by their imports. */
 export function drawnFiles(sources: Map<string, string>): Set<string> {
@@ -101,6 +105,12 @@ test('every button of the app says that it is one', () => {
 
 test('every switch of the app says what it is for', () => {
   assert.deepEqual(switchesWithoutName(appSources()), [], 'Give it an accessibilityLabel, in the words that stand beside it.');
+});
+
+test('a switch that says it is busy says so on iOS too', () => {
+  const of = (jsx: string) => switchesSilentlyBusy(page(jsx)).length;
+  assert.deepEqual([of('<Switch accessibilityState={{ busy }} />'), of('<Switch aria-busy={saving} />'), of('<Switch accessibilityState={{ checked }} />'), of('<SavingSwitch busy={saving} />')], [1, 1, 0, 0]);
+  assert.deepEqual(switchesSilentlyBusy(appSources()), [], 'Use SavingSwitch.');
 });
 
 test('no page draws the files that are left out', () => {

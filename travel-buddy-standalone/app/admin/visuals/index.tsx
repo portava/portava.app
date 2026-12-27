@@ -15,11 +15,11 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SavingSwitch } from '../../../src/components/ui/SavingSwitch.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import {
@@ -140,10 +140,10 @@ function KillSwitchRow({
       {busy && (
         <ActivityIndicator size="small" color={color.signal ?? color.ink} />
       )}
-      <Switch
+      <SavingSwitch
         accessibilityLabel={label}
         value={value}
-        disabled={busy} accessibilityState={{ busy }}
+        disabled={busy} busy={busy}
         onValueChange={handleChange}
         trackColor={{ true: '#10B981', false: color.haze }}
         thumbColor="#fff"

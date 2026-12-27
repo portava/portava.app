@@ -14,11 +14,11 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router } from 'expo-router'; import { AppHeader } from '../../src/components/ui/AppHeader.tsx';
 import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -213,9 +213,9 @@ function FlagRow({
         )}
       </Pressable>
       <View style={s.rowRight}>
-        <Switch
+        <SavingSwitch
           accessibilityLabel={item.flag}
-          accessibilityState={{ checked: item.enabled, disabled, busy: toggling }}
+          accessibilityState={{ checked: item.enabled, disabled }} busy={toggling}
           value={item.enabled}
           onValueChange={(v) => onToggle(item.flag, v)}
           disabled={disabled}

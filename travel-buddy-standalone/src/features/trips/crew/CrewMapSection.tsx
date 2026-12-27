@@ -10,8 +10,8 @@
  */
 import React, { useRef, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Switch,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { SavingSwitch } from '../../../components/ui/SavingSwitch.tsx';
 import {
   Navigation, EyeOff, RefreshCw, Users, Info, MapPin,
 } from 'lucide-react-native';
@@ -249,10 +249,10 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
           {saving && (
             <ActivityIndicator size="small" color={color.signal} />
           )}
-          <Switch
+          <SavingSwitch
             accessibilityLabel="Ghost Mode"
             value={ghostMode}
-            disabled={saving} accessibilityState={{ busy: saving }}
+            disabled={saving} busy={saving}
             onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
             trackColor={{ true: color.signal }}
           />

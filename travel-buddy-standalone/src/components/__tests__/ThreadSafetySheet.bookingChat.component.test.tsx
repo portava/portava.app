@@ -36,7 +36,7 @@ describe('ThreadSafetySheet — Buddy booking chat', () => {
     const mute = () => r.getByRole('switch', { name: 'Mute notifications' });
     await act(async () => { void fireEvent(mute(), 'valueChange', true); });
     expect(mute().props.value).toBe(false);
-    expect(mute().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+    expect(mute().props).toMatchObject({ disabled: true, accessibilityState: { busy: true }, accessibilityHint: 'Saving' });
   });
 
   it('a trip chat has no Block, and its report stays about the conversation', async () => {

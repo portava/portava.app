@@ -113,10 +113,10 @@ it('Ghost Mode keeps its name and value while it is saved, and says it is busy',
   const release = hold('POST ghost-mode/disable');
   await act(async () => { void fireEvent(ghostMode(), 'valueChange', false); });
   expect(ghostMode().props.value).toBe(true);
-  expect(ghostMode().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+  expect(ghostMode().props).toMatchObject({ disabled: true, accessibilityState: { busy: true }, accessibilityHint: 'Saving' });
   await act(async () => { release(); });
   await waitFor(() => expect(ghostMode().props.value).toBe(false));
-  expect(ghostMode().props).toMatchObject({ disabled: false, accessibilityState: { busy: false } });
+  expect(ghostMode().props).toMatchObject({ disabled: false, accessibilityState: { busy: false }, accessibilityHint: undefined });
 });
 
 it('a failed preference read cannot invent privacy settings or prevent stopping a share', async () => {

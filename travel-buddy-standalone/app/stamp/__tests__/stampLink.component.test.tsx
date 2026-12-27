@@ -115,7 +115,7 @@ it.each(['page', 'sheet'])('the Passport switch of the %s keeps its name and val
   request.mockImplementation(() => new Promise(() => {}));
   await act(async () => { void fireEvent(passport(), 'valueChange', false); });
   expect(passport().props.value).toBe(true);
-  expect(passport().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+  expect(passport().props).toMatchObject({ disabled: true, accessibilityState: { busy: true }, accessibilityHint: 'Saving' });
 });
 
 it('removes owner content and controls when switching accounts on the same link', async () => {

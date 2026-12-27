@@ -21,7 +21,7 @@ import {
   Switch,
   Alert,
   ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { SavingSwitch } from './ui/SavingSwitch.tsx';
 import {
   Bot,
   VolumeX,
@@ -193,10 +193,10 @@ export function ThreadSafetySheet({
             {mutingBusy && (
               <ActivityIndicator size="small" color={color.signal} />
             )}
-            <Switch
+            <SavingSwitch
               accessibilityLabel="Mute notifications"
               value={isMuted}
-              disabled={mutingBusy} accessibilityState={{ busy: mutingBusy }}
+              disabled={mutingBusy} busy={mutingBusy}
               onValueChange={handleToggleMute}
               trackColor={{ false: color.haze, true: color.signal }}
               thumbColor={color.onInk}
