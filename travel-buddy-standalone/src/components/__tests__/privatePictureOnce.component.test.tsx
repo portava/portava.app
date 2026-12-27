@@ -79,6 +79,7 @@ jest.mock('../../services/postEngagement.ts', () => ({ deletePost: jest.fn() }))
 // NOTE: intentional stub — makes real Supabase calls.
 jest.mock('../../services/posts.ts', () => ({ hidePost: jest.fn() }));
 
+import { CachedImage } from '../CachedImage.tsx';
 import { PulseFeedCard } from '../PulseFeedCard.tsx';
 import { PostcardsTab } from '../PostcardsTab.tsx';
 import { EventDiscoveryCard } from '../EventDiscoveryCard.tsx';
@@ -349,6 +350,22 @@ it.each(cards)('%s is not signed or loaded again when the credentials of the acc
   expect(shown()).toEqual([address(width)]);
   await viewer(null);
   expect(shown()).toEqual([]);
+});
+
+it.each([0, 1, 2])('gives the fallback for a public picture that does not load after %d credential refreshes, until the next one', async refreshes => {
+  const gone = jest.fn();
+  await render(<CachedImage source={{ uri: PUBLIC }} onError={gone} />);
+  await settle();
+  for (let i = 0; i < refreshes; i++) await refresh();
+  expect(mockLoads).toEqual([PUBLIC]);
+  await act(async () => { mockFail.load?.(); });
+  await settle();
+  expect(shown()).toEqual([]);
+  expect(screen.getByText('Image unavailable')).toBeTruthy();
+  expect(gone).toHaveBeenCalledTimes(1);
+  await refresh();
+  expect(shown()).toEqual([PUBLIC]);
+  expect(mockLoads).toEqual([PUBLIC, PUBLIC]);
 });
 
 it.each(cards.filter(([name]) => !name.startsWith('the video cover')))('%s stays gone when its address does not load', async (_name, _width, card) => {

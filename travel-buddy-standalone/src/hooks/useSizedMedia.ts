@@ -28,6 +28,8 @@ function stillOf(source: string | null | undefined): string | null {
  * A credential refresh of the same account does not ask again for an address
  * that needs no credential, or whose picture is drawn (`keep()`, on load). If
  * such an address fails later, `recover()` asks again under the new credential.
+ * For an address that needs none it returns false: the failure stands until the
+ * next refresh.
  *
  * `waiting` says that the picture has no address only for the moment. It is asked
  * for again when the scope or the credentials of the viewer move.
@@ -38,10 +40,10 @@ export function useSizedMedia(source: string | null | undefined, width?: number)
   'use no memo'; // `kept` is read while drawing
   const scopeKey = useMediaScopeKey();
   const uri = stillOf(source);
-  const kept = useRef<{ uri: string; width?: number; key: string } | null>(null);
+  const kept = useRef<{ uri: string; width?: number; key: string; until?: string } | null>(null);
   const [, askAgain] = useReducer((n: number) => n + 1, 0);
   const held = kept.current;
-  const key = held && held.uri === uri && held.width === width && sameMediaScope(held.key, scopeKey) ? held.key : scopeKey;
+  const key = held && held.uri === uri && held.width === width && (held.until ?? scopeKey) === scopeKey && sameMediaScope(held.key, scopeKey) ? held.key : scopeKey;
   const owner = JSON.stringify([source ?? null, key]);
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const size = uri && width && originalFor !== owner && isPrivateMediaRefOf(uri) ? width : undefined;
@@ -50,12 +52,15 @@ export function useSizedMedia(source: string | null | undefined, width?: number)
   const request = uri ? sources?.[uri] : null;
   useEffect(() => { if (request && !request.headers) keep(); }, [request, keep]);
   const recover = useCallback(() => {
-    kept.current = null;
     const older = key !== scopeKey; // the address is from before the last credential refresh
-    if (!uri || (older ? !request?.headers && !isPrivateMediaRefOf(uri) : !size || uri !== source)) return false;
+    if (!uri || (older ? !request?.headers && !isPrivateMediaRefOf(uri) : !size || uri !== source)) {
+      kept.current = uri ? { uri, width, key, until: scopeKey } : null; // a new key now would take the failure back
+      return false;
+    }
+    kept.current = null;
     _evictBatchSignEntry(mediaSigningReference(uri));
     if (older) askAgain(); else setOriginalFor(owner);
     return true;
-  }, [uri, source, size, owner, key, scopeKey, request]);
+  }, [uri, source, width, size, owner, key, scopeKey, request]);
   return { uri, resolved, sources, waiting: !!uri && waiting?.[uri] === true, recover, keep, requestKey: JSON.stringify([owner, size ?? null]) };
 }
