@@ -98,7 +98,7 @@ export function ProfileCard({
         ) : null}
       </View>
       {bio ? (
-        <Text style={styles.bio} numberOfLines={2} onPress={onPress}>{bio}</Text>
+        <Text style={styles.bio} numberOfLines={2} onPress={onPress} accessibilityRole={onPress ? 'button' : undefined}>{bio}</Text>
       ) : null}
     </View>
   );

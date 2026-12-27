@@ -257,7 +257,7 @@ function CarouselInner({
       {count > 1 && (
         <View style={styles.dots}>
           {ongoingEvents.map((_, i) => (
-            <Pressable
+            <Pressable accessibilityState={{ selected: i === activeIndex }}
               key={i}
               onPress={() => { switchTo(i); startInterval(); }}
               accessibilityRole="button"

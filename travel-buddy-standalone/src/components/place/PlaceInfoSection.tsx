@@ -50,7 +50,7 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
 
   return (
     <View style={pi.hoursBlock}>
-      <Pressable
+      <Pressable accessibilityState={{ expanded }}
         style={pi.infoRow}
         onPress={() => setExpanded((v) => !v)}
         hitSlop={8}

@@ -104,7 +104,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
 
   return (
     <View style={styles.card} testID="layover-compass-card">
-      <Pressable
+      <Pressable accessibilityState={{ expanded: open }}
         accessibilityRole="button"
         testID="compass-toggle"
         style={styles.toggle}

@@ -104,7 +104,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
     <View style={tm.wrap}>
       <View style={tmRecap.row}><Text style={tm.title}>Trip Memory</Text>{memory ? <Pressable testID="trip-open-recap" onPress={() => { if (access.isCurrent()) router.push(`/trip/${tripId}/recap` as any); }} accessibilityRole="button" hitSlop={6}><Text style={tmRecap.link}>View trip recap</Text></Pressable> : null}</View>
       {memory ? (
-        <ImagePressable style={tm.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${memory.id}` as any); }}>
+        <ImagePressable accessibilityRole="button" style={tm.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${memory.id}` as any); }}>
           {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={tm.cover}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl && !memoryCoverFailed ? (
             <MemoryCover uri={memory.cover.mediaUrl} mediaType={memory.cover.mediaType} style={tm.cover}><CachedImage source={{ uri: memory.cover.mediaUrl }} style={tm.cover} onError={() => setMemoryCoverFailed(true)} /></MemoryCover>
           ) : (

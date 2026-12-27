@@ -670,7 +670,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
           {(budget?.breakdown && Object.keys(budget.breakdown).length > 0) ? (
             <View style={styles.breakdownCard}>
               <View style={styles.breakdownToggleRow}>
-                <Pressable
+                <Pressable accessibilityState={{ expanded: breakdownOpen }}
                   style={styles.breakdownToggle}
                   onPress={() => setBreakdownOpen((v) => !v)}
                   accessibilityRole="button"
@@ -762,7 +762,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
 
           {/* Assumptions toggle */}
           {estimate.assumptions && estimate.assumptions.length > 0 && (
-            <Pressable
+            <Pressable accessibilityState={{ expanded: assumptionsOpen }}
               style={styles.assumptionsToggle}
               onPress={() => setAssumptionsOpen((v) => !v)}
               accessibilityRole="button"

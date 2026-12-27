@@ -37,7 +37,7 @@ function formatDate(iso: string): string {
 
 function MemoryRow({ memory }: { memory: Memory }) {
   return (
-    <ImagePressable
+    <ImagePressable accessibilityRole="button"
       style={row.wrap}
       onPress={() => router.push(`/memory/${memory.id}` as any)}
     >
