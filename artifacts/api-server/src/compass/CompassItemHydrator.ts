@@ -573,7 +573,7 @@ export async function currentCompassSources(
       if (batch.size > 100) return false;
       const column = table === "buddy_profiles" || table === "rent_buddy_profiles" ? "user_id" : "id";
       const {data,error} = await tables[table]().in(column,[...batch.keys()]).limit(batch.size);
-      if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false; if (table === "buddy_profiles" && (await withoutStoppedOffers(db, data as unknown as Array<{ user_id: string }>)).length !== data.length) return false; if (table === "events" && (await eventsStillOpenTo(db, data as unknown as Array<Row & { id: string; host_id: string | null }>, viewer))?.length !== data.length) return false;
+      if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false; if (table === "buddy_profiles" && (await withoutStoppedOffers(db, data as unknown as Array<{ user_id: string }>)).length !== data.length) return false; if (table === "events" && (await eventsStillOpenTo(db, data as unknown as Array<Row & { id: string; host_id: string }>, viewer))?.length !== data.length) return false;
       const seen = new Set<string>();
       for (const row of data as unknown as Row[]) {
         const id = row[column];

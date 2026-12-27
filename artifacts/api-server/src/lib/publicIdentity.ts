@@ -94,7 +94,7 @@ export function actorHandleFrom(
  * Batched lookup: which of these users have opted in to showing their name?
  * One query for up to 150 of them (lib/idParts.ts). Errors → empty set (fail closed).
  */
-export async function nameVisibilitySet(sc: any, userIds: Array<string | null | undefined>): Promise<Set<string>> {
+export async function nameVisibilitySet(sc: any, userIds: ReadonlyArray<string | null | undefined>): Promise<Set<string>> {
   const ids = [...new Set(userIds.filter((x): x is string => typeof x === "string" && x.length > 0))];
   if (ids.length === 0) return new Set();
   try {

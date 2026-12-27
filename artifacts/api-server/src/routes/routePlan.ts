@@ -860,7 +860,7 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
   // trip_plan_items so the mobile screen can warn if the last stop is far
   // from where the user is staying.
   let tripAccommodationLocation: { lat: number; lng: number; label?: string } | null = null;
-  const tripId = (plan as Record<string, unknown>).trip_id as string | null; const onTrip = tripId ? await isLiveTripMember(client, tripId, viewerId).catch(() => null) : false; if (onTrip === null && !partial) return "unread" as const;
+  const tripId = (plan as Record<string, unknown>).trip_id as string | null; const onTrip = tripId ? await isLiveTripMember(client!, tripId, viewerId).catch(() => null) : false; if (onTrip === null && !partial) return "unread" as const;
   if (tripId && onTrip) { // somebody taken off the trip keeps the route they made, and hears nothing new about the trip
     // census-trips §81 (TR256): the stay this viewer may see — their own, a
     // granted one, or one not marked private. Before, the FIRST accommodation
