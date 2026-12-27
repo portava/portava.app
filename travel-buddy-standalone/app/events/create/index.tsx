@@ -58,7 +58,7 @@ import { color, space, radius, type as t, shadow, aspect, dot} from '../../../sr
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the event title. Degrades to nothing
 // when the (parallel-PR) endpoint is absent; never blocks or changes submit.
-import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
+import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts'; import { knownIdentityText } from '../../../src/lib/identityLine.ts';
 import {
   CreationAssist,
   CREATION_FIELD_IDS, reportServedTask, eventCreationServed,
@@ -1498,7 +1498,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                         <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.inviteName} numberOfLines={1}>
-                            {u.displayName ?? u.username ?? ''}
+                            {knownIdentityText(u) ?? ''}
                           </Text>
                           {u.username && u.displayName && (
                             <Text style={styles.inviteHandle}>@{u.username}</Text>
@@ -1509,7 +1509,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                           onPress={() => handleToggleInvitee(u)}
                           accessibilityRole="button"
                           accessibilityState={{ selected: picked }}
-                          accessibilityLabel={picked ? `Remove ${u.displayName ?? u.username ?? 'traveller'} from invites` : `Invite ${u.displayName ?? u.username ?? 'traveller'}`}
+                          accessibilityLabel={picked ? `Remove ${knownIdentityText(u) ?? 'traveller'} from invites` : `Invite ${knownIdentityText(u) ?? 'traveller'}`}
                         >
                           <Text style={[styles.inviteBtnText, picked && { color: color.ink }]}>{picked ? 'Added ✓' : 'Invite'}</Text>
                         </Pressable>
@@ -1523,7 +1523,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <UserPlus size={14} color={color.success} />
                   <Text style={[styles.infoText, { color: color.success, flex: 1 }]}>
                     {invitees.length} {invitees.length !== 1 ? 'people' : 'person'} will be invited when you publish:{' '}
-                    {invitees.map((u) => u.displayName ?? (u.username ? `@${u.username}` : 'traveller')).join(', ')}
+                    {invitees.map((u) => knownIdentityText(u) ?? 'traveller').join(', ')}
                   </Text>
                 </View>
               )}

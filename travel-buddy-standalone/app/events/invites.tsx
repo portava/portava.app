@@ -18,7 +18,7 @@ import {
 import { Avatar } from '../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { eventWhen } from '../../src/lib/eventDateTime';
-import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy';
+import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy'; import { knownIdentityText } from '../../src/lib/identityLine';
 
 export default function EventInvitesScreen() {
   const insets = useSafeAreaInsets();
@@ -109,7 +109,7 @@ export default function EventInvitesScreen() {
                     <Avatar uri={invite.inviter.avatarUrl ?? ''} user={invite.inviter} size={28} />
                     <Text style={styles.inviterText}>
                       <Text style={styles.inviterName}>
-                        {invite.inviter.displayName ?? invite.inviter.handle ?? 'Someone'}
+                        {knownIdentityText(invite.inviter) ?? 'Someone'}
                       </Text>
                       {' '}invited you to an event
                     </Text>

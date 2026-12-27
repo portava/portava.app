@@ -142,6 +142,16 @@ describe('Create Event invite step — a failed search is said', () => {
   });
 });
 
+it('somebody who shows no name is "@handle", once, in the row, on its button and in the list of invited people', async () => {
+  await openInviteStep();
+  searchReplies.set('lab', { status: 200, body: { users: [{ ...user('u-ana', 'x'), displayName: null, username: 'lab_ana' }] } });
+  await type('lab');
+  await waitFor(() => expect(ui.getAllByText('@lab_ana')).toHaveLength(1));
+  await act(async () => { fireEvent.press(ui.getByLabelText('Invite @lab_ana')); });
+  expect(ui.getByLabelText('Remove @lab_ana from invites')).toBeTruthy();
+  expect(ui.getByText('1 person will be invited when you publish: @lab_ana')).toBeTruthy();
+});
+
 describe('Create Event invite step — only the latest request writes', () => {
   it('E3. a slower answer for an earlier query does not overwrite the later one', async () => {
     await openInviteStep();
