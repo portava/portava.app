@@ -10,6 +10,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import { MapLongPressMenu } from '../MapLongPressMenu.tsx';
 
 const mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+// NOTE: intentional stub — the module has this one export.
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => mockWindow }));
 const mockInsets = { top: 47, bottom: 34, left: 0, right: 0 };
 // NOTE: intentional stub — the menu only reads the safe area.
