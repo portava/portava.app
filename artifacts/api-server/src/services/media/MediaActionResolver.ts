@@ -42,9 +42,9 @@ import { isCompassEnabled } from "../../compass/flags.js";
 import {
   disclosureForRow,
   loadEligibleCandidatesOrRefuse,
-  loadProjectionGemContext,
+  loadProjectionGemContext, MediaCandidatesUnavailableError,
   type ViewerResolved,
-} from "./MediaProjectionService.js";
+} from "./MediaProjectionService.js"; import { readPostAccess, type AskedPost, type PostRead } from "../../lib/postReadAccess.js";
 import { readVisibleMediaTrip, resolveExperience } from "./MediaExperienceResolver.js";
 import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { isBlockedBetween } from "../../lib/blockGuard.js";
 import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
@@ -182,7 +182,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Load a single media row for the viewer, THROUGH the shared media-eligibility
  * gate (the same fail-closed distribution gate the feed/projection use). Returns
  * null when the viewer may not see it (blocked / private / restricted / missing).
- * Never throws.
+ * Throws MediaCandidatesUnavailableError (a 503) when what decides it could not be read.
  *
  * Feed-type selection mirrors GET /media/:id: an item by an author the viewer
  * follows (or their own), and one for a trip's crew, who need not follow the author, is
@@ -197,21 +197,21 @@ export async function loadEligibleMediaRow(
 ): Promise<MediaCandidateRow | null> {
   if (!UUID_RE.test(mediaId)) return null;
 
-  let authorId: string | null = null, forCrew = false;
+  let post: AskedPost | null = null, opens: PostRead = "closed"; // the question of the post's own page, as GET /media/:id asks it: nobody opens the post of a suspended or banned account
   try {
-    const { data } = await (sc as any)
+    const { data, error } = await (sc as any)
       .from("posts")
-      .select("author_id, visibility")
+      .select("author_id, visibility, trip_id, post_status")
       .eq("id", mediaId)
       .maybeSingle();
-    authorId = (data as any)?.author_id ?? null; forCrew = (data as any)?.visibility === "trip_only";
+    post = (data as AskedPost | null) ?? null; if (error) opens = "unreadable"; else if (post) opens = await readPostAccess(sc, viewer.viewerId, post);
   } catch {
     return null;
   }
-
-  const byAuthor =
-    !!authorId && (forCrew || authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId));
-  const asking = forCrew && authorId ? { ...viewer, followedCreatorIds: new Set([authorId]) } : viewer; // the gate still asks for the membership (viewerTripIds)
+  if (opens === "unreadable") throw new MediaCandidatesUnavailableError("eligibility", "whether the viewer may open the post could not be read"); if (opens === "closed" || !post) return null;
+  const authorId = post.author_id, forCrew = post.visibility === "trip_only", byAuthor =
+    forCrew || authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId);
+  const asking = forCrew ? { ...viewer, followedCreatorIds: new Set([authorId]) } : viewer; // the gate still asks for the membership (viewerTripIds)
   const rows = await loadEligibleCandidatesOrRefuse(sc, asking, {
     feedType: byAuthor ? "following" : "for_you",
     authorId: byAuthor ? authorId : null,

@@ -27,6 +27,8 @@ import mediaActionsRouter from "../routes/mediaActions.js";
 import contentStampsRouter from "../routes/contentStamps.js";
 import engagementRouter from "../routes/engagement.js";
 import translationRouter from "../routes/contentTranslation.js";
+import { buildCompassMediaContext } from "../compass/CompassMediaContext.js";
+import { resolveViewer } from "../services/media/MediaProjectionService.js";
 
 mock.method(SelfHostedTranslationProvider.prototype, "translateText", async (text: string) => ({ translatedText: `[en] ${text}`, provider: "self-hosted", providerVersion: "fixture-1" }));
 
@@ -155,6 +157,43 @@ describe("the page of its picture in Media", () => {
       world({ visibility: "trip_only", trip_id: TRIP, ...picture });
       w.tables.trip_members!.push({ trip_id: TRIP, user_id: PEOPLE.left, role: "member", status: "left" });
       assert.deepEqual([(await ask(who, "GET", `/media/${POST}`)).status, (await ask(who, "GET", `/media/${POST}/actions`)).status], may ? [200, 200] : [404, 404]);
+    });
+  }
+  const PICTURE = async (who: Who) => (await ask(who, "GET", `/media/${POST}`)).status;
+  /** What can be done with a picture, the wish kept on it, and what Compass is told of it. */
+  const BESIDE: Record<string, (who: Who) => Promise<number>> = {
+    "the actions": async (who) => (await ask(who, "GET", `/media/${POST}/actions`)).status,
+    "a wish": async (who) => (await ask(who, "POST", `/media/${POST}/intent`, {})).status,
+    "Compass": async (who) => (await buildCompassMediaContext(w.client, await resolveViewer(w.client, PEOPLE[who], { needFollows: true }), POST, Date.now())) ? 200 : 404,
+  };
+  const forTheTrip = { visibility: "trip_only", trip_id: TRIP }, inForce = (state: string) => ({ user_account_states: [{ state, expires_at: null }] });
+  const restricted: typeof CASES = [
+    ["a public post of a banned account", {}, inForce("banned"), []],
+    ["a trip post of a suspended account", forTheTrip, inForce("suspended"), []],
+    ["a trip post of a banned account", forTheTrip, inForce("banned"), []],
+    ["a trip post of an account whose suspension is over", forTheTrip, { user_account_states: [{ state: "suspended", expires_at: ago(5) }] }, ["crew"]],
+  ];
+  for (const [what, post, author, open] of [...CASES, ...restricted]) {
+    for (const who of OTHERS) {
+      const may = open.includes(who) || (what === "a public post" && who === "crew");
+      it(`${what}: its actions, a wish and Compass ${may ? "open" : "stay closed"} for the ${who}, as the picture does`, async () => {
+        const got: Record<string, number> = {}, wanted: Record<string, number> = {};
+        for (const [door, go] of Object.entries({ "the picture": PICTURE, ...BESIDE })) {
+          world({ ...post, ...picture }, author);
+          got[door] = await go(who); wanted[door] = may ? 200 : 404;
+        }
+        assert.deepEqual(got, wanted);
+      });
+    }
+  }
+  for (const [what, post, who] of [["public", {}, "stranger"], ["trip", forTheTrip, "crew"]] as Array<[string, Row, Who]>) {
+    it(`a ${what} post of an account that cannot be read: no door opens, and none says that it is not there`, async () => {
+      const got: Record<string, number> = {};
+      for (const [door, go] of Object.entries({ "the picture": PICTURE, ...BESIDE })) {
+        world({ ...post, ...picture }, { user_account_states: null });
+        got[door] = await go(who).catch((err) => err.status);
+      }
+      assert.deepEqual(got, { "the picture": 503, "the actions": 503, "a wish": 503, "Compass": 503 });
     });
   }
   for (const post of [{ visibility: "public" }, { visibility: "followers_only" }, { visibility: "private" }, { visibility: "trip_only", trip_id: TRIP }]) {
