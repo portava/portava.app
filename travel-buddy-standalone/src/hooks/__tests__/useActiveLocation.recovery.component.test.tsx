@@ -5,7 +5,7 @@ import { useActiveLocation } from '../useActiveLocation.ts';
 import { EMPTY_PLACE } from '../activeLocation.state.ts';
 import { permissionNow, positionGoneFor } from '../positionHeld.ts';
 import { getCurrentGps, checkLocationPermission, reverseGeocodeToPlace } from '../../services/location.ts';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { freshToken } from '../../services/apiToken.ts';
 import { telegraphRealtime, type RealtimeStatus } from '../../services/telegraphRealtimeService.ts';
 import {
@@ -726,5 +726,44 @@ describe('what the server did not hear', () => {
     offline = false;
     await connected();
     await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+  });
+
+  describe('a position that waits for a save of another screen', () => {
+    /** The city of the first screen is on its way when the second is located. `end` may come before the turn of the position. */
+    async function waiting(end: (screen: Awaited<ReturnType<typeof secondScreen>>['screen'], first: Awaited<ReturnType<typeof mount>>) => unknown) {
+      const first = await mount();
+      const { screen } = await secondScreen();
+      const sending = holdFirst('POST');
+      const pending: unknown[] = [];
+      await act(async () => { pending.push(first.result.current.setManualCity(porto)); });
+      await sending.held();
+      await act(async () => { pending.push(screen.result.current.requestLocation()); });
+      await end(screen, first);
+      await act(async () => { await new Promise(done => { setTimeout(done, 20); }); });
+      await sending.release();
+      await act(async () => { await Promise.all(pending); await new Promise(done => { setTimeout(done, 20); }); });
+      return writes.slice(1);
+    }
+
+    it('is saved although its screen closes', async () => {
+      expect(await waiting(screen => screen.unmount())).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
+    });
+
+    it('is saved although the Discover lists start anew', async () => {
+      expect(await waiting(() => invalidateDiscoveryCaches())).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
+    });
+
+    it('is not saved for a login that has ended', async () => {
+      expect(await waiting(() => signIn('next', 'two'))).toEqual([]);
+    });
+
+    it('is not saved once another screen has chosen a city', async () => {
+      expect(await waiting((_screen, first) => act(async () => { void first.result.current.setManualCity(braga); })))
+        .toEqual([expect.objectContaining({ manualCity: 'Braga' })]);
+    });
+
+    it('is not saved once the permission is gone', async () => {
+      expect(await waiting(async () => { perm.mockResolvedValue('denied'); await goAway(); await comeBack(); })).toEqual([withdrawn]);
+    });
   });
 });

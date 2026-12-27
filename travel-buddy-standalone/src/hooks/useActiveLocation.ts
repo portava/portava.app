@@ -31,7 +31,7 @@ import {
   type CoordsPrecision,
 } from './activeLocation.state';
 import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts'; import { answerPermissionWith, notePositionHeld } from './positionHeld.ts'; import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
-import { holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
+import { holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillKept, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unavailable';
@@ -160,15 +160,15 @@ interface SavedLocation {
 
 interface LocationRead {
   owner: MessagingOwnerRequest | null; /** Whose decision it is, also while a failed token refresh leaves no owner to send it. */ account: string | null;
-  isCurrent: () => boolean; /** It could not be read, which does not mean that nothing is saved. */ unread?: boolean;
+  isCurrent: () => boolean; /** It could not be read, which does not mean that nothing is saved. */ unread?: boolean; /** What was decided is sent for as long as this lasts, also when the screen that asked is closed. */ login: MessagingOwnerRequest | null;
 }
 
 /** Whether the server has it. What it did not hear stays kept for this account alone (activeLocation.unsent.ts). */
-async function saveLocationToApi(patch: object, read: LocationRead): Promise<boolean> {
-  if (!isSupabaseConfigured || !read.owner || !read.isCurrent()) return false;
+async function saveLocationToApi(patch: object, { owner, login }: LocationRead): Promise<boolean> {
+  if (!isSupabaseConfigured || !owner || !login?.isCurrent()) return false;
   try {
     return (await fetchOwnedApi('/api/me/location-state', {
-      method: 'POST', owner: read.owner, isCurrent: read.isCurrent, headers: await deviceIdHeaders(), body: patch,
+      method: 'POST', owner: login, headers: await deviceIdHeaders(), body: patch,
     })).ok;
   } catch { return false; }
 }
@@ -261,8 +261,8 @@ export function useActiveLocation(): UseActiveLocationResult {
 
   const begin = useCallback((retire = true): LocationRead => {
     const ticket = retire ? ++revision.current : revision.current;
-    const owner = captureMessagingOwnerRequest(), account = captureMessagingLogin()?.ownerId ?? null;
-    return { owner, account, isCurrent: () => mountedRef.current && ticket === revision.current && (!owner || owner.isCurrent()) };
+    const owner = captureMessagingOwnerRequest(), login = captureMessagingLogin();
+    return { owner, login, account: login?.ownerId ?? null, isCurrent: () => mountedRef.current && ticket === revision.current && (!owner || owner.isCurrent()) };
   }, []);
 
   useEffect(() => {
@@ -316,9 +316,9 @@ export function useActiveLocation(): UseActiveLocationResult {
   const sendKept = useCallback(async (read: LocationRead, kept: UnsentLocation, chosen: UnsentLocation = {}) => {
     if (nothingUnsent(kept)) return;
     const [permission, reading] = await Promise.all([checkLocationPermission(), loadLocationFromApi(read)]);
-    if (!reading || !read.isCurrent()) return;
+    if (!reading) return;
     const unsent = { ...stillUnsent(kept, reading, permission), ...chosen };
-    if (kept.city && !unsent.city && !holdsCity(reading.row, kept.city.body)) {
+    if (read.isCurrent() && kept.city && !unsent.city && !holdsCity(reading.row, kept.city.body)) {
       // Another phone chose later: its choice is shown here too, unless this one has been located since.
       const saved = restored(withUnsent(reading.row, unsent), permission);
       setLocationState(prev => (prev.source !== 'manual_city' && prev.source !== 'none' ? prev : saved ?? buildAccountChangeState(prev)));
@@ -330,7 +330,7 @@ export function useActiveLocation(): UseActiveLocationResult {
   const record = useCallback(async (read: LocationRead, change: UnsentLocation, body: object) => {
     const kept = await keepUnsent(read.account, change);
     if (kept.city && kept.withdrawnAt) return sendKept(read, kept, change);
-    await saveInTurn(read, () => ({ body, heard: change }));
+    await saveInTurn(read, now => { const heard = stillKept(now, change); return nothingUnsent(heard) ? null : { body, heard }; });
   }, [sendKept]);
 
   // Every screen with this hook tries. saveInTurn sees to it that only the first of them sends.
@@ -414,7 +414,7 @@ export function useActiveLocation(): UseActiveLocationResult {
       const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
       const kept = await keepUnsent(read.account, { city: undefined }); // the position replaces a city chosen before
-      await saveInTurn(read, () => ({ body: buildGpsSavePayload(next, gps, observedAt), heard: kept }));
+      await saveInTurn(read, now => (nothingUnsent(without(now, kept)) ? { body: buildGpsSavePayload(next, gps, observedAt), heard: kept } : null)); // null: decided otherwise since
     } finally {
       if (mountedRef.current && ticket === revision.current) {
         acquiring.current = false;
@@ -483,7 +483,7 @@ async function sendUnsent(
   const outdated = without(kept, unsent);
   if (!nothingUnsent(outdated)) await settleUnsent(read.account, outdated);
   if (!nothingUnsent(unsent)) await saveInTurn(read, now => {
-    const rest = without(unsent, without(unsent, now)); // what both have: the rest was sent, or replaced, since the server was asked
+    const rest = stillKept(now, unsent); // the rest was sent, or replaced, since the server was asked
     return nothingUnsent(rest) ? null : { body: unsentBody(rest, reading.row, permission), heard: rest };
   });
 }

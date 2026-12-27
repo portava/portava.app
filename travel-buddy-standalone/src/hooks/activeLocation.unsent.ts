@@ -59,6 +59,11 @@ export function without({ withdrawnAt, city }: UnsentLocation, done: UnsentLocat
   return { ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}) };
 }
 
+/** What of `sent` is still kept `now`. Any withdrawal counts: its time only tells which positions it is about. */
+export function stillKept(now: UnsentLocation, { withdrawnAt, city }: UnsentLocation): UnsentLocation {
+  return { ...(withdrawnAt && now.withdrawnAt ? { withdrawnAt: now.withdrawnAt } : {}), ...(city && city.at === now.city?.at ? { city: now.city } : {}) };
+}
+
 // ── On the phone ─────────────────────────────────────────────────────────────
 
 const turns = new Map<string, Promise<unknown>>();
