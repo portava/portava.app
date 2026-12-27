@@ -631,7 +631,7 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
     const user = answer.data.user as User;
     if (isRevokedDeviceSession(user, token)) invalidateUserAuthCache(user.id);
-    else rememberVerifiedUser(token, user, generation);
+    else rememberVerifiedUser(token, user, generation, startedAt); // from the question, not from its answer: the session may have ended in between
   }
   return answer;
 }
@@ -653,11 +653,11 @@ export async function resolveGateAccountRestriction(
   if (cacheable && freshness === "cached" && isAccountStateRememberedActive(userId)) { // the cache keeps time by Date.now(), as every cache in lib/hotPathCache.ts does
     return { state: "ok", accountStatus: "active", restriction: { kind: "none" } };
   }
-  const generation = authCacheGeneration();
+  const generation = authCacheGeneration(), askedAt = Date.now();
   const read = await withinSignInBudget(deadline, () => resolveAccountRestriction(client, userId, now));
   if (read === SIGN_IN_TIMEOUT) return {state:"unavailable", reason:"Sign-in check timed out"};
   if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active" && !read.noProfile) { // without a profile it is no active account: see saveRefusal
-    rememberAccountStateActive(userId, generation);
+    rememberAccountStateActive(userId, generation, askedAt);
   } else if (cacheable && freshness === "current" && read.state === "ok") invalidateUserAuthCache(userId); // an unreadable state is no finding: it forgets nobody
   return read;
 }

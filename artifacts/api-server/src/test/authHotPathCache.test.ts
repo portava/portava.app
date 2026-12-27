@@ -45,7 +45,10 @@ import { _setTestServiceClient, getServiceClient, isPostgrestBackedClient } from
 import { authServiceDidNotAnswer, getGatedUser, optionalUserFromToken, requireUserFromToken } from "../lib/accountStateGate.js";
 import { getFlagRow, isFlagEnabled, isKillSwitchEngaged, readFlagState } from "../lib/featureFlags.js";
 import {
+  ACCOUNT_STATE_TTL_MS,
+  FLAG_ROW_TTL_MS,
   MAX_VERIFIED_TOKENS,
+  VERIFIED_TOKEN_MAX_TTL_MS,
   _hotPathCacheContentsForTest,
   _markHotPathCacheableForTest,
   _resetHotPathCachesForTest,
@@ -94,6 +97,7 @@ interface World {
   user: { id: string; app_metadata: Record<string, unknown>; email?: string };
   auth: "ok" | "invalid" | "banned" | "throws" | { name?: string; status?: number; message: string };
   authGate: Promise<void> | null; // when set, getUser waits on it (an in-flight verification)
+  slow: { table: string; until: Promise<void> } | null; // a one-row read of this table answers what it saw, but only then
   authCalls: number;
   accountStatus: string;
   states: Array<{ user_id: string; state: string; expires_at: string | null }>;
@@ -110,6 +114,7 @@ function freshWorld(): World {
     user: { id: USER, app_metadata: {}, email: "a@example.test" },
     auth: "ok",
     authGate: null,
+    slow: null,
     authCalls: 0,
     accountStatus: "active",
     states: [],
@@ -178,7 +183,7 @@ function makeClient(w: World): any {
       eq: (c: string, v: unknown) => { st.filters[c] = v; return b; },
       in: (c: string, vals: unknown[]) => { if (c === "flag") st.inVals = vals; return b; },
       is: () => b, or: () => b, order: () => b, limit: () => b, gt: () => b, lte: () => b,
-      maybeSingle: () => Promise.resolve(answer(table, st, true)),
+      maybeSingle: async () => { const seen = answer(table, st, true); if (w.slow?.table === table) await w.slow.until; return seen; },
       single: () => Promise.resolve(answer(table, st, true)),
       then: (f: any, r: any) => Promise.resolve().then(() => answer(table, st, false)).then(f, r),
     };
@@ -670,6 +675,30 @@ describe("invalidation on this instance — the next request is answered fresh",
     assert.equal(r.status, 403, "past the TTL: read again and refused");
   });
 
+  for (const [what, ms] of [["a verification", VERIFIED_TOKEN_MAX_TTL_MS], ["an account state", ACCOUNT_STATE_TTL_MS]] as const) {
+    it(`CROSS-INSTANCE BOUND — ${what} that took 3.9 seconds to arrive is remembered from the moment it was asked for`, async () => {
+      advance(0);
+      const { w } = setup();
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      let arrive!: () => void;
+      const until = new Promise<void>((resolve) => { arrive = resolve; });
+      if (what === "a verification") w.authGate = until; else w.slow = { table: "profiles", until };
+      const slow = callRequireUser(token);
+      while (what === "a verification" ? w.authCalls === 0 : w.gateReads === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      advance(3_900); // it was decided at once, and something elsewhere may change right after that
+      arrive();
+      assert.equal((await slow).ok, true);
+      w.authGate = null; w.slow = null;
+      const asked = () => what === "a verification" ? w.authCalls : w.gateReads;
+      advance(ms - 3_900 - 1);
+      assert.equal((await callRequireUser(token)).ok, true);
+      assert.equal(asked(), 1, "remembered until the promised time is over");
+      advance(1);
+      assert.equal((await callRequireUser(token)).ok, true);
+      assert.equal(asked(), 2, "asked again once it is over");
+    });
+  }
+
   it("a revoked session found on re-verification forgets the user's OTHER remembered tokens (the end-session path)", async () => {
     const { w } = setup();
     const refreshed = jwt({ exp: inSeconds(3600), session_id: SESSION, nonce: "refreshed" });
@@ -738,6 +767,24 @@ describe("flag cache — remembered 15s, a failure never", () => {
     advance(15_001);
     assert.equal(await isKillSwitchEngaged(client, "disable_tagging"), true, "past 15s: read again");
     assert.equal(w.flagReads, 2);
+  });
+
+  it("a row that took 3.9 seconds to arrive is remembered 15s from the moment it was asked for", async () => {
+    advance(0);
+    const { w, client } = setup((x) => { x.flags["slow_flag"] = { flag: "slow_flag", enabled: true }; });
+    let arrive!: () => void;
+    w.slow = { table: "feature_flags", until: new Promise<void>((resolve) => { arrive = resolve; }) };
+    const slow = isFlagEnabled(client, "slow_flag");
+    while (w.flagReads === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    w.flags["slow_flag"]!.enabled = false; // written on another instance
+    advance(3_900);
+    arrive();
+    assert.equal(await slow, true);
+    w.slow = null;
+    advance(FLAG_ROW_TTL_MS - 3_900 - 1);
+    assert.equal(await isFlagEnabled(client, "slow_flag"), true);
+    advance(1);
+    assert.equal(await isFlagEnabled(client, "slow_flag"), false, "seen within 15s of the write");
   });
 
   it("an absent row is remembered as absent (a real answer), and a kill switch with no row is not engaged", async () => {

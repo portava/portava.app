@@ -6,6 +6,7 @@
  *   the process that revoked        refuses on the next request.
  *   any other process               refuses an ordinary route within 30 seconds, and a sensitive route
  *                                   (lib/sensitiveRoutes.ts) and every DELETE at once.
+ * The 30 seconds count from the revocation, also when a check of the other process was on its way at that moment.
  * For sign-out everywhere the app asks the sign-in service itself (its services/auth.ts, endSession), so that no API
  * process is told, and each of them is "any other process".
  *
@@ -30,6 +31,8 @@ import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { localGateway, stopped, type Gateway } from "./roamLocalGateway.ts";
 
 const PROMISED_MS = 30_000;
+/** Just inside the four seconds that a sign-in check may take (lib/signInCheckLimit.ts). */
+const SLOW_MS = 3_900;
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 /** An access token as the sign-in service makes them, without a real signature. */
 const accessToken = (user: string, session: string) => `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: user, session_id: session, exp: Math.floor(Date.now() / 1000) + 3600 })}.unsigned`;
@@ -40,6 +43,7 @@ const claims = (header: string | undefined): { sub?: string; session_id?: string
 /** What the API and the app ask of the sign-in service, answered from the database. Everything else is handed on to PostgREST. */
 async function signInService(w: World, gateway: Gateway) {
   const asked: string[] = [];
+  let held: { session: string; decided: () => void; until: Promise<void> } | null = null;
   const server = http.createServer((req, res) => void (async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -66,6 +70,7 @@ async function signInService(w: World, gateway: Gateway) {
     const { sub, session_id } = claims(req.headers.authorization);
     const alive = sub && session_id && await w.root.one<number>("SELECT count(*)::int FROM auth.sessions WHERE id=$1 AND user_id=$2", [session_id, sub]);
     if (url.pathname === "/auth/v1/user" && req.method === "GET") asked.push(session_id!);
+    if (held && held.session === session_id) { const slow = held; held = null; const known = await user(sub!); slow.decided(); await slow.until; return alive ? say(200, known) : say(403, { code: 403, error_code: "session_not_found", msg: "held" }); }
     if (!alive) return say(403, { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" });
     if (url.pathname === "/auth/v1/user" && req.method === "GET") return say(200, await user(sub));
     if (url.pathname === "/auth/v1/logout" && req.method === "POST") {
@@ -80,6 +85,13 @@ async function signInService(w: World, gateway: Gateway) {
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { origin, /** The sessions it was asked about, in order. */ asked,
+    /** The next question about this session is decided at once, and answered only on `arrive`. */
+    holdNext(session: string) {
+      let decided!: () => void, arrive!: () => void;
+      const known = new Promise<void>((r) => { decided = r; });
+      held = { session, decided, until: new Promise<void>((r) => { arrive = r; }) };
+      return { known, arrive };
+    },
     /** The app's own sign-out everywhere. */
     signOutEverywhere: async (token: string) => assert.equal((await fetch(`${origin}/auth/v1/logout?scope=global`, { method: "POST", headers: { Authorization: `Bearer ${token}` } })).status, 204),
     stop: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
@@ -150,7 +162,7 @@ describe("a sign-in that ended in one API process is refused by the other", { sk
     assert.equal(await ordinary(api, phone.token), 200);
     assert.equal(signIn.asked.length, before, "the second request was answered from memory");
   }
-  /** The other process lets the phone in for the promised time and not a millisecond longer. */
+  /** The other process, whose last check was answered at once, lets the phone in for the promised time and not a millisecond longer. */
   async function refusedInTime(api: Api, phone: Phone) {
     await api.later(PROMISED_MS - 1);
     assert.equal(await ordinary(api, phone.token), 200, "remembered until the promised time is over");
@@ -173,6 +185,21 @@ describe("a sign-in that ended in one API process is refused by the other", { sk
     assert.deepEqual([await alive(a), await alive(b)], [0, 1], "the first refused call ended the session, so phone A cannot renew its sign-in either");
     await refusedInTime(two, a);
     for (const api of [one, two]) assert.deepEqual([await ordinary(api, b.token), await sensitive(api, b.token)], [200, 400]);
+  });
+
+  it("a phone revoked while the other process waits for the answer about it is refused there within 30 seconds of the revocation too", async () => {
+    const { a, b } = await phones();
+    const slow = signIn.holdNext(a.session);
+    const asking = ordinary(two, a.token);
+    await slow.known; // the service said "signed in"; the answer is on its way
+    assert.equal((await one.ask(b.token, "DELETE", `/me/crypto-devices/${a.device}`)).status, 200);
+    await two.later(SLOW_MS);
+    slow.arrive();
+    assert.equal(await asking, 200, "the check began before the revocation");
+    await two.later(PROMISED_MS - SLOW_MS - 1);
+    assert.equal(await ordinary(two, a.token), 200, "remembered until the promised time is over");
+    await two.later(1);
+    assert.equal(await ordinary(two, a.token), 401, "30 seconds after the revocation, not after the answer arrived");
   });
 
   it("a phone revoked through one process: the other refuses a sensitive route and a DELETE at once, and then everything", async () => {

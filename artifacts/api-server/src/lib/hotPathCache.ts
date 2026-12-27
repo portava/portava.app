@@ -28,6 +28,8 @@
  *   flag rows         key    (selected columns, flag name).
  *                     value  the row `maybeSingle()` answered, or "no row".
  *                     TTL    15s.
+ * Every TTL counts from the moment the question was asked, not from when its
+ * answer arrived: what was true may have changed while the answer was on its way.
  * Each map is bounded (MAX_* below) and evicts its OLDEST entry first.
  *
  * ── WHAT IS NEVER REMEMBERED ─────────────────────────────────────────────────
@@ -128,12 +130,12 @@ let authGeneration = 0;
 let flagGeneration = 0;
 let flagWriteEpoch = 0;
 
-/** Read BEFORE a verification or account-state read; pass to the matching remember* call. */
+/** Read BEFORE a verification or account-state read, with the time; pass both to the matching remember* call. */
 export function authCacheGeneration(): number {
   return authGeneration;
 }
 
-/** Read BEFORE a flag read; pass to rememberFlagRow. */
+/** Read BEFORE a flag read, with the time; pass both to rememberFlagRow. */
 export function flagCacheGeneration(): number {
   return flagGeneration;
 }
