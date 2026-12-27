@@ -677,7 +677,7 @@ router.post("/circle/pause-all", async (req, res) => {
   // Owner decision A: every context's retained estimate for this member.
   revokeAllCirclePresence(user.id);
 
-  void writeAuditEvent(sc, { actorUserId: user.id, eventType: "sharing_paused" });
+  void writeAuditEvent(sc, { actorUserId: user.id, eventType: "presence_paused", metadata: { scope: "pause_all" } });
 
   // Notify members of all active contexts that this user paused Circle (fire-and-forget).
   void (async () => {
@@ -2044,7 +2044,7 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
       actorUserId: user.id,
       contextType: row.context_type,
       contextId:   row.context_id,
-      eventType:   "sharing_paused_on_session_end",
+      eventType:   "presence_paused", metadata: { reason: "session_end" },
     });
   }
 

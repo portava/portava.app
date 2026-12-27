@@ -267,11 +267,11 @@ describe("write-literal extraction — the real repository", () => {
 
   it("attributes circle.ts's forwarded audit labels to the write's own table", () => {
     // writeAuditEvent writes circle_audit_events.event_type from opts.eventType;
-    // the literals live at two callers. This is the control for the whole hop.
+    // the literals live at its callers. This is the control for the whole hop.
     const got = writes().sites
-      .filter((s) => s.file.endsWith("routes/circle.ts") && s.column === "event_type")
+      .filter((s) => s.file.endsWith("routes/circle.ts") && s.table === "circle_audit_events" && s.column === "event_type" && s.op.includes(".fwd"))
       .map((s) => s.literal);
-    for (const lit of ["sharing_paused", "sharing_paused_on_session_end"]) {
+    for (const lit of ["presence_paused", "presence_resumed", "needs_help_triggered"]) {
       assert.ok(got.includes(lit), `forwarding lost "${lit}" — got ${got.join(", ") || "nothing"}`);
     }
   });

@@ -19,6 +19,8 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import circleRouter from "../routes/circle.js";
 import { checkRateLimit, _resetRateLimit } from "../lib/rateLimit.js";
 import { renderTemplate } from "../services/notifications/NotificationTemplateService.js";
+import { buildCanonicalVocabulary } from "../scripts/lib/canonicalVocabulary.js";
+import { BASELINE, MIGRATION_DIRS } from "../scripts/checkEnumLiterals.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -107,6 +109,7 @@ interface FakeState {
 }
 
 let state: FakeState;
+const AUDIT_WORDS = buildCanonicalVocabulary(BASELINE, MIGRATION_DIRS).values.get("circle_audit_events.event_type")!;
 
 function resetState(): void {
   state = {
@@ -262,7 +265,11 @@ function makeClient(userId: string) {
             updated_at: new Date().toISOString(),
             ...r,
           }));
-          if (t === "circle_audit_events") state.circleAuditEvents.push(...generated);
+          if (t === "circle_audit_events") {
+            // As the table does (circle_audit_events_event_type_check): a word it does not know is refused.
+            if (!generated.every((r: any) => AUDIT_WORDS.has(r.event_type))) return { data: null, error: { code: "23514", message: "violates check constraint" } };
+            state.circleAuditEvents.push(...generated);
+          }
           if (t === "circle_checkins") state.circleCheckins.push(...generated);
           if (t === "circle_meeting_points") state.circleMeetingPoints.push(...generated);
           if (t === "notifications") state.notifications.push(...generated);
@@ -1413,6 +1420,39 @@ describe("POST /circle/pause-on-session-end", () => {
     });
     const result = await p;
     assert.equal(result.status, 401);
+  });
+});
+
+// ── A pause leaves a line in the audit list ──────────────────────────────────
+
+describe("the audit line of a pause", () => {
+  beforeEach(() => {
+    resetState();
+    const c = makeClient(VIEWER_ID);
+    _setTestClient(c as any, true);
+    _setTestServiceClient(c as any);
+    state.circlePresence.push({
+      id: "pres-viewer-trip", user_id: VIEWER_ID, context_type: "trip", context_id: TRIP_ID, status: "active",
+      needs_help: false, last_seen_at: new Date().toISOString(), is_stale: false, stale_after_secs: 1800,
+    });
+  });
+  /** What stands in the list, in the words that keep the three kinds of pause apart. */
+  const lines = () => state.circleAuditEvents.map((r) => [r.actor_user_id, r.context_id, r.event_type, r.metadata]);
+
+  it("is written when everything is paused", async () => {
+    assert.equal((await req("POST", "/circle/pause-all", {})).status, 200);
+    assert.deepEqual(lines(), [[VIEWER_ID, null, "presence_paused", { scope: "pause_all" }]]);
+  });
+
+  it("is written for every place that the end of a session pauses", async () => {
+    assert.equal((await req("POST", "/circle/pause-on-session-end", {})).status, 200);
+    assert.deepEqual(lines(), [[VIEWER_ID, TRIP_ID, "presence_paused", { reason: "session_end" }]]);
+  });
+
+  it("is written when one trip is paused", async () => {
+    assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/pause`, {})).status, 200);
+    const [[who, where, word, more]] = lines() as any;
+    assert.deepEqual([who, where, word, Object.keys(more)], [VIEWER_ID, TRIP_ID, "presence_paused", ["pauseUntil"]]);
   });
 });
 

@@ -196,24 +196,10 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
   // place at an event could not be approved while the person had an RSVP. It is not
   // renamed to 'going': the owner decided that an RSVP which still exists stays as
   // it is, whatever it answers. The approval writes nothing there now.
-  "src/routes/circle.ts:circle_audit_events.event_type:sharing_paused": {
-    count: 1,
-    note:
-      "Found only through call-site forwarding: writeAuditEvent writes " +
-      "event_type from opts.eventType and the caller at :572 supplies this. The " +
-      "CHECK's neighbour is 'presence_paused'. The audit row for a Circle privacy " +
-      "pause has never been written, and the insert logs 'circle audit insert " +
-      "failed (non-fatal)'. Note circle_presence.status = 'paused' on the SAME code " +
-      "path is legal — 2298 widened it — so this is the residue 2298 left behind.",
-  },
-  "src/routes/circle.ts:circle_audit_events.event_type:sharing_paused_on_session_end": {
-    count: 1,
-    note:
-      "The session-end half of the same audit gap, from the caller at :1867. No " +
-      "admitted label distinguishes 'paused because the session ended' from a " +
-      "manual pause, so collapsing both onto presence_paused loses a distinction " +
-      "the code is deliberately drawing. Needs a label or a decision to drop it.",
-  },
+  // STRUCK OFF (2026-12-27): `src/routes/circle.ts:circle_audit_events.event_type:sharing_paused`
+  // and `…:sharing_paused_on_session_end`. Both are a pause, and the CHECK has one word for
+  // it: presence_paused. What tells them apart stands in metadata: scope 'pause_all', reason
+  // 'session_end', or pauseUntil when one place is paused.
 };
 
 /** insert / upsert / update, including the ".fwd1" / ".fwd2" forwarded forms. */
