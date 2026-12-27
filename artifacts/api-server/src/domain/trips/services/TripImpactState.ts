@@ -9,7 +9,7 @@ import { tripOperationalProjectionsGate, refusalForGate } from "../policies/trip
 import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "./TripCrewSharingStanding.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
 import { withholdDecidedPlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js"; import { layoversAmong } from "../policies/layoverInPlan.js";
-import { withBookingTimes, withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { isUnsettledBooking, openBookings } from "../../../server/trips/bookingAnswer.js"; import { knownMoments } from "./PlanItemTime.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { withBookingTimes, withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { isUnsettledBooking, openBookings } from "../../../server/trips/bookingAnswer.js"; import { daysInTheWay, knownMoments, onlyOnFirstDay } from "./PlanItemTime.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 export type ImpactStateResult =
   | { ok: true; state: ImpactState; sourceTripVersion: number | null; unread: string[] }
@@ -58,7 +58,9 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
     return named ?? (scope === "all_crew" ? crewIds : []);
   }
   const plans: StatePlan[] = planRows.map((p) => ({
-    id: String(p.id), title: p.title ?? null, status: p.status ?? null, ...knownMoments(p.plan_time), dayDate: p.day_date ?? null,
+    id: String(p.id), title: p.title ?? null, status: p.status ?? null, ...knownMoments(p.plan_time), dayDate: p.plan_time.day ?? p.day_date ?? null,
+    overlapThrough: p.plan_time.day ? daysInTheWay(p, p.plan_time.day).at(-1) : undefined,
+    firstDayOnly: onlyOnFirstDay(p),
     participantIds: planTravelers(p),
     crewVisible: planScopeAdmitsCrew(p) && p.location_is_private === false,
     planScope: scopeTold(p, layovers), confirmed: p.status === "confirmed" || p.status === "in_progress", ...(layovers.has(String(p.id)) ? { layover: layovers.get(String(p.id)), takesTimeOf: crewIds.filter((id) => id === p.creator_id) } : {}),

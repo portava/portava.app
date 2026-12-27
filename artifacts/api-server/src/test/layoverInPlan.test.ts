@@ -208,7 +208,22 @@ describe("the impact of a change", () => {
   it("names the reader's own layover only for what runs out of it, also when it began the day before", () => {
     assert.deepEqual([add(9, 11, state(plan("layover", 6, 16, { layover: true }))), add(15, 17, state(plan("layover", 6, 16, { layover: true })))], [[], ["layover+proposed"]]);
     assert.deepEqual([add(29, 30, state(plan("layover", 20, 32, { layover: true }))), add(31, 34, state(plan("layover", 20, 32, { layover: true })))], [[], ["layover+proposed"]]);
-    assert.deepEqual(add(31, 34, state(plan("flight", 20, 32))), [], "another plan of the day before is not compared, as before");
+  });
+  it("checks the proposed time against earlier and later days without reporting unrelated days", () => {
+    assert.deepEqual(add(31, 34, state(plan("flight", 20, 32))), ["flight+proposed"]);
+    assert.deepEqual(add(20, 32, state(plan("tour", 31, 34))), ["proposed+tour"]);
+    assert.deepEqual(add(20, 32, state(plan("next", 32, 34), plan("old", 10, 20), plan("gone", 31, 34, { status: "cancelled" }))), []);
+    assert.deepEqual(add(20, 32, state(plan("one", 33, 39), plan("two", 34, 36))), []);
+  });
+  it("checks every plan against a long proposed slot once, even when a shorter plan lies between", () => {
+    const s = state(plan("festival", 0, 120), plan("meal", 28, 29), plan("tour", 36, 37));
+    const pairs = add(27, 38, s).filter(pair => pair.includes("proposed"));
+    assert.deepEqual(pairs, ["festival+proposed", "proposed+meal", "proposed+tour"]);
+  });
+  it("preserves duration across midnight when a plan is moved without an explicit end", () => {
+    const s = state(plan("dinner", 10, 13), plan("bus", 25, 27));
+    const preview = previewImpact({ kind: "move_plan", targetId: "dinner", startsAt: at(23) }, s, 0);
+    assert.deepEqual(preview.commitmentConflicts.map(c => c.planIds), [["dinner", "bus"]]);
   });
   it("names no overlap of the reader's layovers on a day that the change does not touch", () => {
     const [one, other] = [plan("layover", 54, 64, { layover: true }), plan("second", 54.5, 64.5, { layover: true })];
