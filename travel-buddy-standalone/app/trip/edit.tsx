@@ -435,7 +435,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                   style={styles.coverBtn}
                   onPress={pickCover}
                   disabled={uploading}
-                  accessibilityLabel="Change cover"
+                  accessibilityRole="button" accessibilityLabel="Change cover" accessibilityState={{ busy: uploading }}
                 >
                   {uploading
                     ? <ActivityIndicator size="small" color={color.signal} />
@@ -446,7 +446,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                   style={[styles.coverBtn, styles.coverBtnRemove]}
                   onPress={removeCover}
                   disabled={uploading}
-                  accessibilityLabel="Remove cover"
+                  accessibilityRole="button" accessibilityLabel="Remove cover"
                 >
                   <Text style={[styles.coverBtnText, { color: color.mute }]}>Remove</Text>
                 </Pressable>

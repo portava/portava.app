@@ -218,6 +218,8 @@ describe('Edit trip — join requests and discovery', () => {
     mockGetTrip.mockResolvedValue({ ...TRIP, coverUrl: 'stored.jpg', coverMediaType: 'image',
       startDate:'2027-02-02', endDate:'2027-02-05', tripNotes:'Private' });
     await renderLoaded();
+    expect(screen.getByRole('button', { name: 'Change cover' }).props.accessibilityState).toMatchObject({ busy: false });
+    expect(screen.getByRole('button', { name: 'Remove cover' })).toBeTruthy();
     await act(async () => { await fireEvent.changeText(screen.getByDisplayValue(TRIP.title), '  New title  '); });
     await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
     expect(mockUpdateTrip).toHaveBeenCalledTimes(1);

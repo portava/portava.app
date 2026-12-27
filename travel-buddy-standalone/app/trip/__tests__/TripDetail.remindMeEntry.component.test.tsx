@@ -191,7 +191,8 @@ describe('Trip Detail screen — "Remind me" entry point', () => {
     await render(<TripDetail />);
     await act(async () => {});
 
-    const btn = screen.getByText('Remind me');
+    const btn = screen.getByRole('button', { name: 'Remind me' });
+    expect(screen.getByRole('button', { name: 'Chat' }).props.accessibilityState).toMatchObject({ busy: false });
     fireEvent.press(btn);
 
     expect(mockPush).toHaveBeenCalledTimes(1);

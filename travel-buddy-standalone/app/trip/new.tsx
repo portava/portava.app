@@ -382,7 +382,7 @@ export default function NewTrip() {
             onPress={handleNLDraft}
             disabled={!nlText.trim() || nlBusy}
             testID="nl-submit"
-            accessibilityLabel="Generate trip draft from description"
+            accessibilityRole="button" accessibilityLabel="Generate trip draft from description" accessibilityState={{ busy: nlBusy }}
           >
             {nlBusy
               ? <ActivityIndicator size="small" color={color.onInk} />
@@ -468,7 +468,7 @@ export default function NewTrip() {
                   style={styles.coverBtn}
                   onPress={pickCover}
                   disabled={coverUploading}
-                  accessibilityLabel="Change cover photo"
+                  accessibilityRole="button" accessibilityLabel="Change cover photo" accessibilityState={{ busy: coverUploading }}
                 >
                   {coverUploading
                     ? <ActivityIndicator size="small" color={color.signal} />
@@ -478,7 +478,7 @@ export default function NewTrip() {
                   style={[styles.coverBtn, styles.coverBtnRemove]}
                   onPress={() => setCoverUrl(null)}
                   disabled={coverUploading}
-                  accessibilityLabel="Remove cover photo"
+                  accessibilityRole="button" accessibilityLabel="Remove cover photo"
                 >
                   <Text style={[styles.coverBtnText, { color: color.mute }]}>Remove</Text>
                 </Pressable>
@@ -489,7 +489,7 @@ export default function NewTrip() {
               style={styles.coverPicker}
               onPress={pickCover}
               disabled={coverUploading}
-              accessibilityLabel="Add cover photo"
+              accessibilityRole="button" accessibilityLabel="Add cover photo" accessibilityState={{ busy: coverUploading }}
               testID="cover-photo-picker"
             >
               {coverUploading

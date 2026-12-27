@@ -15,6 +15,7 @@ const FOLDERS = [
   'app/profile/edit/',
   'app/reminders/',
   'app/settings/',
+  'app/trip/',
   'src/components/compass/',
   'src/components/CompassTelegraphTray.tsx',
   'src/components/map/AskCompassBar.tsx',

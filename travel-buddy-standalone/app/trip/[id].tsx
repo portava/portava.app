@@ -517,7 +517,7 @@ function TripDetailScreen() {
           >
           {isAuthed && (
             <Pressable
-              style={[styles.topBtn, chatLoading && { opacity: 0.5 }]}
+              accessibilityRole="button" accessibilityState={{ busy: chatLoading }} style={[styles.topBtn, chatLoading && { opacity: 0.5 }]}
               onPress={() => { void handleOpenChat(); }}
               disabled={chatLoading}
               hitSlop={6}
@@ -533,7 +533,7 @@ function TripDetailScreen() {
           )}
           {inviteOwner && (
             <Pressable
-              style={styles.topBtn}
+              accessibilityRole="button" style={styles.topBtn}
               onPress={() => setInviteTarget(inviteOwner)}
               hitSlop={6}
             >
@@ -543,7 +543,7 @@ function TripDetailScreen() {
           )}
           {rentBuddyEnabled && (
             <Pressable
-              style={styles.topBtn}
+              accessibilityRole="button" style={styles.topBtn}
               hitSlop={6}
               onPress={() => {
                 // Buddy search reads city/category/bookingDate — pass what it consumes.
@@ -559,7 +559,7 @@ function TripDetailScreen() {
           )}
           {isAuthed && realTrip?.ownerId === userId && (
             <Pressable
-              style={[styles.topBtn, shareLoading && { opacity: 0.5 }]}
+              accessibilityRole="button" accessibilityState={{ busy: shareLoading }} style={[styles.topBtn, shareLoading && { opacity: 0.5 }]}
               hitSlop={6}
               disabled={shareLoading}
               onPress={handleShareTrip}
@@ -572,7 +572,7 @@ function TripDetailScreen() {
           )}
           {isAuthed && realTrip?.ownerId === userId && (
             <Pressable
-              style={styles.topBtn}
+              accessibilityRole="button" style={styles.topBtn}
               hitSlop={6}
               onPress={() => setLinksSheetOpen(true)}
             >
@@ -582,7 +582,7 @@ function TripDetailScreen() {
           )}
           {isAuthed && realTrip?.ownerId === userId && (
             <Pressable
-              style={styles.topBtn}
+              accessibilityRole="button" style={styles.topBtn}
               hitSlop={6}
               onPress={() => router.push(`/trip/edit?id=${trip.id}` as any)}
             >
@@ -591,7 +591,7 @@ function TripDetailScreen() {
           )}
           {isAuthed && (
             <Pressable
-              style={styles.topBtn}
+              accessibilityRole="button" style={styles.topBtn}
               hitSlop={6}
               onPress={() => router.push(
                 `/reminders/new?targetType=trip&targetId=${encodeURIComponent(trip.id)}&targetLabel=${encodeURIComponent(trip.title ?? 'Trip')}` as any,
@@ -824,7 +824,7 @@ function TripDetailScreen() {
 
         {live && trip.id && (
           <Pressable
-            style={styles.circleFindBanner}
+            accessibilityRole="button" style={styles.circleFindBanner}
             onPress={() =>
               router.push({
                 pathname: '/circle-presence',
@@ -845,7 +845,7 @@ function TripDetailScreen() {
 
         {live && trip.id && (
           <Pressable
-            style={styles.circleShareBanner}
+            accessibilityRole="button" style={styles.circleShareBanner}
             onPress={() => router.push({ pathname: '/circle-context-settings', params: { contextType: 'trip', contextId: trip.id, contextLabel: trip.destinationCity ?? 'this trip' } } as any)}
           >
             <Users size={16} color={color.deep} />
@@ -854,7 +854,7 @@ function TripDetailScreen() {
         )}
 
         {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} layovers={layovers} currentUserId={userId} isHost={realTrip.ownerId === userId || (roleRead?.role === 'co_host' && roleRead.tripId === id && roleRead.viewer === userId) /* not memberRole: see canLeave below */} /> : null}
-        <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
+        <Pressable accessibilityRole="button" style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
           <View style={styles.layoverBannerIcon}>
             <Plane size={18} color="#1565C0" />
           </View>
@@ -899,7 +899,7 @@ function TripDetailScreen() {
         ) : (
           <Pressable
             style={[styles.safeSetupBtn, safeReturnSetup.checking && { opacity: 0.7 }]}
-            onPress={safeReturnSetup.open}
+            accessibilityRole="button" accessibilityState={{ busy: safeReturnSetup.checking }} onPress={safeReturnSetup.open}
             disabled={safeReturnSetup.checking}
           >
             {safeReturnSetup.checking
@@ -1038,7 +1038,7 @@ function NeedSomeoneLocalSection({
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
         {CATEGORIES.map((c) => (
-          <Pressable key={c.key} style={nl.chip} onPress={() => handleCategoryPress(c.key)}>
+          <Pressable accessibilityRole="button" key={c.key} style={nl.chip} onPress={() => handleCategoryPress(c.key)}>
             <Users size={12} color={color.signal} />
             <Text style={nl.chipText}>{c.label}</Text>
           </Pressable>
@@ -1198,7 +1198,7 @@ function TripEventCard({e,tripId}:{e:EventSummary;tripId:string}) {
   return (
           <Pressable
             ref={visibleRef} collapsable={false}
-            style={ev.card}
+            accessibilityRole="button" style={ev.card}
             onPress={() => router.push(`/event/${e.id}?tripId=${tripId}${e.evidenceResponse?'&menuResponse='+encodeURIComponent(e.evidenceResponse):''}` as any)}
           >
             {e.coverUrl ? (
