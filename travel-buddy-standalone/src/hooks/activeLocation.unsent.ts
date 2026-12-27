@@ -63,7 +63,7 @@ export function without({ withdrawnAt, city, ...rest }: UnsentLocation, done: Un
   return { ...rest, ...(withdrawnAt !== done.withdrawnAt ? { withdrawnAt } : {}), ...(city?.at !== done.city?.at ? { city } : {}) };
 }
 
-/** What of `sent` is still kept `now`. Any withdrawal counts: its time only tells which positions it is about. */
+/** What of `sent` is still kept `now`. Any withdrawal counts: no position from before it is sent any more (decisionsOf). */
 export function stillKept(now: UnsentLocation, { withdrawnAt, city }: UnsentLocation): UnsentLocation {
   return { ...(withdrawnAt && now.withdrawnAt ? { withdrawnAt: now.withdrawnAt } : {}), ...(city && city.at === now.city?.at ? { city: now.city } : {}) };
 }
@@ -124,9 +124,14 @@ const apply = (ownerId: string, change: Change): Promise<UnsentLocation> => inOr
 export const readUnsent = (ownerId: string): Promise<UnsentLocation> => (
   inOrder(keyOf(ownerId), () => read(ownerId).catch(() => withWaiting(ownerId, {}))));
 
+const decisions = new Map<string, number>();
+/** How often the account withdrew its position or chose a city while the app runs. It counts at once, and also what is no longer kept. */
+export const decisionsOf = (ownerId: string | null): number => decisions.get(ownerId ?? '') ?? 0;
+
 /** Keeps `change` and answers everything that is unsent now. A storage that fails holds up no sending. */
 export function keepUnsent(ownerId: string | null, change: UnsentLocation): Promise<UnsentLocation> {
   if (!ownerId) return Promise.resolve(change);
+  if (change.withdrawnAt || change.city) decisions.set(ownerId, decisionsOf(ownerId) + 1);
   const before = confirmed.get(ownerId);
   return apply(ownerId, unsent => {
     const next = { ...unsent, ...change };

@@ -771,6 +771,59 @@ describe('what the server did not hear', () => {
     });
   });
 
+  describe('a position from before the last withdrawal is not sent after it', () => {
+    const pause = () => act(async () => { await new Promise(done => { setTimeout(done, 20); }); });
+    const allow = (permission: 'granted' | 'denied') => { perm.mockResolvedValue(permission); };
+
+    it('when the request of an earlier withdrawal has delivered the last one', async () => {
+      const hook = await mount();
+      const sending = holdFirst('POST');
+      const pending: unknown[] = [];
+      const locate = () => act(async () => { pending.push(hook.result.current.requestLocation()); });
+      const deny = async () => { allow('denied'); await goAway(); await comeBack(); await pause(); };
+      await locate();
+      await sending.held();
+      await deny();
+      allow('granted');
+      await locate();
+      await pause();
+      await deny();
+      await sending.release();
+      await act(async () => { await Promise.all(pending); });
+      await pause();
+      expect(writes.map(({ source }) => source)).toEqual(['gps_fresh', 'none']);
+      expect(await kept()).not.toContain('withdrawnAt');
+      // Located again after it, the position goes out as always.
+      allow('granted');
+      await act(async () => { await hook.result.current.requestLocation(); });
+      expect(writes.slice(2)).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
+    });
+
+    it('when the retry of another screen has delivered the last one', async () => {
+      await withdrawOffline();
+      const { screen, retry } = await secondScreen();
+      offline = false;
+      const sending = holdFirst('POST');
+      await retry();
+      await sending.held();
+      await connected();
+      await pause();
+      allow('granted');
+      let located!: Promise<void>;
+      await act(async () => { located = screen.result.current.requestLocation(); });
+      await pause();
+      allow('denied');
+      await goAway();
+      await comeBack();
+      await pause();
+      await sending.release();
+      await act(async () => { await located; });
+      await pause();
+      expect(writes.map(({ source }) => source)).toEqual(['none', 'none']);
+      expect(await kept()).not.toContain('withdrawnAt');
+    });
+  });
+
   it.each(['another screen', 'a later start'])('withdraws a position with a time ahead of the clock that this phone saved: %s', async who => {
     const first = await mount();
     const measured = Date.now() + 120_000;

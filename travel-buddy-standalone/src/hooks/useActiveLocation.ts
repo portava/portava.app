@@ -31,7 +31,7 @@ import {
   type CoordsPrecision,
 } from './activeLocation.state';
 import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts'; import { answerPermissionWith, notePositionHeld } from './positionHeld.ts'; import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
-import { holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillKept, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
+import { decisionsOf, holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillKept, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unavailable';
@@ -413,8 +413,8 @@ export function useActiveLocation(): UseActiveLocationResult {
         ? new Date(measured).toISOString() : undefined;
       const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
-      const kept = await keepUnsent(read.account, { city: undefined, positionAt: Date.parse(next.lastUpdatedAt ?? '') }); // the position replaces a city chosen before
-      await saveInTurn(read, now => (nothingUnsent(without(now, kept)) ? { body: buildGpsSavePayload(next, gps, observedAt), heard: kept } : null)); // null: decided otherwise since
+      const decided = decisionsOf(read.account), kept = await keepUnsent(read.account, { city: undefined, positionAt: Date.parse(next.lastUpdatedAt ?? '') }); // the position replaces a city chosen before
+      await saveInTurn(read, () => (decided === decisionsOf(read.account) ? { body: buildGpsSavePayload(next, gps, observedAt), heard: kept } : null)); // null: decided otherwise since
     } finally {
       if (mountedRef.current && ticket === revision.current) {
         acquiring.current = false;
