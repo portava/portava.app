@@ -58,12 +58,12 @@
  *
  * Run: node --import tsx/esm --test src/test/telegraphChatOutageHonesty.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { _setTestClient } from "../lib/http.js";
+import { _setTestClient } from "../lib/http.js"; import { _setTestServiceClient } from "../lib/supabase.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
-import telegraphChatRouter from "../routes/telegraphChat.js";
+import telegraphChatRouter, { pollMessageId } from "../routes/telegraphChat.js";
 import {
   makeFakeClient,
   startRouter,
@@ -789,4 +789,56 @@ describe("one suggestion becomes at most one plan item (D43-1)", () => {
     assert.equal((await add()).status, 503);
     assert.equal(db._observed.inserts.length, 0);
   });
+});
+
+describe("a card the database refuses at the last moment (4453, 4454)", () => {
+  const GONE_WORDS = "This suggestion is no longer available";
+  type Way = "plan" | "plan through the trip command" | "poll";
+  const WAYS: Way[] = ["plan", "plan through the trip command", "poll"];
+  const TARGET = { "plan": "trip_plan_items", "plan through the trip command": "trip_plan_items", "poll": "messages" } as const;
+  const send = (way: Way) => way === "poll"
+    ? call(harness.base, "POST", `${SUGGESTIONS}/${SUG}/start-poll`, A, { options: ["Morning", "Evening"] })
+    : call(harness.base, "POST", `${SUGGESTIONS}/${SUG}/add-to-plan`, A, { tripId: TRIP });
+  /** The database refuses the write. `meanwhile` is what another device did after the route had looked. */
+  function refusing(way: Way, message: string, meanwhile: (db: FakeClient) => void = () => {}): FakeClient {
+    const db = use(store({ trip_plan_items: [], feature_flags: [{ flag: "trip_kernel_enabled", enabled: way === "plan through the trip command" }] }));
+    const refuse = async () => { meanwhile(db); return { data: null, error: { code: "42501", message } }; };
+    const from = db.from.bind(db), rpc = db.rpc.bind(db);
+    db.from = ((table: string) => {
+      const q: any = from(table);
+      if (table === TARGET[way]) q.insert = () => { const refused: any = { select: () => refused, single: refuse }; return refused; };
+      return q;
+    }) as typeof db.from;
+    db.rpc = ((name: string, args: any) => name === "trip_kernel_execute" ? refuse() : rpc(name, args)) as typeof db.rpc;
+    if (way === "plan through the trip command") _setTestServiceClient(db as any);
+    return db;
+  }
+  afterEach(() => { _setTestServiceClient(null); });
+
+  for (const way of WAYS) {
+    it(`${way}: says that the suggestion is gone, and leaves the card as it is`, async () => {
+      const db = refusing(way, GONE_WORDS), r = await send(way);
+      assert.deepEqual([r.status, r.body.error, r.body.message], [403, "forbidden", `${GONE_WORDS}.`]);
+      assert.equal(db._store.telegraph_chat_suggestions![0].status, "shown");
+    });
+
+    it(`${way}: another device was first, so its result is the answer`, async () => {
+      const id = "77777777-7777-4777-8777-777777777777";
+      refusing(way, GONE_WORDS, (db) => {
+        db._store.telegraph_chat_suggestions![0].status = "acted";
+        if (way === "poll") db._store.messages!.push({ id: pollMessageId(SUG), thread_id: THREAD, sender_id: A, body: JSON.stringify({ type: "time_poll", options: ["Noon", "Night"] }) });
+        else db._store.trip_plan_items!.push({ id, trip_id: TRIP, creator_id: A, title: "Tapas", source_type: "telegraph", source_id: SUG, removed_at: null });
+      });
+      const r = await send(way);
+      assert.deepEqual([r.status, r.body.replayed, r.body.suggestionRetired], [200, true, true], JSON.stringify(r.body));
+      assert.equal(way === "poll" ? r.body.messageId : r.body.planItem.id, way === "poll" ? pollMessageId(SUG) : id);
+    });
+
+    it(`${way}: a missing privilege has the same code, and is still a fault of the server`, async () => {
+      refusing(way, `permission denied for table ${TARGET[way]}`);
+      const r = await send(way);
+      assert.ok(r.status >= 500, `${r.status}`);
+      assert.doesNotMatch(JSON.stringify(r.body), /no longer available/);
+    });
+  }
 });

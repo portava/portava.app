@@ -1,6 +1,6 @@
--- PROPOSAL for review (D43-1). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by telegraphCardOnce.db.test.ts.
+-- One chat suggestion becomes at most one active plan item, in any trip, and only while it may still be used.
 --
+-- Owner decision, 22 December 2026 (final on 27 December).
 -- trip_plan_items_source_uniq (2420) keeps one active item per trip and source. A chat suggestion outside a trip
 -- conversation can go to any trip, so two devices can put one card into two trips. One active item per card, in any trip.
 -- Only routes/telegraphChat.ts writes source_type 'telegraph', with the suggestion's id. Other sources are not covered.
@@ -8,9 +8,21 @@
 --
 -- It stops, and changes nothing, if a card is already in two trips. Those plans belong to travelers: show the count to
 -- the owner, delete nothing. The index is built under a lock that holds plan writes for its duration, so run it paused
--- or in a quiet window. The route already answers for the index name, before and after it exists.
+-- or in a quiet window.
+-- Server and database can go in either order. The server that comes with it answers a refusal here with 'no longer
+-- available', or with the item the card already became; an older one answers that the item could not be added.
+-- Rollback: db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+DO $pre$
+BEGIN
+  IF to_regclass('public.telegraph_chat_suggestions') IS NULL OR to_regclass('public.trip_plan_items_source_uniq') IS NULL THEN
+    RAISE EXCEPTION 'PRECONDITION FAILED (4453): the chat suggestions or the index of 2420 are missing';
+  END IF;
+  IF to_regprocedure('public.check_telegraph_plan_suggestion()') IS NOT NULL THEN
+    RAISE EXCEPTION 'check_telegraph_plan_suggestion is already installed';
+  END IF;
+END $pre$;
 LOCK TABLE public.trip_plan_items IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
 DECLARE
@@ -35,9 +47,11 @@ DECLARE
   chat public.message_threads;
   allowed boolean;
 BEGIN
+  -- An entry that stands uses nothing anew, also when the deletion of an account takes its maker or its card out.
   IF TG_OP='UPDATE' AND OLD.removed_at IS NULL AND
      (OLD.source_type, OLD.source_id, OLD.trip_id, OLD.creator_id) IS NOT DISTINCT FROM
-     (NEW.source_type, NEW.source_id, NEW.trip_id, NEW.creator_id) THEN RETURN NEW; END IF;
+     (NEW.source_type, coalesce(NEW.source_id,OLD.source_id), NEW.trip_id, coalesce(NEW.creator_id,OLD.creator_id))
+     THEN RETURN NEW; END IF;
   -- The trip source key is text. Alternative spellings cannot identify a
   -- second copy of a card whose actual primary key is a UUID.
   IF NEW.source_id IS NULL OR NEW.source_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
@@ -82,4 +96,12 @@ CREATE TRIGGER check_telegraph_plan_suggestion
   BEFORE INSERT OR UPDATE OF source_type,source_id,creator_id,trip_id,removed_at ON public.trip_plan_items
   FOR EACH ROW WHEN (NEW.source_type='telegraph' AND NEW.removed_at IS NULL)
   EXECUTE FUNCTION public.check_telegraph_plan_suggestion();
+DO $post$
+BEGIN
+  IF has_function_privilege('anon','public.check_telegraph_plan_suggestion()','EXECUTE')
+     OR has_function_privilege('authenticated','public.check_telegraph_plan_suggestion()','EXECUTE')
+     OR has_function_privilege('service_role','public.check_telegraph_plan_suggestion()','EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4453): the check of a suggestion can be called from outside';
+  END IF;
+END $post$;
 COMMIT;

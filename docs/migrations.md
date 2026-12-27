@@ -7563,6 +7563,30 @@ exactly 4452. The phone has no switch of its own. An older phone starts a share 
 and events stay.
 
 **Proofs.** `src/test/db/safeReturnShareReplacement.db.test.ts`; the order in `src/test/db/rollbackOrderGuards.db.test.ts`.
+## Pending: 4453 and 4454 a chat suggestion used once, and only while it may be used (December 27)
+
+`4453_telegraph_card_once_in_a_plan.sql` and `4454_telegraph_card_once_in_a_poll.sql` are applied nowhere. 4453 adds the
+unique index `trip_plan_items_telegraph_card_once`, one active plan item per card in any trip, and a check on
+`trip_plan_items`. 4454 adds the same check for a poll on `messages`; it looks only at a message whose id was made from a
+card, and at no other. Both read the card, the traveler's switch, the seat in the chat, and the trip or circle again in
+the insert, and refuse with `42501` and 'This suggestion is no longer available'. An entry that stands stays when its card
+expires or its maker's account goes. **Needs** 2420 for 4453. The two do not need each other.
+
+4453 stops, and changes nothing, if a card is already in two plans. Look first; those plans belong to travelers:
+
+```sql
+SELECT count(*) FROM (SELECT FROM public.trip_plan_items WHERE source_type = 'telegraph' AND source_id IS NOT NULL
+  AND removed_at IS NULL GROUP BY source_id HAVING count(*) > 1) cards;
+```
+
+It holds the writes of plans while it builds the index: use a quiet window. Server and database can go in either order;
+an older server answers a refusal with a failed save.
+
+**Rollback.** `db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql` and
+`db/rollback/2026-12-27-4454-telegraph-card-once-in-a-poll-rollback.sql`, in any order. No plan and no message changes.
+
+**Proofs.** `src/test/db/telegraphCardOnce.db.test.ts`, and the answers of the routes in
+`src/test/telegraphChatOutageHonesty.test.ts`.
 
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 

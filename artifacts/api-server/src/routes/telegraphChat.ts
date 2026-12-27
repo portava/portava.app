@@ -505,7 +505,7 @@ router.post(
         },
       });
       if (!r.ok) {
-        if (CARD_TAKEN.test(r.detail ?? "") && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
+        if (CARD_TAKEN.test(r.detail ?? "") && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return; if (await answerForGoneCard(res, r.detail, () => answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId))) return;
         sendKernelRejection(res, r, req.log);
         return;
       }
@@ -532,7 +532,7 @@ router.post(
       .single();
 
     if (planErr) {
-      if (planErr.code === "23505" && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
+      if (planErr.code === "23505" && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return; if (await answerForGoneCard(res, planErr.message, () => answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId))) return;
       sendError(res, "db_error", "Failed to add to plan", { exposeDetail: true });
       return;
     }
@@ -705,7 +705,7 @@ router.post(
       .select("id")
       .single();
 
-    if (msgErr) { if (msgErr.code === "23505" && await answerWithPostedPoll(client, res, suggestionId, threadId, user.id)) return;
+    if (msgErr) { if (msgErr.code === "23505" && await answerWithPostedPoll(client, res, suggestionId, threadId, user.id)) return; if (await answerForGoneCard(res, msgErr.message, () => answerWithPostedPoll(client, res, suggestionId, threadId, user.id))) return;
       sendError(res, "db_error", "Failed to create poll", { exposeDetail: true });
       return;
     }
@@ -817,7 +817,7 @@ async function suggestionIsRetired(client: any, suggestionId: string, userId: st
   return markSuggestionActed(client, suggestionId, userId);
 }
 
-/** The two unique indexes a repeated card can meet: one per trip (2420), one across trips (proposed, D43-1). */
+/** The two unique indexes a repeated card can meet: one per trip (2420), one across trips (4453). */
 const CARD_TAKEN = /trip_plan_items_(source_uniq|telegraph_card_once)/;
 
 /**
@@ -844,5 +844,16 @@ async function answerWithPlannedCard(
   }
   const suggestionRetired = await suggestionIsRetired(client, suggestionId, userId);
   res.status(200).json({ ok: true, userId, threadId, suggestionId, tripId, planItem: { id: item.id, title: item.title }, suggestionRetired, replayed: true });
+  return true;
+}
+
+/**
+ * Answer when the database looked at the card again in the insert itself and refused it (4453 for a plan item, 4454 for
+ * a poll). It is recognised by its words: a missing privilege has the same code, 42501, and is a fault of the server.
+ * If another device was first, what the card `became` is the answer.
+ */
+async function answerForGoneCard(res: import("express").Response, refusal: string | undefined, became: () => Promise<boolean>): Promise<boolean> {
+  if (!/^This suggestion is no longer available/.test(refusal ?? "")) return false;
+  if (!await became()) sendError(res, "forbidden", "This suggestion is no longer available.");
   return true;
 }
