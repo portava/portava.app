@@ -22,7 +22,7 @@ import { space, radius, type as t } from '../../../src/theme/tokens';
 import { getMyProfile } from '../../../src/services/profile';
 import type { OwnProfile } from '../../../src/types/models';
 import { TrustScoreInfoSheet } from '../../../src/components/passport/TrustScoreInfoSheet';
-import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet'; import { errorCopy } from '../../../src/lib/errorCopy';
+import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet'; import { errorCopy } from '../../../src/lib/errorCopy'; import { checkedIdentity } from '../../../src/lib/verification.ts';
 
 const VERIF_STATUS_LABEL: Record<OwnProfile['verificationStatus'], { label: string; tone: 'ok' | 'pending' | 'off' }> = {
   unverified: { label: 'Not verified', tone: 'off' },
@@ -33,7 +33,7 @@ const VERIF_STATUS_LABEL: Record<OwnProfile['verificationStatus'], { label: stri
 };
 
 const LEVEL_LABEL: Record<NonNullable<OwnProfile['verificationLevel']>, string> = {
-  none: 'None',
+  none: 'None', id_verified: 'ID verified', id_selfie_verified: 'ID and selfie verified',
   basic_verified: 'Basic verified',
   trusted_traveler: 'Trusted traveler',
   host_verified: 'Host verified',
@@ -199,7 +199,12 @@ export default function SafetyVerificationScreen() {
 }
 
 function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; onTrustRowPress: () => void }) {
-  const status = VERIF_STATUS_LABEL[profile.verificationStatus] ?? VERIF_STATUS_LABEL.unverified;
+  // A finished identity check writes the level and `verifiedAt`. It does not write the status or the two older dates.
+  const checked = checkedIdentity({ verificationLevel: profile.verificationLevel });
+  const idAt = profile.idVerifiedAt ?? (checked ? profile.verifiedAt : null);
+  const selfieAt = profile.selfieVerifiedAt ?? (checked === 'id_selfie' ? profile.verifiedAt : null);
+  const known = VERIF_STATUS_LABEL[profile.verificationStatus] ? profile.verificationStatus : 'unverified';
+  const status = VERIF_STATUS_LABEL[checked && known === 'unverified' ? 'verified' : known];
   const StatusIcon = status.tone === 'ok' ? ShieldCheck : status.tone === 'pending' ? Clock : ShieldOff;
   const statusColor = status.tone === 'ok' ? PP.inkLight : status.tone === 'pending' ? PP.gold : PP.inkMuted;
 
@@ -212,7 +217,7 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
       <SettingsRow
         icon={<StatusIcon size={18} color={statusColor} />}
         title={status.label}
-        subtitle={profile.verifiedAt ? `Verified ${fmtDate(profile.verifiedAt)}` : 'Complete verification to build trust'}
+        subtitle={profile.verifiedAt ? `Verified ${fmtDate(profile.verifiedAt)}` : checked ? 'Your identity check is complete' : 'Complete verification to build trust'}
         chevron={false}
       />
 
@@ -250,16 +255,16 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
 
       <SettingsDivider />
       <SettingsRow
-        icon={<BadgeCheck size={18} color={profile.idVerifiedAt ? PP.inkLight : PP.inkMuted} />}
+        icon={<BadgeCheck size={18} color={idAt ? PP.inkLight : PP.inkMuted} />}
         title="ID document"
-        subtitle={profile.idVerifiedAt ? `Verified ${fmtDate(profile.idVerifiedAt)}` : 'Not verified'}
+        subtitle={idAt ? `Verified ${fmtDate(idAt)}` : checked ? 'Verified' : 'Not verified'}
         chevron={false}
       />
       <SettingsDivider />
       <SettingsRow
-        icon={<ScanFace size={18} color={profile.selfieVerifiedAt ? PP.inkLight : PP.inkMuted} />}
+        icon={<ScanFace size={18} color={selfieAt ? PP.inkLight : PP.inkMuted} />}
         title="Selfie check"
-        subtitle={profile.selfieVerifiedAt ? `Verified ${fmtDate(profile.selfieVerifiedAt)}` : 'Not verified'}
+        subtitle={selfieAt ? `Verified ${fmtDate(selfieAt)}` : checked === 'id_selfie' ? 'Verified' : 'Not verified'}
         chevron={false}
       />
       <SettingsDivider />

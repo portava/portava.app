@@ -8,7 +8,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ShieldCheck, Shield } from 'lucide-react-native';
 import type { VerificationLevelStatus } from '../VerificationLevelsRail.tsx';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { dot } from '../../theme/tokens.ts';
+import { dot } from '../../theme/tokens.ts'; import { basicVerifiedSubtitle } from '../../lib/verification.ts';
 
 interface Props {
   levels: VerificationLevelStatus;
@@ -117,7 +117,7 @@ export function PassportSafetySection({
       <View style={s.levels}>
         <LevelRow
           label="Basic Verified"
-          subtitle="ID & selfie verified"
+          subtitle={basicVerifiedSubtitle(levels.identity)}
           active={levels.basicVerified}
           icon={<ShieldCheck size={14} color={levels.basicVerified ? TEAL : PP.inkMuted} strokeWidth={1.5} />}
         />

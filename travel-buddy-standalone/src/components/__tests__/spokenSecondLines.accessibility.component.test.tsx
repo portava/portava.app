@@ -141,3 +141,13 @@ it('the page of a person: whose highlights the ring opens, and that a follow is 
   await view.rerender(hero(true));
   expect(screen.getByRole('button', { name: 'Follow traveler', busy: true, disabled: true })).toBeTruthy();
 });
+
+it('the person whose page it is: asks for a verification only while no identity check is finished', async () => {
+  const hero = (verificationLevel: string) => <PassportHero profile={{ id: 'u', name: 'Rae Moss', handle: 'rae', username: 'rae', interests: [], stats: {}, verificationStatus: 'unverified', verificationLevel } as never} isOwner />;
+  const view = await render(hero('none'));
+  expect(screen.getByText('Verify your Passport')).toBeTruthy();
+  for (const level of ['id_verified', 'id_selfie_verified']) {
+    await view.rerender(hero(level));
+    expect(screen.queryByText('Verify your Passport')).toBeNull();
+  }
+});

@@ -5,7 +5,7 @@ import Svg, { Path, Defs, Pattern, Rect, Circle } from 'react-native-svg';
 import { Plane, MapPin, MoreHorizontal, Camera, ShieldCheck, Calendar } from 'lucide-react-native';
 import type { OwnProfile, PublicProfile } from '../types/models.ts';
 import { PassportMonogramWatermark, PassportInkStamp, PassportHeroBackdrop } from './PassportMarks.tsx';
-import { isTravelBuddyVerified, getVerificationOwnerPrompt } from '../lib/verification.ts';
+import { isTravelBuddyVerified, getVerificationOwnerPrompt, checkedIdentity } from '../lib/verification.ts';
 import { resolveAvatarUrl, fallbackInitials } from '../utils/identity.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
@@ -115,7 +115,7 @@ export function PassportHero({
   const isVerified = isTravelBuddyVerified(profile);
   const isOfficial = (profile as { isOfficial?: boolean }).isOfficial === true;
   const verificationStatus = 'verificationStatus' in profile ? profile.verificationStatus : undefined;
-  const ownerPrompt = isOwner ? getVerificationOwnerPrompt(verificationStatus) : null;
+  const ownerPrompt = isOwner && !checkedIdentity(profile) ? getVerificationOwnerPrompt(verificationStatus) : null;
 
   // When rendering the locked minimal view, suppress all private fields.
   const hidePrivateFields = isPrivateView && !isOwner;

@@ -14,7 +14,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
-import { render, act } from '@testing-library/react-native';
+import { render, act, fireEvent, screen } from '@testing-library/react-native';
 import PassportScreen from '../passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
 import { coverablePage } from '../../../src/__fixtures__/coverablePage.tsx';
@@ -111,8 +111,9 @@ jest.mock('../../../src/lib/availabilityChip', () => ({
 }));
 
 // NOTE: intentionally exhaustive — transitively imports RN components.
+let mockSections = ['identity', 'highlights'];
 jest.mock('../../../src/components/passport/passportSections', () => ({
-  resolveSectionOrder:   () => ['identity', 'highlights'],
+  resolveSectionOrder:   () => mockSections,
   resolveHiddenSections: () => new Set(),
 }));
 // NOTE: intentional stub — not under test here.
@@ -176,8 +177,6 @@ jest.mock('../../../src/components/passport/PassportHighlightsStrip', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportAboutSection', () => ({ PassportAboutSection: Null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/passport/PassportSafetySection', () => ({ PassportSafetySection: Null }));
-// NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportSectionReorderSheet', () => ({ PassportSectionReorderSheet: Null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportTabReorderSheet', () => ({ PassportTabReorderSheet: Null }));
@@ -205,7 +204,7 @@ const mockLastLoadedAt: { current: number } = { current: 0 };
 
 describe('Passport screen — own Highlights unreadable', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.clearAllMocks(); mockSections = ['identity', 'highlights'];
     mockRefreshAvailability.mockResolvedValue(undefined);
     mockUsePassport.mockReturnValue(makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
     mockUseCollapsingHeader.mockReturnValue({ largeHeaderStyle: {}, compactBarStyle: {}, compactBarInteractive: false });
@@ -278,6 +277,27 @@ describe('Passport screen — own Highlights unreadable', () => {
     choose?.onPress?.();
     expect(push).toHaveBeenLastCalledWith('/profile/edit/identity');
     push.mockRestore(); alert.mockRestore();
+  });
+
+  it('shows a finished identity check on the Passport, and says no more than what was checked', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    mockSections = ['dossier'];
+    const rows = async (over: Record<string, unknown>) => {
+      mockUsePassport.mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, ...over } as typeof MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      await fireEvent.press(screen.getByRole('button', { name: 'About & travel details' }));
+      expect(screen.getByText('Basic Verified')).toBeTruthy();
+      const said = { verified: screen.queryAllByText('Verified').length, both: !!screen.queryByText('ID & selfie verified'), id: !!screen.queryByText('ID verified') };
+      await view.unmount();
+      return said;
+    };
+    expect(await rows({ verificationLevel: 'id_verified' })).toEqual({ verified: 1, both: false, id: true });
+    expect(await rows({ verificationLevel: 'id_selfie_verified' })).toEqual({ verified: 1, both: true, id: false });
+    // These levels are given by hand. They do not say that an ID or a selfie was checked, unless the dates do.
+    expect(await rows({ verificationLevel: 'basic_verified' })).toEqual({ verified: 1, both: false, id: false });
+    expect(await rows({ verificationLevel: 'trusted_traveler', idVerifiedAt: '2026-01-01', selfieVerifiedAt: '2026-01-01' })).toEqual({ verified: 2, both: true, id: false });
+    expect(await rows({ verificationLevel: 'none', idVerifiedAt: '2026-01-01' })).toEqual({ verified: 0, both: false, id: false }); // taken away: the date stays
   });
 
   it('a readable empty read is not unreadable', async () => {

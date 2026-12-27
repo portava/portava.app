@@ -578,7 +578,7 @@ export interface PublicProfile {
   stamps?: PassportStamp[];
   trustScore?: number | null;
   trustLabel?: string | null;
-  verificationLevel?: 'none' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
+  verificationLevel?: 'none' | 'id_verified' | 'id_selfie_verified' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
   /** Owner's preferred passport tab order; null/absent = canonical order. */
   passportTabOrder?: string[] | null;
   /**
@@ -669,7 +669,7 @@ export interface OwnProfile {
   trustLabel?: string | null;
   /** Itemized breakdown of trust score factors — only present on the owner's own passport view. */
   trustScoreBreakdown?: TrustScoreBreakdown | null;
-  verificationLevel?: 'none' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
+  verificationLevel?: 'none' | 'id_verified' | 'id_selfie_verified' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
   idVerifiedAt?: ISODate | null;
   selfieVerifiedAt?: ISODate | null;
   homeCountryVerifiedAt?: ISODate | null;

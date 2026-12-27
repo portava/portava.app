@@ -185,6 +185,29 @@ afterEach(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+describe('SafetyVerificationScreen — a finished identity check', () => {
+  const verifiedAt = '2026-03-04T12:00:00Z', on = 'Verified Mar 4, 2026';
+  // The check writes the level and its date, and nothing else: the status and the two older dates stay as they were.
+  it.each([['id_verified', 'ID verified', 2], ['id_selfie_verified', 'ID and selfie verified', 3]])('%s is shown as verified, with what was checked', async (verificationLevel, label, dated) => {
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ verificationLevel, verifiedAt }) });
+    const ui = await render(<SafetyVerificationScreen />);
+    await waitFor(() => ui.getByText('Verified'));
+    expect(ui.getByText('Verification level')).toBeTruthy();
+    expect(ui.getByText(label)).toBeTruthy();
+    expect(ui.queryAllByText(on)).toHaveLength(dated); // the headline, the ID and, only if it was checked, the selfie
+    expect(ui.queryAllByText('Not verified')).toHaveLength(5 - dated - 1); // the home country, and the selfie without a check
+  });
+
+  it('nobody else is shown as verified, not even with an old date of a check that was taken away', async () => {
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ verificationLevel: 'none', idVerifiedAt: verifiedAt }) });
+    const ui = await render(<SafetyVerificationScreen />);
+    await waitFor(() => ui.getByText('Complete verification to build trust'));
+    expect(ui.queryByText('Verified')).toBeNull();
+    expect(ui.queryAllByText('Not verified')).toHaveLength(3); // the headline, the selfie and the home country
+    expect(ui.queryByText('Verification level')).toBeNull();
+  });
+});
+
 describe('SafetyVerificationScreen — Trust Score sheet', () => {
   it('opens the existing emergency help without guessing a country or contacting anyone', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });

@@ -39,7 +39,7 @@ import { color, space, radius, type as t, avatar } from '../../src/theme/tokens'
 import { CompassStatusCard } from '../../src/components/compass/CompassStatusCard';
 import { CompassPassportSuggestions } from '../../src/components/compass/CompassPassportSuggestions';
 import { getMyBuddyProfile, type BuddyProfile } from '../../src/services/rentABuddy';
-import type { VerificationLevelStatus } from '../../src/components/VerificationLevelsRail';
+import type { VerificationLevelStatus } from '../../src/components/VerificationLevelsRail'; import { checkedIdentity } from '../../src/lib/verification.ts';
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // ── New passport design components ──────────────────────────────────────────
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
@@ -266,7 +266,7 @@ function ViewerPassport() {
   // Compute verification levels for SafetySection
   const lvl = profile.verificationLevel ?? 'none';
   const verificationLevels: VerificationLevelStatus = {
-    basicVerified:  ['basic_verified', 'trusted_traveler', 'host_verified', 'buddy_verified'].includes(lvl),
+    identity: checkedIdentity(profile), basicVerified: ['id_verified', 'id_selfie_verified', 'basic_verified', 'trusted_traveler', 'host_verified', 'buddy_verified'].includes(lvl),
     trustedTraveler:['trusted_traveler', 'host_verified', 'buddy_verified'].includes(lvl),
     hostVerified:   !!profile.hostVerifiedAt,
     buddyVerified:  !!profile.buddyVerifiedAt,

@@ -1,11 +1,13 @@
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { ShieldCheck, Shield } from 'lucide-react-native';
-import { color, space, radius, dot } from '../theme/tokens.ts';
+import { color, space, radius, dot } from '../theme/tokens.ts'; import { basicVerifiedSubtitle } from '../lib/verification.ts';
 import { VERIFY_TEAL, VERIFY_TEAL_DIM, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
 
 export interface VerificationLevelStatus {
   basicVerified: boolean;
+  /** What the identity check covered, if there was one. */
+  identity?: 'id' | 'id_selfie' | null;
   trustedTraveler: boolean;
   hostVerified: boolean;
   buddyVerified: boolean;
@@ -61,7 +63,7 @@ export function VerificationLevelsRail({ levels, onLearnMore }: Props) {
         <LevelCard
           icon={<ShieldCheck size={18} color={levels.basicVerified ? VERIFY_TEAL : color.mute} strokeWidth={1.5} />}
           label="Basic Verified"
-          subtitle="ID & selfie verified"
+          subtitle={basicVerifiedSubtitle(levels.identity)}
           statusLabel={levels.basicVerified ? 'Verified' : 'Not started'}
           active={levels.basicVerified}
         />
