@@ -23,7 +23,8 @@ import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-na
 import { MapPin, Star, Phone, Globe, Clock, ExternalLink } from 'lucide-react-native';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { CanonicalPlace, PlaceStatus, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
+import { PlaceStatusBadge } from './PlaceStatusBadge.tsx';
+import type { CanonicalPlace, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -39,30 +40,6 @@ const PRICE_LABELS: Record<PriceLevel, string> = {
   expensive:     '$$$',
   very_expensive:'$$$$',
 };
-
-// ── Status badge helpers ──────────────────────────────────────────────────────
-
-const STATUS_LABELS: Record<Exclude<PlaceStatus, 'active'>, string> = {
-  closed:             'Closed',
-  temporarily_closed: 'Temporarily closed',
-  moved:              'Moved',
-};
-
-const STATUS_COLORS: Record<Exclude<PlaceStatus, 'active'>, string> = {
-  closed:             '#DC2626',
-  temporarily_closed: '#F59E0B',
-  moved:              '#6B7280',
-};
-
-function StatusBadge({ status }: { status: Exclude<PlaceStatus, 'active'> }) {
-  const label = STATUS_LABELS[status];
-  const badgeColor = STATUS_COLORS[status];
-  return (
-    <View style={[pc.statusBadge, { backgroundColor: badgeColor + '18', borderColor: badgeColor + '44' }]}>
-      <Text style={[pc.statusText, { color: badgeColor }]}>{label}</Text>
-    </View>
-  );
-}
 
 // ── Hours helpers ─────────────────────────────────────────────────────────────
 
@@ -155,9 +132,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
       {/* Content */}
       <View style={pc.content}>
         {/* Status badge — only when not active */}
-        {place.status !== 'active' && (
-          <StatusBadge status={place.status as Exclude<PlaceStatus, 'active'>} />
-        )}
+        <PlaceStatusBadge status={place.status} />
 
         {/* Name */}
         <Text style={pc.name}>{place.name}</Text>
@@ -179,8 +154,8 @@ export function PlaceCard({ place }: PlaceCardProps) {
               </Text>
             </View>
           )}
-          {/* Open/closed real-time badge */}
-          {place.isOpenNow != null && (
+          {/* Open/closed real-time badge — not for a place that nobody has confirmed */}
+          {place.isOpenNow != null && place.status !== 'unverified' && (
             <View style={[pc.openBadge, place.isOpenNow ? pc.openBadgeOpen : pc.openBadgeClosed]}>
               <Text style={[pc.openBadgeText, { color: place.isOpenNow ? '#047857' : '#B91C1C' }]}>
                 {place.isOpenNow ? 'Open now' : 'Closed now'}
@@ -379,20 +354,6 @@ const pc = StyleSheet.create({
   content: {
     padding: space.md,
     gap: space.xs,
-  },
-
-  statusBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    marginBottom: space.xs,
-  },
-  statusText: {
-    ...t.small,
-    fontWeight: '700',
-    fontSize: 12,
   },
 
   name: {

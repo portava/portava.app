@@ -98,3 +98,21 @@ describe('LivingDestinationPage — Official Info hours (lead ruling D-67)', () 
     expect(queryByText('Mo-Su 07:00-17:00')).toBeNull();
   });
 });
+
+describe('LivingDestinationPage — the status of the place', () => {
+  const open = () => { const living = makeLiving(null); return { ...living, officialInfo: { ...living.officialInfo, isOpenNow: true } }; };
+
+  it('says that a place is not confirmed yet, and does not call it open', async () => {
+    const { getByText, queryByText } = await render(<LivingDestinationPage place={{ ...PLACE, status: 'unverified' }} living={open()} />);
+    expect(getByText('Not confirmed yet')).toBeTruthy();
+    expect(queryByText('Open')).toBeNull();
+  });
+
+  it('says that a place is closed, and nothing about an active one', async () => {
+    const page = await render(<LivingDestinationPage place={{ ...PLACE, status: 'temporarily_closed' }} living={makeLiving(null)} />);
+    expect(page.getByText('Temporarily closed')).toBeTruthy();
+    await page.rerender(<LivingDestinationPage place={PLACE} living={open()} />);
+    expect(page.queryByText('Temporarily closed')).toBeNull();
+    expect(page.getByText('Open')).toBeTruthy();
+  });
+});

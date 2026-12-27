@@ -58,7 +58,7 @@ import {
 } from 'lucide-react-native';
 import { router } from 'expo-router'; import { openablePlaceWebsite } from '../../../lib/placeWebsite.ts';
 import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { ContentMedia } from '../../ui/ContentMedia.tsx'; import { MemoryCover } from '../../ui/MemoryCover.tsx';
+import { PlaceStatusBadge } from '../PlaceStatusBadge.tsx'; import { ContentMedia } from '../../ui/ContentMedia.tsx'; import { MemoryCover } from '../../ui/MemoryCover.tsx';
 import { color, space, radius, type as t, shadow, typography, icon, aspect, dot} from '../../../theme/tokens.ts';
 import { getPlaceTimeline } from '../../../services/places.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
@@ -1720,7 +1720,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         contentContainerStyle={ld.content}
       >
         {/* ── Hero ── */}
-        <PlaceHeroCarousel living={living} place={place} />
+        <PlaceHeroCarousel living={living} place={place} />{place.status !== 'active' ? <View style={ld.status}><PlaceStatusBadge status={place.status} /></View> : null}
 
         {/* ── Info strip ── */}
         <PlaceInfoStrip living={living} placeName={place.name} category={place.category} /><PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
@@ -1745,7 +1745,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         ) : null}
 
         {/* ── Official info card ── */}
-        <PlaceOfficialInfoCard info={living.officialInfo} />
+        <PlaceOfficialInfoCard info={place.status === 'unverified' ? { ...living.officialInfo, isOpenNow: null } : living.officialInfo} />
 
         {/* ── AI summary ── */}
         {living.aiSummary ? (
@@ -1829,6 +1829,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const ld = StyleSheet.create({
+  status: { paddingHorizontal: space.lg, paddingTop: space.md },
   root: {
     flex: 1,
     backgroundColor: color.paper,

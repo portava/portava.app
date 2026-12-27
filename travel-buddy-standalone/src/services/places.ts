@@ -272,6 +272,7 @@ const VALID_PLACE_STATUSES: ReadonlySet<string> = new Set([
   'closed',
   'temporarily_closed',
   'moved',
+  'unverified', // an older app does not know it and says "Place not available"; the server never sends 'active' for it
 ]);
 
 /**

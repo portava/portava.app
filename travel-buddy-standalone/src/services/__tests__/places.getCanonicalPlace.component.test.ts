@@ -217,6 +217,16 @@ describe('getCanonicalPlace() — network error', () => {
     assert.strictEqual(result, null);
   });
 
+  it('returns a place that nobody has confirmed yet, with that status', async () => {
+    fetchImpl = async () => ({
+      ok:   true,
+      status: 200,
+      json: async () => ({ place: { ...SAMPLE_PLACE, status: 'unverified' } }),
+    });
+    const result = await getCanonicalPlace('place-abc');
+    assert.strictEqual(result?.status, 'unverified');
+  });
+
   it('returns null when status is not a known PlaceStatus value', async () => {
     fetchImpl = async () => ({
       ok:   true,

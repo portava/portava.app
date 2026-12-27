@@ -14,7 +14,8 @@ export type PlaceStatus =
   | 'active'
   | 'closed'
   | 'temporarily_closed'
-  | 'moved';
+  | 'moved'
+  | 'unverified';
 
 // ── Report categories (place-specific) ────────────────────────────────────────
 

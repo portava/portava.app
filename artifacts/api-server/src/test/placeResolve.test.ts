@@ -112,6 +112,11 @@ describe("resolveCanonicalPlaceImage", () => {
 // ── toCanonicalPlace ──────────────────────────────────────────────────────────
 
 describe("toCanonicalPlace", () => {
+  it("never calls a place active that nobody has confirmed, also not for an older app", () => {
+    // An app from before this word answers "Place not available". "active" would say more than anybody knows.
+    assert.equal(toCanonicalPlace({ id: "p", name: "P", status: "unverified" }, []).status, "unverified");
+  });
+
   const PLACE_ID = "place-abc-123";
 
   const richFsqPlace = {

@@ -107,12 +107,19 @@ describe('PlaceCard — status badge', () => {
     expect(getByText('Moved')).toBeTruthy();
   });
 
+  it('says "Not confirmed yet", and never "Open now", when nobody has confirmed the place', async () => {
+    const { getByText, queryByText } = await render(<PlaceCard place={makePlace({ status: 'unverified', isOpenNow: true })} />);
+    expect(getByText('Not confirmed yet')).toBeTruthy();
+    expect(queryByText('Open now')).toBeNull();
+  });
+
   it('does not show a status badge when status is active', async () => {
     const place = makePlace({ status: 'active' });
     const { queryByText } = await render(<PlaceCard place={place} />);
     expect(queryByText('Closed')).toBeNull();
     expect(queryByText('Temporarily closed')).toBeNull();
     expect(queryByText('Moved')).toBeNull();
+    expect(queryByText('Not confirmed yet')).toBeNull();
   });
 });
 
