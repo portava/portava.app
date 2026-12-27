@@ -15496,7 +15496,7 @@ Each is the same class of disclosure, recorded with the reason.
 2. **Wall: the rank gap** (§43.3). It says an item was withheld, not where.
 3. **Living page aggregates.**
    - The rating averages the like counts of every public post at the place
-     (`artifacts/api-server/src/routes/placeLiving.ts:215#.select("like_count")`).
+     (`artifacts/api-server/src/routes/placeLiving.ts:215#.select("id, author_id, like_count, location_privacy_mode, post_status")`).
    - `sparseMode` counts them
      (`artifacts/api-server/src/routes/placeLiving.ts:227#const totalPostCount = allPosts.length;`).
    - The coverage bucket counts are precomputed rows (`place_coverage_buckets`).
@@ -18390,7 +18390,7 @@ other mode keep the town. (2) Such a post earns no stamp of its town.
 
 ### 59.3 The stamp of the town
 
-- Neither way out gives it: not the create (`artifacts/api-server/src/routes/posts.ts:835#!postTownWithheld(data as any)`), not
+- Neither way out gives it: not the create (`artifacts/api-server/src/routes/posts.ts:837#!(await hidesItsTown(sc, data))`), not
   `artifacts/api-server/src/lib/postReleaseEffects.ts:108#!postTownWithheld(post)`. The next verified post from the town that shows it does.
 - A stamp that names its source post is asked again when it is read
   (`artifacts/api-server/src/services/passport/stampOccurrenceEvidence.ts:143#export async function postsThatHideTheirTown`), so one that
