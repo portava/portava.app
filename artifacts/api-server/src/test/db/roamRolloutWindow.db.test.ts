@@ -1,7 +1,8 @@
 /**
  * The Roam rollout window, carried out from its first step to its last as docs/qualification/roam/apply-4428-4432.md
- * writes it, and then its rollback, on one throwaway clone. The order, the settings, the ledger row and the questions to
- * the database are read from that page, so it cannot say something else than what ran here.
+ * writes it, and then its rollback, on one throwaway clone. The order, the waiting time, the settings, the ledger row, the
+ * two checks before 4343 and the questions to the database are read from that page, so it cannot say something else than
+ * what ran here. 4330 stays installed, so its own checks run before 4343 only.
  *
  * The clone has every migration, so it is taken back first. The rollbacks do not lead to the state before 4343: that one
  * and 4369 keep some of their protections. `before4343` removes those too, by turning 4343's own list of edits around.
@@ -39,10 +40,14 @@ const ORDER = numbers(section("Order").split("\n")[0]!);
 const BACK = numbers(section("Rollback").split("\n").find((line) => line.startsWith("4441"))!);
 const RECEIPT = sqlWith("The window", "INSERT INTO public.schema_migration_ledger");
 const PAIRED = sqlWith("The window", "roam_approval_restarts");
-const SETTINGS = sqlWith("Locks", "SET lock_timeout").split("\n").filter((line) => line.startsWith("SET ")).join("\n");
+const BY_HAND = sqlWith("Locks", "SET lock_timeout"), SETTINGS = BY_HAND.split("\n").filter((line) => line.startsWith("SET ")).join("\n");
 const UNANSWERED = sqlWith("Rollback", "roam_dispatch_digest"), UNRECORDED = sqlWith("Rollback", "roam_coord_operations");
 const WITHDRAWN = sqlWith("Rollback", "w.person"), HOLDS = sqlWith("Rollback", "p.state='reconfirm'");
 const QUESTIONS = [UNANSWERED, UNRECORDED, WITHDRAWN, HOLDS];
+/** Step 2, and the two checks before 4343: how many reviews it has to read, and who has been in a transaction for long. */
+const WAIT = Number(/^2\. .*\*\*Wait (\d+) seconds\*\*/m.exec(section("The window"))![1]);
+const [, REVIEWS, LIMIT] = /^1\. `(SELECT count[^`]+)` Up to about ([\d,]+),/m.exec(section("Locks"))!;
+const OLD_TRANSACTIONS = sqlWith("Locks", "pg_stat_activity");
 /** What a rollback file looks for before it refuses with this message. */
 const lookedFor = (n: number, message: string) => { const found = [...rollback(n).matchAll(/IF EXISTS\(SELECT (FROM (?:(?!IF EXISTS)[\s\S])*?)\)\s*THEN RAISE EXCEPTION '([^']*)'/g)].filter((m) => m[2] === message); assert.equal(found.length, 1, message); return found[0]![1]!; };
 const COUNTED = "A withdrawn guest would be counted again", RUNNING = "A withdrawal hold is still running";
@@ -58,7 +63,8 @@ it("the page names one order for the way in and one for the way back", () => {
   assert.match(SETTINGS, /^SET lock_timeout = '2s';\nSET statement_timeout = '30s';$/);
 });
 
-it("two questions of the page are what the 4391 rollback itself looks for", () => {
+it("this suite runs every SQL block of the page, and two questions are what the 4391 rollback itself looks for", () => {
+  assert.deepEqual(blocks(page), [RECEIPT, PAIRED, BY_HAND, OLD_TRANSACTIONS, ...QUESTIONS]);
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   for (const [question, message] of [[WITHDRAWN, COUNTED], [HOLDS, RUNNING]] as const) assert.ok(flat(question).endsWith(`${flat(lookedFor(4391, message))};`), message);
 });
@@ -85,7 +91,7 @@ function before4343() {
 }
 
 describe("the Roam rollout window from its first step to its last", { skip: !HAVE_DB }, () => {
-  let w: World, r: RoamWorld, x: PairWorld, editor: Session, chain: Json, early: Json;
+  let w: World, r: RoamWorld, x: PairWorld, editor: Session, forgotten: Session, chain: Json, early: Json;
   let p: Pair, other: string, now: Record<string, string>, paid: Json, sentRow: Json, lateLost: Stop;
   const s = {} as Record<"sent" | "old" | "revived" | "back" | "gone" | "withdrawn" | "claimed" | "over" | "closed", Stop>;
   const said: string[] = [];
@@ -174,12 +180,23 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
     await changed("the start", {});
   });
 
-  it("steps 1 and 2: Roam off, the workers stopped, and 30 seconds later nobody holds a request", async () => {
+  it("steps 1 and 2: Roam off, the workers stopped, and after the time on the page nobody holds a request", async () => {
+    forgotten = await w.session("owner");
+    await forgotten.all("BEGIN"); await forgotten.one("SELECT 1");
     await pause(w);
     assert.equal(await held(), 1);
-    await delay(30_000);
+    await delay(WAIT * 1000);
     assert.equal(await held(), 0);
     await changed("the pause", {});
+  });
+
+  it("before 4343: the first check counts the open reviews, the second finds the transaction somebody left open", async () => {
+    // All of them but the one whose outing the host ended.
+    assert.equal(Number(await w.root.one(REVIEWS!)), Object.keys(now).length - 1);
+    assert.ok(Object.keys(now).length <= Number(LIMIT!.replace(",", "")));
+    assert.deepEqual((await w.root.all<Json>(OLD_TRANSACTIONS)).map((q) => q.pid), [forgotten.pid]);
+    await forgotten.all("ROLLBACK"); await forgotten.end();
+    assert.deepEqual(await w.root.all(OLD_TRANSACTIONS), []);
   });
 
   it("step 3: 4343 and 4363 by hand with their settings and ledger rows, then the planner with the rest", async () => {
