@@ -252,7 +252,8 @@ describe("C: GET /u/:username for a public profile", () => {
     assert.match(text, /<meta property="og:description" content="Chasing sunsets\."\/>/);
     assert.match(text, /og:image" content="[^"]*\/api\/users\/wanderer\/og-image\.png"/);
     assert.match(text, /href="travelbuddy:\/\/passport\/@wanderer"/, "deep-link button present");
-    assert.match(text, /App Store or Google Play/, "store-fallback copy present");
+    assert.match(text, /Open this link on a device with/, "install guidance");
+    assert.match(text, /<img [^>]*src="[^"]*\/api\/users\/wanderer\/og-image\.png"/, "public web preview visible");
   });
 
   it("shows @handle (not the real name) when the owner has not opted in", async () => {

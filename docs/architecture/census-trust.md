@@ -4253,7 +4253,7 @@ ban take no report id).
   A badge is a claim, so every doubt — a failed read, a later failed check, an unknown mode — is NO badge. Flag
   `identity_verified_badge_enabled` (3706, seeded FALSE): off, only the flag is read.
 - **Served on four of TV-2c's five surfaces:** the profile header (`GET /users/:username/passport`,
-  `artifacts/api-server/src/routes/passport.ts:432#...(await readVerifiedBadgeField(sc, targetId))`), reviews
+  `artifacts/api-server/src/routes/passport.ts:433#...(await readVerifiedBadgeField(sc, targetId))`), reviews
   (trip, place and host; `artifacts/api-server/src/routes/reviews.ts:334#const badges = await readVerifiedBadges(sc, reviewerIds);`),
   Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1116#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
   and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:3947#const badges = await readVerifiedBadges(sc, userIds);`).

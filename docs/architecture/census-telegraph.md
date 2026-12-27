@@ -511,7 +511,7 @@ Backend paths relative to `artifacts/api-server/src/`; client paths to
 | T18 | Past shared objects remain available in the historical view only when still authorized | N `∅` | No historical view. |
 | T19 | Never infer mutuality from chat alone | N `∅` | Unguarded absence. Nothing promotes a message-shared place into a mutual plan — and nothing would refuse it. |
 | T20 | Ordering: HAPPENING NOW → STARTING SOON → TODAY → UPCOMING → ACTIVE TRIP → UNRESOLVED → PAST | N | No rail, no ordering. |
-| T21 | `TelegraphSharedContextProjection` / `SharedContextItem` contract | N | The nearest artifact is a **different** contract: `services/passport/SharedContextService.ts:24-35` builds explainable facts for a *profile pair* under Passport §17/§18, is consumed only by `routes/passport.ts:28`, and has no `conversationId`, no now/upcoming/unresolved/past arrays and no `availableActions`. |
+| T21 | `TelegraphSharedContextProjection` / `SharedContextItem` contract | N | The nearest artifact is a **different** contract: `services/passport/SharedContextService.ts:24-35` builds explainable facts for a *profile pair* under Passport §17/§18, is consumed only by `routes/passport.ts:29`, and has no `conversationId`, no now/upcoming/unresolved/past arrays and no `availableActions`. |
 
 ### §4 Nearby & Available
 
@@ -12347,7 +12347,7 @@ the route; mutations). No migration, no flag.
   `GET /users/by-handle/:handle`, anonymous callers included
   (`artifacts/api-server/src/routes/follows.ts:1889#buildPassportResponse(!isOwnProfile && (await ownerAvailabilityWithheld(target, sc as any)) ? { ...p, open_to_meet: false } : p,`),
   the public profile preview and the approved follower's full view
-  (`artifacts/api-server/src/routes/passport.ts:364#const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc))`),
+  (`artifacts/api-server/src/routes/passport.ts:365#const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc))`),
   and Travel DNA, which no longer says "Open to meeting travelers"
   (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2304#buildTravelIdentity(sc, userId, ownerWithheld ? { ...profile, open_to_meet: false } : profile, signals`).
   Found while fixing them: lane C's D-103 explicit-window door (merged with #650) did not ask the

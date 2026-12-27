@@ -1,4 +1,5 @@
 import { readStampStyles } from "../services/passport/stampStyles.js";
+import { publicPassportSheet } from "./stampShowcase.js";
 import { renderStampFront } from "../lib/stamps/renderStampFront.mjs";
 import { Router } from "express";
 import { z } from "zod";
@@ -945,6 +946,7 @@ async function fetchImageAsDataUri(url: string): Promise<string | null> {
 }
 
 interface OgCardData {
+  prints?: Awaited<ReturnType<typeof publicPassportSheet>>;
   displayName: string | null;
   username: string | null;
   tripCount: number;
@@ -968,7 +970,7 @@ function buildPassportOgSvg(card: OgCardData | null): string {
     ? `${card.tripCount} ${card.tripCount === 1 ? "trip" : "trips"}  ·  ${card.stampCount} ${card.stampCount === 1 ? "stamp" : "stamps"}`
     : "A traveler's passport of trips, stamps & postcards";
 
-  const initials = (card?.displayName || card?.username || "TB")
+  const initials = (card?.displayName || card?.username || "P")
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -996,10 +998,10 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   <g opacity="0.28" transform="translate(1010,470) rotate(-12)">
     <circle r="86" fill="none" stroke="${cream}" stroke-width="4" stroke-dasharray="6 5"/>
     <circle r="66" fill="none" stroke="${cream}" stroke-width="2"/>
-    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">TB</text>
+    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">P</text>
   </g>
   <!-- header -->
-  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">TRAVEL BUDDY</text>
+  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">PORTAVA</text>
   <text x="96" y="162" font-family="Georgia, serif" font-size="22" letter-spacing="8" fill="${cream}" opacity="0.7">·  PASSPORT  ·</text>
   ${avatar}
   <circle cx="216" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
@@ -1015,7 +1017,21 @@ function buildPassportOgSvg(card: OgCardData | null): string {
 
 async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
   const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildPassportOgSvg(card))).png().toBuffer();
+  const base = Buffer.from(buildPassportOgSvg(card));
+  const prints = card?.prints ?? [];
+  if (prints.length) {
+    try {
+      const strip = await Promise.all(prints.map(async (item, i) => {
+        const svg = renderStampFront(item.city, item.country, item.personalStyle ??
+          { light: 'original', activity: 'none', district: '' });
+        if (!svg) throw new Error('Missing illustration');
+        const input = await sharp(Buffer.from(svg)).resize(124,124).png().toBuffer();
+        return { input, left: 1160 - 132 * (prints.length - i), top: 456 };
+      }));
+      return await sharp(base).composite(strip).png().toBuffer();
+    } catch { /* The public identity card is still usable without the artwork. */ }
+  }
+  return sharp(base).png().toBuffer();
 }
 
 /* ===========================================================================
@@ -1395,9 +1411,11 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       // Stamp missing/locked/private → fall through to the passport card.
     }
 
-    const [tripResult, stampResult] = await Promise.all([
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
+    const [prints, tripResult, stampResult] = await Promise.all([
+      showStamps && visibility === "full" ? publicPassportSheet(sc, profile.id, username) : [],
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
 
     // OG image requests are always unauthenticated crawlers (no viewer to be
@@ -1416,7 +1434,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       username: profile.username ?? username,
       tripCount: tripResult.count ?? 0,
       stampCount: (stampResult as any).error?.code === "PGRST205" ? 0 : (stampResult.count ?? 0),
-      avatarDataUri,
+      avatarDataUri, prints,
     });
   } catch (e: any) {
     req.log.warn({ err: e }, "og-image: lookup failed, serving generic image");

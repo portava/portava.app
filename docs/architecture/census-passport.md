@@ -210,7 +210,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | --- | --- | --- | --- |
 | P20 | One projection system with context-specific views; no separate profile systems | C | `buildPassportProjection` is the single assembler; `artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:895#buildConsumerProjection` `buildConsumerProjection` derives every consumer variant *from it* rather than re-reading. (Adoption is incomplete — see §21.) |
 | P21 | `PassportViewerContext` union of nine values | C | `PassportProjectionService.classifyViewerContext:327` + `resolvePassportViewerContext:427`, resolved from the canonical `resolveInteractionPermissions` engine (`:485`), not a passport-local re-implementation. |
-| P22 | Privacy filtering happens before data reaches the client | C | Every gate runs inside `buildPassportProjection` before the return: identity gates (`:679-681`), stamp tier + per-stamp (`:1568-1571`), memory tier + per-item (`:1591-1608`), plan per-plan (`:1226-1236`), trust context (`:996-1017`). Viewer identity is resolved server-side from the bearer token (`routes/passport.ts:1525` `getOptionalViewerId`), never from the request body. |
+| P22 | Privacy filtering happens before data reaches the client | C | Every gate runs inside `buildPassportProjection` before the return: identity gates (`:679-681`), stamp tier + per-stamp (`:1568-1571`), memory tier + per-item (`:1591-1608`), plan per-plan (`:1226-1236`), trust context (`:996-1017`). Viewer identity is resolved server-side from the bearer token (`routes/passport.ts:1543` `getOptionalViewerId`), never from the request body. |
 
 ### §5 Current Traveler State
 
@@ -309,7 +309,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P71 | Journeys are chronological projections of canonical Trip/travel records | C | `services/passport/PassportJourneyService.ts` reads canonical trips; route `GET /passport/:userId/journeys` (`routes/passport.ts:1582`). |
+| P71 | Journeys are chronological projections of canonical Trip/travel records | C | `services/passport/PassportJourneyService.ts` reads canonical trips; route `GET /passport/:userId/journeys` (`routes/passport.ts:1600`). |
 | P72 | Group by year, country/city and Trip | C | `PassportJourneyService.ts:308` grouping; consumed by `src/features/passport/JourneysScreen.tsx`. |
 | P73 | Show permitted dates, places, memories, stamps, Shared Moments and people context | C | `PassportProjectionService.ts:1720-1658` `JourneyPermissions` threads `canSeeTrips`, `canSeeRestricted`, the per-memory `callerCtx` and `viewerId` for block-filtering the people context; date coarsening at `PassportJourneyService.ts:195`. |
 | P74 | Allow one Featured Journey | C | `PassportJourneyService.ts:281` `buildFeaturedJourney`; surfaced at `PassportProjectionService.ts:1731`. |
@@ -352,13 +352,13 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | P88 | The ten dimensions | C | `services/passport/PassportTravelIdentityService.ts` — `travel_pace:141`, `planning:156`, `spend_style:171`, `social:191`, `discovery:212`, `rhythm:231`, `energy:275`, `group_style:304`, `interests:320`, `languages:335`. All ten, each carrying its own `evidence` array. |
-| P89 | Inferred Travel DNA must be explainable and user-controlled: Show / Hide / Not Me | C | `:40` `TravelDnaState = "shown" \| "hidden" \| "not_me"`; inferred labels at `:352` night_explorer, `:364` hidden_gem_hunter, `:373` food_driven, `:385` globe_trotter, each with evidence. `filterTravelIdentityForViewer` hides `hidden`/`not_me` from non-owners while the owner keeps all to toggle back; persistence via `PUT /passport/me/travel-dna` (`routes/passport.ts:1625`) → `writeTravelDnaPref` (owner-scoped, fail-closed) with RLS from migration 2261. **This closes the certification's F5.** |
+| P89 | Inferred Travel DNA must be explainable and user-controlled: Show / Hide / Not Me | C | `:40` `TravelDnaState = "shown" \| "hidden" \| "not_me"`; inferred labels at `:352` night_explorer, `:364` hidden_gem_hunter, `:373` food_driven, `:385` globe_trotter, each with evidence. `filterTravelIdentityForViewer` hides `hidden`/`not_me` from non-owners while the owner keeps all to toggle back; persistence via `PUT /passport/me/travel-dna` (`routes/passport.ts:1643`) → `writeTravelDnaPref` (owner-scoped, fail-closed) with RLS from migration 2261. **This closes the certification's F5.** |
 
 ### §20 Contributions, Expertise and Reputation
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P90 | The contributions surface (level, accepted reports, confirmations, hidden gems, top expertise) | C | `services/passport/PassportReputationService.ts:51-67` — level, levelLabel, acceptedReports, confirmations, hiddenGems, expertise; `routes/passport.ts:1725` serves it; `src/features/passport/ContributionCard.tsx` + `useContributions.ts` render it. |
+| P90 | The contributions surface (level, accepted reports, confirmations, hidden gems, top expertise) | C | `services/passport/PassportReputationService.ts:51-67` — level, levelLabel, acceptedReports, confirmations, hiddenGems, expertise; `routes/passport.ts:1743` serves it; `src/features/passport/ContributionCard.tsx` + `useContributions.ts` render it. |
 | P91 | Reputation reflects usefulness and qualified real-world evidence, not follower count | C | `PassportReputationService.ts:64-67` — "Never follower count; never paid volume"; no follower read exists in the service. |
 | P92 | Paid contributions must never increase factual confidence | C | `:18-22` — rows carrying `metadata.paid` / `metadata.sponsored` / `metadata.source in (paid, sponsored)` are **excluded** from the confidence-bearing counts and from the level. |
 | P93 | Experience-based expertise ("Knows Bangkok well") derived from legitimate history | C | `:64-67` — city expertise derived from qualified (non-paid) contribution history, most-contributed first. |
@@ -465,8 +465,8 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | P139 | The load order: identity → viewer relationship → privacy → state → availability → trust → shared context → stamps/history → plans/memories | C | `buildPassportProjection` follows it in twelve numbered steps (`:1466` profile/identity, `:1478-1493` viewer + privacy, `:1541-1552` state/availability/intent, `:1554` trust, `:1567` stamps, `:1584` journey/plans, `:1590` memories, `:1621` shared context, `:1632` capabilities). Shared context is assembled after stamps rather than before, which is immaterial because the aggregate returns as one document. |
 | P140 | Cache relatively static identity, stamp metadata, stats, travel identity and permitted journeys | C | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2380#export const PASSPORT_STATIC_MAX_AGE = 3600;`, mapped per section at `:2275-2285`. |
 | P141 | Short TTLs for availability, current state, Open to Plans, Shared Context, trust and capabilities | C | `:1684` `PASSPORT_DYNAMIC_MAX_AGE = 30`, applied to travelerState, availability, intent, trust, sharedContext and capabilities (`:1697-1703`). |
-| P142 | Explicitly expire availability, temporary intent, Open to Plans, event Passport, temporary sharing and location projections | C | `OpenToPlansService.effectiveExpiry:130` / `isExpired:140` re-evaluate on every read; `loadQuickStatus:698-711` drops an expired quick status before it can be projected; `routes/availability.ts` returns non-expired only; event Passport shares carry their own revoke path (`routes/passport.ts:1932`). |
-| P143 | Never render stale Availability as current | C | Server drops expired windows before projection; the client blanks the volatile half past its short TTL rather than showing it (`src/hooks/usePassportProjection.ts:17-19`, `travel-buddy-standalone/src/services/passportProjection.ts:599#DENIED_VIEWER_ACTIONS`). The route sets `Cache-Control: <scope>, max-age=<shortest present section TTL>` plus a weak ETag with 304 support (`routes/passport.ts:1530-1539`). |
+| P142 | Explicitly expire availability, temporary intent, Open to Plans, event Passport, temporary sharing and location projections | C | `OpenToPlansService.effectiveExpiry:130` / `isExpired:140` re-evaluate on every read; `loadQuickStatus:698-711` drops an expired quick status before it can be projected; `routes/availability.ts` returns non-expired only; event Passport shares carry their own revoke path (`routes/passport.ts:1950`). |
+| P143 | Never render stale Availability as current | C | Server drops expired windows before projection; the client blanks the volatile half past its short TTL rather than showing it (`src/hooks/usePassportProjection.ts:17-19`, `travel-buddy-standalone/src/services/passportProjection.ts:599#DENIED_VIEWER_ACTIONS`). The route sets `Cache-Control: <scope>, max-age=<shortest present section TTL>` plus a weak ETag with 304 support (`routes/passport.ts:1548-1557`). |
 
 ### §32 Telemetry
 
@@ -480,7 +480,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | P149 | journey_viewed / memory_viewed / my_world_opened | C | `passportTelemetry.ts:69-73`; `MyWorldScreen.tsx:27` calls `trackMyWorldOpened`. |
 | P150 | follow_from_passport / message_from_passport / trip_invite_from_passport | C | `passportTelemetry.ts:76-80`. |
 
-All eighteen named events exist, allow-listed on both sides (`routes/passport.ts:1830` validates against `PASSPORT_TELEMETRY_EVENTS`), behind `passport_telemetry_enabled` (`:1797`), with a transport wired at `installPassportTelemetry.ts`. **This closes the certification's F4 in full.** *Deployment caveat in §3.*
+All eighteen named events exist, allow-listed on both sides (`routes/passport.ts:1848` validates against `PASSPORT_TELEMETRY_EVENTS`), behind `passport_telemetry_enabled` (`:1797`), with a transport wired at `installPassportTelemetry.ts`. **This closes the certification's F4 in full.** *Deployment caveat in §3.*
 
 ### §33 Implementation Phases
 
@@ -493,8 +493,8 @@ All eighteen named events exist, allow-listed on both sides (`routes/passport.ts
 | P155 | 5 — Shared Context | C | `SharedContextService` complete and now reachable from the viewer's Home preview band. |
 | P156 | 6 — Real-World Action | C | "Make a Plan" on the viewer passport gated on the server flag; Compass handoff wired end to end (P87); trip invitations via `TripInvitePickerSheet.tsx`. |
 | P157 | 7 — Reputation | C | `PassportReputationService` + `ContributionCard` + TrustScreen contributions. |
-| P158 | 8 — Sharing: QR, Bump, temporary event Passport | C | QR + affirmative Bump; **temporary event Passport now built** — `services/passport/EventPassportService.ts`, routes `POST /passport/event-share`, `POST /passport/event-share/:eventId/revoke`, `GET /passport/event-passport/:token` (`routes/passport.ts:1905-2004`), client `EventPassportScreen.tsx` + `app/passport/event/[token].tsx`, behind `passport_event_share_enabled`. **Closes F9's first half.** |
-| P159 | 9 — Intelligence: Travel DNA, yearbook, deeper Experience Graph | **W** | Travel DNA built (P89); **yearbook now built** — `services/passport/PassportYearbookService.ts` (867 lines), `GET /passport/:userId/yearbook` (`routes/passport.ts:1666`), `YearbookScreen.tsx`, `app/passport/yearbook.tsx`, entered from `PassportQuickLinks.tsx:89`. The **deeper Experience Graph** is still absent as a Passport surface. Two of three. |
+| P158 | 8 — Sharing: QR, Bump, temporary event Passport | C | QR + affirmative Bump; **temporary event Passport now built** — `services/passport/EventPassportService.ts`, routes `POST /passport/event-share`, `POST /passport/event-share/:eventId/revoke`, `GET /passport/event-passport/:token` (`routes/passport.ts:1923-2022`), client `EventPassportScreen.tsx` + `app/passport/event/[token].tsx`, behind `passport_event_share_enabled`. **Closes F9's first half.** |
+| P159 | 9 — Intelligence: Travel DNA, yearbook, deeper Experience Graph | **W** | Travel DNA built (P89); **yearbook now built** — `services/passport/PassportYearbookService.ts` (867 lines), `GET /passport/:userId/yearbook` (`routes/passport.ts:1684`), `YearbookScreen.tsx`, `app/passport/yearbook.tsx`, entered from `PassportQuickLinks.tsx:89`. The **deeper Experience Graph** is still absent as a Passport surface. Two of three. |
 
 ### §34 Explicit Non-Goals
 
@@ -558,7 +558,7 @@ in the 169, and — as with the Wall — the most consequential paragraphs here.
 2. **`passport_telemetry_events` (migration 2287) is not deployed.** Production's
    25 `passport*`/`stamp*` tables do not include it. All eighteen §32 events are
    emitted correctly on both sides and validated against a server allow-list
-   (`routes/passport.ts:1830`); they have nowhere to land. The same holds for
+   (`routes/passport.ts:1848`); they have nowhere to land. The same holds for
    `event_passport_shares` (migration 2294), so the Phase-8 event Passport is
    built and undeployed.
 3. **Two capability flags ship OFF**: `open_to_plans_windows_enabled` and
@@ -599,12 +599,12 @@ reads `ebe72b34`. Six of the nine have closed.
 | **F1 · MED** Shared Context orphaned — "no `router.push` reaches it" | open | **CLOSED** | `src/components/passport/PassportHomePreviews.tsx:233` pushes `/passport/shared-context?userId=…` from the viewer band; `:258` `passport-shared-context-entry`. |
 | **F2 · MED** Stamp verification not enforced on read/card; `"reported"`/`"decorative"` dead | open | **CLOSED** | `UnifiedStampService.verificationFromLevel:125` derives the assertion from the live level; `PassportStampCollection.tsx:59-90` renders a distinct colour + glyph + a11y label per state, only `verified` wearing the shield. |
 | **F3 · MED** Public passport renders empty Memories/Plans (`memories={[]}` / `trips={[]}`) | open | **CLOSED** | `PassportHomePreviews.tsx:332` `PassportViewerMemoriesList`, `:376` the viewer plans list — with the comment recording that the hardcoded empties were the defect. |
-| **F4 · MED** §32 telemetry not wired — "none of the spec's passport events are emitted" | open | **CLOSED (construction)** | All eighteen events: `src/features/passport/passportTelemetry.ts:46-80`, server allow-list `lib/passportTelemetry.ts`, route `routes/passport.ts:1792`, transport `installPassportTelemetry.ts`. Table not deployed — §3 above. |
-| **F5 · LOW** Travel DNA client persistence unwired | open | **CLOSED** | `PUT /passport/me/travel-dna` (`routes/passport.ts:1625`) + `useTravelIdentity.ts`; still behind `passport_travel_dna_enabled`. |
+| **F4 · MED** §32 telemetry not wired — "none of the spec's passport events are emitted" | open | **CLOSED (construction)** | All eighteen events: `src/features/passport/passportTelemetry.ts:46-80`, server allow-list `lib/passportTelemetry.ts`, route `routes/passport.ts:1810`, transport `installPassportTelemetry.ts`. Table not deployed — §3 above. |
+| **F5 · LOW** Travel DNA client persistence unwired | open | **CLOSED** | `PUT /passport/me/travel-dna` (`routes/passport.ts:1643`) + `useTravelIdentity.ts`; still behind `passport_travel_dna_enabled`. |
 | **F6 · LOW** Dual availability surfaces writing different backends | open | **still open** | `/availability` (legacy quick-status) and `/passport/availability` (the §7/§8 editor) both exist. Not a spec requirement in itself; folded into P36's evidence rather than scored separately. |
 | **F7 · LOW** Viewer actions gate on `isAuthed`, not the server capability flags | open | **still open** | Counted here as **P138 · W**. No client-side policy is *recreated*, so §30's prohibition holds; the positive half is under-consumed. |
 | **F8 · DESIGN** §27 dark-mode-first not met | open | **still open, and larger than logged** | Counted as **four** W verdicts (P128 dark-mode, P129 purple, P132 blue/teal, P133 hero composition) plus **P13** in §3. The certification logs it as one design deviation; at requirement grain it is five. |
-| **F9 · LOW** Phase 8 event Passport and Phase 9 yearbook not built | open | **CLOSED** | `EventPassportService.ts` + `routes/passport.ts:1905-2004` + `app/passport/event/[token].tsx`; `PassportYearbookService.ts` + `routes/passport.ts:1666` + `app/passport/yearbook.tsx`, entered from `PassportQuickLinks.tsx:89`. Only the "deeper Experience Graph" remains (P159 · W). |
+| **F9 · LOW** Phase 8 event Passport and Phase 9 yearbook not built | open | **CLOSED** | `EventPassportService.ts` + `routes/passport.ts:1923-2022` + `app/passport/event/[token].tsx`; `PassportYearbookService.ts` + `routes/passport.ts:1684` + `app/passport/yearbook.tsx`, entered from `PassportQuickLinks.tsx:89`. Only the "deeper Experience Graph" remains (P159 · W). |
 
 ### 4.2 What it did not find
 
@@ -2277,7 +2277,7 @@ defects that path actually hits.
   (keyset walk to an empty page, any failure `unavailable`, a stalled keyset refused) and
   `artifacts/api-server/src/services/stamps/ContentStampService.ts:252#export async function measureStampsEarned(`.
   The three routes answer 200 with `stampsEarned: null` and `stampsEarnedUnavailable: true`
-  (`artifacts/api-server/src/routes/passport.ts:432#...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
+  (`artifacts/api-server/src/routes/passport.ts:433#...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/passportStamps.ts:594#...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/profile.ts:474#stampsEarned: stampsEarned.count,`); the profile
   screen shows "—" (`travel-buddy-standalone/app/u/[username].tsx:732#const stampsEarned: number | null`).
@@ -2286,7 +2286,7 @@ defects that path actually hits.
   (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:296#statsFailed ? '—'`).
 - `artifacts/api-server/src/services/passport/EventPassportService.ts:96#| "unavailable";` —
   every failed read or write refuses as `unavailable` (still never a passport); the routes answer
-  it as a retryable 500 (`artifacts/api-server/src/routes/passport.ts:1921#case "unavailable": sendError(res, "db_error"`).
+  it as a retryable 500 (`artifacts/api-server/src/routes/passport.ts:1939#case "unavailable": sendError(res, "db_error"`).
   Client: `travel-buddy-standalone/src/features/passport/eventPassport.ts:91#export function isOutageStatus(`,
   the card's retry state (`travel-buddy-standalone/src/features/passport/EventPassportShareCard.tsx:122#Couldn't check your event Passport.`)
   and the screen's (`travel-buddy-standalone/src/features/passport/EventPassportScreen.tsx:87#if (!res.ok && res.outage) { setState({ kind: 'failed' }); return; }`).
@@ -2705,7 +2705,7 @@ to the verdicts §26.1 gave them.
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
 | P59 | **N** | **C** | **D-41: no Visa Buddy.** §11 is amended to six capabilities. The six are derived at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:759#export function buildOwnerCapabilities(`, and each gates something that exists (this row's own body). **TESTED:** `artifacts/api-server/src/test/passportProjection.test.ts:626#it("buildOwnerCapabilities derives exactly the six` — now P59's acceptance test, not only its tripwire. A seventh key turns it red. The two artefacts that frame the "no" stay pinned in the same suite: `VISA_HELP` is a scam family, and the entry-requirements disclaimer stands. |
-| P159 | **W** | **C** | **D-83: the "deeper Experience Graph" is dropped as a separate surface.** On the Passport, §9 Intelligence is Travel DNA and the yearbook, as built. Travel DNA: `artifacts/api-server/src/services/passport/PassportTravelIdentityService.ts:548#export function filterTravelIdentityForViewer(` (P89). The yearbook: `artifacts/api-server/src/services/passport/PassportYearbookService.ts:655#export async function buildYearbook(`, served owner-private at `artifacts/api-server/src/routes/passport.ts:1691#router.get("/passport/:userId/yearbook"`. **TESTED:** `artifacts/api-server/src/test/passportYearbookRoute.test.ts:139#it("withholds another traveller's yearbook` (10 cases, all red when the route is removed) and `artifacts/api-server/src/test/passportTravelIdentity.test.ts:97#it("emits named Travel DNA traits`. |
+| P159 | **W** | **C** | **D-83: the "deeper Experience Graph" is dropped as a separate surface.** On the Passport, §9 Intelligence is Travel DNA and the yearbook, as built. Travel DNA: `artifacts/api-server/src/services/passport/PassportTravelIdentityService.ts:548#export function filterTravelIdentityForViewer(` (P89). The yearbook: `artifacts/api-server/src/services/passport/PassportYearbookService.ts:655#export async function buildYearbook(`, served owner-private at `artifacts/api-server/src/routes/passport.ts:1709#router.get("/passport/:userId/yearbook"`. **TESTED:** `artifacts/api-server/src/test/passportYearbookRoute.test.ts:139#it("withholds another traveller's yearbook` (10 cases, all red when the route is removed) and `artifacts/api-server/src/test/passportTravelIdentity.test.ts:97#it("emits named Travel DNA traits`. |
 | P13 | **W** | **C** | **D-32: keep the document card.** The spec's travel hero with an overlapping portrait is withdrawn, so §3 asks for the shipped composition: a vertical spine (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:359#<View style={s.spine}>`) and a left-column avatar (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:679#leftCol:`). **TESTED:** `travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:216#it('keeps the vertical spine and the left-column avatar'`. Removing the spine turns it red. |
 | P128 | **W** | **C** | **D-32: the light paper identity, not dark-mode first.** The colour half was closed on 2026-09-14 (§15.3). The theme half is now ruled: one light theme (`travel-buddy-standalone/src/theme/passportTokens.ts:8#paper:        '#FFFFFF',`), and no Passport surface reads the device colour scheme. **TESTED:** `travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:107#it('does not read the device colour scheme anywhere in the Passport surfaces'`. Adding `useColorScheme` to the card turns it red. |
 | P133 | **W** | **C** | **D-32: the two clauses §26.1 left open are withdrawn.** The overlapping portrait goes with P13, and restrained glass — "genuinely UNDECIDED" in §26.1 — is withdrawn too. Rounded cards and a cover image were already present (two of four). **TESTED:** the composition case cited on P13, and the new glass pin `travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:251#it('no Passport surface uses a blur/glass material'`. A `BlurView` on the card turns it red. |
