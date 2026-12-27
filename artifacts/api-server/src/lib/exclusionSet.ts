@@ -205,10 +205,10 @@ async function readBlockExclusionsOnce(sc: any, viewerId: string, among: readonl
     const ids = new Set<string>();
     for (let i = 0; i < among.length; i += BLOCK_AMONG_CHUNK) {
       const chunk = among.slice(i, i + BLOCK_AMONG_CHUNK) as string[];
-      const [out, inb] = await Promise.all([SIDES.outgoing, SIDES.incoming].map(({ self, other }) =>
-        // The rows the viewer wrote, and those that name them.
-        sc.from("blocks").select(other).eq(self, viewerId).in(other, chunk),
-      ));
+      const [out, inb] = await Promise.all([
+        sc.from("blocks").select("blocked_id").eq("blocker_id", viewerId).in("blocked_id", chunk),
+        sc.from("blocks").select("blocker_id").eq("blocked_id", viewerId).in("blocker_id", chunk),
+      ]);
       const outIds = counterParties(out, "blocked_id");
       if (!Array.isArray(outIds)) return outIds;
       const inbIds = counterParties(inb, "blocker_id");
@@ -284,7 +284,7 @@ export async function readGroupBlockExclusions(
   if (memberIds.length === 0) return exclusions([]);
   try {
     const [asBlocker, asBlocked] = await Promise.all([ // census-telegraph §94 (T220d): each side WHOLE, by the primary key (readGroupSideOnce) — one unpaged `.in()` read was cut at db-max-rows with no error and served the prefix
-      readGroupSideOnce(() => sc.from("blocks").select("id, blocker_id, blocked_id", { count: "exact" }).in("blocker_id", memberIds as string[])),
+      readGroupSideOnce(() => blocksWrittenBy(sc, memberIds as string[], { count: "exact" })),
       readGroupSideOnce(() => sc.from("blocks").select("id, blocker_id, blocked_id", { count: "exact" }).in("blocked_id", memberIds as string[])),
     ]);
     const outIds = counterParties(asBlocker, "blocked_id");
@@ -750,10 +750,15 @@ export async function readPairBlocks(sc: any, pairs: ReadonlyArray<readonly [str
   }
 }
 
+/** The rows that these people wrote: whole for a group (readGroupBlockExclusions), or narrowed to whom they blocked. */
+function blocksWrittenBy(sc: any, ids: readonly string[], counted: { count: "exact" } | undefined): any {
+  return sc.from("blocks").select("id, blocker_id, blocked_id", counted).in("blocker_id", ids);
+}
+
 async function pairBlocksOnce(sc: any, part: ReadonlyArray<readonly [string, string]>): Promise<string[] | Unreadable> {
   const [a, b] = [[...new Set(part.map((pair) => pair[0]))], [...new Set(part.map((pair) => pair[1]))]], counted = countIfMany(a, b);
   const answers = await Promise.all([[a, b], [b, a]].map(([blockers, blocked]) =>
-    sc.from("blocks").select("blocker_id, blocked_id", counted).in("blocker_id", blockers).in("blocked_id", blocked)));
+    blocksWrittenBy(sc, blockers, counted).in("blocked_id", blocked)));
   const keys: string[] = [];
   for (const res of answers) {
     if (res?.error) return exclusionsUnavailable(res.error);
