@@ -1395,3 +1395,14 @@ describe("a Buddy booking chat in the context kernel", () => {
     for (const t of ["meetups", "meetup_invites"]) assert.ok(!base.reads.includes(t), `${t} was read across a block`);
   });
 });
+
+describe("the end of the crew share that canShareExactLocation reads (roadmap 323)", () => {
+  it("a share whose time is over is no grant any more, from the moment of its end, although no sweep has ended the row", async (t) => {
+    const end = Date.parse("2099-01-01T00:00:00.000Z"), reason = async () => (await resolveConversationCapabilities(makeClient({ liveShare: "nearby", liveSharePurpose: "live_session_sharing" }),
+      { viewerId: ALICE, conversationId: TRIP_THREAD })).reasons.canShareExactLocation;
+    t.mock.timers.enable({ apis: ["Date"], now: end - 1 });
+    assert.equal(await reason(), "TELEGRAPH_LOCATION_PRECISION_CEILING");
+    t.mock.timers.setTime(end);
+    assert.equal(await reason(), "TELEGRAPH_LOCATION_NO_ACTIVE_GRANT");
+  });
+});
