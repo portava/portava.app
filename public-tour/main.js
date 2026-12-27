@@ -401,7 +401,7 @@
      height times --jk (styles.css), so the whole trip gets longer or shorter from one number. The phone
      screen goes dark under a window shade, the phone turns into a plane window, the shade lifts on a
      runway at night, the plane takes off and climbs into cloud, the camera leaves through the window,
-     and the cloud parts over the four city stamps, which then zoom one into the next.
+     and the cloud parts over the city stamps, which then zoom one into the next.
      The view outside is drawn on a canvas; the cabin wall is an SVG with a hole cut in it. Scroll sets
      the phase (speed, pitch, height); the ground moves in real time at that speed, so stopping on the
      runway keeps the lights streaming past. The camera comes down through the cloud onto Shibuya
@@ -413,7 +413,7 @@
       col: [0, 0.2], text: [0.2, 0.32], on: 0.28, wall: [0.29, 0.4], shadeDown: [0.36, 0.44], morph: [0.42, 0.56],
       shadeUp: [0.56, 0.66], roll: [0.67, 1.05], rotate: [0.98, 1.12], climb: [1.05, 1.52], line: [0.67, 0.78, 1.14, 1.26],
       push: [1.5, 1.74], clear: [1.72, 1.96], off: 1.97, place: [1.88, 1.98, 2.14, 2.22], title: [1.99, 2.09],
-      drop: [2.02, 2.15], zoom: [2.18, 3.7],
+      drop: [2.02, 2.15], zoom: [2.18, 4.08], // .38 a city
     };
     let K = 1; // --jk, read in build()
     const feed = $("[data-feed]", journey);
@@ -958,7 +958,7 @@
   });
   store.retireOld();
   const saved = store.get();
-  if (saved?.status === "accepted") { joined = true; paint(["Tokyo", "Bangkok", "Da Nang", "Ho Chi Minh City"].includes(saved.city) ? saved.city : null); }
+  if (saved?.status === "accepted") { joined = true; paint(["Tokyo", "Bangkok", "Da Nang", "Ho Chi Minh City", "Miami"].includes(saved.city) ? saved.city : null); }
   else if (saved?.status === "unconfirmed") roots.forEach((r) => (r.legacy.hidden = false));
 
   /* ---------- Getting around ----------

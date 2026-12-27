@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Rumazi · Coming soon</title>
-  <meta name="description" content="Rumazi is a social travel app for finding things to do and people to do them with. Opening first in Tokyo, Bangkok, Da Nang and Ho Chi Minh City. Join the waitlist.">
+  <meta name="description" content="Rumazi is a social travel app for finding things to do and people to do them with. Opening first in Tokyo, Bangkok, Da Nang, Ho Chi Minh City and Miami. Join the waitlist.">
   <link rel="canonical" href="https://rumazi.com/">
   <meta name="theme-color" content="#0a0b09">
   <meta name="color-scheme" content="dark">
@@ -137,7 +137,7 @@
                 <div class="waitlist__more">
                   <div class="pick">
                     <label for="city-hero">First city (optional)</label>
-                    <span class="pick__box"><select id="city-hero" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option></select></span>
+                    <span class="pick__box"><select id="city-hero" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option><option value="Miami">Miami</option></select></span>
                   </div>
                   <p class="waitlist__note" id="email-hero-note"><span>We’ll use your email to tell you when Rumazi opens.</span></p>
                 </div>
@@ -349,7 +349,7 @@
     </section>
 
     <!-- The cities: each city is a stamp printed inside the last. Scrolling zooms through them. -->
-    <section class="cities" id="cities" tabindex="-1" aria-labelledby="cities-title" data-cities data-label="Four cities">
+    <section class="cities" id="cities" tabindex="-1" aria-labelledby="cities-title" data-cities data-label="Five cities">
       <div class="cities__pin">
         <!-- With motion, the flight lands here first: the street the camera comes down to through the cloud. -->
         <div class="arrival" data-arrival>
@@ -385,9 +385,16 @@
               <svg class="stamp__mark"><use href="#icon-cut"/></svg>
             </div>
           </figure>
+          <figure class="stamp" data-stamp="4">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="assets/fl/miami-p-860.webp"><img src="assets/fl/miami-1920.webp" srcset="assets/fl/miami-1280.webp 1280w, assets/fl/miami-1920.webp 1920w" sizes="114vw" width="1920" height="1280" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Miami</b><span>United States</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
         </div>
 
-        <h2 class="cities__title" id="cities-title" data-cities-title>Opening first in four cities.</h2>
+        <h2 class="cities__title" id="cities-title" data-cities-title>Opening first in five cities.</h2>
 
         <div class="cities__bar">
           <a class="cities__skip" href="#join" data-skip-join>Skip to waitlist</a>
@@ -396,9 +403,10 @@
             <li><button type="button" class="city" data-city-index="1" data-lat="13.75" data-lng="100.5" aria-pressed="false"><span class="city__name">Bangkok</span><span class="city__meta"><span>Thailand</span><span class="city__time" data-tz="Asia/Bangkok"></span></span></button></li>
             <li><button type="button" class="city" data-city-index="2" data-lat="16.05" data-lng="108.2" aria-pressed="false"><span class="city__name">Da Nang</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
             <li><button type="button" class="city" data-city-index="3" data-lat="10.78" data-lng="106.70" aria-pressed="false"><span class="city__name">Ho Chi Minh City</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="4" data-lat="25.76" data-lng="-80.19" aria-pressed="false"><span class="city__name">Miami</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
           </ol>
           <div class="globe" data-globe>
-            <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s four launch cities"></canvas>
+            <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s five launch cities"></canvas>
           </div>
         </div>
       </div>
@@ -479,7 +487,7 @@
                 <div class="waitlist__more">
                   <div class="pick">
                     <label for="city-close">First city (optional)</label>
-                    <span class="pick__box"><select id="city-close" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option></select></span>
+                    <span class="pick__box"><select id="city-close" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option><option value="Miami">Miami</option></select></span>
                   </div>
                   <p class="waitlist__note" id="email-close-note"><span>We’ll use your email to tell you when Rumazi opens.</span></p>
                 </div>

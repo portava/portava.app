@@ -311,7 +311,7 @@ html:not(.js) .hero__shade { background: linear-gradient(to top, rgba(10, 11, 9,
 
 /* Scroll scene */
 /* Heights here and on .cities follow the timeline in main.js (T), in steps of --jk screens: the phone pins
-   for .55 steps, the cities arrive behind the flight and let go at 3.7. */
+   for .55 steps, the cities arrive behind the flight and let go at 4.08. */
 .motion .feed { height: calc(100svh * (1 + .55 * var(--jk))); border-radius: var(--sheet) var(--sheet) 0 0; }
 .motion .feed__pin { position: sticky; top: 0; height: 100vh; height: 100svh; padding: 0; border-radius: var(--sheet) var(--sheet) 0 0; box-shadow: 0 -30px 80px -10px rgba(0, 0, 0, .7); }
 .motion .feed__before {
@@ -555,6 +555,7 @@ html:not(.js) .chap { margin-top: 28px; }
 .cities__title { order: -1; width: 100%; font-size: clamp(2.5rem, 5vw, 5rem); font-weight: 560; letter-spacing: -0.055em; line-height: .98; text-wrap: balance; max-width: 1440px; margin: 0 auto; }
 .stamps { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 2vw, 28px); max-width: 1440px; margin: clamp(32px, 6vh, 64px) auto 0; }
 .stamp { position: relative; aspect-ratio: 4 / 3; container-type: size; }
+.stamp:last-child:nth-child(odd) { grid-column: 1 / -1; aspect-ratio: 2 / 1; }
 .stamp__paper {
   --b: 1.3cqmin; --s: 3.7cqmin; position: absolute; inset: 0; background: var(--paper);
   -webkit-mask:
@@ -579,11 +580,11 @@ html:not(.js) .chap { margin-top: 28px; }
 .stamp__mark { position: absolute; right: 9cqw; top: 11cqh; z-index: 2; width: 6cqmin; height: 6cqmin; border-radius: 1.4cqmin; overflow: hidden; box-shadow: 0 .6cqh 2cqh rgba(0, 0, 0, .35); }
 
 .cities__bar { position: relative; z-index: 4; width: 100%; display: flex; align-items: flex-end; gap: clamp(16px, 3vw, 48px); max-width: 1440px; margin: clamp(28px, 5vh, 56px) auto 0; }
-.cities__list { flex: 1; list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(12px, 2vw, 28px); }
+.cities__list { flex: 1; list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(5, minmax(min-content, 1fr)); gap: 0 clamp(12px, 2vw, 28px); }
 .city { position: relative; width: 100%; display: grid; gap: 3px; padding: 14px 0; border: 0; border-bottom: 1px solid rgba(244, 242, 236, .22); background: none; cursor: pointer; text-align: left; }
 .city::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--gold); transform-origin: left; transform: scaleX(0); transition: transform .3s ease; }
 .city[aria-pressed="true"]::after { transform: scaleX(var(--hold, 1)); }
-.city__name { font-size: clamp(1.05rem, 2vw, 1.85rem); font-weight: 560; letter-spacing: -0.035em; color: rgba(244, 242, 236, .55); transition: color .35s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.city__name { font-size: clamp(1.05rem, 1.75vw, 1.85rem); font-weight: 560; letter-spacing: -0.035em; color: rgba(244, 242, 236, .55); transition: color .35s ease; white-space: nowrap; }
 .city__meta { display: flex; gap: 12px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
 .city__time { font-family: var(--mono); font-size: 12px; transition: color .35s ease; }
 .city:hover .city__name { color: var(--text-2); }
@@ -596,7 +597,7 @@ html:not(.js) .globe { display: none; }
 .globe.is-ready .globe__canvas { opacity: 1; }
 
 /* Zoom scene: stamps nest inside each other and the camera falls through them */
-.motion .cities.is-zoom { height: calc(100svh * 3.15 * var(--jk)); }
+.motion .cities.is-zoom { height: calc(100svh * 3.53 * var(--jk)); }
 /* The arrival: Shibuya Crossing, the layer just outside the Tokyo stamp, so the zoom carries on from it */
 .arrival, .arrival__place { display: none; }
 .motion .is-zoom .arrival {
@@ -623,7 +624,7 @@ html:not(.js) .globe { display: none; }
 .motion .is-zoom .stamp::before { content: ""; position: absolute; inset: 2%; border-radius: 1cqmin; box-shadow: 0 6cqmin 14cqmin rgba(0, 0, 0, .55); opacity: var(--shadow, 1); }
 .motion .is-zoom .cities__title { position: absolute; left: 0; right: 0; top: calc(var(--nav-h) + 6svh); z-index: 3; text-align: center; padding-inline: var(--pad); opacity: var(--title-o, 1); transform: translateY(calc((1 - var(--title-o, 1)) * -30px)); pointer-events: none; }
 .motion .is-zoom .cities__bar { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; max-width: none; padding: 0 var(--pad) calc(18px + env(safe-area-inset-bottom)); opacity: var(--bar-o, 1); }
-.motion .is-zoom .cities__pin::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34%; z-index: 3; pointer-events: none; background: linear-gradient(to top, rgba(10, 11, 9, .82), transparent); opacity: var(--bar-o, 1); }
+.motion .is-zoom .cities__pin::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 42%; z-index: 3; pointer-events: none; background: linear-gradient(to top, rgba(10, 11, 9, .9), rgba(10, 11, 9, .72) 38%, transparent); opacity: var(--bar-o, 1); }
 .motion .is-zoom .city__name { color: rgba(244, 242, 236, .62); }
 .motion .is-zoom .city[aria-pressed="true"] .city__name { color: var(--text); }
 
@@ -712,6 +713,8 @@ html:not(.js) .globe { display: none; }
 
 /* ---------- Tablet ---------- */
 @media (max-width: 1099px) {
+  .cities__list { column-gap: 14px; }
+  .city__meta span:first-child { display: none; }
   .hero__foot { grid-template: "sub" auto "form" auto "go" auto / minmax(0, 1fr); row-gap: 14px; padding-top: calc(var(--cue-size) / 2 + 14px); }
   .hero__form { max-width: none; }
   .hero__sub { max-width: 52ch; }
@@ -784,10 +787,13 @@ html:not(.js) .globe { display: none; }
   .skips a { padding: 4px 14px; min-width: 0; white-space: normal; line-height: 1.2; text-align: center; }
 
   .stamps { grid-template-columns: 1fr; }
-  .stamp { aspect-ratio: 3 / 4; }
+  .stamp, .stamp:last-child:nth-child(odd) { aspect-ratio: 3 / 4; }
   .cities__bar { flex-direction: column-reverse; align-items: stretch; }
   .cities__bar .globe { align-self: flex-end; }
-  .cities__list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cities__list { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .cities__list li { grid-column: span 2; }
+  .cities__list li:nth-child(4) { grid-column: span 4; }
+  .city__name { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; }
   .city__meta span:first-child { display: none; }
   .motion .is-zoom .globe { position: absolute; right: var(--pad); top: auto; bottom: calc(100% + 6px); width: 64px; }
   .motion .is-zoom .cities__title { top: calc(var(--nav-h) + 9svh); font-size: clamp(2rem, 9vw, 2.6rem); }
@@ -821,6 +827,7 @@ html:not(.js) .globe { display: none; }
 /* Safari blends the foil far more strongly and hides the logo's own green and gold, so it gets a lighter one */
 @supports (font: -apple-system-body) { .holo__foil { mix-blend-mode: soft-light; } }
 /* Longer languages need the room next to the join button */
+@media (max-width: 360px) { .cities__list { column-gap: 8px; } .city__name { font-size: .8125rem; } }
 @media (max-width: 400px) { html:not([lang="en"]) .nav__bar .wordmark { display: none; } }
 /* On a tall screen the middle of the film is its darkest part; the left holds the lanterns and faces. */
 @media (orientation: portrait) { .hero-motion { object-position: 15% 42%; } }
