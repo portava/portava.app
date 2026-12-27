@@ -196,6 +196,7 @@ describe("v2 migration checks on the service client", () => {
     ['4419', ['rpc/account_booking_records_ready']],
     ['4420', ['rpc/account_table_rulings_ready','rpc/apply_account_table_ruling']],
     ['4421', ['rpc/account_table_doors_ready']],
+    ['4460', ['rpc/trail_departure_facts']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
     ['4367', ['rpc/compass_commit_memory']],

@@ -7497,6 +7497,24 @@ it takes, and apply, with [the owner's note](qualification/intel-promotion-conse
 **Proofs.** `src/test/intelPromotionContributorConsent.pglite.test.ts` runs 2174, 3002, 3310, 4426 and the rollback on
 PGlite and reads `intel_claims`: with 2174's body nobody's report is promoted; with 4426 those of consenting people are,
 under this week's and last week's id, and nobody else's. It also takes each condition out and shows what goes wrong.
+## Pending: 4460 departure after a lost bank dispute (December 27)
+
+`4460_trail_departure_after_lost_dispute.sql` is applied nowhere. Owner decision of 27 December 2026: a traveler whose
+payment is lost in a bank dispute may still go on the trip. The file replaces one condition in the body of
+`trail_departure_facts` (4305) and nothing else: no table, column, grant or row changes. A Buddy payment that is
+`reversed` counts as paid for the departure when at least one dispute was lost, every dispute is closed, none is held for
+a contradiction, everything was captured and nothing was refunded. An open dispute still stops it. The fare part of the
+same decision is server code and needs no migration. The debt, the chargeback entries, refunds and holds stay.
+
+**Needs** 4305 and 4344. It refuses any other body. A second install changes nothing.
+
+**Order.** The server asks for the receipt of 4460 before it reads the departure facts (`v2MigrationContracts.ts`), so
+4460 goes in before that server version, and that version comes off before the rollback. Otherwise no Trail
+can depart.
+
+**Rollback.** `db/rollback/2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql` puts 4305's body back.
+
+**Proofs.** `src/test/db/trailDepartureLostDispute.db.test.ts` and `src/test/db/trailPaidInterruptions.db.test.ts` (I9).
 
 ## Pending: 4462 the server's layover return reminders (December 27)
 
