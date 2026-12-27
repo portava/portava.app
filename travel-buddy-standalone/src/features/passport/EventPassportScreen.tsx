@@ -103,7 +103,7 @@ export default function EventPassportScreen({ token, initialState }: Props) {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={goBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={goBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Event Passport</Text>

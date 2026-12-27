@@ -181,7 +181,7 @@ export function GeofenceSettingsSheet({
           <View style={s.header}>
             <Shield size={18} color={color.deep} />
             <Text style={s.headerTitle}>Meeting place and check-in</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ marginLeft: 'auto' }}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>

@@ -55,7 +55,7 @@ function Preview({ username, visible, onClose }: Props) {
       <Pressable accessible={false} style={s.backdrop} onPress={onClose}>
         <Pressable accessible={false} style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]} onPress={() => {}}>
           <View style={s.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close profile preview" style={s.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close profile preview" style={s.closeBtn} onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
           </Pressable>
 

@@ -165,7 +165,7 @@ function StampList() {
       <Modal visible={!!selected} transparent animationType="fade" onRequestClose={() => setSelected(null)}>
         <Pressable accessible={false} style={styles.backdrop} onPress={() => setSelected(null)}>
           <Pressable accessible={false} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.close} onPress={() => setSelected(null)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.close} onPress={() => setSelected(null)} hitSlop={12}>
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (

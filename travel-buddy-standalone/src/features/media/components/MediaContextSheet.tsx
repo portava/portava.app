@@ -70,7 +70,7 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]} testID="media-context-sheet">
         <View style={styles.header}>
           <Text style={styles.title}>What this is part of</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
             <X size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         </View>

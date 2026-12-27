@@ -104,7 +104,7 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
             onPress={openViewer}
             accessibilityRole="button"
             accessibilityLabel="Open video"
-            hitSlop={8}
+            hitSlop={{ top: 8, right: 8, bottom: 12, left: 12 }}
             testID={`wall-video-open-${projection.projectionId}`}
           >
             <Maximize2 size={icon.s16} color={color.onInk} />

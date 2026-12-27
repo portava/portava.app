@@ -43,7 +43,7 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
           <ArrowUpDown size={icon.s18} color={color.ink} />
           <Text style={s.title}>Reorder a trip</Text>
         </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
           <X size={icon.s20} color={color.ink} />
         </Pressable>
       </View>

@@ -222,7 +222,7 @@ export function StampShowcaseCurationSheet({
                   </View>
 
                   {/* Deselect */}
-                  <Pressable
+                  <Pressable hitSlop={{ top: 10, right: 8, bottom: 10, left: 12 }}
                     style={cs.checkBox}
                     onPress={() => toggleStamp(id)}
                     accessibilityRole="checkbox"

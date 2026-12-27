@@ -88,7 +88,7 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
   return (
     <View style={s.screen} testID={testID}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : 'Memories'}</Text>

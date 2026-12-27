@@ -159,7 +159,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           </View>
           {onToggleSave && (
             <Pressable
-              hitSlop={10}
+              hitSlop={12}
               onPress={(e) => { e.stopPropagation?.(); onToggleSave(); }}
               style={styles.saveBtn}
               accessibilityRole="button"

@@ -233,7 +233,7 @@ function ActivityCard({
       <Pressable accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`}
         style={styles.dismissOverlay}
         onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
-        hitSlop={8}
+        hitSlop={{ top: 8, right: 8, bottom: 14, left: 14 }}
       >
         <X size={14} color={color.faint} />
       </Pressable>
@@ -297,7 +297,7 @@ function FeaturedEntryPanel({ entry, onShowAdmin, onClose }: {
     <View ref={ref} testID="featured-entry-panel" accessible={state.phase !== 'found'} accessibilityLiveRegion="polite" style={styles.entryPanel}>
       <View style={styles.entryHeader}>
         <Text accessibilityRole="header" style={styles.entryTitle}>Featured request</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close Featured request" hitSlop={8} onPress={onClose}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close Featured request" hitSlop={14} onPress={onClose}>
           <X size={16} color={color.mute} />
         </Pressable>
       </View>
@@ -408,7 +408,7 @@ export default function ActivityCenter() {
             <Text style={styles.markAllBtnText}>Mark all read</Text>
           </Pressable>
         )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => returnToPreviousScreen('/')} hitSlop={8} style={{ marginLeft: space.md }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => returnToPreviousScreen('/')} hitSlop={{ top: 10, right: 16, bottom: 10, left: 4 }} style={{ marginLeft: space.md }}>
           <X size={24} color={color.ink} />
         </Pressable>
       </View>

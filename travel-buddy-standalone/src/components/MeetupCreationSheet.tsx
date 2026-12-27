@@ -146,7 +146,7 @@ function TimeSlotRow({
         <Text style={sub.slotNum}>Slot {index + 1}</Text>
         {isPast && <Text style={sub.slotPastWarning}>Date is in the past</Text>}
         {canRemove && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Remove time slot ${index + 1}`} onPress={onRemove} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Remove time slot ${index + 1}`} onPress={onRemove} hitSlop={{ top: 21, right: 15, bottom: 9, left: 15 }}>
             <Trash2 size={14} color={color.mute} />
           </Pressable>
         )}
@@ -422,7 +422,7 @@ export function MeetupCreationSheet({
               </View>
             )}
             <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
@@ -666,7 +666,7 @@ export function MeetupCreationSheet({
                     accessibilityState={{ checked: ageLimitEnabled }}
                     style={[s.toggle, ageLimitEnabled && s.toggleOn]}
                     onPress={() => setAgeLimitEnabled((v) => !v)}
-                    hitSlop={8}
+                    hitSlop={9}
                   >
                     <View style={[s.toggleThumb, ageLimitEnabled && s.toggleThumbOn]} />
                   </Pressable>
@@ -718,7 +718,7 @@ export function MeetupCreationSheet({
                 accessibilityRole="switch"
                 accessibilityLabel="Propose times"
                 accessibilityState={{ checked: proposeMode }}
-                hitSlop={8}
+                hitSlop={9}
                 style={[s.toggle, proposeMode && s.toggleOn]}
                 onPress={() => setProposeMode((v) => !v)}
               >

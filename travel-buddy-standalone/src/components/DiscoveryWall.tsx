@@ -377,7 +377,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <View style={g.gemBadge}><Gem size={14} color={color.onInk} /></View>
           <Pressable
             style={g.saveIcon}
-            hitSlop={layout.hitSlop}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={saved ? `Saved ${gem.name}` : `Save ${gem.name}`}
             accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}

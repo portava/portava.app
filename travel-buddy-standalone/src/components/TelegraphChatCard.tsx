@@ -85,7 +85,7 @@ export function TelegraphChatCard({
           disabled={acting}
           style={styles.dismissBtn}
           onPress={() => onDismiss(suggestion.id)}
-          hitSlop={8}
+          hitSlop={13}
         >
           <X size={14} color={palette.mute} />
         </Pressable>

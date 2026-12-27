@@ -383,7 +383,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
       {isVideo ? (
         <>
           {hasPlaybackError || unresolvable ? (
-            <Pressable
+            <Pressable hitSlop={9}
               style={styles.playBadge}
               onPress={retryPlayback}
               accessibilityRole="button"
@@ -393,7 +393,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
               <Text style={styles.controlLabel}>Retry</Text>
             </Pressable>
           ) : (
-            <Pressable
+            <Pressable hitSlop={9}
               style={styles.playBadge}
               onPress={togglePlay}
               accessibilityRole="button"

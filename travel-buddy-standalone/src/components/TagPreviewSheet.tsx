@@ -414,7 +414,7 @@ export function TagPreviewSheet(props: Props) {
              type === 'circle'  ? 'Circle' :
              type === 'event'   ? 'Event' : 'Place'}
           </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close tag preview" onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close tag preview" onPress={onClose} hitSlop={13}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

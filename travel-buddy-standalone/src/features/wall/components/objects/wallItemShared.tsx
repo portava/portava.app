@@ -585,13 +585,13 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
   };
   return (
     <View style={s.actionRow}>
-      <Pressable style={s.action} onPress={stamp} accessibilityRole="button" accessibilityLabel="Stamp">
+      <Pressable hitSlop={8} style={s.action} onPress={stamp} accessibilityRole="button" accessibilityLabel="Stamp">
         <Sparkles size={icon.s20} color={actionTint} />
       </Pressable>
-      <Pressable style={s.action} onPress={comment} accessibilityRole="button" accessibilityLabel="Comment">
+      <Pressable hitSlop={8} style={s.action} onPress={comment} accessibilityRole="button" accessibilityLabel="Comment">
         <MessageCircle size={icon.s20} color={actionTint} />
       </Pressable>
-      <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
+      <Pressable hitSlop={8} style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
       <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.hideMenu} tint={actionTint} />

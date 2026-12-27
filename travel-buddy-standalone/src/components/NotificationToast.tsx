@@ -119,7 +119,7 @@ function SingleToast({
             <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
           </View>
         </Pressable>
-        <Pressable accessible accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`} style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
+        <Pressable accessible accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`} style={styles.closeBtn} onPress={dismiss} hitSlop={11}>
           <X size={14} color={color.mute} />
         </Pressable>
       </View>

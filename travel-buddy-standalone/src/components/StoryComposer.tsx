@@ -440,7 +440,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       <Modal visible onRequestClose={close}>
         <View style={[s.root, { paddingTop: insets.top }]}>
           <View style={s.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={close} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={close} hitSlop={11}>
               <X size={22} color={color.ink} />
             </Pressable>
             <Text style={s.title}>Story status</Text>
@@ -469,7 +469,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       <View style={[s.root, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={handleClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={handleClose} hitSlop={11}>
             <X size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>New Story</Text>
@@ -538,7 +538,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                   signed-URL hydration is needed here. */}
               {mediaType.startsWith('video/') ? <SharedVideoPlayer uri={mediaUri} autoplay={visible} muted style={s.preview} />
                 : <Image source={{ uri: mediaUri }} style={s.preview} resizeMode="cover" />}
-              <Pressable accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
+              <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
                 <X size={16} color="#fff" />
               </Pressable>
             </View>

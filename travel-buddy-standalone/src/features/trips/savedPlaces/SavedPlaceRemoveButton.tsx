@@ -73,7 +73,7 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
     <Pressable
       testID={`saved-place-remove-${place.id}`}
       style={style}
-      hitSlop={8}
+      hitSlop={{ top: 10, right: 16, bottom: 10, left: 4 }}
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button" accessibilityState={{ disabled: busy, busy }}

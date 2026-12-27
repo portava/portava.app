@@ -462,7 +462,7 @@ function TripsScreen() {
                   {addBusy
                     ? <ActivityIndicator accessible accessibilityLabel="Adding the event" size="small" color={color.signal} />
                     : (
-                      <Pressable accessibilityRole="button" onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel="Cancel adding event">
+                      <Pressable accessibilityRole="button" onPress={() => setAddTarget(null)} hitSlop={14} accessibilityLabel="Cancel adding event">
                         <X size={16} color={color.mute} />
                       </Pressable>
                     )}

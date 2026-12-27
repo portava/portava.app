@@ -219,7 +219,7 @@ function PlaceDetail({
           // §4 Media Contribution — only a CANONICAL place can hold a perspective.
           <Pressable
             onPress={() => onContribute(placeId)}
-            hitSlop={10}
+            hitSlop={{ top: 11, right: 6, bottom: 11, left: 16 }}
             accessibilityRole="button"
             accessibilityLabel="Add your view of this place"
             testID="place-add-your-view"
@@ -230,7 +230,7 @@ function PlaceDetail({
         {onAskCompass || onCompassHandoff ? (
           <Pressable accessibilityRole="button"
             onPress={askCompass}
-            hitSlop={10}
+            hitSlop={{ top: 11, right: 16, bottom: 11, left: 6 }}
             accessibilityLabel="Ask Compass about this place"
           >
             <Compass size={22} color={color.onInk} strokeWidth={2} />

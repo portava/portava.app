@@ -222,7 +222,7 @@ export function SaveToCollectionSheet({
 
         <View style={s.header}>
           <Text style={s.title}>Save to collections</Text>
-          <Pressable onPress={close} disabled={pending} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close collections">
+          <Pressable onPress={close} disabled={pending} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close collections">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

@@ -113,7 +113,7 @@ export function PlaceReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report place</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -156,7 +156,7 @@ export function PlaceReportSheet({
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -197,7 +197,7 @@ export function PlaceReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title} accessibilityRole="alert">{received ? 'Report received' : 'Report not confirmed'}</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>

@@ -312,7 +312,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction, onRepo
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={returnFromMemory} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={returnFromMemory} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>

@@ -285,7 +285,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
             {totalCount} crew member{totalCount !== 1 ? 's' : ''}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} hitSlop={15}>
             <RefreshCw size={15} color={color.mute} />
           </Pressable>
         </View>

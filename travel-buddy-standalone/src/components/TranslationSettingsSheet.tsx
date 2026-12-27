@@ -51,7 +51,7 @@ export function TranslationSettingsSheet({
 
         <View style={ts.titleRow}>
           <Text style={ts.title}>Translation</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close translation settings" onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close translation settings" onPress={onClose} hitSlop={13}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>

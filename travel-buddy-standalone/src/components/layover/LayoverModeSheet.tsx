@@ -284,7 +284,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             {searching
               ? <ActivityIndicator accessible accessibilityLabel="Searching airports" size="small" color={color.deep} />
               : airport
-                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={8}><X size={16} color={color.faint} /></Pressable>
+                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}><X size={16} color={color.faint} /></Pressable>
                 : null}
           </View>
 

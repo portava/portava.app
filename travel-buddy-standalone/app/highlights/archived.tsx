@@ -118,7 +118,7 @@ export default function ArchivedHighlightsScreen() {
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Archived highlights</Text>

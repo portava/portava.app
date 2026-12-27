@@ -134,7 +134,7 @@ export function PassportQrSheet({
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>Share Passport</Text>
-            <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+            <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
               <X size={icon.s20} color={color.mute} />
             </Pressable>
           </View>

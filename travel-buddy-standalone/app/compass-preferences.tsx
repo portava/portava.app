@@ -308,7 +308,7 @@ function ViewerPreferences() {
     return (
       <View style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={11}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.headerTitle}>Compass Preferences</Text>
@@ -340,7 +340,7 @@ function ViewerPreferences() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={11}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Compass Preferences</Text>

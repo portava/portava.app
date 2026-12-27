@@ -192,7 +192,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           {/* Header */}
           <View style={styles.sandboxHeader}>
             <Text style={styles.sandboxTitle}>What if…</Text>
-            <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+            <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={12} accessibilityLabel="Close">
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -394,7 +394,7 @@ function BreakdownEditSheet({
           {/* Header */}
           <View style={styles.sandboxHeader}>
             <Text style={styles.sandboxTitle}>Budget breakdown</Text>
-            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close">
+            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close">
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

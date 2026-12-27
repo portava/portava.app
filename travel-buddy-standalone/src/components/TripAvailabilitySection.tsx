@@ -89,7 +89,7 @@ function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheet
       <Pressable accessible={false} style={ts.overlay} onPress={onClose}>
         <Pressable accessible={false} style={ts.sheet} onPress={() => {}}>
           <View style={ts.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose} hitSlop={9}>
             <X size={18} color={color.mute} />
           </Pressable>
 

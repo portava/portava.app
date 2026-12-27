@@ -230,7 +230,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
             clearButtonMode="never"
           />
           {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}
@@ -267,7 +267,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
                   <Text style={styles.sectionHeader}>People you may know</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions" accessibilityState={{ busy: refreshingSuggestions }}
                     onPress={handleRefreshSuggestions}
-                    hitSlop={8}
+                    hitSlop={10}
                     disabled={refreshingSuggestions || loadingSuggestions}
                     style={styles.sectionRefreshBtn}
                   >

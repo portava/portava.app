@@ -87,7 +87,7 @@ export function MediaPickerButton({
         </Pressable>
       ) : (
         <View style={s.iconRow}>
-          <Pressable
+          <Pressable hitSlop={2}
             style={[s.iconBtn, isDisabled && s.disabled]}
             onPress={() => setSheetVisible(true)}
             disabled={isDisabled}

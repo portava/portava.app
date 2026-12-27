@@ -118,7 +118,7 @@ export function MapLocationPicker({
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <View style={s.header}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel location selection" onPress={onCancel} hitSlop={8} style={s.headerBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel location selection" onPress={onCancel} hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }} style={s.headerBtn}>
             <Ionicons name="close" size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <Text style={s.headerTitle}>Pick a location</Text>

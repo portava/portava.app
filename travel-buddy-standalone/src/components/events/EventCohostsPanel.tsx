@@ -110,7 +110,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
             <Pressable
               style={s.iconBtn}
               onPress={() => remove(c.user_id)}
-              hitSlop={6}
+              hitSlop={7}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${label(c)} as co-host`}
             >

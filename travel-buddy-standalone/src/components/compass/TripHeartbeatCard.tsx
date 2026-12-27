@@ -124,7 +124,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
           </View>
           <Pressable
             onPress={() => setShowSettings((v) => !v)}
-            hitSlop={8}
+            hitSlop={14}
             testID="autopilot-settings-toggle"
             accessibilityRole="button" accessibilityLabel="Autopilot permissions" accessibilityState={{ expanded: showSettings }}
           >

@@ -98,7 +98,7 @@ export function DatePickerField({
 
         {value && onClear ? (
           <Pressable
-            hitSlop={8}
+            hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}
             onPress={() => { setShow(false); onClear(); }}
             accessibilityRole="button"
             accessibilityLabel={`Clear ${label}`}

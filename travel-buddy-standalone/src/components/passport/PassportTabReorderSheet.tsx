@@ -171,7 +171,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   style={rs.arrowBtn}
                   onPress={() => moveTab(key, -1)}
                   disabled={index === 0}
-                  hitSlop={8}
+                  hitSlop={{ top: 8, right: 0, bottom: 8, left: 20 }}
                   accessibilityLabel={`Move ${TAB_LABELS[key]} left`}
                 >
                   <ChevronLeft size={16} color={index === 0 ? PP.borderLight : PP.inkMuted} />
@@ -180,7 +180,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   style={rs.arrowBtn}
                   onPress={() => moveTab(key, 1)}
                   disabled={index === order.length - 1}
-                  hitSlop={8}
+                  hitSlop={{ top: 8, right: 8, bottom: 8, left: 6 }}
                   accessibilityLabel={`Move ${TAB_LABELS[key]} right`}
                 >
                   <ChevronRight size={16} color={index === order.length - 1 ? PP.borderLight : PP.inkMuted} />

@@ -192,7 +192,7 @@ export default function WhoCanSeeMeScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable
+        <Pressable hitSlop={7}
           onPress={() => returnToPreviousScreen('/profile/edit/location')}
           style={s.backBtn}
           accessibilityRole="button"

@@ -131,7 +131,7 @@ export function LocationCheckMapPicker({
                 </Text>
               ) : null}
             </View>
-            <Pressable accessibilityRole="button" onPress={() => setActiveId(null)} hitSlop={8} accessibilityLabel="Dismiss">
+            <Pressable accessibilityRole="button" onPress={() => setActiveId(null)} hitSlop={{ top: 19, right: 15, bottom: 10, left: 14 }} accessibilityLabel="Dismiss">
               <X size={15} color={color.mute} />
             </Pressable>
           </View>

@@ -192,7 +192,7 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -235,7 +235,7 @@ export function ReportSheet({
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -290,7 +290,7 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report submitted</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={12} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>

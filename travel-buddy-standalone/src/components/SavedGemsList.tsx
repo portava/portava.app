@@ -36,7 +36,7 @@ function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
   }, [load, revision]));
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg }}>
-      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back"><ChevronLeft color={color.ink} /></Pressable>
+      <Pressable hitSlop={10} onPress={onBack} accessibilityRole="button" accessibilityLabel="Back"><ChevronLeft color={color.ink} /></Pressable>
       <Text style={t.heading}>Saved gems</Text>
     </View>
     <FlatList data={gems} keyExtractor={g => g.id} contentContainerStyle={{ padding: space.lg, gap: space.md }}
@@ -46,7 +46,7 @@ function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
           <Text style={t.bodyStrong}>{item.title ?? 'Gem unavailable'}</Text>
           {!item.title ? <Text style={t.small}>Deleted or no longer visible to you</Text> : null}
         </Pressable>
-        {onOrganize ? <Pressable onPress={() => onOrganize(item.id)} accessibilityRole="button" accessibilityLabel={`Manage ${item.title ?? 'gem'} collections`} hitSlop={10}>
+        {onOrganize ? <Pressable onPress={() => onOrganize(item.id)} accessibilityRole="button" accessibilityLabel={`Manage ${item.title ?? 'gem'} collections`} hitSlop={11}>
           <FolderPlus color={color.deep} size={22} />
         </Pressable> : null}
       </View>}

@@ -239,7 +239,7 @@ export function CompactPlaybackHost() {
               onPress={() => stopPlayback('user', sessionKey)}
               accessibilityRole="button"
               accessibilityLabel="Stop video"
-              hitSlop={10}
+              hitSlop={{ top: 6, right: 6, bottom: 16, left: 16 }}
             >
               <X size={14} color="#fff" />
             </Pressable>

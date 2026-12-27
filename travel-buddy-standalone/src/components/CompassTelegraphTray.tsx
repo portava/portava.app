@@ -138,7 +138,7 @@ export function CompassTelegraphTray({
               ) : null}
             </View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close recommendations" style={s.closeBtn} onPress={onDismiss} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close recommendations" style={s.closeBtn} onPress={onDismiss} hitSlop={9}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>

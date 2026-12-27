@@ -363,7 +363,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             </View>
             <Text style={s.title}>Share to Telegraph</Text>
           </View>
-          <Pressable onPress={handleClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close share sheet">
+          <Pressable onPress={handleClose} hitSlop={13} accessibilityRole="button" accessibilityLabel="Close share sheet">
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -411,7 +411,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             returnKeyType="search"
           />
           {threadSearch.length > 0 && (
-            <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+            <Pressable onPress={() => handleSearchChange('')} hitSlop={{ top: 16, right: 23, bottom: 16, left: 8 }} accessibilityRole="button" accessibilityLabel="Clear search">
               <X size={13} color={color.mute} />
             </Pressable>
           )}

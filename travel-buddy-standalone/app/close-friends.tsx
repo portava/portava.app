@@ -161,7 +161,7 @@ export default function CloseFriendsScreen() {
               </View>
               <Pressable
                 onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
-                hitSlop={8}
+                hitSlop={13}
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
               >

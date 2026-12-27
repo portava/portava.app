@@ -82,7 +82,7 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
           <Text style={styles.searchTitle}>Search my world</Text>
           <Pressable
             onPress={() => dispatch({ type: 'close_search' })}
-            hitSlop={10}
+            hitSlop={12}
             accessibilityRole="button"
             accessibilityLabel="Close search"
             testID="my-world-search-close"

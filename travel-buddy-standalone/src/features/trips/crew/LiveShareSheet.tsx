@@ -83,7 +83,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
           <Navigation size={18} color={color.signal} />
           <Text style={s.title}>Share location temporarily</Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         <Text style={s.note}>

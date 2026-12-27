@@ -868,7 +868,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         </Text>
         {compassStatus === 'unavailable' && compassRequest &&
           <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={10}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={{ top: 12, right: 16, bottom: 12, left: 8 }}>
           <X size={20} color={color.ink} />
         </Pressable>
       </View>}
@@ -1035,7 +1035,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                     </Text>
                     <Pressable accessibilityRole="button" accessibilityLabel="Clear sort order"
                       onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
-                      hitSlop={8}
+                      hitSlop={{ top: 17, right: 10, bottom: 17, left: 24 }}
                     >
                       <X size={10} color={color.signal} />
                     </Pressable>

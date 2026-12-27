@@ -335,13 +335,13 @@ function ViewerOverlay({
           ) : null}
 
           {/* Share */}
-          <Pressable style={ov.actionBtn} onPress={onShare} hitSlop={6} accessibilityRole="button" accessibilityLabel="Share this media">
+          <Pressable style={ov.actionBtn} onPress={onShare} hitSlop={9} accessibilityRole="button" accessibilityLabel="Share this media">
             <PortavaShareIcon size={26} color="#fff" />
           </Pressable>
 
           {/* Media v2 action rail entry — additive, only when the World shell is on */}
           {showActions && onActions ? (
-            <Pressable style={ov.actionBtn} onPress={onActions} hitSlop={6} accessibilityRole="button" accessibilityLabel="More actions">
+            <Pressable style={ov.actionBtn} onPress={onActions} hitSlop={8} accessibilityRole="button" accessibilityLabel="More actions">
               <Compass size={28} color="#fff" strokeWidth={1.8} />
             </Pressable>
           ) : null}

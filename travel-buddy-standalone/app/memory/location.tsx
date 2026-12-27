@@ -169,7 +169,7 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
 
   const header = (
     <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-      <Pressable onPress={leavePlace} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back" testID="memory-location-back">
+      <Pressable onPress={leavePlace} hitSlop={11} accessibilityRole="button" accessibilityLabel="Go back" testID="memory-location-back">
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <View style={s.topBarCenter}>

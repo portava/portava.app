@@ -168,7 +168,7 @@ function InviteForTraveler({
           <CalendarPlus size={icon.s18} color={color.ink} />
           <Text style={s.title}>Invite to a trip</Text>
         </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" testID="trip-invite-close">
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" testID="trip-invite-close">
           <X size={icon.s20} color={color.ink} />
         </Pressable>
       </View>

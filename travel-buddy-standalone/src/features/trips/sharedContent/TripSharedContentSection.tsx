@@ -228,7 +228,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
     <View>
       <View style={[s.form, s.formRow]}>
         <TextInput value={newList} onChangeText={setNewList} accessibilityLabel="Name of the new checklist" placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
-        <Pressable accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
+        <Pressable hitSlop={{ top: 11, right: 6, bottom: 11, left: 8 }} accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
       </View>
       <WriteError w={err} />
       {read === undefined ? <Loading id="shared-checklists-loading" />
@@ -247,7 +247,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
             ))}
             <View style={s.formRow}>
               <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} accessibilityLabel={`New item for ${c.title}`} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
-              <Pressable accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
+              <Pressable hitSlop={{ top: 11, right: 6, bottom: 11, left: 8 }} accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
             </View>
           </View>
         ))}
@@ -309,7 +309,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
               <Text style={s.title}>{r.title}</Text>
               <Text style={s.detail}>{dayTime(r.remind_at)}{Date.parse(r.remind_at) <= Date.now() ? '' : here.has(r.id) ? ' · rings on this device' : ' · does not ring on this device'}</Text>
             </View>
-            <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
+            <Pressable onPress={() => remove(r)} hitSlop={15} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
               <Trash2 size={14} color={color.mute} />
             </Pressable>
           </View>

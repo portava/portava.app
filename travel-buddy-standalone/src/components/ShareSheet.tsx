@@ -499,7 +499,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           <>
             <View style={s.header}>
               <Text style={s.title}>{shareTitle}</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Pressable onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -570,7 +570,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 <Text style={s.backText}>‹ Back</Text>
               </Pressable>
               <Text style={s.title}>Send to</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Pressable onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -612,7 +612,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 returnKeyType="search"
               />
               {threadSearch.length > 0 && (
-                <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+                <Pressable onPress={() => handleSearchChange('')} hitSlop={{ top: 16, right: 23, bottom: 16, left: 8 }} accessibilityRole="button" accessibilityLabel="Clear search">
                   <X size={13} color={color.mute} />
                 </Pressable>
               )}

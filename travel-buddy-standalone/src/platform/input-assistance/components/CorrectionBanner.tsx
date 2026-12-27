@@ -62,7 +62,7 @@ function CorrectionBannerBase({
           style={styles.dismiss}
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
-          hitSlop={8}
+          hitSlop={{ top: 10, right: 12, bottom: 10, left: 8 }}
         >
           <X size={iconToken.s16} color={dismissColor ?? color.faint} />
         </Pressable>

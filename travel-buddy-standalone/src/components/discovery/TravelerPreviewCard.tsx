@@ -34,7 +34,7 @@ export function TravelerPreviewCard({ traveler, onClose }: {
 
   return (
     <View style={s.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close traveler preview" style={s.closeBtn} onPress={onClose} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close traveler preview" style={s.closeBtn} onPress={onClose} hitSlop={9}>
         <X size={16} color={color.mute} />
       </Pressable>
 

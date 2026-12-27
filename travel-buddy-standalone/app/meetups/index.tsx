@@ -225,7 +225,7 @@ function MeetupsScreenInner() {
         <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Meetups</Text><Pressable style={{ padding: 4, marginRight: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Meetup invites" testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>
+        <Text style={styles.headerTitle}>Meetups</Text><Pressable style={{ padding: 4, marginRight: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Meetup invites" testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>
         <Pressable accessibilityRole="button"
           style={styles.createBtn}
           onPress={() => setShowCreate(true)}

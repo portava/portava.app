@@ -400,7 +400,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
               <Pressable accessibilityRole="button"
                 testID={`saved-place-remind-${place.id}`}
                 style={tsp.removeBtn}
-                hitSlop={8}
+                hitSlop={{ top: 10, right: 4, bottom: 10, left: 16 }}
                 onPress={() => {
                   router.push(
                     `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}${place.type === 'hidden_gem' ? '&savedPlaceKind=hidden_gem' : place.type ? '&savedPlaceKind=place' : ''}&targetLabel=${encodeURIComponent(place.name)}` as any,

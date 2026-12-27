@@ -375,13 +375,13 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
                     </View>
                     <View style={s.requestActions}>
-                      <Pressable style={s.approveBtn}
+                      <Pressable hitSlop={4} style={s.approveBtn}
                         accessibilityRole="button" accessibilityLabel={`Approve request from ${travelerLabel(r.user, index)}`}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
                         onPress={() => handleReview(r.userId, 'approve')}>
                         <Check size={16} color='#16A34A' />
                       </Pressable>
-                      <Pressable style={s.denyBtn}
+                      <Pressable hitSlop={4} style={s.denyBtn}
                         accessibilityRole="button" accessibilityLabel={`Deny request from ${travelerLabel(r.user, index)}`}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
                         onPress={() => handleReview(r.userId, 'deny')}>

@@ -7,8 +7,8 @@ export type Style = Record<string, string>;
 export function sheetsOf(tree: ts.SourceFile): Map<string, Style> {
   const sheets = new Map<string, Style>();
   (function visit(n: ts.Node) {
-    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && ts.isCallExpression(n.initializer)) {
-      let made: ts.Node | undefined = n.initializer.arguments[0];
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (ts.isCallExpression(n.initializer) || ts.isArrowFunction(n.initializer))) {
+      let made: ts.Node | undefined = ts.isArrowFunction(n.initializer) ? n.initializer.body : n.initializer.arguments[0]; // `const makeStyles = (p) => StyleSheet.create({ … })`
       while (made && !ts.isObjectLiteralExpression(made)) made = ts.isArrowFunction(made) ? made.body : ts.isParenthesizedExpression(made) ? made.expression : ts.isCallExpression(made) ? made.arguments[0] : undefined;
       for (const p of made?.properties ?? []) {
         if (ts.isPropertyAssignment(p) && ts.isObjectLiteralExpression(p.initializer)) sheets.set(`${n.name.text}.${p.name.getText()}`, written(p.initializer));

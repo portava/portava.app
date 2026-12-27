@@ -118,7 +118,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
       <Pressable accessible={false} style={ds.overlay} onPress={onClose}>
         <Pressable accessible={false} style={ds.sheet} onPress={() => {}}>
           <View style={ds.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={ds.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={ds.closeBtn} onPress={onClose} hitSlop={9}>
             <X size={18} color={color.mute} />
           </Pressable>
 

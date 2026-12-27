@@ -562,7 +562,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }}>
             <X size={22} color={color.ink} />
           </Pressable>
           <Text style={s.headerTitle}>New Postcard</Text>

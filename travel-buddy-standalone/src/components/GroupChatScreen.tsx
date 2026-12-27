@@ -942,7 +942,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={{ top: 14, right: 12, bottom: 14, left: 16 }}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -959,7 +959,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               {actionPreview(replyingTo) ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={{ top: 14, right: 12, bottom: 14, left: 16 }}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>

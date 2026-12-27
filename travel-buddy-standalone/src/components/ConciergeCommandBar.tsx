@@ -169,7 +169,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false, o
           <View style={s.icon}><Zap size={12} color={color.signal} fill={color.signal} /></View>
           <Text style={s.title}>Ask Telegraph</Text>
           {response && (
-            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8} accessibilityRole="button"
+            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={{ top: 18, right: 14, bottom: 11, left: 15 }} accessibilityRole="button"
               accessibilityLabel={expanded ? 'Collapse response' : 'Expand response'} accessibilityState={{ expanded }}>
               {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
             </Pressable>

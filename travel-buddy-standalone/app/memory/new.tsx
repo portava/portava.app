@@ -194,7 +194,7 @@ export default function NewMemoryScreen() {
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
         <Pressable
           onPress={() => returnToPreviousScreen('/(tabs)/passport')}
-          hitSlop={8}
+          hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }}
           style={s.headerSide}
           accessibilityRole="button"
           accessibilityLabel="Close"
@@ -238,7 +238,7 @@ export default function NewMemoryScreen() {
                   <Pressable
                     onPress={() => removeMedia(i)}
                     style={s.photoRemove}
-                    hitSlop={6}
+                    hitSlop={{ top: 4, right: 4, bottom: 20, left: 20 }}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove photo ${i + 1}`}
                     testID={`memory-create-photo-remove-${i}`}
@@ -304,7 +304,7 @@ export default function NewMemoryScreen() {
             {place && (
               <Pressable
                 onPress={() => { setPlace(null); setPrecision(null); }} disabled={busy}
-                hitSlop={10}
+                hitSlop={{ top: 14, right: 18, bottom: 14, left: 10 }}
                 accessibilityRole="button"
                 accessibilityLabel="Clear location"
                 testID="memory-create-location-clear"

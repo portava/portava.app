@@ -172,7 +172,7 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
+        <Pressable hitSlop={3} accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Memory Intelligence</Text>

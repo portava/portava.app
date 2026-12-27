@@ -630,7 +630,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           autoCorrect={false}
         />
         {query.length > 0 && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}>
             <X size={16} color={color.mute} />
           </Pressable>
         )}

@@ -58,7 +58,7 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
 function GuideHeader() {
   return (
     <View style={styles.header}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.headerBack}>
+      <TouchableOpacity hitSlop={7} accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.headerBack}>
         <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>Local Guide</Text>

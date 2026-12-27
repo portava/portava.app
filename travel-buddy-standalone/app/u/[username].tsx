@@ -239,7 +239,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close message request" onPress={() => setShowComposer(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close message request" onPress={() => setShowComposer(false)} hitSlop={12}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -1068,7 +1068,7 @@ function PublicPassportScreenNative() {
                     : 'Keep exploring!'}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Dismiss milestone" onPress={onMilestoneDismiss} hitSlop={12}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Dismiss milestone" onPress={onMilestoneDismiss} hitSlop={14}>
                 <X size={16} color="#92400E" />
               </Pressable>
             </Animated.View>

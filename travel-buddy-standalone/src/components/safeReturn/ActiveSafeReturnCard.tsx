@@ -513,7 +513,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
           {!deadlineLocked ? <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={handleExtend} disabled={loading}>
             <Text style={styles.secondaryBtnText}>+15 min</Text>
           </Pressable> : null}
-          <Pressable style={styles.emergencyBtn} onPress={() => setShowEmergency(true)} accessibilityRole="button" accessibilityLabel="Emergency help" testID="safe-return-emergency">
+          <Pressable hitSlop={{ top: 3, bottom: 3 }} style={styles.emergencyBtn} onPress={() => setShowEmergency(true)} accessibilityRole="button" accessibilityLabel="Emergency help" testID="safe-return-emergency">
             <PhoneCall size={14} color={color.signal} />
           </Pressable>
         </View>

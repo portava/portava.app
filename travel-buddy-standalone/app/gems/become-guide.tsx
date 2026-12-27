@@ -73,7 +73,7 @@ export default function BecomeGuideScreen() {
 
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => returnToPreviousScreen('/gems')} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
+      <TouchableOpacity hitSlop={7} onPress={() => returnToPreviousScreen('/gems')} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
         <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>Become a Local Guide</Text>

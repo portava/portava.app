@@ -80,7 +80,7 @@ export default function EditPostScreen() {
     >
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(id ? `/post/${id}` : '/')} hitSlop={10} accessibilityLabel="Back">
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(id ? `/post/${id}` : '/')} hitSlop={11} accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Edit Post</Text>

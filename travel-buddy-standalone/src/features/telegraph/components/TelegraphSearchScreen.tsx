@@ -158,7 +158,7 @@ export function TelegraphSearchScreen({
           onSubmitEditing={() => { if (query.trim().length >= MIN_QUERY) void run(query, bucket); }}
         />
         {onClose && (
-          <Pressable accessibilityRole="button" testID="telegraph-search-close" accessibilityLabel="Close search" onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" testID="telegraph-search-close" accessibilityLabel="Close search" onPress={onClose} hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}>
             <X size={16} color={palette.mute} />
           </Pressable>
         )}

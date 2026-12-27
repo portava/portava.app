@@ -825,7 +825,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   )}
                 </Pressable>
                 {coverUri && !coverUploading && (
-                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove cover photo">
+                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={{ top: 8, right: 8, bottom: 14, left: 14 }} accessibilityRole="button" accessibilityLabel="Remove cover photo">
                     <X size={14} color="#fff" />
                   </Pressable>
                 )}

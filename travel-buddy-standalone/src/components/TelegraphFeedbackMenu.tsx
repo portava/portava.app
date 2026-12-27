@@ -69,7 +69,7 @@ export function TelegraphFeedbackMenu({
 
   return (
     <View>
-      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={8} testID={`feedback-menu-${recommendationId}`} accessibilityRole="button" accessibilityLabel="Feedback options">
+      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={10} testID={`feedback-menu-${recommendationId}`} accessibilityRole="button" accessibilityLabel="Feedback options">
         <MoreHorizontal size={16} color={sent ? color.signal : color.mute} />
       </Pressable>
 

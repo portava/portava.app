@@ -362,7 +362,7 @@ function CreateCollectionModal({
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>New collection</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close new collection">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -452,7 +452,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Rename collection</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close rename collection">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

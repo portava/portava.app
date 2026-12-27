@@ -500,7 +500,7 @@ function PhotoStep({
       {form.imageUrl ? (
         <View style={styles.photoPreviewWrapper}>
           <Image source={{ uri: form.imageUrl }} style={styles.photoPreview} resizeMode="cover" />
-          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel="Remove photo">
+          <TouchableOpacity hitSlop={8} style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel="Remove photo">
             <Ionicons name="close-circle" size={28} color="#fff" />
           </TouchableOpacity>
         </View>
@@ -688,7 +688,7 @@ export default function SubmitGemScreen() {
     <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.wizardHeader}>
-        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : returnToPreviousScreen('/(tabs)/discovery')} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
+        <TouchableOpacity hitSlop={11} testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : returnToPreviousScreen('/(tabs)/discovery')} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.wizardTitle}>Submit a Hidden Gem</Text>

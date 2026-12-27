@@ -334,8 +334,8 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     mockThreads.mockResolvedValue(threads('Current thread'));
     await open(kind); await fireEvent.press(ui.getByText('Current thread'));
     const send = capturedPress('Send');
-    const close = [...mockPressable.mock.calls].reverse().find(([props]) => kind === 'ShareSheet'
-      ? props.accessibilityLabel === 'Close share sheet' : props.hitSlop === 8)?.[0].onPress;
+    const close = [...mockPressable.mock.calls].reverse().find(([props]) =>
+      props.accessibilityLabel === 'Close share sheet')?.[0].onPress; // by its name in both sheets, not by the size of its touch area
     expect(close).toEqual(expect.any(Function));
     await act(async () => { close(); });
     expect(mockClose).toHaveBeenCalledTimes(1);

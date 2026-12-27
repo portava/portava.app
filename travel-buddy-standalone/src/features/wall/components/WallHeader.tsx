@@ -133,7 +133,7 @@ export function WallHeader({
           </Text>
           <Pressable
             onPress={clear}
-            hitSlop={8}
+            hitSlop={{ top: 13, right: 14, bottom: 15, left: 14 }}
             accessibilityRole="button"
             accessibilityLabel="Clear feed steer"
             testID="wall-intent-clear"

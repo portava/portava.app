@@ -405,7 +405,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -420,7 +420,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -447,7 +447,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* Top bar */}
       <View style={s.topBar}>
-        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.topBarCenter}>

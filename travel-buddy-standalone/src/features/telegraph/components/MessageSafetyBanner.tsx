@@ -116,7 +116,7 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
         <Pressable accessibilityRole="button"
           testID={`safety-banner-dismiss-${messageId}`}
           accessibilityLabel="Dismiss safety note"
-          hitSlop={10}
+          hitSlop={14}
           onPress={() => setDismissed(true)}
           style={s.dismiss}
         >

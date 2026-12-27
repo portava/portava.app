@@ -143,7 +143,7 @@ function AttendanceRoster({ event }: Props) {
                   onPress={() => mark(r, 'confirm')}
                   accessibilityRole="button"
                   accessibilityLabel={`Confirm ${r.handle ?? 'attendee'} attended`}
-                  hitSlop={6}
+                  hitSlop={{ top: 7, right: 2, bottom: 7, left: 11 }}
                 >
                   <UserCheck size={15} color={m === 'confirmed' ? color.onInk : color.success} />
                 </Pressable>
@@ -153,7 +153,7 @@ function AttendanceRoster({ event }: Props) {
                   onPress={() => mark(r, 'no_show')}
                   accessibilityRole="button"
                   accessibilityLabel={`Mark ${r.handle ?? 'attendee'} as a no-show`}
-                  hitSlop={6}
+                  hitSlop={{ top: 7, right: 11, bottom: 7, left: 2 }}
                 >
                   <UserX size={15} color={m === 'no_show' ? color.onInk : '#DC2626'} />
                 </Pressable>

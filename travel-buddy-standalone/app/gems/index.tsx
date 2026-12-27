@@ -195,7 +195,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             onSubmitEditing={applySearch}
           />
           {city.length > 0 && (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear city filter" onPress={() => { setCity(''); setApplied(''); }}>
+            <TouchableOpacity hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }} accessibilityRole="button" accessibilityLabel="Clear city filter" onPress={() => { setCity(''); setApplied(''); }}>
               <Ionicons name="close-circle" size={16} color="#8A9BB5" />
             </TouchableOpacity>
           )}
@@ -415,7 +415,7 @@ function GemsForViewer() {
         <View style={styles.headerActions}>
           {/* Map / List toggle — only shown on Discover tab */}
           {activeTab === 'Discover' && (
-            <TouchableOpacity accessibilityRole="button"
+            <TouchableOpacity hitSlop={4} accessibilityRole="button"
               style={styles.viewToggle}
               onPress={() => router.push('/map?entityTypes=gems&entry=gems' as any)}
               accessibilityLabel="View gems on the map"

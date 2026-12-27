@@ -84,7 +84,7 @@ function ContactRow({
         <Pressable
           style={styles.actionBtn}
           onPress={() => onEdit(contact)}
-          hitSlop={8}
+          hitSlop={{ top: 17, right: 11, bottom: 4, left: 11 }}
           accessibilityRole="button"
           accessibilityLabel={`Edit ${contact.name}`}
         >
@@ -93,7 +93,7 @@ function ContactRow({
         <Pressable
           style={styles.actionBtn}
           onPress={() => onDelete(contact)}
-          hitSlop={8}
+          hitSlop={{ top: 4, right: 11, bottom: 17, left: 11 }}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${contact.name}`}
         >
@@ -164,7 +164,7 @@ function EditModal({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
             <X size={20} color={color.ink} />
           </Pressable>
           <Text style={styles.modalTitle}>{editing ? 'Edit contact' : 'Add contact'}</Text>

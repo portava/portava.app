@@ -159,7 +159,7 @@ function EditForm({
     <View style={ef.wrap}>
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={13}>
           <X size={18} color={color.mute} />
         </Pressable>
       </View>

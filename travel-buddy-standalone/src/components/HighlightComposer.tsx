@@ -362,7 +362,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                   </Text>
                 </Pressable>
                 {loc.source !== 'none' && (
-                  <Pressable style={s.locClear} disabled={submitting} hitSlop={8} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel="Clear location">
+                  <Pressable style={s.locClear} disabled={submitting} hitSlop={{ top: 8, right: 11, bottom: 8, left: 8 }} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel="Clear location">
                     <X size={13} color={color.mute} />
                   </Pressable>
                 )}

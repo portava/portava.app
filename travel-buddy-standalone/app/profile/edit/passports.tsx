@@ -666,7 +666,7 @@ export default function PassportManagerScreen() {
   // ── Render ──────────────────────────────────────────────────────────────────
 
   const addButton = (
-    <Pressable
+    <Pressable hitSlop={4}
       style={({ pressed }) => [scr.addBtn, pressed && { opacity: 0.7 }]}
       onPress={openAdd}
       accessibilityRole="button"

@@ -59,7 +59,7 @@ function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAcces
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => returnToPreviousScreen(tripId ? `/trip/${tripId}` : '/(tabs)/trips')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen(tripId ? `/trip/${tripId}` : '/(tabs)/trips')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Trip recap</Text>

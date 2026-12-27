@@ -357,7 +357,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel="Close editor">
+        <Pressable accessibilityRole="button" onPress={close} hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }} style={s.headerClose} accessibilityLabel="Close editor">
           <X size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Edit Memory</Text>
@@ -453,7 +453,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
                 onPress={() => {
                   placeTouched.current = true; setPlace(null);
                 }}
-                hitSlop={10}
+                hitSlop={{ top: 14, right: 18, bottom: 14, left: 10 }}
                 testID="memory-edit-location-clear"
               >
                 <X size={16} color={color.mute} />

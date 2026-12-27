@@ -954,7 +954,7 @@ function PostDraft({
                         accessibilityRole="button"
                         accessibilityLabel="Remove location"
                         disabled={choicesLocked}
-                        hitSlop={8}
+                        hitSlop={14}
                         style={uc.locChipRemove}
                       >
                         <X size={13} color={color.mute} />

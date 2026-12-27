@@ -221,7 +221,7 @@ export function AppHeader({
               {onBack && (
                 <Pressable
                   onPress={onBack}
-                  hitSlop={8}
+                  hitSlop={9}
                   style={s.backBtn}
                   accessibilityLabel="Back"
                   accessibilityRole="button"
@@ -284,7 +284,7 @@ export function AppHeader({
               {onBack && (
                 <Pressable
                   onPress={onBack}
-                  hitSlop={8}
+                  hitSlop={10}
                   accessibilityLabel="Close"
                   accessibilityRole="button"
                 >
@@ -315,7 +315,7 @@ export function AppHeader({
             {onBack && (
               <Pressable
                 onPress={onBack}
-                hitSlop={8}
+                hitSlop={9}
                 accessibilityLabel="Back"
                 accessibilityRole="button"
               >

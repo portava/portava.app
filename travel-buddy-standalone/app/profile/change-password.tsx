@@ -105,7 +105,7 @@ export default function ChangePassword() {
               accessibilityRole="button"
               accessibilityLabel={showNew ? 'Hide new password' : 'Show new password'}
               onPress={() => setShowNew((v) => !v)}
-              hitSlop={8}
+              hitSlop={{ top: 9, right: 10, bottom: 9, left: 8 }}
               style={styles.eyeBtn}
             >
               {showNew ? (
@@ -137,7 +137,7 @@ export default function ChangePassword() {
               accessibilityRole="button"
               accessibilityLabel={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
               onPress={() => setShowConfirm((v) => !v)}
-              hitSlop={8}
+              hitSlop={{ top: 9, right: 10, bottom: 9, left: 8 }}
               style={styles.eyeBtn}
             >
               {showConfirm ? (

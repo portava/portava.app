@@ -185,7 +185,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
             <Text style={s.count}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
           )}
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         {loading ? (
@@ -250,7 +250,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                     onChangeText={setSearch}
                     autoCorrect={false}
                   />
-                  <Pressable accessibilityRole="button" onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={8}>
+                  <Pressable accessibilityRole="button" onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={{ top: 14, right: 20, bottom: 14, left: 8 }}>
                     <X size={16} color={color.mute} />
                   </Pressable>
                 </View>

@@ -474,7 +474,7 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
         <View style={styles.headerActions}>
           <Pressable
             onPress={handleRefresh}
-            hitSlop={8}
+            hitSlop={10}
             disabled={refreshing || loading}
             accessibilityRole="button"
             accessibilityLabel="Refresh people suggestions"

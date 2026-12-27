@@ -275,7 +275,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={8} disabled={isBusy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={11} disabled={isBusy}>
             <X size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -494,7 +494,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
             <Text style={mc.title} numberOfLines={2}>{memory.title ?? 'Untitled memory'}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Edit memory, ${memory.title || 'Untitled memory'}`}
-            onPress={() => onEdit(memory)} hitSlop={8} style={mc.editBtn}>
+            onPress={() => onEdit(memory)} hitSlop={11} style={mc.editBtn}>
             <Pencil size={14} color={color.mute} />
           </Pressable>
         </View>
@@ -669,7 +669,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={11}><X size={22} color={color.ink} /></Pressable>
         </View>
         <View style={cm.body}>
           <Text style={cm.label}>Title *</Text>
@@ -999,7 +999,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
                 <View style={vv.container}>
                   <View style={vv.header}>
                     <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={11}>
                       <X size={22} color={color.ink} />
                     </Pressable>
                   </View>
@@ -1159,7 +1159,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
           <View style={vv.container}>
             <View style={vv.header}>
               <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={11}>
                 <X size={22} color={color.ink} />
               </Pressable>
             </View>

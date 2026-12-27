@@ -276,7 +276,7 @@ export function LocationCheckSheet({
     <View style={styles.locationSheet}>
       <View style={styles.locationSheetHeader}>
         <Text style={styles.locationSheetTitle}>Check this location</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close neighborhood matches" onPress={onClose} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close neighborhood matches" onPress={onClose} hitSlop={12}>
           <X size={20} color={color.mute} />
         </Pressable>
       </View>
@@ -423,7 +423,7 @@ export function LocationCheckSheet({
                 <Text style={styles.fullScreenHeaderTitle}>Pick a location</Text>
                 <Pressable
                   onPress={() => setMapFullScreen(false)}
-                  hitSlop={8}
+                  hitSlop={11}
                   accessibilityRole="button" accessibilityLabel="Close full-screen map"
                 >
                   <X size={22} color={color.mute} />
@@ -502,7 +502,7 @@ export function LocationCheckSheet({
               <MapPin size={12} color={color.signal} />
               <Text style={styles.selectedPlacePillText} numberOfLines={1}>{selectedPlaceName}</Text>
               <Pressable
-                hitSlop={8}
+                hitSlop={{ top: 17, right: 13, bottom: 14, left: 18 }}
                 onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); setLat(''); setLng(''); }}
                 accessibilityRole="button" accessibilityLabel="Clear selected place"
               >
@@ -603,7 +603,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
           <Text style={styles.headerTitle}>
             {step === 1 ? 'Where should I stay?' : 'Neighborhood matches'}
           </Text>
-          <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={11} accessibilityLabel="Close">
             <X size={22} color={color.mute} />
           </Pressable>
         </View>
