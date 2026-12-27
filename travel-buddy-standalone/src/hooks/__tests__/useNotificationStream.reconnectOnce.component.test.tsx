@@ -42,6 +42,7 @@ jest.mock('../../services/apiToken.ts', () => ({ freshToken: jest.fn(async () =>
 jest.mock('../../components/NotificationToast.tsx', () => ({ showNotificationToast: jest.fn() }));
 
 import { useNotificationStream } from '../useNotifications.ts';
+import { freshToken } from '../../services/apiToken.ts';
 
 function Harness() { useNotificationStream(); return null; }
 
@@ -55,6 +56,7 @@ function failOnNetwork(xhr: FakeXhr) {
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   opened.length = 0;
+  jest.mocked(freshToken).mockClear();
   jest.useFakeTimers();
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
 });
@@ -83,6 +85,18 @@ it('a failure that fires both events reconnects once, and the waits are 5 s then
   await act(async () => { jest.advanceTimersByTime(1); });
   await act(async () => {});
   expect(opened).toHaveLength(3);
+});
+
+it('tries again after 5 s, then 10 s, when the login could not be renewed without a server', async () => {
+  jest.mocked(freshToken).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  await render(<Harness />);
+  await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+  expect(freshToken).toHaveBeenCalledTimes(2);
+  expect(opened).toHaveLength(0);
+  await act(async () => { await jest.advanceTimersByTimeAsync(9_999); });
+  expect(freshToken).toHaveBeenCalledTimes(2);
+  await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+  expect(opened).toHaveLength(1);
 });
 
 it('a 401 does not reconnect at all while the app stays in the foreground', async () => {

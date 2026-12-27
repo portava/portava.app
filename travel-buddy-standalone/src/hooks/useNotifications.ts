@@ -258,13 +258,13 @@ export function useNotificationStream() {
       seen.add(id);
       if (seen.size > 128) seen.delete(seen.values().next().value!);
     };
-    let missed = false;
+    let missed = false; const again = (wait: number) => { missed = true; delay = grownReconnectDelay(wait); timer = setTimeout(connect, wait); };
     const connect = async () => {
       if (stopped || !scope.isCurrent()) return;
       const owner = captureMessagingOwnerRequest();
       if (!owner) return;
-      const token = await messagingOwnerToken(owner);
-      if (!token || stopped || !owner.isCurrent() || !scope.isCurrent()) return;
+      const token = await messagingOwnerToken(owner); if (stopped || !scope.isCurrent()) return;
+      if (!token || !owner.isCurrent()) { again(delay); return; } // the login could not be renewed, as without a server
       let socket: XMLHttpRequest | null;
       try {
         socket = _connectOnce(token, ownedApiEndpoint('/api/me/notifications/stream').origin);
@@ -280,9 +280,9 @@ export function useNotificationStream() {
         xhr = null;
         const wait = nextStreamReconnectDelay(delay, status);
         if (wait == null) { denyNotifications(owner); return; }
-        missed = true;
-        delay = grownReconnectDelay(wait);
-        timer = setTimeout(connect, wait);
+        // Each further failure waits twice as long; what was missed
+        // meanwhile is read once the stream is back.
+        again(wait);
       };
       // A failed stream can miss an entire burst. Reconcile once after
       // successful reconnection, without duplicating the initial inbox fetch.
