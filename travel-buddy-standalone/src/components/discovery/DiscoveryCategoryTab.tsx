@@ -332,7 +332,7 @@ interface NoDestinationProps {
   userLng?: number;
 }
 
-function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDestinationProps) {
+export function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDestinationProps) {
   // Real activity ranking ("Popular on Portava"), proximity-biased when the
   // user's coords are known; falls back to the seed list offline.
   const { places } = usePopularCities({ lat: userLat, lng: userLng, limit: 10 });

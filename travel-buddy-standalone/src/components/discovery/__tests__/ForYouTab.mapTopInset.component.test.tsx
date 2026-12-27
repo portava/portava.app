@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 
@@ -182,5 +182,18 @@ describe('ForYouTab — map view top inset', () => {
     await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} viewMode="map" />);
     await waitFor(() => expect(mockMapProps.length).toBeGreaterThan(0));
     expect(mockMapProps.at(-1)?.topInset).toBe(0);
+  });
+});
+
+describe('ForYouTab — nothing chosen yet', () => {
+  // The first tab of Discover, for somebody who keeps the location to themselves: both views were an empty page.
+  it.each(['list', 'map'] as const)('offers cities to choose from instead of an empty %s', async (viewMode) => {
+    const onPick = jest.fn();
+    await render(<ForYouTab destination="" onAddToPlan={jest.fn()} onPickDestination={onPick} viewMode={viewMode} listTopInset={120} mapBottomInset={174} />);
+    expect(screen.getByText('Pick a destination')).toBeTruthy();
+    expect(mockMapMount).not.toHaveBeenCalled();
+    const [city] = screen.getAllByRole('button');
+    await act(async () => { fireEvent.press(city!); });
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String), name: expect.any(String) }));
   });
 });

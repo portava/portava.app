@@ -21,7 +21,7 @@ import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
-import PlaceCard from './PlaceCard.tsx';
+import PlaceCard from './PlaceCard.tsx'; import { NoDestinationView } from './DiscoveryCategoryTab.tsx'; import type { Place } from '../../lib/location/placeTypes.ts';
 import { PlaceDetailSheet } from './PlaceDetailSheet.tsx';
 import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
@@ -67,7 +67,7 @@ interface ForYouTabProps {
   /** Bottom chrome clearance for map controls, including the Layover entry. */
   mapBottomInset?: number;
   /** Called when the user pulls to refresh, after the re-fetch is initiated. */
-  onRefresh?: () => void;
+  onRefresh?: () => void; /** A city chosen from the page that stands here while there is no destination. */ onPickDestination?: (place: Place) => void;
 }
 
 type ForYouItem =
@@ -94,7 +94,7 @@ function compassItemToPlace(item: import('../../services/compass.ts').CompassFee
   };
 }
 
-export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, bottomInset, mapBottomInset, onRefresh }: ForYouTabProps) {
+export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, bottomInset, mapBottomInset, onRefresh, onPickDestination }: ForYouTabProps) {
   const pageOptions = { sortBy, contextMode, lat, lng, userLat: sortBy === 'nearest' ? userLat : null,
     userLng: sortBy === 'nearest' ? userLng : null };
   const { isAuthed, userId } = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
@@ -326,7 +326,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     onRefresh?.();
   };
 
-  if (!destination) return null;
+  if (!destination) return <NoDestinationView top={listTopInset ?? 0} bottom={mapBottomInset ?? bottomInset ?? 0} onPickPlace={(place) => onPickDestination?.(place)} userLat={userLat ?? undefined} userLng={userLng ?? undefined} />;
 
   if (viewMode === 'map') {
     return (

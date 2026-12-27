@@ -869,7 +869,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           <SectionErrorBoundary label="ForYouTab">
             <ForYouTab
               key={`${audienceEpoch}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
-              destination={destination}
+              destination={destination} onPickDestination={handlePickDestination}
               onAddToPlan={handleAddToPlan}
               onAddToRoute={handleAddToRoute}
               contextMode={contextMode}
