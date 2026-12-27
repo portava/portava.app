@@ -90,7 +90,6 @@
     "lib/mediaAccess.ts::decide::trips.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
                 "lib/places/placeDays.ts::ensurePlaceDay::places.maybeSingle": "FAIL-CLOSED: place/day unreadable -> null -> caller skips the lifecycle step; the DB error is never logged",
     "lib/places/placeDays.ts::ensurePlaceDay::place_days.maybeSingle": "FAIL-CLOSED: place/day unreadable -> null -> caller skips the lifecycle step; the DB error is never logged",
-    "lib/places/sharedMoments.ts::momentRole::shared_moment_memberships.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "lib/privacyResolver.ts::resolveAvailabilityConsent::user_preference_profiles.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "lib/privacyResolver.ts::resolveCircleMembership::trip_members.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
       "lib/profileVisibility.ts::resolveProfileVisibility::user_friendships.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
