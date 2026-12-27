@@ -685,6 +685,8 @@ const REACHES: Readonly<Record<string, string>> = {
   "POST /trips/:tripId/archive": "ends the trip, and with it the sharing",
   "GET /trips/:tripId/closeout": "ends the sharing of a trip that is over",
   "GET /compass/recommendations": "ideas; the health of the trip only holds some of them back",
+  "GET /compass/telegraph": "ideas; whether the caller's own Safe Return is on only holds some of them back",
+  "GET /pulse": "a ranked feed; whether the caller's own Safe Return is on only changes the ranking",
   "GET /trips/:tripId/lifecycle": "the stage of the whole trip; names nobody",
   "GET /threads/:threadId/telegraph/suggestions": "ideas for the group; the trip's health only filters them",
   "POST /threads/:threadId/telegraph/suggestions": "ideas for the group; the trip's health only filters them",
