@@ -212,8 +212,8 @@ other-screen,app/admin/feature-flags.tsx,133,FlagHistorySheet,small-target 40 by
 other-screen,app/admin/feature-flags.tsx,421,FlagList,small-target 32 by 32,Try with a finger on a phone,repaired: 44 by 44; only 4 of it reach towards the field and the rest is padding and free edge
 other-screen,app/admin/moderation-reports.tsx,495,ModerationQueue,state-visual-only,Check name role state and activation,fine because the paler button is Dismiss and its word says so; saving is a spinner with a label
 other-screen,app/admin/place-images/index.tsx,704,PlaceImagesAdminScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
-other-screen,app/admin/portava-post-edit.tsx,238,PortavaPostEditScreen,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a field follows below
-other-screen,app/admin/portava-post.tsx,267,OfficialPostEditor,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a field follows below
+other-screen,app/admin/portava-post-edit.tsx,238,PortavaPostEditScreen,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a line of text follows below
+other-screen,app/admin/portava-post.tsx,267,OfficialPostEditor,small-target 48 by 28,Try with a finger on a phone,repaired: 48 by 44; it grows mostly upwards because a line of text follows below
 other-screen,app/admin/stamps/[catalogId].tsx,172,StampCatalogDetail,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44 inside the gap before the title
 other-screen,app/admin/stamps/duplicates.tsx,146,StampDuplicatesScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
 other-screen,app/admin/stamps/failed.tsx,188,FailedJobsScreen,small-target 38 by 38,Try with a finger on a phone,repaired: 44 by 44; the title moved 4 to the right to leave the room
@@ -243,7 +243,7 @@ other-screen,src/components/map/AskCompassBar.tsx,220,AskCompassBar,small-target
 other-screen,src/components/map/LivePlaceSheet.tsx,499,LivePlaceSheet,gesture-without-equivalent,Open and fold with the button; close with Escape,repaired: the handle is now a button of 88 by 44 that says Show more or Show less. The drag stays
 other-screen,src/components/map/LivePulseCard.tsx,96,LivePulseCard,state-visual-only,Check name role state and activation,fine because the state is the first part of its spoken name
 other-screen,src/components/map/MapCarousel.tsx,284,PeekStrip,the gesture handlers arrive through a spread,Check name role state and activation,fine because a button in the strip opens and folds the cards and an action closes them
-other-screen,src/components/map/MapContributionSheet.tsx,360,MapContributionSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44; 6 downwards because a field follows below
+other-screen,src/components/map/MapContributionSheet.tsx,360,MapContributionSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44; 6 downwards because a line of text follows below
 other-screen,src/components/map/MapSearchSheet.tsx,294,MapSearchSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44; only 8 of it reach towards the search field
 other-screen,src/components/map/MeetHereSheet.tsx,195 303,MeetHereSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44 in both headers
 other-screen,src/components/map/WhyShownSheet.tsx,79,WhyShownSheet,small-target 42 by 42,Try with a finger on a phone,repaired: 44 by 44
