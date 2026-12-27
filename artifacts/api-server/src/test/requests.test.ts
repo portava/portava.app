@@ -45,6 +45,8 @@ interface State {
   user_interaction_cooldowns: Array<{user_id:string; target_user_id:string; cooldown_type:string; expires_at:string}>;
   failRead?: string;
   onThreadRead?: (tripId: string) => void;
+  message_threads?: Array<{ id: string; trip_id: string; thread_type: string }>;
+  message_thread_members?: Array<{ thread_id: string; user_id: string; role: string; joined_at: string; left_at: string | null }>;
   beforeWrite?: () => void;
   failDelete?: boolean;
   transferAfterListing?: string;
@@ -92,11 +94,13 @@ function makeFakeClient(state: State) {
 
       delete() { _op = "delete"; return b; },
 
-      upsert(row: any) {
+      upsert(row: any, options?: { onConflict?: string; ignoreDuplicates?: boolean }) {
         let source: any[] = (state as any)[table];
         if (!source) { source = []; (state as any)[table] = source; }
-        source.push(row);
-        return Promise.resolve({ data: null, error: null });
+        const keys = options?.ignoreDuplicates ? (options.onConflict ?? "").split(",") : [];
+        const there = keys.length > 0 && source.some((r) => keys.every((k) => r[k] === row[k]));
+        if (!there) source.push(row);
+        return Object.assign(Promise.resolve({ data: null, error: null }), { select: async () => ({ data: there ? [] : [row], error: null }) });
       },
 
       eq(col: string, val: any) {
@@ -644,13 +648,21 @@ describe("POST /me/requests/trip_invite/:tripId/accept", () => {
     state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "owner",   created_at: T1 });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "invited", created_at: T1 }); // she has not answered
+    state.message_threads = [{ id: "other-chat", trip_id: CI_ID, thread_type: "trip" }, { id: "trip-chat", trip_id: TRIP_ID, thread_type: "trip" }];
+    state.message_thread_members = [{ thread_id: "trip-chat", user_id: BOB_ID, role: "admin", joined_at: T1, left_at: null }];
     const synced: string[] = [];
     state.onThreadRead = (tripId) => { synced.push(tripId); };
     const srv = await startServer(state);
     try {
       assert.equal((await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/accept`, "alice-tok")).status, 200);
-      for (let n = 0; n < 50 && !synced.length; n++) await new Promise((r) => setTimeout(r, 10));
+      const seats = state.message_thread_members;
+      for (let n = 0; n < 50 && seats.length < 2; n++) await new Promise((r) => setTimeout(r, 10)); // the seat follows the answer
       assert.deepEqual(synced, [TRIP_ID]);
+      assert.deepEqual(seats.map((s) => [s.thread_id, s.user_id, s.role, s.left_at]), [
+        ["trip-chat", BOB_ID, "admin", null],
+        ["trip-chat", ALICE_ID, "member", null],
+      ]);
     } finally { await srv.close(); }
   });
 
