@@ -25,7 +25,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
 import { canManageSafety } from "../domain/trips/policies/tripPolicy.js";
-import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
+import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js"; import { takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { getServiceClient } from "../lib/supabase";
 import { nameVisibilitySet } from "../lib/publicIdentity";
@@ -244,11 +244,11 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   let attendeeCount: number | undefined;
   try {
     if ((item as any).trip_id) {
-      const { count } = await client
+      const { data: seats, error } = await client
         .from("trip_members")
-        .select("*", { count: "exact", head: true })
-        .eq("trip_id", (item as any).trip_id).eq("status", "accepted").neq("role", "invited");
-      attendeeCount = count ?? undefined;
+        .select("user_id, role, status, permissions")
+        .eq("trip_id", (item as any).trip_id);
+      attendeeCount = error || !seats ? undefined : seats.filter(takesPartInTrip).length;
     }
   } catch { /* non-fatal */ }
 

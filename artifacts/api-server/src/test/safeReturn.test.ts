@@ -948,7 +948,7 @@ describe("Suggest endpoint", () => {
         starts_at: "2026-07-01T12:00:00.000Z", day_date: "2026-07-01",
         location_name: "Cafe", lat: null, lng: null, trip_id: TRIP_ID, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
       }],
-      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member", status: "accepted" }],
+      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member", status: "accepted" }, { user_id: OTHER_USER_ID, trip_id: TRIP_ID, role: "owner", status: "accepted" }], // with company: a plan that one does alone is suggested
       profiles: [{ id: USER_ID, home_city: "London" }],
       locationState: [{ user_id: USER_ID, city: "London" }],
     }));

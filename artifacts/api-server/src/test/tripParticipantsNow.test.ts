@@ -7,13 +7,14 @@
  *
  * The database behind it answers with the columns a query asks for and no
  * others, so a reader that forgets the role or the permissions fails here.
+ * Readers of other pages that count the same people are asked at the end.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/tripParticipantsNow.test.ts
  */
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
-import { freshWorld, person, seatRow, thing, tripRow, RECORD, type Row } from "./helpers/tripDoorsWorld.js";
+import { freshWorld, openDoors, person, seatRow, thing, tripRow, RECORD, type Row } from "./helpers/tripDoorsWorld.js";
 import { canonicalPlaceFixture } from "./helpers/canonicalPlaceFixture.js";
 import { _clearTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -128,5 +129,29 @@ describe("who a wet afternoon is told to", () => {
   it("to everybody on the trip when nobody of them answered", async () => {
     assert.deepEqual(await alerted([]), ON_IT);
     assert.deepEqual(await alerted(["left"]), ON_IT);
+  });
+});
+
+/** The trip of `world`, with only these people beside its host. */
+function hostWith(...others: Who[]) {
+  const w = world();
+  w.tables.trip_members = w.tables.trip_members!.filter((m) => m.user_id === PEOPLE.host || others.some((who) => PEOPLE[who] === m.user_id));
+  return w;
+}
+
+describe("whether to suggest a Safe Return for a plan that one does alone", () => {
+  const alone = async (...others: Who[]) => {
+    const { tables } = hostWith(...others);
+    tables.feature_flags!.push({ flag: "safe_return_enabled", enabled: true });
+    const doors = await openDoors(["routes/safeReturn"]);
+    try {
+      const r = await doors.ask("host", `/me/safe-return/suggest/${HIKE}`);
+      assert.equal(r.status, 200, r.text);
+      return r.body.reasons.includes("solo_activity");
+    } finally { doors.close(); }
+  };
+  it("whoever was only invited, has left or holds only the record is no company", async () => {
+    assert.deepEqual({ nobody: await alone(), invited: await alone("invited"), left: await alone("left"), record: await alone("record"), crew: await alone("crew") },
+      { nobody: true, invited: true, left: true, record: true, crew: false });
   });
 });
