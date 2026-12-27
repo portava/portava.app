@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError } from "../lib/http.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
@@ -74,7 +74,7 @@ router.get("/shared-moments", asyncHandler(async (req, res) => {
 router.post("/shared-moments", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const parsed = createSchema.safeParse(req.body); if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message); return; }
-  const p = parsed.data;
+  const p = parsed.data; if (p.tripId && !(await isLiveTripMember(ctx.sc, p.tripId, ctx.userId))) { sendError(res, "forbidden", "You can only put a moment on a trip you are on."); return; }
   const { data: moment, error } = await ctx.sc.from("shared_moments").insert({
     owner_id: ctx.userId, title: p.title, description: p.description ?? null, place_day_id: p.placeDayId ?? null,
     place_id: p.placeId ?? null, trip_id: p.tripId ?? null, join_policy: p.joinPolicy,

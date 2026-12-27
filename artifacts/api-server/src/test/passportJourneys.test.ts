@@ -188,7 +188,7 @@ function tablesWithPeople(
     ],
     passport_memories: [],
     user_stamps: [],
-    shared_moments: [{ id: "sm-1", trip_id: T_VN }],
+    shared_moments: [{ id: "sm-1", trip_id: T_VN, owner_id: FRIEND }],
     shared_moment_memberships: [
       { moment_id: "sm-1", user_id: MATE, status: "accepted" },
       { moment_id: "sm-1", user_id: "declined-p", status: "declined" },

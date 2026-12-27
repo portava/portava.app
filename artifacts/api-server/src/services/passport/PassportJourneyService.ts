@@ -430,16 +430,16 @@ async function loadTripPeople(
       .from("trip_members")
       .select("trip_id, user_id, status")
       .in("trip_id", tripIds)
-      .eq("status", "accepted");
+      .eq("status", "accepted").neq("role", "invited"); // an invitation is stored as accepted too
     for (const r of ((members as any[]) ?? [])) addCandidate(r.trip_id, r.user_id);
 
     // Shared Moments rooted to these trips + their accepted members.
     const { data: moments } = await sc
       .from("shared_moments")
-      .select("id, trip_id")
+      .select("id, trip_id, owner_id")
       .in("trip_id", tripIds);
-    const momentToTrip = new Map<string, string>();
-    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id) momentToTrip.set(m.id, m.trip_id);
+    const momentToTrip = new Map<string, string>(); // only of makers who are on the trip: anybody could name its id
+    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id && (m.owner_id === ownerId || perTrip.get(m.trip_id)?.has(m.owner_id))) momentToTrip.set(m.id, m.trip_id);
     if (momentToTrip.size > 0) {
       const { data: sm } = await sc
         .from("shared_moment_memberships")
@@ -612,7 +612,7 @@ async function loadTripEvents(
     const attendedIds = (((rsvpRes as any).data as any[]) ?? [])
       .filter((r) => JOURNEY_ATTENDING_STATUSES.has(norm(r.status)))
       .map((r) => r.event_id)
-      .filter(Boolean);
+      .filter(Boolean); rooted = rooted.filter((e) => norm(e.host_id) === norm(ownerId) || attendedIds.includes(e.id)); // naming the trip does not make its owner an attendee
     if (attendedIds.length > 0) {
       const res = await sc.from("events").select(COLUMNS).in("id", attendedIds);
       if ((res as any).error) return empty;

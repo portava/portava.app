@@ -189,7 +189,7 @@ import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { requireTripMember, requireUser, sendError, tripIdsThatStand, type ApiErrorCode } from "../lib/http.js";
+import { isLiveTripMember, requireTripMember, requireUser, sendError, tripIdsThatStand, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
 import { errorText, logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
@@ -978,7 +978,7 @@ router.post("/events", async (req, res) => {
     if (dup === "duplicate") { sendError(res, "duplicate_event", "An event with the same host, location, and time already exists"); return; }
   }
 
-  const initialState = b.publishNow ? "open" : "draft"; const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; }
+  const initialState = b.publishNow ? "open" : "draft"; const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } if (b.tripId && !(await isLiveTripMember(sc, b.tripId, user.id))) { sendError(res, "forbidden", NOT_ON_THE_TRIP); return; }const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; }
 
   const { data: ev, error } = await sc
     .from("events")
@@ -2250,7 +2250,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   // Publish-time spam / content / duplicate checks (same rules as /events/:id/publish).
   // Note: rejection logging happens AFTER event insert (below) so we have a valid events.id FK.
   // The rejectedReason is stored temporarily and logged once we know whether the event was created.
-  const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
+  const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } if (b.tripId && !(await isLiveTripMember(sc, b.tripId, user.id))) { sendError(res, "forbidden", NOT_ON_THE_TRIP); return; } const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
   const prohibitedErr = checkProhibitedContent(b.title, b.description);
   if (prohibitedErr) { publishRejectedReason = { type: "content", detail: prohibitedErr }; }
   if (!publishRejectedReason) {
@@ -2735,7 +2735,7 @@ router.patch("/events/:id", async (req, res) => {
 
   // Fetch current event to detect key-detail changes for notifications
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
-  if (!current) { sendError(res, "not_found", "Event not found"); return; }
+  if (!current) { sendError(res, "not_found", "Event not found"); return; } if (b.tripId && b.tripId !== (current as any).trip_id && !(await isLiveTripMember(sc, b.tripId, user.id))) { sendError(res, "forbidden", NOT_ON_THE_TRIP); return; }
   if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null, visFrom = (current as any).visibility, opened = (current as any).state === "draft" && b.state === "open"; const refused = await audienceRefusal(sc, visTo); if (refused) { sendError(res, "invalid_payload", refused); return; } const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
   const storedCircle: string | null = (current as any).circle_id ?? null; const circle = await circleForEvent(sc, (current as any).host_id, b.circleId, { id, stored: storedCircle, asks: visTo !== null || opened, visibility: b.visibility ?? visFrom }); if (!circle.ok) { sendError(res, "forbidden", circle.message); return; } if (visTo === "circle" && circle.circleId === null) { sendError(res, "invalid_payload", EVENT_NEEDS_A_CIRCLE); return; } // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
@@ -8032,7 +8032,7 @@ function isCapacityOnlyEdit(body: { state?: unknown }, patch: Record<string, unk
 }
 
 /** What a host reads who puts an event into a circle that is not theirs, also when they were in it before. */
-const NOT_THE_HOSTS_CIRCLE = "You can only put an event in your own circle or in one you are in. Choose another circle, or change who can see the event.";
+const NOT_THE_HOSTS_CIRCLE = "You can only put an event in your own circle or in one you are in. Choose another circle, or change who can see the event."; const NOT_ON_THE_TRIP = "You can only put an event on a trip you are on.";
 /** The same while a moderator's hide of an event for that circle holds: its host cannot change who can see it then. */
 const NOT_THE_HOSTS_CIRCLE_HIDDEN = "You can only put an event in your own circle or in one you are in. A moderator has hidden this event, so who can see it cannot be changed until a moderator restores it or an appeal is approved. You can still choose another circle.";
 
