@@ -1,0 +1,285 @@
+#!/usr/bin/env node
+// make-catalog-check.mjs : print verify-target-catalog.sql.
+//
+//   LOCAL_DB_URL=postgresql://postgres@127.0.0.1:<port>/<database> node make-catalog-check.mjs > verify-target-catalog.sql
+//
+// The database must hold every committed migration, as artifacts/api-server/scripts/local-db/up.sh
+// builds it. The expected values are read from it with the same query that the check runs on a
+// target. Run it again when a migration changes one of the objects below, and move THROUGH then.
+// src/test/db/targetCatalogCheck.db.test.ts runs the committed file on the migrated chain in CI,
+// so a changed object that is not recorded here fails there by name.
+import { trySql } from './local-database.mjs';
+
+/** The last migration in the database that the committed file was made from. */
+const THROUGH = '4462';
+
+// kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
+//   function  body, rights, search path, owner, form and grants; another function of the same name is a fault
+//   relation  owner, form, row security, grants, policies, a view's definition and every trigger
+//   access    the same without triggers, for tables that many features share
+//   trigger, index, column  only the one that is named
+const SCOPE = [
+  ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
+  ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
+  ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],
+  ['function', 'public.trail_request_current(public.trail_itinerary_requests, bigint)', '129', '4349'],
+  ['function', 'public.open_trail_itinerary(uuid, uuid, uuid, jsonb)', '129', '4349'],
+  ['function', 'public.rab_review_effect_eligible(public.rent_buddy_reviews)', '147', '4380'],
+  ['function', 'public.rab_claim_review_effects(uuid)', '147', '4380'],
+  ['function', 'public.rab_settle_review_effect(uuid, text, text)', '147', '4380'],
+  ['function', 'public.rab_review_effect_due(uuid)', '147', '4380'],
+  ['function', 'public.rab_review_effects_backlog()', '147', '4380'],
+  ['function', 'public.rab_review_credit_guard()', '147', '4380'],
+  ['function', 'public.rab_passport_service_reviews(uuid)', '147', '4382'],
+  ['function', 'public.roam_recovery_action(uuid, text, jsonb)', '166', '4351'],
+  ['function', 'public.roam_delivery_step(text, uuid, uuid, text)', '166', '4350'],
+  ['function', 'public.roam_unscoped_delivery_step(text, uuid, uuid, text)', '166', '4390'],
+  ['function', 'public.roam_inbox_delivery(text, uuid, uuid)', '166', '4390'],
+  ['function', 'public.roam_coordinate(uuid, uuid, text, jsonb)', '169', '4391'],
+  ['function', 'public.roam_trip_action(uuid, uuid, text, jsonb)', '169', '4391'],
+  ['function', 'public.roam_fence_delegation(uuid)', '169', '4363'],
+  ['function', 'public.roam_forget_member_consent(uuid, uuid)', '169', '4363'],
+  ['function', 'public.trail_mixed_register(uuid, uuid, uuid, jsonb)', '169', '4429'],
+  ['function', 'public.trail_retire_unsubmitted(public.trail_mixed_recoveries, jsonb)', '169', '4429'],
+  ['function', 'public.roam_trip_panel(uuid, uuid)', '169', '4430'],
+  ['function', 'public.trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb)', '169', '4431'],
+  ['function', 'public.rab_retire_coordinator_holds()', '169', '4433'],
+  ['function', 'public.rab_retire_cancelled_holds()', '169', '4433'],
+  ['function', 'public.rab_expire_standalone_hold()', '169', '4433'],
+  ['function', 'public.roam_end_unsubmitted(uuid, text)', '169', '4434'],
+  ['function', 'public.roam_core_claim(uuid, uuid)', '169', '4434'],
+  ['function', 'public.roam_core_enqueue(uuid, uuid, jsonb)', '169', '4434'],
+  ['function', 'public.roam_host_invites(uuid, uuid, jsonb)', '169', '4434'],
+  ['function', 'public.roam_end_removed_permission()', '169', '4434'],
+  ['function', 'public.roam_refuse_late_submission()', '169', '4434'],
+  ['function', 'public.roam_close_expired_review()', '169', '4434'],
+  ['function', 'public.roam_review_changed_hosts()', '169', '4434'],
+  ['function', 'public.compass_note_visible(uuid, text, text)', '195', '4345'],
+  ['function', 'public.discovery_note_visible(uuid, text, text, text, uuid)', '200', '4297'],
+  ['function', 'public.discovery_community_write_guard()', '200', '4355'],
+  ['function', 'public.discovery_exclusion_write()', '200', '4355'],
+  ['function', 'public.discovery_save_community_place(uuid, uuid)', '200', '4355'],
+  ['function', 'public.rank_events_record_outcome_receipt()', '200', '3420'],
+  ['relation', 'public.trail_itinerary_requests', '98, 129', '4269'],
+  ['relation', 'public.trip_group_review_requests', '98', '4267'],
+  ['relation', 'public.trip_group_review_responses', '98', '4267'],
+  ['relation', 'public.event_trips_group_reviews', '98', '4266'],
+  ['relation', 'public.event_menu_source_terms', '98', '4288'],
+  ['relation', 'public.discovery_menu_visits', '98, 99', '4265'],
+  ['relation', 'public.trip_opportunity_place_reviews', '99', '4335'],
+  ['relation', 'public.trip_opportunity_place_access', '99', '4319'],
+  ['relation', 'public.trip_command_receipts', '129', 'a file before 4044'],
+  ['access', 'public.trip_events', '129', 'a file before 4044'],
+  ['relation', 'public.rab_review_effects', '147', '4380'],
+  ['access', 'public.trust_events', '147', 'a file before 4044'],
+  ['trigger', 'public.trust_events.trust_events_rab_review_credit_guard', '147', '4380'],
+  ['index', 'public.trust_events_rab_review_once', '147', '4380'],
+  ['index', 'public.rab_review_effects_due', '147', '4380'],
+  ['relation', 'public.roam_inbox_receipts', '166', '4241'],
+  ['relation', 'public.roam_delivery_jobs', '166', '4236'],
+  ['relation', 'public.roam_trip_links', '169', '4251'],
+  ['relation', 'public.roam_delegations', '169', '4240'],
+  ['relation', 'public.roam_approval_restarts', '169', '4430'],
+  ['relation', 'public.roam_core_jobs', '169', '4434'],
+  ['relation', 'public.roam_trip_coordinators', '169', '4434'],
+  ['relation', 'public.roam_coord_operations', '169', '4434'],
+  ['column', 'public.roam_core_jobs.enqueued_at', '169', '4434'],
+  ['column', 'public.roam_core_jobs.unsent_reason', '169', '4434'],
+  ['trigger', 'public.roam_occurrences.roam_review_changed_hosts', '169', '4434'],
+  ['trigger', 'public.trip_members.roam_revoke_member', '169', '4343'],
+  ['trigger', 'public.rab_source_contracts.rab_retire_coordinator_holds', '169', '4433'],
+  ['trigger', 'public.rent_buddy_bookings.rab_retire_cancelled_holds', '169', '4433'],
+  ['trigger', 'public.rent_buddy_bookings.rab_expire_standalone_hold', '169', '4433'],
+  ['relation', 'public.compass_served_recommendations', '195', '4399'],
+  ['column', 'public.compass_served_recommendations.first_visible_at', '195', '4302'],
+  ['column', 'public.compass_served_recommendations.revoked_at', '195', '2997'],
+  ['access', 'public.discovery_places', '200', '4399'],
+  ['access', 'public.discovery_place_saves', '200', '4399'],
+  ['access', 'public.rank_events', '200', '4399'],
+  ['access', 'public.rank_event_outcome_receipts', '200', '3420'],
+  ['access', 'public.profiles', '200', '4399'],
+  ['access', 'public.blocks', '200', '4399'],
+  ['access', 'public.user_mutes', '200', '4399'],
+  ['trigger', 'public.rank_events.discovery_community_rank_write', '200', '4355'],
+  ['trigger', 'public.rank_events.rank_events_outcome_receipt', '200', '3420'],
+  ['trigger', 'public.discovery_place_saves.discovery_community_bookmark_write', '200', '4355'],
+  ['trigger', 'public.blocks.discovery_block_write', '200', '4355'],
+  ['trigger', 'public.user_mutes.discovery_mute_write', '200', '4355'],
+];
+
+// Bodies that earlier migrations left in the same functions, oldest first. When a target still
+// has one of them, the check says which. Read from a replay that recorded every CREATE OR REPLACE.
+const EARLIER = [
+  ['public.trail_request_current(public.trail_itinerary_requests, bigint)', '4269', '252b888f6f9c915f4f119542f3092dc1491673a9e628ed8b569a12d975403929'],
+  ['public.trail_request_current(public.trail_itinerary_requests, bigint)', '4275', '8e5d45f35f5dd227a8c4a930bd4c68479491441679152bda6691056e61dcff9e'],
+  ['public.open_trail_itinerary(uuid, uuid, uuid, jsonb)', '4269', '2ee3c2902455088f0332111ff3c9ae2b6faa80d45fa0822c2324ee0edbd50c5f'],
+  ['public.open_trail_itinerary(uuid, uuid, uuid, jsonb)', '4275', '7a79477df4187c710a7767d186858119b578f0fe3e57700781c844143e3e29f7'],
+  ['public.rab_passport_service_reviews(uuid)', '4210', '2cbe0258622955a9b0fe27f6168b79ed78d8083cfa8a1846c30d37da5dbb62f1'],
+  ['public.roam_recovery_action(uuid, text, jsonb)', '4236', 'c21d087bfec225951f4c24077813d5e59bc368a8f8375ca8f712c5067a8ae470'],
+  ['public.roam_delivery_step(text, uuid, uuid, text)', '4236', '04549f65333decd6113ba1ce543ad240d4c8145310ce733db2fa16b40969e1fb'],
+  ['public.roam_delivery_step(text, uuid, uuid, text)', '4241', '03cf7be6949fbb25e89ac69732af3b374eaa2261bf9df9cbb2972bacebb37807'],
+  ['public.roam_unscoped_delivery_step(text, uuid, uuid, text)', '4241', '04549f65333decd6113ba1ce543ad240d4c8145310ce733db2fa16b40969e1fb'],
+  ['public.roam_unscoped_delivery_step(text, uuid, uuid, text)', '4350', '4b5830fa15414482cfd481e716cffb34fa9aa9ad84883135d87c59f842a97c31'],
+  ['public.roam_inbox_delivery(text, uuid, uuid)', '4241', 'abf6ff5083dfb6c7fd641c3350f6a5bb42ee6f12d94c100f220eb5846e50ff12'],
+  ['public.roam_inbox_delivery(text, uuid, uuid)', '4350', '3a5d144a43b8a42700ad45ed604f769d60e88d9a9f627341961e554033ecaeae'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4240', '13048e2f19b202ebf3b1ab1e374e158d58031b43c2eccb511faf464bd1e62907'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4245', '82bc79bc9accf4f4145f203730e5e36e4cc4f881754f12f4461cf8183ef23f54'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4323', '06971ea894c434ae6991b7971012656b61e6203feb2622dc1f991b750f0eb253'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4330', '16c2d8eb8ed7586c3673ea7845f0fb9061fe2e79dfed2f93da5e2447739a99bf'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4334', '401ab5da1d7cd4a25397719bc8c5f7ba3bea56935fa2b21af268e6e3c13159a6'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4343', '5038da42b5e54c684a0642fa5bd4f0f6b31b7c8ea854fe11e507d195a6ff454b'],
+  ['public.roam_coordinate(uuid, uuid, text, jsonb)', '4363', 'ffd887545be42fde12cdb080e1be282a636f5e57a353119f7c725cf2929af512'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4235', 'd05b9bd17326e5c850ebf4ef74b1e67b8370d5ee47efb69b1e25a594594da0e1'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4245', 'fe4cd82e9ef13aba0f80e34c6d0af1208414a6406a9a53708471bccc92988200'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4256', 'ac63a7174e9506ad87529c62791682c361d7aa6bf39588d123c4d7c0d15f403f'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4330', 'cd7274bdea72096022ebbf8d73cf91715a0bfe56be85627fe47eeaf4c7427a30'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4334', 'e2932cc8a8f8a1707cd6019702a38f7d8b18fa61e29d4771150bea52780c8469'],
+  ['public.roam_trip_action(uuid, uuid, text, jsonb)', '4363', '16079361e5d0829e7d7c409adfff47a822ca2711c716a07847e0fce01099738c'],
+  ['public.roam_forget_member_consent(uuid, uuid)', '4343', '893f7d36cac6c98b5c8323e0e95cc52c1ab8f3a8498e9e6e5c86608d9eb5181e'],
+  ['public.trail_mixed_register(uuid, uuid, uuid, jsonb)', '4283', '4555824edc60448f1c46e211412ea0e3793aa453d32e8e95a9556f080da91268'],
+  ['public.trail_retire_unsubmitted(public.trail_mixed_recoveries, jsonb)', '4369', 'e6e625c812bf62f6f763cee5927cc8d942aff4a0a4ed35b5079ed01220bcf91a'],
+  ['public.trail_retire_unsubmitted(public.trail_mixed_recoveries, jsonb)', '4391', '633ac8ba637e75fd0324f5b6956a122b83caa73ad7851cf0a4506cbaf9739cf6'],
+  ['public.roam_trip_panel(uuid, uuid)', '4235', '75cd05c95f7f8cbdcce307ae5918b24d32dfa925ac014a90ea9ec30905d2434f'],
+  ['public.roam_trip_panel(uuid, uuid)', '4330', '798da9ba69e455ce317de0875317a892c57576d1f01eb150f843b8eacbc2c310'],
+  ['public.roam_trip_panel(uuid, uuid)', '4343', '89a796570f4b7a68728582ad2b1afbb267612f8b742dd309e7a2d1f423c0aed5'],
+  ['public.trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb)', '4333', '3b96ca3ba92797a08f0ab2992049385fed060aceb2622b52df0676c100270502'],
+  ['public.roam_core_claim(uuid, uuid)', '4244', '0d48d99a57f39abccbf09236275a97a0f17ee0ec0e9e575ba909c7c00a15d3db'],
+  ['public.roam_core_claim(uuid, uuid)', '4283', '41789455662f55695c4788bfa666aec624d284208ca8efac5bd571db0ea929df'],
+  ['public.roam_core_enqueue(uuid, uuid, jsonb)', '4244', 'b06ba0bbd107ae6043d8757f1ac4259cb3ffe579488e22671423ab47b5e4dd53'],
+  ['public.roam_host_invites(uuid, uuid, jsonb)', '4248', 'd020f59502dfd3e1a4b406db1495f93c8a3206d1a4005c2815f0d917a320a647'],
+  ['public.roam_host_invites(uuid, uuid, jsonb)', '4391', '8025807065a2b238273d0b5a95aa10eff517e0c37fde6457bc81830270c5e27c'],
+  ['public.compass_note_visible(uuid, text, text)', '4302', 'b918b2dc07fbdd7fde8bc597904327336825ddba600ac9b0b793b0d362b20c3d'],
+];
+
+const FACTS = String.raw`role(oid, name) AS (
+  SELECT 0::oid, 'PUBLIC'::text UNION ALL SELECT oid, rolname::text FROM pg_roles
+), fn AS (
+  SELECT p.*, format('%s.%s(%s)', n.nspname, p.proname, oidvectortypes(p.proargtypes)) AS key
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE format('%s.%s', n.nspname, p.proname) IN (SELECT split_part(s.key, '(', 1) FROM scope s WHERE s.kind = 'function')
+), rel AS (
+  SELECT c.*, s.kind, s.key FROM scope s JOIN pg_class c ON c.oid = to_regclass(s.key) WHERE s.kind IN ('relation', 'access')
+), acl(kind, key, fact, value) AS (
+  SELECT 'function', f.key, 'grant to ' || r.name, string_agg(x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY x.privilege_type)
+  FROM fn f, LATERAL aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) x JOIN role r ON r.oid = x.grantee WHERE x.grantee <> f.proowner GROUP BY 2, 3
+  UNION ALL
+  SELECT c.kind, c.key, 'grant to ' || r.name, string_agg(x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY x.privilege_type)
+  FROM rel c, LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x JOIN role r ON r.oid = x.grantee
+  WHERE x.grantee <> c.relowner AND x.privilege_type <> 'MAINTAIN' GROUP BY 1, 2, 3
+  UNION ALL
+  SELECT c.kind, c.key, 'column grant to ' || r.name, string_agg(format('%s.%s', a.attname, x.privilege_type) || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY a.attname, x.privilege_type)
+  FROM rel c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL, LATERAL aclexplode(a.attacl) x JOIN role r ON r.oid = x.grantee
+  WHERE x.grantee <> c.relowner GROUP BY 1, 2, 3
+), found(kind, key, fact, value) AS MATERIALIZED (
+  SELECT 'function', key, 'body', encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM fn
+  UNION ALL SELECT 'function', key, 'security', CASE WHEN prosecdef THEN 'SECURITY DEFINER' ELSE 'SECURITY INVOKER' END FROM fn
+  UNION ALL SELECT 'function', key, 'search_path', coalesce((SELECT substr(c, 13) FROM unnest(proconfig) c WHERE c LIKE 'search\_path=%'), 'not set') FROM fn
+  UNION ALL SELECT 'function', key, 'other settings', string_agg(c, '; ' ORDER BY c) FROM fn, unnest(proconfig) c WHERE c NOT LIKE 'search\_path=%' GROUP BY key
+  UNION ALL SELECT 'function', key, 'owner', pg_get_userbyid(proowner)::text FROM fn
+  UNION ALL SELECT 'function', key, 'form', format('%s %s%s returns %s', (SELECT lanname FROM pg_language l WHERE l.oid = prolang), CASE provolatile WHEN 'i' THEN 'immutable' WHEN 's' THEN 'stable' ELSE 'volatile' END, CASE WHEN proisstrict THEN ' strict' ELSE '' END, pg_get_function_result(oid)) FROM fn
+  UNION ALL SELECT kind, key, fact, value FROM acl
+  UNION ALL SELECT kind, key, 'owner', pg_get_userbyid(relowner)::text FROM rel
+  UNION ALL SELECT kind, key, 'form', CASE relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE relkind::text END || coalesce(' with ' || array_to_string(reloptions, ', '), '') FROM rel
+  UNION ALL SELECT kind, key, 'definition', encode(sha256(convert_to(pg_get_viewdef(oid), 'UTF8')), 'hex') FROM rel WHERE relkind IN ('v', 'm')
+  UNION ALL SELECT kind, key, 'row security', CASE WHEN relrowsecurity THEN 'on' ELSE 'off' END || CASE WHEN relforcerowsecurity THEN ', forced' ELSE '' END FROM rel WHERE relkind IN ('r', 'p')
+  UNION ALL SELECT c.kind, c.key, 'policy ' || p.polname, format('%s for %s to %s using (%s) check (%s)', CASE WHEN p.polpermissive THEN 'permissive' ELSE 'restrictive' END,
+      CASE p.polcmd WHEN 'r' THEN 'select' WHEN 'a' THEN 'insert' WHEN 'w' THEN 'update' WHEN 'd' THEN 'delete' ELSE 'all' END,
+      (SELECT string_agg(r.name, ',' ORDER BY r.name) FROM unnest(p.polroles) x JOIN role r ON r.oid = x), coalesce(pg_get_expr(p.polqual, p.polrelid), ''), coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''))
+    FROM rel c JOIN pg_policy p ON p.polrelid = c.oid
+  UNION ALL SELECT c.kind, c.key, 'trigger ' || t.tgname, format('%s, %s', pg_get_triggerdef(t.oid), CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END)
+    FROM rel c JOIN pg_trigger t ON t.tgrelid = c.oid AND NOT t.tgisinternal WHERE c.kind = 'relation'
+  UNION ALL SELECT s.kind, s.key, 'trigger', format('%s, %s', pg_get_triggerdef(t.oid), CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END)
+    FROM scope s JOIN pg_trigger t ON t.tgrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND t.tgname = split_part(s.key, '.', 3) AND NOT t.tgisinternal WHERE s.kind = 'trigger'
+  UNION ALL SELECT s.kind, s.key, 'index', format('%s, %s', pg_get_indexdef(i.indexrelid), CASE WHEN i.indisvalid AND i.indisready THEN 'valid' ELSE 'not valid' END)
+    FROM scope s JOIN pg_index i ON i.indexrelid = to_regclass(s.key) WHERE s.kind = 'index'
+  UNION ALL SELECT s.kind, s.key, 'column', format('%s%s%s', format_type(a.atttypid, a.atttypmod), CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''))
+    FROM scope s JOIN pg_attribute a ON a.attrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND a.attname = split_part(s.key, '.', 3) AND a.attnum > 0 AND NOT a.attisdropped
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE s.kind = 'column'
+)`;
+
+const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+const values = (rows) => rows.map((r) => `  (${r.map(q).join(',')})`).join(',\n');
+const scope = `scope(kind, key, rows, set_by) AS (VALUES\n${values(SCOPE)}\n)`;
+
+const read = trySql(`BEGIN TRANSACTION READ ONLY;
+SET LOCAL search_path = pg_catalog;
+WITH ${scope}, ${FACTS}
+SELECT json_agg(json_build_array(kind, key, fact, value) ORDER BY kind COLLATE "C", key COLLATE "C", fact COLLATE "C") FROM found;
+ROLLBACK;`);
+if (!read.ok) throw new Error(read.text);
+const facts = JSON.parse(read.text);
+const seen = new Set(facts.map(([kind, key]) => `${kind} ${key}`));
+const wanted = new Set(SCOPE.map(([kind, key]) => `${kind} ${key}`));
+const absent = [...wanted].filter((o) => !seen.has(o)), extra = [...seen].filter((o) => !wanted.has(o));
+if (absent.length || extra.length || wanted.size !== SCOPE.length) throw new Error(`the list does not match this database. Not there: ${absent.join('; ') || 'none'}. Not listed: ${extra.join('; ') || 'none'}`);
+for (const [key, , sha] of EARLIER) if (!facts.some(([, k, fact, value]) => k === key && fact === 'body' && value !== sha)) throw new Error(`an earlier body is not one: ${key}`);
+
+process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the functions, tables and views that
+-- roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 need, with the committed migrations.
+-- GENERATED by make-catalog-check.mjs. Do not edit the values by hand.
+--
+--   psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f verify-target-catalog.sql
+--
+-- The expected values were read from a disposable local PostgreSQL 16 database, not from a hosted
+-- one. artifacts/api-server/scripts/local-db/up.sh built it from the baseline and every committed
+-- migration through ${THROUGH}, and make-catalog-check.mjs read it with the query below.
+--
+-- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
+-- the receipts. On a target that is not that far, this check names what is missing, and for a
+-- function that still has an earlier body, which migration left that body.
+--
+-- It compares body digest, SECURITY DEFINER or INVOKER, search_path, owner and grants of each
+-- function, and owner, row security, grants, policies and triggers of each table. It opens a READ
+-- ONLY transaction, reads system catalogs only, creates nothing and rolls back. It prints no row
+-- contents. Any role that can connect may run it. The PostgreSQL 17 privilege MAINTAIN is not
+-- compared, because PostgreSQL 16 does not have it.
+--
+-- Output: one STOP line per difference, then one RESULT line. psql exits 0 for OK, and 3 for STOP
+-- or an SQL error. Without a RESULT line the check did not run.
+\\set QUIET on
+\\set ON_ERROR_STOP on
+\\pset pager off
+\\pset format unaligned
+\\pset fieldsep ' | '
+\\pset tuples_only on
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '60s';
+SET LOCAL lock_timeout = '2s';
+SET LOCAL search_path = pg_catalog;
+WITH ${scope}, expected(kind, key, fact, value) AS (VALUES
+${values(facts)}
+), earlier(key, left_by, sha256) AS (VALUES
+${values(EARLIER)}
+), ${FACTS}, present AS (SELECT DISTINCT kind, key FROM found
+), report(object, item, detail) AS (
+  SELECT '', 'the transaction is not read only', 'nothing was changed, but run this file as it is' WHERE current_setting('transaction_read_only') <> 'on'
+  UNION ALL
+  SELECT s.key, s.kind || ' missing', format('%s (row %s): last set by %s', s.key, s.rows, s.set_by)
+  FROM scope s WHERE NOT EXISTS (SELECT FROM present p WHERE (p.kind, p.key) = (s.kind, s.key))
+  UNION ALL
+  SELECT p.key, 'unexpected function of the same name', p.key
+  FROM present p WHERE NOT EXISTS (SELECT FROM scope s WHERE (s.kind, s.key) = (p.kind, p.key))
+  UNION ALL
+  SELECT s.key, CASE WHEN f.fact IS NULL THEN e.fact || ' missing' WHEN e.fact IS NULL THEN 'unexpected ' || f.fact ELSE e.fact || ' differs' END,
+    format('%s (row %s): ', s.key, s.rows) || CASE
+      WHEN f.fact IS NULL THEN 'expected ' || e.value WHEN e.fact IS NULL THEN 'found ' || f.value
+      WHEN b.left_by IS NOT NULL THEN format('it still is the body that %s left; expected the one of %s', b.left_by, s.set_by)
+      ELSE format('expected %s, found %s', e.value, f.value) END
+  FROM (SELECT * FROM expected) e FULL JOIN (SELECT * FROM found) f ON (f.kind, f.key, f.fact) = (e.kind, e.key, e.fact)
+  JOIN scope s ON (s.kind, s.key) = (coalesce(e.kind, f.kind), coalesce(e.key, f.key))
+  JOIN present p ON (p.kind, p.key) = (s.kind, s.key)
+  LEFT JOIN earlier b ON b.key = s.key AND e.fact = 'body' AND b.sha256 = f.value
+  WHERE e.value IS DISTINCT FROM f.value
+), lines(seq, status, item, detail) AS (
+  SELECT row_number() OVER (ORDER BY object COLLATE "C", item COLLATE "C"), 'STOP', item, detail FROM report
+  UNION ALL
+  SELECT 1000000, 'RESULT', set_config('crosswalk.result', CASE WHEN count(*) > 0 THEN 'STOP' ELSE 'OK' END, true),
+    format('%s differences; %s facts of %s objects compared; %s, PostgreSQL %s, as %s', count(*), (SELECT count(*) FROM expected), (SELECT count(*) FROM scope), current_database(), current_setting('server_version'), current_user) FROM report
+)
+SELECT status, item, detail FROM lines ORDER BY seq;
+SELECT current_setting('crosswalk.result') = 'STOP' AS stop \\gset
+ROLLBACK;
+\\if :stop
+DO $stop$ BEGIN RAISE EXCEPTION 'verify-target-catalog: the result is STOP. Explain every STOP line above first.'; END $stop$;
+\\endif
+`);

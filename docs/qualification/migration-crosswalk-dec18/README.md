@@ -562,6 +562,18 @@ Four things test the check itself. It must not report a new STOP after a correct
 
 4383 recorded as `backfill` counts as left out, not as applied. Where 4383 has really run beside PR 827's files, the check stops and points to proposal A. It does not know proposal B. If that is adopted, its result prints as a privilege mismatch until the new file is added to the privilege rule in `make-verifier.mjs` and the check is generated again.
 
+### The objects that some roadmap rows need
+
+`verify-target.sql` reads the receipts of every file, but it compares bodies and permissions only for some objects, mainly those that 4407 and later files change. Rows 98, 99, 129, 147, 166, 169, 195 and 200 also need the functions and tables of 4335 to 4382. [verify-target-catalog.sql](verify-target-catalog.sql) compares those. Run it second, on a target that has every migration:
+
+```bash
+psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql
+```
+
+It is read-only in the same way, and reads system catalogs only. It prints one `STOP` line for each difference and then one `RESULT` line, `OK` or `STOP`. `psql` exits 0 for OK, and 3 for STOP or an SQL error. Each line names the object and the roadmap row. For a function it compares the body digest, `SECURITY DEFINER` or `INVOKER`, `search_path`, owner and grants, and for a table the owner, row security, grants, policies and triggers. Before the migrations are applied it says which earlier file left the body that is still there.
+
+The expected values come from a local replay of the committed migrations through 4462. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail. Then run `make-catalog-check.mjs` again on a migrated local database.
+
 ## Rollback
 
 **There is no working SQL rollback for this set.** Through 4406, 83 pending files share 82 rollback scripts. On both disposable servers 78 scripts ran, 4387 was paired with 4362, and four scripts refused to proceed. The payout guard in 4394 stopped reversal, which also blocked 4393, 4392 and 4386. The ledger retained 46 receipts. Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file.
@@ -700,6 +712,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `*.test.mjs` | Tests for the scripts, the target check's controls and this report |
 | `run-suites.sh`, `suite-results.mjs`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
+| `make-catalog-check.mjs`, `verify-target-catalog.sql` | Generate the second target check, for the objects that roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 need. A database suite fails if the committed copy is stale |
 | `payout-pause.sql`, `payout-pause-check.sql` | Rehearse a temporary dispatch pause during D3. On four local mixed orders through 4386, both workers' first claims and attempts against an existing clock were blocked, a receipt could settle, and removing the pause restored the first claim. This runs only inside a rolled-back transaction. It cannot stop requests already in flight or replace draining workers and choosing one sender. |
 | `payout-clock-check.sql` | Test proposal F, and show the three cases it leaves open |
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup and compare it |
