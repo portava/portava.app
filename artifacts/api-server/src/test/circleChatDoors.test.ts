@@ -441,7 +441,7 @@ describe("the list of the doors", () => {
     "lib/telegraphEvents.ts": [1, 1],
     "lib/telegraphThreadWrite.ts": [3, 2, "who else is there, after the gate", "refuseRestrictedSend"],
     "routes/compass.ts": [2, 1, "the roster, after the gate", "GET /compass/telegraph (2)"],
-    "routes/events.ts": [3, 0, "the chat of an event", "createEventChatThread", "addUserToChatThread", "removeUserFromChatThread"],
+    "routes/events.ts": [4, 0, "the chat of an event", "POST /events/:id/chat/join", "createEventChatThread", "addUserToChatThread", "removeUserFromChatThread"],
     "routes/follows.ts": [2, 0, "people met in conversations, for the relation shown between two people", "GET /users/suggestions", "GET /users/suggestions (2)"],
     "routes/groupChat.ts": [2, 1, "two forms of one read", "isActiveThreadMember", "isActiveThreadMember (2)"],
     "routes/meetups.ts": [1, 1],
