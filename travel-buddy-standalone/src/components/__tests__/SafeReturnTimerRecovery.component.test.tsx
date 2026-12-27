@@ -842,6 +842,37 @@ describe("a running timer's own actions", () => {
     expect(told()).toEqual(['Sign in required']);
     expect(requests.some(r => r.path.endsWith('/live-share/start'))).toBe(false);
   });
+
+  // The server records a miss only a minute or more after the end. From the end on it refuses a cancellation.
+  test.each([false, true])('at its end time the card says that the check-in was missed and takes the cancellation away (small banner: %s)', async compact => {
+    const timer = newTimer('traveler', 0, 10_000);
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    jest.useFakeTimers();
+    try {
+      await render(<ActiveSafeReturnCard compact={compact} session={publicRow(timer) as never} />);
+      if (compact) await fireEvent.press(screen.getByLabelText('Open Safe Return, Active'));
+      expect(screen.getAllByText('Active')).toHaveLength(compact ? 2 : 1);
+      expect(screen.getByText('Cancel Safe Return')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(11_000); });
+      expect(screen.getAllByText('Check-in missed')).toHaveLength(compact ? 2 : 1);
+      expect(screen.queryByText('Active')).toBeNull();
+      expect(screen.queryByText('Cancel Safe Return')).toBeNull();
+      expect(screen.queryByText(/remaining/)).toBeNull();
+      expect(screen.getByText("I'm Safe")).toBeEnabled();
+      if (compact) expect(screen.getByLabelText('Open Safe Return, Check-in missed')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('a timer that was extended after its end is running again', async () => {
+    const timer = newTimer('traveler', 0, -1000);
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    const view = await render(<ActiveSafeReturnCard session={publicRow(timer) as never} />);
+    expect(screen.getByText('Check-in missed')).toBeTruthy();
+    timer.timerEndAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    await view.rerender(<ActiveSafeReturnCard session={publicRow(timer) as never} />);
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByText('Cancel Safe Return')).toBeTruthy();
+  });
 });
 
 describe('a layover arrival', () => {

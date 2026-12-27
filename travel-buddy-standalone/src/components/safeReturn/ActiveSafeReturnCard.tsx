@@ -101,8 +101,8 @@ const CANCEL_NOT_CONFIRMED = ['Not cancelled', 'Safe Return could not confirm th
 const CLOSED_AFTER_ALL = ['Timer closed', 'This timer is closed. There is nothing more to cancel.'] as const;
 const ALREADY_CLOSED = ['Timer already closed', 'This timer was already closed, so there was nothing to cancel.'] as const;
 
-/** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */
-const canCancel = (session: SafeReturnSession) => session.status !== 'missed';
+/** From its end time on a timer counts as missed, also before the server has recorded that. The countdown draws the card again at that moment. */ const statusNow = ({ status, timerEndAt }: SafeReturnSession) => (status === 'active' && timerEndAt !== null && Date.parse(timerEndAt) <= Date.now() ? 'missed' : status);
+/** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */ const canCancel = (session: SafeReturnSession) => statusNow(session) !== 'missed';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -440,8 +440,8 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
   const layoverNote = ownPage ? null : (
     <LayoverNote session={session} disabled={loading} onOpenLayover={(path) => { if (expanded) closeThenNavigate(collapse, path); else appRouter.push(path as never); }} />
   );
-  const statusColor = STATUS_COLOR[session.status] ?? color.mute;
-  const statusLabel = STATUS_LABEL[session.status] ?? session.status;
+  const statusColor = STATUS_COLOR[statusNow(session)] ?? color.mute;
+  const statusLabel = STATUS_LABEL[statusNow(session)] ?? session.status;
 
   // ── Compact banner ────────────────────────────────────────────────────────
 
@@ -452,7 +452,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
           <Shield size={16} color={statusColor} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.bannerStatus, { color: statusColor }]}>{statusLabel}</Text>
-            {countdown ? <Text style={styles.bannerCountdown}>{countdown} remaining</Text> : null}
+            {countdown ? <Text style={styles.bannerCountdown}>{countdown === 'Expired' ? countdown : `${countdown} remaining`}</Text> : null}
           </View>
           <ChevronRight size={16} color={color.mute} />
         </Pressable>
