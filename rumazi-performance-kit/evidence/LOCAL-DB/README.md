@@ -153,3 +153,15 @@ Reproduce the analysis:
 ```bash
 python3 rumazi-performance-kit/evidence/LOCAL-DB/stack/analyze_w146.py rumazi-performance-kit/evidence/LOCAL-DB/raw
 ```
+
+---
+
+# Second series — PERF-005, PERF-002 A, and a condition with network delay
+
+Protocol, committed before any sample of it was taken:
+
+- Versions: `perf-000-baseline`, PERF-004, PERF-005, PERF-002 A. Each contains the ones before it.
+- Conditions: `loopback` (as above) and `delay10`: the proxy holds every database answer for 10 ms. The delay is a **stand-in for a network round trip, chosen, not measured**. Production's round trip is unknown.
+- Eight rounds; both conditions and all versions in every round; order rotated. 20 measured requests a run.
+- Same estimator as the first series: ratio of pooled p50 (and p95), 95% interval by resampling rounds. A latency change is claimed for a pair and condition only if its p50 interval lies wholly below 1.
+- Primary pairs: PERF-004 → PERF-005 and PERF-005 → PERF-002 A in each condition. Baseline → PERF-002 A is the cumulative figure. A run that fails its harness cases is reported, not dropped.
