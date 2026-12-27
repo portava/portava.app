@@ -45,7 +45,7 @@ import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyEarl
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { DatePickerField } from './DateTimePickerField';
-import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
+import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, unseenState, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
 import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
@@ -586,7 +586,7 @@ function PostDraft({
       if (res.ok && entityMentions.length && res.data?.entityMentionsSaved !== true && (res.data?.status ?? 'active') === 'active') {
         Alert.alert('Post saved', 'Your caption was saved, but the event or place links could not be confirmed.');
       }
-      if (res.ok && res.data?.id && stamp.selected) {
+      if (res.ok && res.data?.id && stamp.selected && !unseenState(res.data)) { // the server gives no stamp to a post that is gone by now
         if (!(await stamp.finish({ recording: stamp.selected, type: 'post', id: res.data.id }))) return;
       }
       await handleSubmitResult(res, {

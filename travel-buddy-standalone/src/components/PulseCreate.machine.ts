@@ -538,7 +538,7 @@ const earlierAudience = (post: CreateResult['data'], sentFor?: PostVisibility): 
   sentFor && post?.visibility && post.visibility !== sentFor ? post.visibility : undefined;
 
 /** The server shows a post to others only while it is active and published. One that waits is told as held; any other is seen by its author at most, whatever its visibility says. */
-function unseenState(post: CreateResult['data']): string | undefined {
+export function unseenState(post: CreateResult['data']): string | undefined {
   const status = post?.status ?? 'active', published = post?.postStatus ?? 'published';
   if (status !== 'active') return status === 'deleted' ? 'deleted' : 'hidden';
   return published === 'published' || published.startsWith('pending_') ? undefined : published;

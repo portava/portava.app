@@ -1,7 +1,7 @@
 import { checks, disk, keychain } from '../../../services/media/__tests__/storyStorageFixture.ts';
 import React from 'react';
 import { act, render, fireEvent, screen, waitFor, cleanup } from '@testing-library/react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert } from 'react-native'; import AsyncStorage from '@react-native-async-storage/async-storage';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { StoryComposer } from '../../../components/StoryComposer.tsx';
@@ -398,5 +398,36 @@ describe('Story confirmation after reopening', () => {
     expect(posted).toHaveBeenCalledTimes(1);
     expect(issueRecordingStamp).toHaveBeenCalledTimes(1);
     expect(createStory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a retry that is answered with a post that is gone by now', () => {
+  it.each([
+    ['deleted', { status: 'deleted' }, 'This post was deleted'],
+    ['hidden', { status: 'hidden' }, 'This post is hidden'],
+    ['cancelled', { status: 'active', postStatus: 'canceled' }, 'This post was cancelled'],
+    ['taken down', { status: 'active', postStatus: 'private' }, 'This post was taken down'],
+  ])('says that it was %s and asks for no recording stamp', async (_why, now, title) => {
+    tagCameraResult();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const onClose = jest.fn();
+    // The server refuses a stamp for a post that is not live.
+    jest.mocked(issueRecordingStamp).mockRejectedValue(new Error('capture_refused'));
+    mockPostCreate.mockResolvedValueOnce({ ok: false, errorKind: 'network_unreachable' })
+      .mockResolvedValueOnce({ ok: true, data: { id: 'post', visibility: 'public', ...now } });
+    try {
+      await render(<UnifiedPostComposer onClose={onClose} initialText="New clip" />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Add photo or video' }));
+      await fireEvent.press(screen.getByRole('checkbox'));
+      const send = () => fireEvent.press(screen.getAllByText('Post Update').slice(-1)[0]!);
+      await send();
+      await screen.findByText('Network unavailable. Try again.');
+      await send();
+      await waitFor(() => expect(mockPostCreate).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(alert.mock.calls.map(([said]) => said)).toEqual([title]));
+      expect(screen.queryByText(/Published/)).toBeNull();
+      expect(issueRecordingStamp).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally { alert.mockRestore(); }
   });
 });
