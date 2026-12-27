@@ -101,4 +101,5 @@ BEGIN
     EXECUTE format('ALTER TABLE public.%I DROP COLUMN person_left',c.tab);
   END LOOP;
 END $rules$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4421_account_table_doors.sql';
 COMMIT;

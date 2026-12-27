@@ -65,7 +65,7 @@ it("each guard checks an object the later file creates and its rollback removes"
 
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [4325, 4326, 4327, 4328, 4329, 4427]) {
+  for (const n of [4325, 4326, 4327, 4328, 4329, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });

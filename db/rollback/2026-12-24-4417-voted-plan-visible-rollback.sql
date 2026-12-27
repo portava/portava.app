@@ -63,4 +63,5 @@ BEGIN
   END LOOP;
   EXECUTE body;
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4417_voted_plan_visible.sql';
 COMMIT;

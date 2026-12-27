@@ -13,4 +13,5 @@ DROP INDEX IF EXISTS public.trust_events_returning_once;
 DROP TABLE IF EXISTS public.ban_return_signs, public.ban_return_matches, public.ban_return_checks;
 DROP FUNCTION IF EXISTS public.ban_return_sign_lost_account();
 DELETE FROM public.feature_flags WHERE flag='ban_return_enabled';
+DELETE FROM public.schema_migration_ledger WHERE filename='4422_returning_after_ban.sql';
 COMMIT;

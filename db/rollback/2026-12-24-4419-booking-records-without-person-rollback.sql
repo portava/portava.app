@@ -80,4 +80,5 @@ DROP FUNCTION IF EXISTS public.introduction_loses_person(public.rab_introduction
 DROP FUNCTION IF EXISTS public.row_only_loses_person(jsonb,jsonb,text[],text[]);
 DROP FUNCTION IF EXISTS public.person_leaves_only_by_deletion();
 DROP FUNCTION IF EXISTS public.account_person_leaving(uuid);
+DELETE FROM public.schema_migration_ledger WHERE filename='4419_booking_records_without_person.sql';
 COMMIT;

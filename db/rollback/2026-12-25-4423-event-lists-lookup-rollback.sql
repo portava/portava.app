@@ -10,4 +10,5 @@ BEGIN
       EXECUTE format('DROP INDEX public.%I',one); END IF;
   END LOOP;
 END $drop$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4423_event_lists_lookup.sql';
 COMMIT;

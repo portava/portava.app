@@ -46,4 +46,5 @@ DROP FUNCTION IF EXISTS public.account_table_rulings();
 DROP TABLE IF EXISTS public.account_table_ruling_numbers;
 DROP TABLE IF EXISTS public.account_table_ruling_now;
 DROP TABLE IF EXISTS public.account_table_ruling_opened_columns;
+DELETE FROM public.schema_migration_ledger WHERE filename='4420_account_table_rulings.sql';
 COMMIT;

@@ -56,4 +56,5 @@ BEGIN
   RETURN 'applied';
 END;
 $$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4416_rab_appointment_overlap.sql';
 COMMIT;

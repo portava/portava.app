@@ -2,4 +2,5 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 ALTER TABLE public.trips ALTER COLUMN show_in_discovery SET DEFAULT false;
+DELETE FROM public.schema_migration_ledger WHERE filename='4424_trip_shown_in_discovery.sql';
 COMMIT;

@@ -36,4 +36,5 @@ BEGIN
   RETURN NEW;
 END
 $fn$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4418_event_manager_erasure.sql';
 COMMIT;

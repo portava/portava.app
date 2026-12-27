@@ -23,4 +23,5 @@ AS $function$
   );
 $function$;
 COMMENT ON FUNCTION public.can_see_postcard(uuid) IS NULL;
+DELETE FROM public.schema_migration_ledger WHERE filename='4425_postcard_follows_post.sql';
 COMMIT;
