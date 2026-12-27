@@ -489,10 +489,10 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
           <View style={styles.empty}>
             <Sparkles size={28} color={color.faint} />
-            <Text style={styles.emptyTitle}>No recommendations yet</Text>
+            <Text style={styles.emptyTitle}>{placesError ? "Recommendations aren't loading right now" : 'No recommendations yet'}</Text>
             <Text style={styles.emptyDesc}>
-              {isAuthed
-                ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
+              {placesError ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
+                : isAuthed ? `Nothing is listed for ${destination} yet. You can try another city.`
                 : `Sign in to get personalised picks for ${destination}.`}
             </Text>
           </View>

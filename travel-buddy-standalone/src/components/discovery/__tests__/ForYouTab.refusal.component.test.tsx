@@ -275,6 +275,17 @@ describe('ForYouTab — a refused place list is distinguishable on screen', () =
     await renderTab();
     expect(await screen.findByText('No recommendations yet')).toBeTruthy();
     expect(screen.queryByTestId('for-you-refused')).toBeNull();
+    // It was looked at and is empty: nothing failed to load.
+    expect(screen.queryByText(/couldn't load/i)).toBeNull();
+    expect(screen.getByText(/Nothing is listed for Lisbon yet/)).toBeTruthy();
+  });
+
+  it('no answer at all: says that it did not load, and not that there is nothing', async () => {
+    mockGetDiscoveryPlaces.mockResolvedValue({ ok: false, error: 'Network request failed' });
+    await renderTab();
+    expect(await screen.findByText("Recommendations aren't loading right now")).toBeTruthy();
+    expect(screen.getByText(/Couldn't load recommendations for Lisbon/)).toBeTruthy();
+    expect(screen.queryByText('No recommendations yet')).toBeNull();
   });
 
   it('a PARTIAL refusal that returned places renders the places, not the notice', async () => {
