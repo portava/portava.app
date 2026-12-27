@@ -2305,7 +2305,7 @@ no refresh budget — which is why T26 stays N `∅` rather than being claimed h
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| T9 | W | **C** | **Conversation header: user/crew name · availability · safe presence** — all three. The server serves the two consent-gated axes (§10.1), `useConversationHeader` reads them on opening or resuming the conversation (`travel-buddy-standalone/src/features/telegraph/header/useConversationHeader.ts:55#export function useConversationHeader`), `headerAxes` renders only what has something to say (`travel-buddy-standalone/src/features/telegraph/header/headerAxes.ts:73#export function headerAxes`), and the screen consumes it in place of the hard-coded `'Active recently'` (`travel-buddy-standalone/app/messages/[id].tsx:1489#headerSubtitle(telegraphHeader.other`). |
+| T9 | W | **C** | **Conversation header: user/crew name · availability · safe presence** — all three. The server serves the two consent-gated axes (§10.1), `useConversationHeader` reads them on opening or resuming the conversation (`travel-buddy-standalone/src/features/telegraph/header/useConversationHeader.ts:57#export function useConversationHeader`), `headerAxes` renders only what has something to say (`travel-buddy-standalone/src/features/telegraph/header/headerAxes.ts:73#export function headerAxes`), and the screen consumes it in place of the hard-coded `'Active recently'` (`travel-buddy-standalone/app/messages/[id].tsx:1489#headerSubtitle(telegraphHeader.other`). |
 
 ### 10.27 The §2.2 test, and how it was shown red
 
