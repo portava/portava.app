@@ -791,6 +791,8 @@ describe("a host's change answers with the event it was made to and what came of
   const from = (state: string) => makeEvent({ id: ID.ev1, state, host_id: ID.host1 });
   const at = `/api/events/${ID.ev1}`;
   for (const [method, path, body, state, status, expected] of [
+    ["POST", "/cancel", {}, "open", 200, { ok: true, eventId: ID.ev1, state: "cancelled" }],
+    ["POST", "/cancel", {}, "cancelled", 200, { ok: true, eventId: ID.ev1, state: "cancelled" }],
     ["POST", "/postpone", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "draft" }],
     ["POST", "/complete", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "completed" }],
     ["POST", "/archive", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "archived" }],

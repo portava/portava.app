@@ -5048,7 +5048,7 @@ router.post("/events/:id/cancel", async (req, res) => {
   const { data: ev, error: evErr } = await sc.from("events").select("title, state, starts_at").eq("id", id).maybeSingle(); if (evErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
 
-  if ((ev as any).state === "cancelled") { res.json({ ok: true }); return; }
+  if ((ev as any).state === "cancelled") { res.json({ ok: true, eventId: id, state: "cancelled" }); return; }
   const priorState = String((ev as any).state ?? "");
 
   const reason = z.string().max(500).optional().parse(req.body.reason);
@@ -5081,7 +5081,7 @@ router.post("/events/:id/cancel", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, state: "cancelled" });
 });
 
 // ── POST /api/events/:id/postpone ─────────────────────────────────────────────
