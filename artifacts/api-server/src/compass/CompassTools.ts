@@ -1006,7 +1006,7 @@ async function toolSearchPlaces(
   const rows = await keepRecommendations(sc, userId, open.rows, placeAsChosen, { choices, authorsOf: (some) => placeSubmitters(sc, some) });
 
   // Phase 7 — rank through the single candidate-ranking authority
-  const rankItems: CompassItem[] = rows.map((p) => ({
+  const { safety, ranksFor } = await safeReturnForSearch(sc, userId, profile), safeHeld = applySafetyAttention(rows, safety, placeTerms); const rankItems: CompassItem[] = safeHeld.kept.map((p) => ({
     id:           String(p.id),
     type:         "suggestion",
     interestTags: [p.category, p.primary_category].filter(Boolean).map(String),
@@ -1014,7 +1014,7 @@ async function toolSearchPlaces(
     qualityScore: typeof p.rating === "number" ? p.rating * 2 : undefined,
     savedCount:   Number(p.saved_count ?? 0),
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems, undefined, choices);
+  const ranking = await rankToolCandidates(sc, ranksFor, rankItems, undefined, choices);
 
   // CPH-08-ADAPT (census-compass §52): the live half, behind its flag, keys and
   // the person's daily quota; refused or failed → catalog only, no error. A
@@ -1032,7 +1032,7 @@ async function toolSearchPlaces(
     },
   });
   const candidates = applyToolRanking(
-    rows.map((p) => ({
+    safeHeld.kept.map((p) => ({
       ...p,
       name:  wrapUgc(String(p.name ?? "")),
       blurb: p.blurb ? wrapUgc(String(p.blurb)) : null,
@@ -1049,11 +1049,11 @@ async function toolSearchPlaces(
   const held = applyAttentionSuppression(candidates, attention, (p: any) => [p.category, p.primary_category]);
   // §17 SAFETY leg (census-compass CT-11): the trip switch above is behind
   // trip_operational_projections_enabled and is keyed on a trip. A Safe Return
-  // session belongs to the PERSON and is read ungated, so this second pass is
+  // session belongs to the PERSON and is read ungated, so that pass is
   // the one that actually withholds anything on today's deployments. Same
-  // classifier, same fail-closed-under-suppression rule.
-  const safety = await readSafetyAttention(sc, userId);
-  const safeHeld = applySafetyAttention(held.kept, safety, (p: any) => [p.category, p.primary_category]);
+  // classifier, same fail-closed-under-suppression rule. It is made above, before
+  // the ranking: that leaves the same rows out and does not say so.
+  // The rows of `safeHeld` are therefore those that were ranked.
   const wire = attentionOnTheWire(attention, held.withheld);
   const safetyWire = safetyAttentionOnTheWire(safety, safeHeld.withheld);
   const withheldTotal = held.withheld + safeHeld.withheld;
@@ -1061,8 +1061,8 @@ async function toolSearchPlaces(
   // The live listings take the same two attention passes, on their own category.
   const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "place", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
-  return safeHeld.kept.length > 0 || liveKept.length > 0
-    ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
+  return held.kept.length > 0 || liveKept.length > 0
+    ? { candidates: held.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
     : { candidates: [], catalogEmpty: rows.length === 0 && !open.rows.length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : open.rows.length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
 }
 
@@ -1097,12 +1097,12 @@ async function toolSearchEvents(
   }
   if (typeof args["city"] === "string" && args["city"].trim()) q = q.ilike("city", sqlPattern(args["city"] as string));
   return q; };
-  let whole = true, openRows = 0, chosenRows = 0; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
-  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events.
-  const { data: visible, cut } = await readUntilEnough<any>((from, to) => browse().range(from, to), async (rows) => {
-    const open = await inGoodStanding(sc, userId, rows.filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", ownerId: e.host_id }));
+  let whole = true, openRows = 0, chosenRows = 0; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args); const { safety, ranksFor } = await safeReturnForSearch(sc, userId, profile), judged: any[] = [], bySafety = (rows: any[]) => applySafetyAttention(rows, safety, (e) => [e.category]), forSafety = (rows: any[]) => { judged.push(...rows); return bySafety(rows).kept; };
+  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events. Once a Safe Return session is known to withhold something, the others are not asked about what it withholds.
+  const { data: visible, cut } = await readUntilEnough<any>((from, to) => browse().range(from, to), async (all) => { const shown = all.filter((e) => !hidden.has(e.host_id as string)), rows = bySafety(judged).withheld > 0 ? forSafety(shown) : shown;
+    const open = await inGoodStanding(sc, userId, rows, (e) => ({ type: "event", ownerId: e.host_id }));
     const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), left = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
-    openRows += open.rows.length; chosenRows += chosen.length; return whole && open.unread.length === 0 ? left : null;
+    openRows += open.rows.length; chosenRows += chosen.length; return whole && open.unread.length === 0 ? forSafety(left) : null;
   }, { enough: limit, window: Math.min(50, Math.max(20, limit * 5)), most: MOST_ROWS_FOR_OFFERS }); if (!visible) return { candidates: [], info: "Event search unavailable right now." };
 
   // Phase 7 — rank through the single candidate-ranking authority
@@ -1114,7 +1114,7 @@ async function toolSearchEvents(
     eventStartsAt: e.starts_at ?? null,
     authorId:      e.host_id ? String(e.host_id) : undefined,
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems, undefined, choices);
+  const ranking = await rankToolCandidates(sc, ranksFor, rankItems, undefined, choices);
 
   const candidates = applyToolRanking(
     visible.map((e) => ({
@@ -1137,8 +1137,8 @@ async function toolSearchEvents(
   const attention = await resolveTripAttention(sc, userId, args["tripId"]);
   const held = applyAttentionSuppression(candidates, attention, (e: any) => [e.category]);
   // §17 SAFETY leg — see toolSearchPlaces. Ungated, person-scoped.
-  const safety = await readSafetyAttention(sc, userId);
-  const safeHeld = applySafetyAttention(held.kept, safety, (e: any) => [e.category]);
+  // Made above, while the events are read: here is only what it withheld.
+  const safeHeld = bySafety(judged);
   const wire = attentionOnTheWire(attention, held.withheld);
   const safetyWire = safetyAttentionOnTheWire(safety, safeHeld.withheld);
   const withheldTotal = held.withheld + safeHeld.withheld;
@@ -1149,8 +1149,8 @@ async function toolSearchEvents(
   const live = await liveEvents(sc, userId, { city: typeof args["city"] === "string" ? (args["city"] as string) : null, limit });
   const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "event", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
-  return safeHeld.kept.length > 0 || liveKept.length > 0
-    ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
+  return held.kept.length > 0 || liveKept.length > 0
+    ? { candidates: held.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
     : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosenRows === 0 && openRows > 0 ? leftOutInfo(choices, args) : cut ? "Event search could not look through all upcoming events right now. This is NOT \"no events\"; a narrower search may find some." : "No matching upcoming public events found." };
 }
 
@@ -2247,7 +2247,7 @@ async function toolGroupRecommendation(
   const agg = aggregateGroupPreferences(members);
   const viewerProfile: CompassProfile =
     profile ?? ({ userId, blockedUserIds: [], blockerUserIds: [], mutedUserIds: [] } as unknown as CompassProfile);
-  const groupProfile = buildGroupRankingProfile(viewerProfile, agg, blockUnionIds);
+  const { safety, ranksFor } = await safeReturnForSearch(sc, userId, viewerProfile), groupProfile = buildGroupRankingProfile(ranksFor, agg, blockUnionIds); // the Safe Return of the person who asks, as in the other searches
   const excluded = new Set<string>([...hidden, ...blockUnionIds]);
 
   // Phase 6 circle memories → group ranking. Membership-gated inside the
@@ -2260,7 +2260,7 @@ async function toolGroupRecommendation(
     ? (args["city"] as string)
     : (viewerProfile.currentCity ?? null);
 
-  let candidates: any[] = [];
+  let candidates: any[] = [], safeHeld: SafetyFilterResult<any>;
   let groupConstraintsApplied: string[] = [];
 
   if (kind === "events") {
@@ -2290,7 +2290,7 @@ async function toolGroupRecommendation(
       if (!fit.ok) { if (fit.reason) groupConstraintsApplied.push(fit.reason); continue; }
       constrained.push(e);
     }
-    const visible = constrained.slice(0, limit);
+    safeHeld = applySafetyAttention(constrained, safety, (e) => [e.category]); const visible = safeHeld.kept.slice(0, limit);
     const rankItems: CompassItem[] = visible.map((e) => ({
       id:            String(e.id),
       type:          "event",
@@ -2323,7 +2323,7 @@ async function toolGroupRecommendation(
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit);
     if (error) return { candidates: [], info: "Place search unavailable right now." }; const open = await placesOfOpenAuthors(sc, userId, ((data ?? []) as any[]).filter((p) => !excluded.has(String(p.submitted_by))), "Compass group places", { suggested: true }); if (!open.readable) return { candidates: [], info: "Place search unavailable right now." };
-    const rows = await keepRecommendations(sc, userId, open.rows, placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
+    safeHeld = applySafetyAttention(await keepRecommendations(sc, userId, open.rows, placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) }), safety, placeTerms); const rows = safeHeld.kept;
     const rankItems: CompassItem[] = rows.map((p) => ({
       id:           String(p.id),
       type:         "suggestion",
@@ -2359,14 +2359,14 @@ async function toolGroupRecommendation(
           sharedInterests: agg.sharedInterests.slice(0, 8),
         },
         candidates,
-        groupConstraintsApplied: [...new Set(groupConstraintsApplied)],
+        groupConstraintsApplied: [...new Set(groupConstraintsApplied)], safetyAttention: safetyAttentionOnTheWire(safety, safeHeld.withheld),
         info: "Candidates already satisfy every member's constraints (budget, blocks, capacity, age, verification).",
       }
     : {
         candidates: [],
         group: { label: group.groupLabel, size: agg.size, memberHandles },
-        groupConstraintsApplied: [...new Set(groupConstraintsApplied)],
-        info: "No candidates satisfy the whole group's constraints right now.",
+        groupConstraintsApplied: [...new Set(groupConstraintsApplied)], safetyAttention: safetyAttentionOnTheWire(safety, safeHeld.withheld),
+        info: safeHeld.withheld > 0 ? `No candidates offered: ${safeHeld.detail}` : "No candidates satisfy the whole group's constraints right now.",
       };
 }
 
@@ -2567,11 +2567,22 @@ function namesSafeReturn(fields: unknown): boolean {
 const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
+import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js"; import { safetyAttentionFrom, withSafeReturn, type SafetyFilterResult } from "./CompassSafetyAttention.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, readUntilEnough, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
 import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js"; import { inGoodStanding, MOST_ROWS_FOR_OFFERS, offersThatHold } from "./CompassItemStanding.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
+}
+
+const placeTerms = (p: any): string[] => [p.category, p.primary_category];
+
+/**
+ * The Safe Return state for a search, and the profile for its ranking with the same state in it, because the ranking
+ * asks the profile. When it cannot be read, what the profile knows counts, and otherwise nothing is withheld.
+ */
+async function safeReturnForSearch<P extends CompassProfile | null>(sc: SupabaseClient, userId: string, profile: P) {
+  const read = await readSafetyAttention(sc, userId), safety = !read.consulted && profile?.safeReturnActive ? safetyAttentionFrom(true) : read;
+  return { safety, ranksFor: profile && withSafeReturn(profile, safety) };
 }
 
 /** What somebody hid from suggestions still comes when they ask for it by name, as in a typed search. */
