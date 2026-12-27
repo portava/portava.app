@@ -834,7 +834,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can accept this request'); return; }
   if (req_.status !== 'pending' && req_.status !== 'accepted') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
-  const now = new Date().toISOString();
+  const now = new Date(Date.now()).toISOString(); // the clock the later lease below is read from as well
 
   const blocked = await identityWithheldAcrossBlocks(sc, user.id, [req_.sender_id]);
   if (blocked.unreadable || blocked.withhold(req_.sender_id)) {
