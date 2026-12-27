@@ -110,7 +110,7 @@ import {
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js"; import { answerAbout, buddySafetyBookings, placeAlert, saidBy, unreadOf, wasGuessed, type AlertPlace } from "../lib/rentBuddySessionNow.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { SETTINGS_DATE } from "../lib/buddyAvailabilitySettings.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
 // lib/telegraphEvents.ts reaches for the same one for the same reason.
@@ -1499,7 +1499,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/availability", async (req, res) => {
 
   const { buddyId } = req.params; if (!await offerOpen(req, res, serviceClient, { availability: [] })) return;
   const month = (req.query.month as string) ?? "";
-  let query = serviceClient.from("rent_buddy_availability").select("*").eq("buddy_id", buddyId);
+  let query = serviceClient.from("rent_buddy_availability").select("*").eq("buddy_id", buddyId).neq("date", SETTINGS_DATE);
   if (month) query = query.like("date", `${month}%`);
 
   const { data } = await query.order("date");

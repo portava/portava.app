@@ -61,7 +61,8 @@ export default function AvailabilityCalendar() {
 
   const save = useCallback(async () => {
     setSaving(true);
-    const res = await updateAvailabilitySettings(settings);
+    const { minNoticeHours, bufferMinutes, maxBookingsPerDay, nightlifeAvailable, arrivalAvailable, groupAvailable, customAvailable } = settings; // what this page shows, and nothing that is changed elsewhere
+    const res = await updateAvailabilitySettings({ minNoticeHours, bufferMinutes, maxBookingsPerDay, nightlifeAvailable, arrivalAvailable, groupAvailable, customAvailable });
     setSaving(false);
     if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
     Alert.alert('Saved', 'Availability settings updated.');
@@ -160,7 +161,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.minNoticeHours != null ? String(settings.minNoticeHours) : ''}
-            onChangeText={(v) => patch('minNoticeHours', v ? Number(v) : undefined)}
+            onChangeText={(v) => patch('minNoticeHours', v ? Number(v) : null)}
             placeholder="e.g. 2" accessibilityLabel="Minimum notice (hours)"
             placeholderTextColor={color.mute}
           />
@@ -169,7 +170,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.bufferMinutes != null ? String(settings.bufferMinutes) : ''}
-            onChangeText={(v) => patch('bufferMinutes', v ? Number(v) : undefined)}
+            onChangeText={(v) => patch('bufferMinutes', v ? Number(v) : null)}
             placeholder="e.g. 30" accessibilityLabel="Buffer between bookings (minutes)"
             placeholderTextColor={color.mute}
           />
@@ -178,7 +179,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.maxBookingsPerDay != null ? String(settings.maxBookingsPerDay) : ''}
-            onChangeText={(v) => patch('maxBookingsPerDay', v ? Number(v) : undefined)}
+            onChangeText={(v) => patch('maxBookingsPerDay', v ? Number(v) : null)}
             placeholder="e.g. 3" accessibilityLabel="Max bookings per day"
             placeholderTextColor={color.mute}
           />

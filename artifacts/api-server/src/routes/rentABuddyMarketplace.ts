@@ -98,7 +98,7 @@ import {
   roundUsd,
 } from "../lib/rentBuddyFeeSchedule.js";
 import { isNonNumericCoord } from "../lib/coords.js";
-import { sendPushWithRetry } from "../lib/pushWithRetry.js";
+import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readAvailabilitySettings, saveAvailabilitySettings } from "../lib/buddyAvailabilitySettings.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import { invalidateSuggestedCityCache, checkRentBuddyAccess, CANCELLED_BOOKING_STATUSES } from "./rentABuddyRollout.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
@@ -1020,14 +1020,9 @@ router.get("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const { data, error } = await svc
-    .from("rent_buddy_availability")
-    .select("*")
-    .eq("buddy_id", buddyProfile.id)
-    .maybeSingle();
-
-  if (error) return sendError(res, 'db_error', error.message);
-  res.json({ settings: data ?? null });
+  const read = await readAvailabilitySettings(svc, buddyProfile);
+  if (!read.ok) return sendError(res, read.kind, read.message);
+  res.json({ settings: read.settings });
 });
 
 router.patch("/rent-a-buddy/me/availability-settings", async (req, res) => {
@@ -1038,29 +1033,8 @@ router.patch("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const {
-    weeklyBlocks, oneTimeBlocks, vacationDates,
-    minNoticeHours, bufferMinutes, maxBookingsPerDay,
-    nightlifeAvailable, arrivalAvailable, groupAvailable, customAvailable,
-  } = req.body ?? {};
-
-  const patch: Record<string, unknown> = { buddy_id: buddyProfile.id, updated_at: new Date().toISOString() };
-  if (weeklyBlocks !== undefined) patch.weekly_blocks = weeklyBlocks;
-  if (oneTimeBlocks !== undefined) patch.one_time_blocks = oneTimeBlocks;
-  if (vacationDates !== undefined) patch.vacation_dates = vacationDates;
-  if (minNoticeHours !== undefined) patch.min_notice_hours = minNoticeHours;
-  if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes;
-  if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay;
-  if (nightlifeAvailable !== undefined) patch.nightlife_available = nightlifeAvailable;
-  if (arrivalAvailable !== undefined) patch.arrival_available = arrivalAvailable;
-  if (groupAvailable !== undefined) patch.group_available = groupAvailable;
-  if (customAvailable !== undefined) patch.custom_available = customAvailable;
-
-  const { error } = await svc
-    .from("rent_buddy_availability")
-    .upsert(patch, { onConflict: "buddy_id" });
-
-  if (error) return sendError(res, 'db_error', error.message);
+  const saved = await saveAvailabilitySettings(svc, buddyProfile.id, req.body ?? {});
+  if (!saved.ok) return sendError(res, saved.kind, saved.message);
   res.json({ ok: true });
 });
 

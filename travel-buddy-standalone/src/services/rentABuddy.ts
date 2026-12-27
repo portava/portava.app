@@ -1409,9 +1409,9 @@ export interface FullAvailabilitySettings {
   weeklyBlocks?: unknown[];
   oneTimeBlocks?: unknown[];
   vacationDates?: unknown[];
-  minNoticeHours?: number;
-  bufferMinutes?: number;
-  maxBookingsPerDay?: number;
+  minNoticeHours?: number | null; // null: no answer
+  bufferMinutes?: number | null;
+  maxBookingsPerDay?: number | null;
   nightlifeAvailable?: boolean;
   arrivalAvailable?: boolean;
   groupAvailable?: boolean;

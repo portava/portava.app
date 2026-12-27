@@ -3,7 +3,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { buddyAccountOpen, offerAudience } from "../lib/buddyOfferAudience.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { SETTINGS_DATE } from "../lib/buddyAvailabilitySettings.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
@@ -1334,7 +1334,7 @@ router.get("/rent-a-buddy/me/profile/checklist", asyncHandler(async (req, res) =
     serviceClient
       .from("rent_buddy_availability")
       .select("id", { count: "exact" })
-      .eq("buddy_id", p.id)
+      .eq("buddy_id", p.id).neq("date", SETTINGS_DATE)
       .limit(1),
     serviceClient
       .from("buddy_services")
@@ -1519,7 +1519,7 @@ router.post("/rent-a-buddy/me/profile/submit", asyncHandler(async (req, res) => 
     serviceClient
       .from("rent_buddy_availability")
       .select("id", { count: "exact" })
-      .eq("buddy_id", p.id)
+      .eq("buddy_id", p.id).neq("date", SETTINGS_DATE)
       .limit(1),
     serviceClient
       .from("buddy_services")
