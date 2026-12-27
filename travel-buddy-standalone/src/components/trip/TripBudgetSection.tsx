@@ -529,7 +529,7 @@ function ManualBudgetRow({
               accessibilityState={{ busy: saving, disabled: saving }}
               onPress={() => { setEditing(true); }}
               accessibilityRole="button"
-              accessibilityLabel="Edit trip budget"
+              accessibilityLabel="Edit trip budget" accessibilityValue={{ text: budget?.totalBudget != null ? formatCurrency(budget.totalBudget, currency) : undefined }}
             >
               {saving
                 ? <ActivityIndicator size="small" color={color.mute} />

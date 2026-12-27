@@ -79,7 +79,7 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
                     style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
                     onPress={() => onPick(item.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Share to ${name}`}
+                    accessibilityLabel={`Share to ${name}`} accessibilityValue={{ text: kind }}
                   >
                     <Text style={s.rowName} numberOfLines={1}>{name}</Text>
                     <Text style={s.rowSub} numberOfLines={1}>{kind}</Text>

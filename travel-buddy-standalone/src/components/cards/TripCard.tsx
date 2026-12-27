@@ -55,7 +55,7 @@ export function TripCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${destination}`}
+      accessibilityLabel={`${title}, ${destination}`} accessibilityValue={{ text: [statusLabel, dateRange, !!memberCount && memberCount > 0 && `${memberCount} member${memberCount !== 1 ? 's' : ''}`].filter(Boolean).join(', ') }}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (

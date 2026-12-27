@@ -58,7 +58,7 @@ function TripHistoryRow({ trip }: { trip: TripRow }) {
       style={r.tripRow}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`Open trip ${trip.title}`}
+      accessibilityLabel={`Open trip ${trip.title}`} accessibilityValue={{ text: [dest, formatDateRange(trip.startDate, trip.endDate)].filter(Boolean).join(', ') }}
     >
       <View style={r.tripIcon}>
         <MapPin size={16} color={PP.inkMuted} />

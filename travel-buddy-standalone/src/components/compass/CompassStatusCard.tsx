@@ -77,7 +77,7 @@ export function CompassStatusCard() {
       style={styles.card}
       onPress={() => { if (isCurrent() && session.isCurrent?.()) router.push('/compass-preferences' as any); }}
       accessibilityRole="button"
-      accessibilityLabel="View Compass visibility settings"
+      accessibilityLabel="View Compass visibility settings" accessibilityValue={{ text: [reward.tierLabel, ...reward.badges.slice(0, 4).map((b) => BADGE_LABELS[b] ?? b), reward.visibilityMessage].filter(Boolean).join(', ') }}
     >
       {/* Header */}
       <View style={styles.header}>

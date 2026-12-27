@@ -31,7 +31,7 @@ export function ActiveCallPill({
       <Pressable style={s.restore}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Return to call. ${label}`}
+        accessibilityLabel={`Return to call. ${label}`} accessibilityValue={{ text: reconnecting ? 'Reconnecting…' : undefined }}
       >
         <View style={s.liveDot} />
         <View style={{ flex: 1, minWidth: 0 }}>

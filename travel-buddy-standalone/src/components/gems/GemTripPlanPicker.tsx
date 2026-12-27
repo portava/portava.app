@@ -127,7 +127,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
                   onPress={() => { void pick(trip); }}
                   disabled={busy !== null}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add to ${trip.title || trip.destinationCity}`}
+                  accessibilityLabel={`Add to ${trip.title || trip.destinationCity}`} accessibilityValue={{ text: outcome ? OUTCOME_COPY[outcome] : [trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ') || undefined }} accessibilityState={{ busy: busy === trip.id, disabled: busy !== null }}
                   testID={`gem-plan-trip-${trip.id}`}
                 >
                   <View style={{ flex: 1 }}>

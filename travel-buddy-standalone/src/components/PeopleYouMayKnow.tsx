@@ -209,7 +209,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
           <X size={11} color={color.mute} />
         </Pressable>
         <Pressable style={styles.profile} onPress={handlePress} disabled={!user.username}
-          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`}
+          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`} accessibilityValue={{ text: [user.verified && 'Verified', handle].filter(Boolean).join(', ') || undefined }}
           accessibilityHint={reason ?? undefined}>
           <AvatarImage
             uri={user.avatarUrl}

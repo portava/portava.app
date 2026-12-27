@@ -47,7 +47,7 @@ export function CityVisualPulse({ zones, onSelectZone }: CityVisualPulseProps) {
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               onPress={onSelectZone ? () => onSelectZone(z) : undefined}
               accessibilityRole={onSelectZone ? 'button' : undefined}
-              accessibilityLabel={stateText ? `${z.name}, ${stateText}` : z.name}
+              accessibilityLabel={stateText ? `${z.name}, ${stateText}` : z.name} accessibilityValue={{ text: !stateText && coverageText ? `${coverageText} ${z.perspectiveCount === 1 ? 'perspective' : 'perspectives'}` : undefined }}
             >
               <Text style={styles.zoneName} numberOfLines={1}>
                 {z.name}

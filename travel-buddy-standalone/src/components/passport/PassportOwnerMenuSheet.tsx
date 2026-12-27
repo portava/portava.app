@@ -469,7 +469,7 @@ function MenuRow({
       onPress={live ? onAction : undefined}
       testID={`owner-menu-${item.key}`}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={{ text: live ? undefined : 'Soon' }}
       accessibilityState={{ disabled: !live }}
     >
       <View style={[mr.iconWrap, { opacity: live ? 1 : 0.35 }]}>

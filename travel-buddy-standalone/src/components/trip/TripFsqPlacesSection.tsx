@@ -61,7 +61,7 @@ function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void })
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={{ text: [place.label, place.locality].filter(Boolean).join(', ') || undefined }}>
       {inner}
     </Pressable>
   ) : inner;

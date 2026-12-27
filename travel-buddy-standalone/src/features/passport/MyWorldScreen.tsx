@@ -153,7 +153,7 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`}
+      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={{ text: [city.neighborhood, verified && 'Verified'].filter(Boolean).join(', ') || undefined }}
     >
       <MapPin size={icon.s16} color={color.deep} />
       <View style={s.cityText}>
@@ -191,7 +191,7 @@ function CountrySection({ country }: { country: WorldCountry }) {
         onPress={open}
         disabled={!open}
         accessibilityRole={open ? 'button' : 'text'}
-        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`}
+        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={{ text: country.tripCount > 0 ? `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'}` : undefined }}
       >
         <View style={s.countryTitleWrap}>
           <Text style={s.countryName} numberOfLines={1}>

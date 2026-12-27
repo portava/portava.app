@@ -46,7 +46,7 @@ export function VisibilityPicker({ value, onChange }: VisibilityPickerProps) {
             testID={`intel-visibility-${v}`}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
-            accessibilityLabel={meta.label}
+            accessibilityLabel={meta.label} accessibilityHint={v === 'private' ? `Default. ${meta.description}` : meta.description}
             onPress={() => onChange(v)}
             style={({ pressed }) => [
               styles.row,

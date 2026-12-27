@@ -159,7 +159,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
               key={s.sessionId}
               testID={`telegraph-band-now-${s.sessionId}`}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${s.title}`}
+              accessibilityLabel={`Open ${s.title}`} accessibilityValue={{ text: s.state ? s.state.toLowerCase() : undefined }}
               disabled={!onOpenThread}
               onPress={() => onOpenThread?.(s.threadId)}
             >
@@ -182,7 +182,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
                 key={m.id}
                 testID={`telegraph-band-upcoming-${m.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${m.title}`}
+                accessibilityLabel={`Open ${m.title}`} accessibilityValue={{ text: when || undefined }}
                 disabled={!onOpenThread || !m.chatThreadId}
                 onPress={() => (m.chatThreadId ? onOpenThread?.(m.chatThreadId) : undefined)}
               >

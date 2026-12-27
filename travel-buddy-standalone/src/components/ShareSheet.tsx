@@ -764,6 +764,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   );
 }
 
+/** What the line under the name says of a chat; any other is a direct message. */
+const THREAD_KIND: Record<string, string> = {
+  trip: 'Trip chat', circle: 'Circle', group: 'Group chat', rent_buddy_booking: 'Travel partner chat',
+};
+
 function ThreadRow({
   thread,
   selected,
@@ -777,9 +782,9 @@ function ThreadRow({
   const other = thread.otherMembers[0];
   const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const avatarUrl = isDirect && other ? other.avatarUrl : null;
-
+  const kind = THREAD_KIND[thread.threadType] ?? 'Direct message';
   return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Select ${displayName}`} accessibilityState={{ selected }}>
+    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Select ${displayName}`} accessibilityValue={{ text: kind }} accessibilityState={{ selected }}>
       <Avatar
         uri={avatarUrl}
         name={displayName}
@@ -792,15 +797,7 @@ function ThreadRow({
           {displayName}
         </Text>
         <Text style={s.threadSub} numberOfLines={1}>
-          {thread.threadType === 'trip'
-            ? 'Trip chat'
-            : thread.threadType === 'circle'
-            ? 'Circle'
-            : thread.threadType === 'group'
-            ? 'Group chat'
-            : thread.threadType === 'rent_buddy_booking'
-            ? 'Travel partner chat'
-            : 'Direct message'}
+          {kind}
         </Text>
       </View>
       {selected && (

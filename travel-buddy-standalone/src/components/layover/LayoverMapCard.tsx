@@ -310,7 +310,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           target the return CTA is anchored on. */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${airport.iataCode} — return options`}
+        accessibilityLabel={`${airport.iataCode} — return options`} accessibilityValue={{ text: airportReturn ? `Be back by ${fmtClock(airportReturn.hardReturnTime, airport.timezone)}${returnLabel ? `, ${returnLabel}` : ''}` : undefined }}
         testID="layover-map-airport"
         style={styles.airportRow}
         onPress={() => setAirportSheetOpen(true)}

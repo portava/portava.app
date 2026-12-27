@@ -95,7 +95,7 @@ function CardRow({ card }: CardRowProps) {
 
   return (
     <Pressable style={styles.row} onPress={handleOpen} accessibilityRole="button"
-      accessibilityLabel={`${action.label}: ${card.contextTitle}`}>
+      accessibilityLabel={`${action.label}: ${card.contextTitle}`} accessibilityValue={{ text: subLabel(card) || undefined }}>
       <AvatarIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>

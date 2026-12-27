@@ -42,7 +42,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
         <Pressable
           onPress={open}
           accessibilityRole="button"
-          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`}
+          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`} accessibilityValue={{ text: [authorName, projection.text].filter(Boolean).join(', ') || undefined }}
           style={s.footer}
         >
           <View style={s.locRow}>

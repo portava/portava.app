@@ -107,6 +107,11 @@ describe('MediaQuickCreateSheet — each entry opens its own screen', () => {
     }
   });
 
+  it('an entry says the line under its name', async () => {
+    await render(<MediaQuickCreateSheet visible onClose={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Trip', value: { text: 'Plan or share a journey' } })).toBeTruthy();
+  });
+
   it('shows no "Soon" rows: the two with no screen (Plan, Group activity) are gone', async () => {
     await render(<MediaQuickCreateSheet visible onClose={jest.fn()} />);
 

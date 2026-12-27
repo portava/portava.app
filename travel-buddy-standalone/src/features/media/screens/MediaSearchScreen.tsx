@@ -395,7 +395,7 @@ function Row({
   testID?: string;
 }) {
   return (
-    <Pressable testID={testID} style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
+    <Pressable testID={testID} style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityValue={{ text: meta || undefined }}>
       {icon}
       <Text style={styles.rowTitle} numberOfLines={1}>
         {title}

@@ -114,7 +114,7 @@ function IconButton({
       onPress={onPress}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={{ text: badge ? 'Changed' : undefined }}
       style={({ pressed }) => [s.iconBtn, pressed && s.pressed]}
     >
       {children}

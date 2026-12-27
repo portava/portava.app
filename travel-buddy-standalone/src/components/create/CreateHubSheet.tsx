@@ -250,7 +250,7 @@ function EntryRow({ entry, onPress }: EntryRowProps) {
       ]}
       onPress={comingSoon ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={entry.label}
+      accessibilityLabel={entry.label} accessibilityValue={{ text: comingSoon ? `Soon, ${entry.sublabel}` : entry.sublabel }}
       accessibilityState={{ disabled: comingSoon }}
     >
       <View

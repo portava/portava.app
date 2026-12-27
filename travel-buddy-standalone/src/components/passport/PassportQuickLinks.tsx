@@ -149,7 +149,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
               testID={row.testID}
               onPress={row.onPress}
               accessibilityRole="button"
-              accessibilityLabel={row.label}
+              accessibilityLabel={row.label} accessibilityHint={row.sublabel}
               style={({ pressed }) => [
                 s.row,
                 i < rows.length - 1 && s.rowDivider,

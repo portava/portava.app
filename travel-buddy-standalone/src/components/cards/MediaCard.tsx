@@ -65,7 +65,7 @@ export function MediaCard({
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')}
+      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')} accessibilityValue={{ text: [!!title && (isVideo ? 'Video' : 'Photo'), isVideo && durationSeconds != null && formatDuration(durationSeconds), creator].filter(Boolean).join(', ') || undefined }}
     >
       {/* Thumbnail */}
       <View style={styles.thumbWrap}>

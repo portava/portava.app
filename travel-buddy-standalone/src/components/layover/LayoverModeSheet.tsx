@@ -412,7 +412,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
                 onPress={() => setBaggageMode(mode)}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: baggageMode === mode, selected: baggageMode === mode }} // `checked` is the state a radio HAS; `selected` alone is not announced as the chosen radio by a screen reader
-                accessibilityLabel={`Bags: ${BAGGAGE_MODE_COPY[mode].label}`}
+                accessibilityLabel={`Bags: ${BAGGAGE_MODE_COPY[mode].label}`} accessibilityHint={BAGGAGE_MODE_COPY[mode].blurb}
                 testID={`layover-start-baggage-${mode}`}
               >
                 <Text style={[styles.comfortLabel, baggageMode === mode && styles.comfortLabelActive]}>{BAGGAGE_MODE_COPY[mode].label}</Text>

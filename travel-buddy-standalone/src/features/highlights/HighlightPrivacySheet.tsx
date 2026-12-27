@@ -328,7 +328,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                   style={s.row}
                   testID={`highlight-privacy-control-${entry.control}`}
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: on, disabled: saving !== null }}
+                  accessibilityState={{ checked: on, disabled: saving !== null, busy: saving === entry.control }} accessibilityHint={[entry.note, unenforceable && 'This one can’t be applied to a single trip yet — turning it on hides your whole resurfacing feed instead.'].filter(Boolean).join(' ')}
                   accessibilityLabel={CONTROL_LABELS[entry.control] ?? entry.control}
                 >
                   <View style={s.info}>

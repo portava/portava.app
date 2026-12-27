@@ -101,7 +101,7 @@ export function WallHeader({
             onPress={onOpenNotifications}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Notifications"
+            accessibilityLabel="Notifications" accessibilityValue={{ text: notificationsBadge > 0 ? `${notificationsBadge} unread` : undefined }}
             testID="wall-notifications"
           >
             <Bell size={icon.s22} color={color.ink} />

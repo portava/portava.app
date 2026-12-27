@@ -392,7 +392,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       </Pressable>
 
       {/* Centre — text */}
-      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
+      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate} accessibilityValue={{ text: [label, result.verified && (result.type === 'travelers' || result.type === 'buddies') && 'Verified', result.subtitle, result.locationPreview, isPlace && placeRating != null && `Rated ${placeRating.toFixed(1)}`, isPlace && placeIsOpen != null && (placeIsOpen ? 'Open' : 'Closed'), result.matchedReason].filter(Boolean).join(', ') }}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
             {result.title}

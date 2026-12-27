@@ -131,7 +131,7 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show your certified time"
+          accessibilityLabel="Show your certified time" accessibilityValue={{ text: certified !== null ? fmtDur(certified) : undefined }}
           accessibilityState={{ selected: allSelected }}
           testID="layover-map-budget-chip-all"
           style={[styles.chip, allSelected && styles.chipOn]}

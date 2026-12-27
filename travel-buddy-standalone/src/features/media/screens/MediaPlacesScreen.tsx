@@ -121,7 +121,7 @@ export function MediaPlacesScreen({
           style={({ pressed }) => [styles.placeRow, pressed && styles.pressed]}
           onPress={() => setSelected({ id: z.id, name: z.name })}
           accessibilityRole="button"
-          accessibilityLabel={`Open ${z.name}`}
+          accessibilityLabel={`Open ${z.name}`} accessibilityValue={{ text: [zoneSubtitle(z), z.uncertaintyLabel].filter(Boolean).join(', ') || undefined }}
         >
           <MapPin size={18} color={color.onInkMute} strokeWidth={2} />
           <View style={{ flex: 1 }}>

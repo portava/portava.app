@@ -194,7 +194,7 @@ function DirectoryRow({
       ]}
       onPress={disabled ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={{ text: disabled ? 'Soon' : undefined }}
       accessibilityState={{ disabled: !!disabled }}
     >
       <View style={[dr.iconWrap, { opacity: disabled ? 0.35 : 1 }]}>

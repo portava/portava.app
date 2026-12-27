@@ -11,7 +11,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { MediaExperienceProjection, ExperienceState } from '../types/mediaExperience.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { freshnessClassLabel } from '../state/freshness.ts';
 
 export interface ExperienceMosaicProps {
   experiences: MediaExperienceProjection[];
@@ -39,7 +39,7 @@ export function ExperienceMosaic({ experiences, onOpen }: ExperienceMosaicProps)
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             onPress={onOpen ? () => onOpen(exp) : undefined}
             accessibilityRole="button"
-            accessibilityLabel={exp.title}
+            accessibilityLabel={exp.title} accessibilityValue={{ text: [exp.currentState && STATE_LABEL[exp.currentState], `${exp.perspectiveCount} ${exp.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`, exp.contributorCount > 0 && `${exp.contributorCount} contributors`, freshnessClassLabel(exp.freshness)].filter(Boolean).join(', ') }}
           >
             <View style={styles.heroStrip}>
               {heroes.length > 0 ? (

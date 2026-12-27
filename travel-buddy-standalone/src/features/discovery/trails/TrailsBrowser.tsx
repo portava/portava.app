@@ -81,7 +81,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
           {reviewing.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} testID={`trail-mine-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} accessibilityValue={{ text: reviewNote(trail.review) ?? undefined }} testID={`trail-mine-${trail.id}`}
             >
               <RouteIcon size={18} color={color.mute} />
               <View style={{ flex: 1 }}>
@@ -113,7 +113,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
           {read.data.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} testID={`trail-row-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} accessibilityValue={{ text: [trail.destination, lifecycleNote(trail.lifecycle), trail.description].filter(Boolean).join(', ') || undefined }} testID={`trail-row-${trail.id}`}
             >
               <RouteIcon size={18} color={color.deep} />
               <View style={{ flex: 1 }}>

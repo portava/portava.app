@@ -50,7 +50,7 @@ describe('B — the inbox', () => {
     expect(screen.getByTestId('pending-tag-decline-t2')).toBeTruthy();
   });
 
-  it('B2 Approve:the approve call, then the tag leaves', async () => {
+  it('B2 Approve: the approve call, then the tag leaves', async () => {
     approve.mockResolvedValue({ ok: true });
     const onAnswered = jest.fn();
     await render(<PendingTagInbox tags={TAGS} onAnswered={onAnswered} />);

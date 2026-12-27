@@ -97,7 +97,7 @@ export function LivePulseCard({
           style={s.row}
           onPress={handlePress}
           accessibilityRole="button"
-          accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`}
+          accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityValue={{ text: [!!item.people_count && item.people_count > 0 && `${item.people_count} here`, item.subtitle, ...reasons].filter(Boolean).join(', ') || undefined }}
           accessibilityActions={dismissible ? [{ name: 'dismiss', label: 'Dismiss this update' }] : undefined}
           onAccessibilityAction={({ nativeEvent }) => {
             if (dismissible && nativeEvent.actionName === 'dismiss') handleDismiss();

@@ -202,7 +202,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
         </View>
 
         <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
-          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'}
+          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'} accessibilityValue={{ text: refreshFailed ? undefined : `Updated ${clockTime(updatedAt)}` }}
           accessibilityState={{disabled:refreshing, busy:refreshing}}>
           {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
           <Text style={styles.refreshText}>{refreshFailed

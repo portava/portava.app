@@ -330,7 +330,7 @@ function TripRow({ journey, own }: { journey: JourneyProjection; own: boolean })
   const range = dateRange(journey);
   return (
     <Pressable style={s.tripRow} disabled={!own} onPress={() => router.push(`/trip/${journey.tripId}` as never)}
-      accessibilityRole={own ? 'button' : undefined} accessibilityLabel={`Trip: ${journey.title}`}>
+      accessibilityRole={own ? 'button' : undefined} accessibilityLabel={`Trip: ${journey.title}`} accessibilityValue={{ text: [journey.featured && 'Featured', journey.durationLabel, range, `${journey.memoryCount} ${journey.memoryCount === 1 ? 'memory' : 'memories'}`, `${journey.stampCount} ${journey.stampCount === 1 ? 'stamp' : 'stamps'}`].filter(Boolean).join(', ') }}>
       <View style={s.tripMain}>
         <View style={s.tripTitleRow}>
           <Text style={s.tripTitle} numberOfLines={1}>{journey.title}</Text>

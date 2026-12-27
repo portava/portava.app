@@ -1526,7 +1526,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           </View>
         )}
 
-        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || "Conversation"}
+        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || "Conversation"} accessibilityValue={{ text: !compact && subtitle ? subtitle : undefined }}
           style={styles.headerMeta}
           onPress={isDirect && dmProfile?.handle && !isDmBlocked ? () => router.push(`/u/${dmProfile!.handle}` as any) : undefined}
           disabled={!isDirect || !dmProfile?.handle || isDmBlocked}

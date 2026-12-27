@@ -39,7 +39,7 @@ export function ProfileCard({
           style={({ pressed }) => [styles.topRow, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`}
+          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`} accessibilityValue={{ text: [isVerified && 'Verified', trustScore != null && `Trust score: ${trustScore}`].filter(Boolean).join(', ') || undefined }}
         >
           <AvatarImage
             uri={avatarUrl ?? undefined}

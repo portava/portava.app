@@ -47,7 +47,7 @@ function MiniVerificationCard({ verifiedSince, onPress }: {
     <Pressable
       style={vs.card}
       onPress={onPress}
-      accessibilityLabel="Verified Traveler stamp"
+      accessibilityLabel="Verified Traveler stamp" accessibilityValue={{ text: fmtEarned(verifiedSince) || undefined }}
     >
       <View style={vs.iconWrap}>
         <ShieldCheck size={24} color={VERIFY_TEAL} strokeWidth={2} />
@@ -70,7 +70,7 @@ function DestinationCard({ stamp, onPress }: {
     <Pressable
       style={[dc.card, { backgroundColor: bg }]}
       onPress={onPress}
-      accessibilityLabel={stamp.label + ' stamp'}
+      accessibilityLabel={stamp.label + ' stamp'} accessibilityValue={{ text: fmtEarned(stamp.earnedAt) || undefined }}
     >
       <Text style={dc.label} numberOfLines={2}>{stamp.label}</Text>
       <View style={dc.artwork}>

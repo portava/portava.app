@@ -102,7 +102,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
     <Pressable accessibilityRole="button"
       style={({ pressed }) => [ch.card, pressed && { opacity: 0.8 }]}
       onPress={handlePress}
-      accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`}
+      accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`} accessibilityValue={{ text: [!showArt && stamp.sublabel, stamp.earnedAt && fmtMonthYear(stamp.earnedAt)].filter(Boolean).join(', ') || undefined }}
     >
       {/* Top artwork area — AI artwork when available, colored placeholder otherwise */}
       {showArt ? (

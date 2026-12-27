@@ -264,7 +264,7 @@ function ResponseCard({
         <View style={rc.sugList}>
           {response.suggestions.map((sg, i) => (
             <Pressable key={i} style={rc.sugRow} onPress={() => onSuggestionTap(sg)} accessibilityRole="button"
-              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`}>
+              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`} accessibilityValue={{ text: [sg.estimatedTime, sg.priceLevel].filter(Boolean).join(', ') || undefined }}>
               <View style={rc.sugDot} />
               <View style={{ flex: 1 }}>
                 <Text style={rc.sugTitle} numberOfLines={1}>{sg.title}</Text>

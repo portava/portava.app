@@ -134,7 +134,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
                 key={m.userId}
                 style={ds.memberRow}
                 accessibilityRole={m.handle ? 'button' : undefined}
-                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined}
+                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined} accessibilityValue={{ text: m.handle && m.quickStatus?.status === 'free_now' ? 'Free now' : undefined }}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
                 <MemberAvatar m={m} size={28} />

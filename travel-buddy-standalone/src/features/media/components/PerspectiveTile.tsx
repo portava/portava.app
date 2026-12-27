@@ -33,7 +33,7 @@ export function PerspectiveTile({ media, perspectiveLabel, height = 180, onOpen 
       style={({ pressed }) => [styles.tile, { height }, pressed && styles.pressed]}
       onPress={onOpen ? () => onOpen(media) : undefined}
       accessibilityRole="button"
-      accessibilityLabel={perspectiveLabel ? `${perspectiveLabel} perspective` : 'Perspective'}
+      accessibilityLabel={perspectiveLabel ? `${perspectiveLabel} perspective` : 'Perspective'} accessibilityValue={{ text: [media.mediaType === 'video' && 'Video', age].filter(Boolean).join(', ') || undefined }}
     >
       {media.thumbnailUrl ? (
         <CachedImage source={{ uri: media.thumbnailUrl }} style={styles.img} resizeMode="cover" fallbackBg={color.mute} />

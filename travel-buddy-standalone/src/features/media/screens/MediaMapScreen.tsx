@@ -33,7 +33,7 @@ import {
   type MediaMapCluster,
 } from '../state/mediaMapStore.ts';
 import { MediaMapCanvas, isMediaMapCanvasAvailable } from '../components/MediaMapCanvas.tsx';
-import { FreshnessBadge } from '../components/FreshnessBadge.tsx';
+import { FreshnessBadge } from '../components/FreshnessBadge.tsx'; import { freshnessClassLabel } from '../state/freshness.ts';
 import { LensStateView } from '../components/LensStateView.tsx';
 
 export interface MediaMapScreenProps {
@@ -180,7 +180,7 @@ export function MediaMapScreen({
                 style={[styles.row, state.selectedPlaceId === c.placeId && styles.rowSelected]}
                 onPress={() => onSelect(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}, ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
+                accessibilityLabel={`${c.label}, ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`} accessibilityValue={{ text: c.freshness ? freshnessClassLabel(c.freshness) : undefined }}
                 testID={`media-map-row-${c.placeId}`}
               >
                 <ClusterRowMark placeId={c.placeId} cover={clusterCoverImage(c)} />

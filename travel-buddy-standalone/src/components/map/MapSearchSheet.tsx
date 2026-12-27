@@ -334,7 +334,7 @@ export function MapSearchSheet({
                   accessibilityRole="button"
                   accessibilityLabel={
                     geographic ? `${r.title}, show on map` : `${r.title}, open details`
-                  }
+                  } accessibilityValue={{ text: r.subtitle || undefined }}
                 >
                   <View style={styles.rowText}>
                     <Text style={styles.rowTitle} numberOfLines={1}>

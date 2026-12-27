@@ -125,7 +125,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       <View style={s.header}>
         <Pressable style={s.headerLeft} onPress={() => setExpanded((e) => !e)}
           accessibilityRole="button" accessibilityState={{ expanded }}
-          accessibilityLabel={brief.destination ? `Today's Brief, ${brief.destination}` : "Today's Brief"}>
+          accessibilityLabel={brief.destination ? `Today's Brief, ${brief.destination}` : "Today's Brief"} accessibilityValue={{ text: brief.destination ? undefined : formatDate(brief.date) }}>
           <View style={s.icon}>
             {brief.briefType === 'general'
               ? <Globe size={13} color={color.signal} />

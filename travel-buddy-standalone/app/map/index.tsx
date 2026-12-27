@@ -2899,7 +2899,7 @@ function FullScreenMapScreenInner() {
             style={s2.intentChip}
             onPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })}
             accessibilityRole="button"
-            accessibilityLabel="Set what you want right now"
+            accessibilityLabel="Set what you want right now" accessibilityValue={{ text: activeIntent(intent)?.kind }}
           >
             <Text style={s2.intentChipText} numberOfLines={1}>
               {activeIntent(intent) ? `Intent: ${activeIntent(intent)!.kind}` : 'What do you want right now?'}

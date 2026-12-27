@@ -182,7 +182,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                   style={s.gemCard}
                   onPress={() => router.push(`/gems/${g.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Hidden gem: ${g.name}`}
+                  accessibilityLabel={`Hidden gem: ${g.name}`} accessibilityValue={{ text: g.neighborhood ?? undefined }}
                 >
                   {g.imageUrl ? (
                     <CachedImage source={{ uri: g.imageUrl }} style={s.gemThumb} resizeMode="cover" fallbackLabel="" />
@@ -218,7 +218,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                 style={s.eventRow}
                 onPress={() => router.push(`/event/${ev.id}` as any)}
                 accessibilityRole="button"
-                accessibilityLabel={`Event: ${ev.title}`}
+                accessibilityLabel={`Event: ${ev.title}`} accessibilityValue={{ text: [eventDay(ev.startsAt, ev.timezone), ev.locationName].filter(Boolean).join(', ') || undefined }}
               >
                 {ev.coverUrl ? (
                   <CachedImage source={{ uri: ev.coverUrl }} style={s.eventThumb} fallbackLabel="" />

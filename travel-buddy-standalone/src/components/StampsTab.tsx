@@ -434,7 +434,7 @@ function StampCollection({
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Most recent stamp: ${legacy.label}`}
+            accessibilityLabel={`Most recent stamp: ${legacy.label}`} accessibilityValue={{ text: [placeContributorName ?? location, new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join(', ') }}
           >
             <UniversalStampArtwork
               activeArtworkUrl={featured.activeArtworkUrl}

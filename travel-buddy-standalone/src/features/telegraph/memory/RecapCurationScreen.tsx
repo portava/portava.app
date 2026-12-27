@@ -73,7 +73,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
         <Text style={{ color: p.recvText }}>{person.label}</Text>
         <Button label={`View ${person.label}'s profile`} onPress={() => { if (current()) router.push({ pathname: '/u/[id]', params: { id: person.userId } } as never); }} />
       </View>) : choices?.items.map((item, index) => <Pressable key={item.messageId} accessibilityRole="radio"
-        accessibilityLabel={`${item.label} ${index + 1}`} accessibilityState={{ checked: selected === item.messageId, disabled: busy }} disabled={busy}
+        accessibilityLabel={`${item.label} ${index + 1}`} accessibilityValue={{ text: [saved[item.messageId] && 'Draft created', dayTime(item.createdAt)].filter(Boolean).join(', ') }} accessibilityState={{ checked: selected === item.messageId, disabled: busy }} disabled={busy}
         onPress={() => { if (current()) { select(item.messageId); setError(null); } }}
         style={[s.item, { borderColor: selected === item.messageId ? p.operational : p.hairline, backgroundColor: p.surfaceRaised }]}>
         <Text style={{ color: p.recvText }}>{item.label} {index + 1}{saved[item.messageId] ? ' · Draft created' : ''}</Text>

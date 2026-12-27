@@ -41,7 +41,7 @@ export function ChangingNowCard({ item, onPress, onWhyThis }: ChangingNowCardPro
         onPress={onPress ? () => onPress(item) : undefined}
         accessibilityRole={onPress ? "button" : undefined}
         disabled={!onPress}
-        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')}
+        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')} accessibilityValue={{ text: item.subtitle || undefined }}
       >
         <View style={styles.hero}>
           {hero?.thumbnailUrl ? (

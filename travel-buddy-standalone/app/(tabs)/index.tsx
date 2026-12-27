@@ -128,7 +128,7 @@ function Pulse() {
           ]}
         />
         {activeCity && (
-          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" onPress={openCityPicker}>
+          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" accessibilityValue={{ text: activeCity }} onPress={openCityPicker}>
             <MapPin size={16} color={color.signal} />
             <Text style={styles.cityCtaText}>{activeCity}</Text>
           </Pressable>

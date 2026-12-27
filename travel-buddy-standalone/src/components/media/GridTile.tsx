@@ -111,7 +111,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           isVideo
             ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
             : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-        }
+        } accessibilityValue={{ text: [isProcessing && (item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'), item.contentType, item.locationVerified && !!item.locationLabel && 'Verified location', isVideo && item.durationMs != null && formatDuration(item.durationMs)].filter(Boolean).join(', ') || undefined }}
       >
         {loadMedia && (
           <DisplayMediaImage

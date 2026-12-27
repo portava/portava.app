@@ -74,7 +74,7 @@ function StampChip({ stamp }: { stamp: PassportStampView }) {
   // decorative/reported stamp must never visually impersonate a verified one.
   const verified = stamp.verification === 'verified';
   return (
-    <View style={s.stampChip} accessibilityRole="image" accessibilityLabel={`${stamp.name ?? 'Stamp'}${place ? `, ${place}` : ''}`}>
+    <View style={s.stampChip} accessibilityRole="image" accessibilityLabel={`${stamp.name ?? 'Stamp'}${place ? `, ${place}` : ''}`} accessibilityValue={{ text: verified ? 'Verified' : undefined }}>
       <View style={s.stampArt}>
         {stamp.artworkUrl ? (
           <CachedImage source={{ uri: stamp.artworkUrl }} style={s.stampArtImg} fallbackLabel="" />
@@ -110,7 +110,7 @@ function FeaturedJourneyCard({
       onPress={onPress}
       testID="passport-preview-featured-journey"
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`Featured journey: ${journey.title}`}
+      accessibilityLabel={`Featured journey: ${journey.title}`} accessibilityValue={{ text: [place, journey.durationLabel].filter(Boolean).join(', ') || undefined }}
     >
       <View style={s.cardIcon}><RouteIcon size={icon.s18} color={PP.ink} /></View>
       <View style={{ flex: 1 }}>
@@ -135,7 +135,7 @@ function NextTripCard({ plan }: { plan: PlanProjection }) {
       onPress={() => router.push(`/trip/${plan.tripId}` as never)}
       testID="passport-preview-next-trip"
       accessibilityRole="button"
-      accessibilityLabel={`Next trip: ${plan.title}${place ? `, ${place}` : ''}`}
+      accessibilityLabel={`Next trip: ${plan.title}${place ? `, ${place}` : ''}`} accessibilityValue={{ text: dates || undefined }}
     >
       <View style={s.cardIcon}><CalendarClock size={icon.s18} color={PP.ink} /></View>
       <View style={{ flex: 1 }}>
@@ -273,7 +273,7 @@ export function PassportHomePreviews({
           onPress={openSharedContext}
           testID="passport-shared-context-entry"
           accessibilityRole="button"
-          accessibilityLabel="See what you could do — shared context"
+          accessibilityLabel="See what you could do — shared context" accessibilityValue={{ text: [sc && sc.factCount > 0 && sc.summaryLabel, sc?.facts[0]?.label].filter(Boolean).join(', ') || undefined }}
         >
           <View style={s.youTwoIcon}><Users size={icon.s18} color={PP.paper} /></View>
           <View style={{ flex: 1 }}>
@@ -409,7 +409,7 @@ export function PassportViewerPlansList({
             style={s.card}
             onPress={() => router.push(`/trip/${plan.tripId}` as never)}
             accessibilityRole="button"
-            accessibilityLabel={`Plan: ${plan.title}${place ? `, ${place}` : ''}`}
+            accessibilityLabel={`Plan: ${plan.title}${place ? `, ${place}` : ''}`} accessibilityValue={{ text: dates || undefined }}
           >
             <View style={s.cardIcon}><MapPin size={icon.s18} color={PP.ink} /></View>
             <View style={{ flex: 1 }}>

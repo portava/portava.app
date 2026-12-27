@@ -55,7 +55,7 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
         onPress={() => setExpanded((v) => !v)}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={expanded ? 'Collapse opening hours' : 'Expand opening hours'}
+        accessibilityLabel={expanded ? 'Collapse opening hours' : 'Expand opening hours'} accessibilityValue={{ text: todayEntry ? `${DAY_NAMES[today]}: ${todayEntry.open} – ${todayEntry.close}` : 'Hours not available' }}
       >
         <Clock size={13} color={color.deep} />
         <Text style={[pi.infoText, pi.infoLink]}>

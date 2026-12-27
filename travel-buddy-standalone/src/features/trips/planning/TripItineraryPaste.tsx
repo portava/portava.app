@@ -359,7 +359,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         <Pressable
           onPress={onTick} disabled={locked} style={s.inline} testID={`itinerary-stop-tick-${i}`}
           accessibilityRole="checkbox" accessibilityState={{ checked: ticked, disabled: locked }}
-          accessibilityLabel={`${stop.title}, ${dayWords(st.date)} at ${clockWords(st.time)}`}
+          accessibilityLabel={`${stop.title}, ${dayWords(st.date)} at ${clockWords(st.time)}`} accessibilityValue={{ text: `${st.zone}${zoneSuffix(st.zoneFrom)}` }}
         >
           <View style={[s.box, ticked && s.boxOn]} />
           <Text style={s.body} testID={`itinerary-stop-when-${i}`}>

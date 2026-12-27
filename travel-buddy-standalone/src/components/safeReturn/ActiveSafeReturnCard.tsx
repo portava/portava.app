@@ -448,7 +448,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
   if (compact) {
     return (
       <>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open Safe Return, ${statusLabel}`} style={[styles.banner, { borderLeftColor: statusColor }]} onPress={() => setExpanded(true)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open Safe Return, ${statusLabel}`} accessibilityValue={{ text: countdown && session.timerEndAt ? (countdown === 'Expired' ? countdown : `Timer ends at ${new Date(session.timerEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`) : undefined }} style={[styles.banner, { borderLeftColor: statusColor }]} onPress={() => setExpanded(true)}>
           <Shield size={16} color={statusColor} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.bannerStatus, { color: statusColor }]}>{statusLabel}</Text>

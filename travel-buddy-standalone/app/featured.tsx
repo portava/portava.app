@@ -66,7 +66,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.winnerCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Featured post by ${post.author.displayName}`}
+      accessibilityLabel={`Featured post by ${post.author.displayName}`} accessibilityValue={{ text: [post.categoryLabel, post.locationCity, post.locationCountry].filter(Boolean).join(', ') }}
     >
       {/* Thumbnail */}
       <View style={styles.winnerImageWrap}>
@@ -137,7 +137,7 @@ function CategoryCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.categoryCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Post by ${post.author.displayName}`}
+      accessibilityLabel={`Post by ${post.author.displayName}`} accessibilityValue={{ text: [post.mediaType === 'video' && 'Video', post.locationCity].filter(Boolean).join(', ') || undefined }}
     >
       {/* Image */}
       <View style={styles.categoryImageWrap}>

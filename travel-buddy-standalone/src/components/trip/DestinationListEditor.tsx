@@ -284,7 +284,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <Pressable
               style={styles.pickerField}
               onPress={() => setPlacePickerKey(entry.key)}
-              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityState={{ busy: isBusy }}
+              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityValue={{ text: hasCity ? [entry.city, entry.country].filter(Boolean).join(', ') : undefined }} accessibilityState={{ busy: isBusy }}
             >
               {isBusy
                 ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
@@ -298,7 +298,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <View style={styles.datePicker}>
               <Pressable style={[styles.datePicker, { flex: 1 }]} accessibilityRole="button"
                 onPress={() => setCalPickerKey(entry.key)}
-                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`}
+                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={{ text: startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined }}
               >
                 <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
                 <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>

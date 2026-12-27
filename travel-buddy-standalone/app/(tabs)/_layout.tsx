@@ -205,7 +205,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         onPress={() => router.push(href as any)}
         hitSlop={TAB_HITSLOP}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={label} accessibilityValue={{ text: (badge ?? 0) > 0 ? `${badge} new` : undefined }}
         accessibilityState={{ selected: active }}
       >
         <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, active && { backgroundColor: activeHighlight }, animatedItemInnerStyle]}>

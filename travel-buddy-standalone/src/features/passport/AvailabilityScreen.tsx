@@ -469,7 +469,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                     onPress={() => setSocialAvailability(o.value)}
                     accessibilityRole="radio"
                     accessibilityState={{ selected: on }}
-                    accessibilityLabel={o.label}
+                    accessibilityLabel={o.label} accessibilityHint={o.desc}
                   >
                     <View style={s.socialTextWrap}>
                       <Text style={[s.socialLabel, on && s.socialLabelOn]}>

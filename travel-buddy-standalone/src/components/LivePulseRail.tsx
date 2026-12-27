@@ -111,7 +111,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
-      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
+      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} accessibilityValue={{ text: !expanded && items.length > 0 ? summaryText : undefined }} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {!expanded && items.length > 0 && (

@@ -139,6 +139,16 @@ describe('SearchResultCard — place card standard', () => {
     },
   );
 
+  it('says beside the name what the row shows: kind, area, rating, open or closed, and why it matched', async () => {
+    const closed = makePlaceResult({ matchedReason: 'Matches your saved places', metadata: { category: 'landmarks', rating: 4.8, isOpenNow: false } });
+    const view = await render(<SearchResultCard result={closed} />);
+    expect(view.getByRole('link', { name: 'Eiffel Tower', value: { text: 'Place, Landmark, Champ de Mars, Paris, Rated 4.8, Closed, Matches your saved places' } })).toBeTruthy();
+    await view.rerender(<SearchResultCard result={makePlaceResult({
+      type: 'travelers', id: 'u', title: 'Rae Moss', subtitle: '@rae', verified: true, locationPreview: null, metadata: {},
+    })} />);
+    expect(view.getByRole('link', { name: 'Rae Moss', value: { text: 'Traveler, Verified, @rae' } })).toBeTruthy();
+  });
+
   it('does not guess a save action when a Gem bookmark read was unavailable', async () => {
     const result = makePlaceResult({ type: 'hidden_gems', actionState: { saveUnavailable: true } });
     const view = await render(<SearchResultCard result={result} />);

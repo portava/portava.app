@@ -68,7 +68,7 @@ function PostRow({ item }: { item: ProfilePostItem }) {
   const share = postShareTarget(item.postReferenceId, item.content);
   const [open, setOpen] = useState(false);
   return <View style={s.card}>
-    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Open post" testID={`profile-post-${item.id}`}>
+    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Open post" accessibilityValue={{ text: [item.content && !share?.legacyPostId && item.content, when, where, media > 0 && `${media} media`].filter(Boolean).join(', ') || undefined }} testID={`profile-post-${item.id}`}>
       {item.content && !share?.legacyPostId ? <Text style={s.body} numberOfLines={3}>{item.content}</Text> : null}
       <Text style={s.meta}>{[when, where, media > 0 ? `${media} media` : null].filter(Boolean).join(' · ')}</Text>
     </Pressable>

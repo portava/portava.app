@@ -157,7 +157,7 @@ function SafetyActionButton({
       disabled={disabled}
       accessibilityState={{ disabled: !!disabled }}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityHint={sub}
     >
       <View style={[sab.iconWrap, large && sab.iconLarge, { backgroundColor: (accent ?? color.signal) + '22' }]}>
         <Icon size={large ? 26 : 20} color={accent ?? color.signal} />

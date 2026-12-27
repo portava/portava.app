@@ -213,7 +213,7 @@ function EntryRow({ entry, onPress, highlight, comingSoon = false }: EntryRowPro
       ]}
       onPress={comingSoon ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={entry.label}
+      accessibilityLabel={entry.label} accessibilityValue={{ text: comingSoon ? `Soon, ${entry.sublabel}` : entry.sublabel }}
       accessibilityState={{ disabled: comingSoon }}
     >
       <View style={[styles.iconWrap, { backgroundColor: `${entry.iconColor}18` }]}>

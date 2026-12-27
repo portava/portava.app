@@ -614,7 +614,7 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
       style={({ pressed }) => [s.card, pressed && s.pressed]}
       onPress={() => router.push(`/u/${encodeURIComponent(person.handle)}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`View profile @${person.handle}`}
+      accessibilityLabel={`View profile @${person.handle}`} accessibilityValue={{ text: person.circleName || undefined }}
       testID={`compass-block-person-${person.handle}`}
     >
       <View style={[s.strip, { backgroundColor: color.deep }]} />
@@ -667,7 +667,7 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
               style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
               onPress={() => openPlace(p)}
               accessibilityRole="button"
-              accessibilityLabel={`Show ${p.name} on the map`}
+              accessibilityLabel={`Show ${p.name} on the map`} accessibilityValue={{ text: p.city || undefined }}
               testID={`compass-block-map-${p.id}`}
             >
               <MapPin size={12} color={color.signal} />
@@ -762,7 +762,7 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
               style={({ pressed }) => [s.tableRow, stacked && s.stackedRow, pressed && s.pressed]}
               onPress={() => openRow(r)}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${r.label}`}
+              accessibilityLabel={`Open ${r.label}`} accessibilityValue={{ text: columns.map((c, ci) => r.values[ci] && `${c}: ${r.values[ci]}`).filter(Boolean).join(', ') || undefined }}
               testID={`compass-block-compare-${r.id}`}
             >
               {stacked ? <><View style={s.stackedHead}>{label}</View><View style={s.stackedCells}>{cells}</View></> : <>{label}{cells}</>}

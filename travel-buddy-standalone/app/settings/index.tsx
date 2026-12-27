@@ -701,7 +701,7 @@ function ViewerSettings() {
                   onPress={handleCancelDeletion}
                   disabled={!selfRecoverableUntil || Date.parse(selfRecoverableUntil) <= Date.now()}
                   accessibilityRole="button"
-                  accessibilityLabel="Recover deleted profile"
+                  accessibilityLabel="Recover deleted profile" accessibilityValue={{ text: selfRecoverableUntil && Date.parse(selfRecoverableUntil) > Date.now() ? `Until ${formatDeletionDate(selfRecoverableUntil)}, unless it is permanently deleted by an admin` : 'Contact an admin about recovery. Only an admin can permanently delete your retained profile.' }}
                 >
                   <Text style={[styles.item, { color: color.success }]}>Recover deleted profile</Text>
                   <Text style={styles.sectionDesc}>

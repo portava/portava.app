@@ -20,7 +20,7 @@ export function LayoverAirportLayout({ geometry, nowMs, offline = false }: { geo
       {current && first?.geometry.type === 'Point' ? <View style={{ height: 220 }}><DiscoveryMapView places={[]} onSelectPlace={() => undefined} fallbackLat={first.geometry.coordinates[1]} fallbackLng={first.geometry.coordinates[0]} fallbackZoom={15}>
         <AirportLayoutLayer features={value.features} onSelect={setSelected} />
       </DiscoveryMapView></View> : null}
-      {value.features.map(f => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={f.label} onPress={() => setSelected(f)}><Text style={{ ...t.small, color: current ? color.ink : color.mute }}>{f.label}{f.minutes === null ? '' : ` · ${f.minutes} min`}</Text></Pressable>)}
+      {value.features.map(f => <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={f.label} accessibilityValue={{ text: f.minutes === null ? undefined : `${f.minutes} min` }} onPress={() => setSelected(f)}><Text style={{ ...t.small, color: current ? color.ink : color.mute }}>{f.label}{f.minutes === null ? '' : ` · ${f.minutes} min`}</Text></Pressable>)}
       {chosen ? <Text testID="layover-airport-layout-selection" style={{ ...t.small, color: color.ink }}>{chosen.label} · {chosen.kind.replace('_', ' ')}{chosen.minutes === null ? ' · no walking time stated' : ` · ${chosen.minutes} min from the published source`}</Text> : null}
     </> : null}
   </View>;

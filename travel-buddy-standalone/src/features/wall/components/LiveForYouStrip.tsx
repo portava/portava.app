@@ -121,7 +121,7 @@ export function LiveForYouStrip({
             accessibilityLabel={`${
               item.promotionLabel ? `${item.promotionLabel}. ` : ''
             }${item.label}. ${stateLabel(item)}. ${idx + 1} of ${bounded.length}`}
-            accessibilityHint="Opens this live item"
+            accessibilityHint="Opens this live item" accessibilityValue={{ text: item.subject?.name ?? undefined }}
           >
             {item.promotionLabel ? (
               // §37 label half. The separation half already happened on the

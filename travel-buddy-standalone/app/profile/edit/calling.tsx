@@ -86,7 +86,7 @@ export default function CallingSettingsScreen() {
                   onPress={() => { void apply({ whoCanCall: opt.value }); }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: prefs.whoCanCall === opt.value }}
-                  accessibilityLabel={opt.label}
+                  accessibilityLabel={opt.label} accessibilityHint={opt.description}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={s.optionLabel}>{opt.label}</Text>

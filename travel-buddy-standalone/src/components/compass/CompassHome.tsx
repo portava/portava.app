@@ -80,7 +80,7 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
     <Pressable
       style={({ pressed }) => [s.eventRow, { flex: 1 }, pressed && { opacity: 0.8 }]}
       onPress={() => router.push(`/event/${ev.id}` as any)}
-      accessibilityRole="button" accessibilityLabel={`Event ${ev.title}`}
+      accessibilityRole="button" accessibilityLabel={`Event ${ev.title}`} accessibilityValue={{ text: [time, ev.city, ev.category].filter(Boolean).join(', ') || undefined }}
     >
       <View style={{ flex: 1 }}>
         <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>

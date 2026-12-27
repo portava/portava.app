@@ -139,7 +139,7 @@ export function PulseHeader({
           onPress={() => router.push('/(tabs)/messages')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Telegraph messages"
+          accessibilityLabel="Telegraph messages" accessibilityValue={{ text: unreadMessages > 0 ? `${unreadMessages} unread` : undefined }}
         >
           <MessageCircle size={17} color={color.ink} />
           {unreadMessages > 0 && (
@@ -158,7 +158,7 @@ export function PulseHeader({
           onPress={onFilter}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Feed filters"
+          accessibilityLabel="Feed filters" accessibilityValue={{ text: filterCount > 0 ? `${filterCount} on` : undefined }}
         >
           <SlidersHorizontal size={17} color={color.ink} />
           {filterCount > 0 && (
@@ -190,7 +190,7 @@ export function PulseHeader({
             style={styles.pill}
             onPress={() => router.push('/availability')}
             accessibilityRole="button"
-            accessibilityLabel="Edit availability"
+            accessibilityLabel="Edit availability" accessibilityValue={{ text: availabilityText }}
           >
             <View style={styles.liveDot} />
             <Text style={styles.pillText} numberOfLines={1}>{availabilityText}</Text>

@@ -26,7 +26,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { freshnessClassLabel } from '../state/freshness.ts';
 import type { MediaMapCluster } from '../state/mediaMapStore.ts';
 import type { NightFlowCardModel, NightFlowEndView } from '../state/crowdFlowPairing.ts';
 import { useMediaCrowdFlow } from '../hooks/useMediaCrowdFlow.ts';
@@ -61,7 +61,7 @@ function FlowEnd({
       onPress={pressable ? () => onOpenEnd!(top!) : undefined}
       disabled={!pressable}
       accessibilityRole={pressable ? 'button' : undefined}
-      accessibilityLabel={paired ? `${end.name}, ${perspectivesLabel(end.perspectiveCount)}` : end.name}
+      accessibilityLabel={paired ? `${end.name}, ${perspectivesLabel(end.perspectiveCount)}` : end.name} accessibilityValue={{ text: paired && end.freshness ? freshnessClassLabel(end.freshness) : undefined }}
       testID={testID}
     >
       <Text style={styles.zoneName} numberOfLines={1}>
