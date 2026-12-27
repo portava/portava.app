@@ -16,23 +16,23 @@
  *   loading    nothing from the source;
  *   otherwise  the reference only: this was a Compass recommendation, and it
  *              cannot be checked now. A card whose source has no §5 family (a
- *              Compass `place:` pick from `discovery_places`) always lands here.
- *
+ *              Compass `place:` pick from `discovery_places`) always lands here. View
+ *              opens the page of the thing, which looks again for this viewer.
  * Nothing the sender serialised is drawn in any mode: a Compass card carries no
  * caption, so the snapshot is all it had.
  */
 import React from 'react';
 import {
-  View,
+  View, Pressable,
   Text,
   StyleSheet,
-} from 'react-native';
-import { Compass, MapPin } from 'lucide-react-native';
+} from 'react-native'; import { router } from 'expo-router'; import { compassDestinationId, compassMapRoute } from '../lib/compassDestination.ts';
+import { Compass, ExternalLink, MapPin } from 'lucide-react-native';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
 import { compassCardRef, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
-import { legacyCardMode, objectKindLabel } from '../features/telegraph/sharing/legacyCardView.ts';
+import { legacyCardMode, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
 
 export interface CompassCardPayload {
   id:          string;
@@ -90,7 +90,18 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
   }
 
   const live = mode === 'live' && revocation.resolved?.available ? revocation.resolved : null;
+  const view = (kind: string, route: string | undefined) => route && route !== '/' ? (
+    <View style={card.actions}>
+      <Pressable accessibilityRole="button" style={card.actionBtn} hitSlop={10} onPress={() => router.push(route as Parameters<typeof router.push>[0])} testID="compass-card-view">
+        <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
+        <Text style={[card.actionLabel, mine && card.titleMine]}>View {objectKindLabel(kind)}</Text>
+      </Pressable>
+    </View>
+  ) : null;
   if (!live) {
+    const kind = typeof raw?.cardType === 'string' ? raw.cardType : '';
+    const item = { id: typeof raw?.id === 'string' ? raw.id : '', type: kind };
+    const route = normalizeLegacySourceId(compassDestinationId(item)) ? compassMapRoute(item) : undefined;
     // `reference` or `legacy`: nothing could vouch for the source, so nothing
     // from it is drawn — not the title, not the city, not the description.
     return (
@@ -102,8 +113,9 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
           <Text style={[card.brandLabel, mine && card.brandLabelMine]}>COMPASS</Text>
         </View>
         <Text style={[card.fallback, mine && card.fallbackMine]}>
-          {raw ? `Compass recommendation · ${SHARED_CARD_UNVERIFIABLE_COPY}` : 'Compass recommendation'}
+          {raw ? `Compass recommendation · ${route ? REFERENCE_COPY : SHARED_CARD_UNVERIFIABLE_COPY}` : 'Compass recommendation'}
         </Text>
+        {view(kind, route)}
       </View>
     );
   }
@@ -133,6 +145,7 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
           <Text style={[card.loc, mine && card.locMine]} numberOfLines={1}>{p.subtitle}</Text>
         </View>
       ) : null}
+      {view(p.objectType, p.deepLink)}
     </View>
   );
 }
@@ -187,4 +200,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   loc: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
   locMine: { color: p.sentText + 'BB' },
+  actions: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze, marginTop: 2, paddingTop: 6 },
+  actionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 4 },
+  actionLabel: { ...t.small, color: p.operational, fontWeight: '700', fontSize: 10 },
 });

@@ -18,7 +18,7 @@
  * NOTE: named `.component.test.tsx` so the jest `test:component` pattern runs it.
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native'; import { router } from 'expo-router';
 
 // NOTE: intentional stubs — the real module reaches lib/supabase, which builds a
 // client at import time. Everything else here is REAL.
@@ -132,6 +132,49 @@ describe('T359 / T445 — CompassCardMessage never draws the sender’s snapshot
   it('with no thread at all: still never the snapshot', async () => {
     await render(<CompassCardMessage body={compassSnapshotGem} mine />);
     expect(screen.queryByText(/SNAPSHOT/)).toBeNull();
+  });
+});
+
+describe('a Compass card opens what it recommends', () => {
+  const EVENT = '55550000-0000-4000-8000-000000000003';
+  const push = jest.spyOn(router, 'push').mockImplementation(() => undefined);
+  beforeEach(() => push.mockClear());
+  const show = (id: string, cardType: string, serverCard: unknown) => render(
+    <CompassCardMessage body={JSON.stringify({ id, cardType, withheld: true })} mine={false} {...({ threadId: THREAD, messageId: 'm10', serverCard } as any)} />);
+  const unread = (objectType: string, objectId: string) => ({ kind: 'compass_card', state: 'unavailable', objectType, objectId, reason: 'unknown', deepLink: '/' });
+  const noSource = { kind: 'compass_card', state: 'withheld', reason: 'no_source' };
+
+  it('a live event: the server’s own link', async () => {
+    const card = liveCard('EVENT', EVENT, 'Night market walk');
+    card.projection.deepLink = card.deepLink = `/event/${EVENT}`;
+    await show(EVENT, 'event', card);
+    await fireEvent.press(screen.getByRole('button', { name: 'View Event' }));
+    expect(push.mock.calls).toEqual([[`/event/${EVENT}`]]);
+  });
+
+  it.each([
+    ['an event', EVENT, 'event', unread('EVENT', EVENT), 'View Event', `/event/${EVENT}`],
+    ['a hidden gem', `gem:${GEM}`, 'hidden_gem', unread('HIDDEN_GEM', GEM), 'View Hidden Gem', `/gems/${GEM}`],
+    ['a place', `place:${PLACE}`, 'place', noSource, 'View Place', `/(tabs)/discovery?compassPlaceId=${PLACE}`],
+    ['a trip', EVENT, 'trip', noSource, 'View Trip', `/trip/${EVENT}`],
+  ])('%s that the server could not check: its own page looks again', async (_what, id, cardType, serverCard, name, path) => {
+    await show(id, cardType, serverCard);
+    expect(screen.getByText(/Open it to see what's there now/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(push.mock.calls).toEqual([[path]]);
+  });
+
+  it('one that is gone says so and opens nothing; so does one that names no page', async () => {
+    const gone = await show(EVENT, 'event', { ...unread('EVENT', EVENT), reason: 'deleted' });
+    expect(screen.getByText('This content was removed')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    await gone.unmount();
+    for (const [id, cardType] of [['place:9f9f', 'place'], ['x', 'activity'], ['../settings', 'place']]) {
+      const view = await show(id, cardType, noSource);
+      expect(screen.getByText(/can’t be shown right now/)).toBeTruthy();
+      expect(screen.queryByRole('button')).toBeNull();
+      await view.unmount();
+    }
   });
 });
 
