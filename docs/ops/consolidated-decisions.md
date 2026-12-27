@@ -165,7 +165,7 @@ proposed — `measured | partial | substituted | unavailable | not_applicable`
 (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:279#export type DomainTrustBasis`)
 — and renders it as a note beside the word. But main still substitutes 50, still
 calls it "Established"
-(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1129#function presentationWord`),
+(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1130#function presentationWord`),
 and still hardcodes `applicable: true` on five of the six domains.
 
 **Why neither option as written.**

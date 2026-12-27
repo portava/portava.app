@@ -4124,9 +4124,9 @@ Refusals are **fail-soft** — an explicitly-disabled envelope, not an error
 
 There is a second, independent consumer: the Passport §5 `with_crew` signal, gated
 by **three** gates in order, all fail-closed
-(`src/services/passport/PassportProjectionService.ts:1840-1861`): consumer contract →
+(`src/services/passport/PassportProjectionService.ts:1841-1862`): consumer contract →
 viewer's §23/TABLE 24 location gate → `capability = locate_friends_enabled ON &&
-2219 schema ready` (`:1878-1903`, registry entry
+2219 schema ready` (`:1879-1904`, registry entry
 `src/lib/capability/registry.ts:127-146`). **2219 IS applied to production**
 (`src/lib/capability/production-applied-migrations.json`, version `20260908013420`),
 so this capability is off purely on the flag, not on schema.
@@ -4159,7 +4159,7 @@ defect: `routes/safeReturn.ts` reaching `PassportProjectionService`'s locate-fri
 read "**without gating on `locate_friends_enabled`**". **That has since been fixed in
 the tree** — Safe Return now declares `crewSignal: "excluded"` so the read never
 happens on its path at any flag value
-(`src/services/passport/PassportProjectionService.ts:1843-1849`, `:2065-2075`;
+(`src/services/passport/PassportProjectionService.ts:1844-1850`, `:2066-2076`;
 pinned by `src/test/safeReturnLocateFriendsBoundary.test.ts:20-36`). The matrix is
 dated 2026-09-08 and says so itself (`:11`). **No action; do not re-open it.**
 

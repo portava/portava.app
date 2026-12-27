@@ -47,6 +47,7 @@ interface FakeState {
   trip_members?: Array<Record<string, any>>;
   circle_memberships?: Array<Record<string, any>>;
   rent_buddy_bookings?: Array<Record<string, any>>;
+  rent_buddy_profiles?: Array<Record<string, any>>;
 }
 
 function makeClient(state: FakeState = {}) {
@@ -70,6 +71,7 @@ function makeClient(state: FakeState = {}) {
     trip_members:                state.trip_members ?? [],
     circle_memberships:          state.circle_memberships ?? [],
     rent_buddy_bookings:         state.rent_buddy_bookings ?? [],
+    rent_buddy_profiles:         state.rent_buddy_profiles ?? [],
   };
 
   function from(table: string) {
@@ -679,6 +681,7 @@ describe("RaB pre-booking — off-app payment warning", () => {
   before(async () => {
     const { default: router } = await import("../routes/interactionContext.js");
     const client = makeClient(baseState({
+      rent_buddy_profiles: [{ id: "page-of-bob", user_id: BOB_ID }],
       rent_buddy_bookings: [
         // FIXTURE REPAIRED, twice over. This row said `client_id` — a column
         // rent_buddy_bookings does not have (the traveller side is
@@ -688,11 +691,12 @@ describe("RaB pre-booking — off-app payment warning", () => {
         // while the real query died 42703/22P02 into `.catch(() => false)`:
         // ctx.rabPreBooking has always been false and the
         // rab_off_app_payment_risk warning has never been emitted, from any
-        // of its six callers.
+        // of its six callers. A third one is repaired since: the row, and the read, named Bob's
+        // account where a booking holds the number of his Buddy page.
         {
           id: "booking-1",
           traveler_id: ALICE_ID,
-          buddy_id: BOB_ID,
+          buddy_id: "page-of-bob",
           status: "confirmed",
         },
       ],

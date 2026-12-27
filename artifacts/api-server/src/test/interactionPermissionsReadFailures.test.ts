@@ -65,7 +65,7 @@ function makeClient(rows: Rows = {}, errors: Errors = {}, throwsOn: Record<strin
     user_friendships: [], friend_requests: [], user_follows: [],
     user_message_settings: [], user_interaction_cooldowns: [], user_mutes: [],
     user_restrictions: [], trip_members: [], circle_memberships: [],
-    rent_buddy_bookings: [],
+    rent_buddy_bookings: [], rent_buddy_profiles: [{ id: "page-of-target", user_id: TARGET }],
     ...rows,
   };
 
@@ -327,6 +327,15 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
     assert.equal(p.degraded, true);
     assert.ok(p.degradedReads?.includes("rent_buddy_bookings"),
       `got ${JSON.stringify(p.degradedReads)}`);
+  });
+
+  it("the Buddy pages of the two UNREADABLE → the warning is RAISED too; without a page there is no booking to ask for", async () => {
+    const p = ran(await resolve(baseRows(), { rent_buddy_profiles: DB_ERROR }));
+    assert.equal(p.context.rabPreBooking, true);
+    assert.equal(p.degraded, true);
+    const none = ran(await resolve({ ...baseRows(), rent_buddy_profiles: [] }, { rent_buddy_bookings: DB_ERROR }));
+    assert.equal(none.context.rabPreBooking, false);
+    assert.notEqual(none.degraded, true);
   });
 
   it("PAIR — rent_buddy_bookings readable with NO booking → no warning, NOT degraded", async () => {

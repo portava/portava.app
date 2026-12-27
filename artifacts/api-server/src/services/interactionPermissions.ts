@@ -686,14 +686,16 @@ export async function resolveInteractionPermissions(
     // warning"; that ruling is now applied to the error path too. The cost of
     // erring wide is an off-app-payment caution shown to a pair who may have no
     // booking; the cost of erring narrow is withholding it from a pair who do.
-    Promise.resolve(
-      sc.from("rent_buddy_bookings")
+    buddyPages(sc, "user_id", [viewerId, targetUserId]).then(({ pages, error }): PromiseLike<any> | { data: null; error: any } => {
+      const between = bookingsBetween(pages, viewerId, targetUserId);
+      if (error || !between) return { data: null, error }; // unread: the warning stays; neither is a Buddy: there is no booking
+      return sc.from("rent_buddy_bookings")
         .select("id")
-        .or(`and(traveler_id.eq.${viewerId},buddy_id.eq.${targetUserId}),and(traveler_id.eq.${targetUserId},buddy_id.eq.${viewerId})`)
+        .or(between)
         .in("status", ["requested", "pending", "confirmed", "scheduled"])
         .limit(1)
-        .maybeSingle(),
-    ).then((r: any) => {
+        .maybeSingle();
+    }).then((r: any) => {
       if (r?.error) { noteContextFailure("rent_buddy_bookings", r.error); return true; }
       return Boolean(r?.data);
     }).catch((err) => { noteContextFailure("rent_buddy_bookings", err, true); return true; }),
@@ -921,4 +923,4 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   return out as unknown as InteractionPermissions;
 }
 
-import { circleWithConsent } from "../lib/messagingPermissions.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import { circleWithConsent } from "../lib/messagingPermissions.js"; import { bookingsBetween, buddyPages } from "../lib/buddyPages.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";

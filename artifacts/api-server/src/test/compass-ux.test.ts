@@ -1045,7 +1045,7 @@ describe("CompassAbuseDefenseEngine", () => {
       bookings.push({
         id:          `loop-bk-${i}`,
         traveler_id: "user-T",
-        buddy_id:    "user-B",
+        buddy_id:    "page-of-B",
         status:      "completed",
         created_at:  since,
       });
@@ -1053,6 +1053,7 @@ describe("CompassAbuseDefenseEngine", () => {
     }
     const tableData = emptyTables({
       rent_buddy_bookings: bookings,
+      rent_buddy_profiles: [{ id: "page-of-B", user_id: "user-B" }],
       rent_buddy_reviews:  loopReviews,
     });
     const { db } = makeFakeDb(tableData);
@@ -1066,6 +1067,12 @@ describe("CompassAbuseDefenseEngine", () => {
       (loopFlag!["evidence"] as any)["all_five_star"] === true,
       "Expected all_five_star=true in evidence",
     );
+    assert.deepEqual(loopFlag!["involved_users"], ["user-T", "user-B"], "two people, not a person and the number of a page");
+    for (const who of ["user-T", "user-B"]) { // a scan of one person finds the bookings of both sides
+      tableData["compass_abuse_flags"] = [];
+      await runScan(db, who);
+      assert.equal(tableData["compass_abuse_flags"].filter((f) => f["pattern_type"] === "booking_loop").length, 1, who);
+    }
   });
 
   it("runScan: refund abuse (4 cancellations in 30 days) → refund_abuse flag", async () => {
@@ -1390,6 +1397,7 @@ function emptyTables(
   return {
     rent_buddy_reviews:           [],
     rent_buddy_bookings:          [],
+    rent_buddy_profiles:          [],
     hashtag_usage:                [],
     passport_stamps:              [],
     compass_abuse_flags:          [],
@@ -1820,11 +1828,12 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
       Array.from({ length: 21 }, (_, i) => ({ user_id: uid, event_type: "availability_toggle", created_at: wmAgo(at - i * 0.05) }));
     const tables = emptyTables({
       compass_active_user_events: [...toggles("busy-buddy", 45), ...toggles("idle-buddy", 45)],
+      rent_buddy_profiles: ["busy", "idle"].map((who) => ({ id: `page-of-${who}`, user_id: `${who}-buddy` })),
       rent_buddy_bookings: [
         // Inside busy-buddy's peak 24 h → exonerated.
-        { id: "bk-in",  buddy_id: "busy-buddy", traveler_id: "t1", status: "completed", created_at: wmAgo(40) },
+        { id: "bk-in",  buddy_id: "page-of-busy", traveler_id: "t1", status: "completed", created_at: wmAgo(40) },
         // Outside idle-buddy's peak 24 h → does not exonerate.
-        { id: "bk-out", buddy_id: "idle-buddy", traveler_id: "t2", status: "completed", created_at: wmAgo(2) },
+        { id: "bk-out", buddy_id: "page-of-idle", traveler_id: "t2", status: "completed", created_at: wmAgo(2) },
       ],
     });
     const { db } = makeWindowDb({ tables });

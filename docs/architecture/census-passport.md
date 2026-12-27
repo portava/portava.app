@@ -96,8 +96,8 @@ than 98%. Three of them matter more than the rest:
    silent — 2 of 58 accounts have ever been scored.
    The defect itself is unchanged: `buildDomainTrust` substitutes the neutral 50
    for the overall score and for every missing category
-   (`PassportProjectionService.ts:1010,1011`), and `presentationWord(50)` returns
-   "Established" (`:933`), so **56 of those 58 accounts are described as an
+   (`PassportProjectionService.ts:1011,1012`), and `presentationWord(50)` returns
+   "Established" (`:934`), so **56 of those 58 accounts are described as an
    Established member of the community across all six trust domains on the
    strength of a hard-coded number** — and that is not waiting on a flag flip.
    **It has harmed nobody, and the reason matters: those 58 are TEST ACCOUNTS.**
@@ -107,7 +107,7 @@ than 98%. Three of them matter more than the rest:
    in this census should be read as a claim about live usage. §9 demands
    "domain-specific, confidence-aware and explainable"; the confidence band is
    real but is computed from stamps and trips rather than from trust evidence
-   (`:983-985`), so a high-evidence 82 and a no-evidence default are not
+   (`:984-986`), so a high-evidence 82 and a no-evidence default are not
    distinguished — the exact equivalence §10 forbids. Open PR **#467** fixes
    precisely this.
 2. **The canonical architecture rule the spec closes on is half-adopted (§21/§35).**
@@ -174,7 +174,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P1 | One projection combining identity, travel history, state, availability, intent, trust, credentials, reputation, social context, experience history, plans, privacy, viewer relationship and action eligibility | C | `services/passport/PassportProjectionService.ts:1605` `buildPassportProjection` assembles exactly that set in twelve numbered steps and returns one `PassportProjection` (`:1653-1672`). |
+| P1 | One projection combining identity, travel history, state, availability, intent, trust, credentials, reputation, social context, experience history, plans, privacy, viewer relationship and action eligibility | C | `services/passport/PassportProjectionService.ts:1606` `buildPassportProjection` assembles exactly that set in twelve numbered steps and returns one `PassportProjection` (`:1654-1673`). |
 
 ### §2 Ten Primary Passport Surfaces
 
@@ -200,7 +200,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | P14 | Name, @handle, verification mark, home country and optional home base immediately visible | C | `PassportProjectionService.buildIdentity:683-696` returns all five, each behind its own gate (`:679-681`); rendered by `PassportIdentityCard`. |
 | P15 | Current travel state and Availability/Open to Plans near the top, not buried | C | `src/components/passport/TravelerStateChip.tsx` and `AvailabilityChip.tsx` render in the identity band; server side `buildTravelerState:717` and `buildAvailability:862`. |
 | P16 | Trust summary as a concise score/label with drill-down | C | `buildTrust:975` returns label + publicLevel + confidence + domains, numeric score only for self (`:1010-1017`); drill-down via `TrustScoreInfoSheet` and `/passport/trust`. |
-| P17 | Travel stats: countries, cities, stamps, Trips | C | `PassportProjectionService.ts:1679-1613` `TravelStats`; `PassportStatsRow` in `PassportIdentityCard`. |
+| P17 | Travel stats: countries, cities, stamps, Trips | C | `PassportProjectionService.ts:1680-1614` `TravelStats`; `PassportStatsRow` in `PassportIdentityCard`. |
 | P18 | Viewer actions Follow / Make a Plan / Message / More; owner actions Edit Passport / Set Availability / My World / Share Passport | C | Viewer: `PassportHomePreviews.tsx:256-267` renders "Make a Plan" gated on `capabilities.actions.can_make_plan`; Follow/Message on the public passport. Owner: `PassportQuickLinks.tsx:57-100` (My World, Trust, Travel Identity, Journeys, Yearbook, Plans, Availability) plus a Share entry delegated to the parent. |
 | P19 | High-priority previews: Shared Context, recent stamps, Featured Journey, next Trip, memories | C | `PassportHomePreviews.tsx` — `passport-shared-context-entry` (`:274`), `passport-preview-stamps` (`:296`), `passport-preview-featured-journey` (`:111`), `passport-preview-next-trip` (`:136`), `passport-preview-memories` (`:324`). All five. **This closes the certification's §3 "previews not surfaced" gap.** |
 
@@ -268,8 +268,8 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | --- | --- | --- | --- |
 | P48 | The credentials screen (score/label, credential rows, View Details) | C | `PassportProjectionService.buildCredentials:1024`; `src/features/passport/TrustScreen.tsx` renders domain rows, confidence band, capability chips. |
 | P49 | Do not expose private report counts, moderation evidence or safety history | C | `services/trust/TrustPrivacyGuard.getSafeTrustSummary` returns `publicLevel` + human strengths/restrictions + an `onProbation` boolean with no detail; `isEventLlmSafe` drops `reporter_id`/`reviewed_by`. The public path uses `getPublicTrustBadge` (`buildTrust:996`), which carries no counts. |
-| P50 | Trust confidence matters — an 82 with high evidence is not equivalent to an 82 with little evidence | **W** | The band itself is still travel-derived: `confidence` is computed from `stats.stamps + stats.trips * 2 + (verified ? 3 : 0)` (`buildTrust:1127-1128`) — travel volume, not trust evidence — and it is deliberately **unchanged**, because recalibrating the word a person is labelled with is a product judgement, not a defect fix (`passportProjection.test.ts:307-309` pins "Neutral 50 everywhere reads 'Established' — non-stigmatizing (§10)"). What IS closed is the spec's own hypothetical: migration 2371's `evidence_weight` / `evidence_count`, written by `measureEvidence` (`artifacts/api-server/src/services/trust/TrustScoreService.ts:719#evidenceWeight: evidence.weight,`) and shaped on every read (`artifacts/api-server/src/services/trust/TrustScoreService.ts:925#evidenceWeight: num(d.evidence_weight),`), had NO consumer outside their own writer and its tests before this; they now reach the projection (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1341#profileRead.profile.evidenceWeight`) beside `confidenceBasis` (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1343#trustConfidenceBasis(profileRead.state,`). Two users showing the same 82 are now distinguishable — one reports `trust_evidence` with its weight and count, the other `travel_proxy` with nulls — which is exactly "same number, different evidence, different meaning". Stays **W** until the band itself is recalibrated against those columns; that is an owner call on labelling, and the basis field makes it a deliberate diff rather than a side effect. |
-| P51 | Non-stigmatizing copy for low-evidence accounts | C | `buildTrust:998-1000` and `:1004-1006` — `"New Traveler · Verified"` / `"New Traveler"` when confidence is low; `presentationWord:930-936` deliberately avoids "low/poor/weak". |
+| P50 | Trust confidence matters — an 82 with high evidence is not equivalent to an 82 with little evidence | **W** | The band itself is still travel-derived: `confidence` is computed from `stats.stamps + stats.trips * 2 + (verified ? 3 : 0)` (`buildTrust:1127-1128`) — travel volume, not trust evidence — and it is deliberately **unchanged**, because recalibrating the word a person is labelled with is a product judgement, not a defect fix (`passportProjection.test.ts:307-309` pins "Neutral 50 everywhere reads 'Established' — non-stigmatizing (§10)"). What IS closed is the spec's own hypothetical: migration 2371's `evidence_weight` / `evidence_count`, written by `measureEvidence` (`artifacts/api-server/src/services/trust/TrustScoreService.ts:719#evidenceWeight: evidence.weight,`) and shaped on every read (`artifacts/api-server/src/services/trust/TrustScoreService.ts:925#evidenceWeight: num(d.evidence_weight),`), had NO consumer outside their own writer and its tests before this; they now reach the projection (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1342#profileRead.profile.evidenceWeight`) beside `confidenceBasis` (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1344#trustConfidenceBasis(profileRead.state,`). Two users showing the same 82 are now distinguishable — one reports `trust_evidence` with its weight and count, the other `travel_proxy` with nulls — which is exactly "same number, different evidence, different meaning". Stays **W** until the band itself is recalibrated against those columns; that is an owner call on labelling, and the basis field makes it a deliberate diff rather than a side effect. |
+| P51 | Non-stigmatizing copy for low-evidence accounts | C | `buildTrust:998-1000` and `:1005-1007` — `"New Traveler · Verified"` / `"New Traveler"` when confidence is low; `presentationWord:930-936` deliberately avoids "low/poor/weak". |
 | P52 | Trust changes must be internally replayable from evidence/events | C | `trust_events` is an append-only ledger with writers at `TrustEventService.ts:117,230,289`, `TrustAdminService.ts:53-206` and `artifacts/api-server/src/services/appeals/resolveAppeal.ts:273#.from("trust_events")`; `TrustScoreService` recomputes `trust_profiles` from it. |
 
 ### §11 Trust Capabilities
@@ -282,7 +282,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | P56 | canUseCrewLocation | C | `:576`. |
 | P57 | canContributeLiveIntel | C | `:577`. |
 | P58 | canBecomeBuddy | C | `:578`. |
-| P59 | **canProvideVisaBuddyService** | **N** | A repo-wide search across the server and client trees for `canProvideVisaBuddyService`, `VisaBuddy` and `visa_buddy` returns **nothing**. The capability named by §11 does not exist in any form. **Classified OWNER 2026-09-08 — `VISA_BUDDY_CAPABILITY` on the blocker ledger.** The other six §11 capabilities are derived at `services/passport/PassportProjectionService.ts:759#buildOwnerCapabilities` and each gates something that exists; a seventh would gate nothing and be read by nothing. **The "only current posture" sentence this row carried was measured FALSE on 2026-09-14 (§14.2), and the truth strengthens the N.** The tree ships TWO visa positions, neither a Layover aside: a curated entry-intelligence subsystem whose honesty contract is official sources plus a standing disclaimer (`artifacts/api-server/src/lib/entryRequirements.ts:4#HONESTY CONTRACT`, `artifacts/api-server/src/lib/entryRequirements.ts:20#export const DISCLAIMER`), and a live abuse policy that classifies a PEER offering visa assistance as a travel-scam family (`artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts:111#family: "VISA_HELP"`). The Layover lines are real but are at `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1221#Verify visa rules` and `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1308#Visa or transit-permit`, not at the `:585/:619/:628` this row cited. **THIRD CITATION CORRECTED 2026-09-22, VERDICT UNMOVED.** This sentence also cited line 1256 of that file, anchored on the words *Entry is never confirmed* — a comment reading *"Entry is never confirmed on this tree"* sitting above an unconditional `ENTRY_NOT_CONFIRMED`. **That line is deleted.** census-layover §27 built the entry gate, so the code is now emitted where its condition applies (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1336#const reasonCodes: LayoverReasonCode`) and the Layover surface holds a curated entry answer rather than a standing disclaimer. The citation is REPLACED rather than repointed: the only surviving occurrence of that phrase is a comment *about* the deletion, and pointing this claim at it would be a green anchor on a line the claim is not about. **None of it reaches `canProvideVisaBuddyService`**, which is what this row grades — reading a corridor table for the traveller themselves is not offering to help a stranger with their visa, and the capability still does not exist in any form. Choosing a trust threshold for "may provide visa assistance" would invent immigration-advice policy in a formula. Stays **N**: it is a real gap against the spec, and it is not one engineering may close. |
+| P59 | **canProvideVisaBuddyService** | **N** | A repo-wide search across the server and client trees for `canProvideVisaBuddyService`, `VisaBuddy` and `visa_buddy` returns **nothing**. The capability named by §11 does not exist in any form. **Classified OWNER 2026-09-08 — `VISA_BUDDY_CAPABILITY` on the blocker ledger.** The other six §11 capabilities are derived at `services/passport/PassportProjectionService.ts:760#buildOwnerCapabilities` and each gates something that exists; a seventh would gate nothing and be read by nothing. **The "only current posture" sentence this row carried was measured FALSE on 2026-09-14 (§14.2), and the truth strengthens the N.** The tree ships TWO visa positions, neither a Layover aside: a curated entry-intelligence subsystem whose honesty contract is official sources plus a standing disclaimer (`artifacts/api-server/src/lib/entryRequirements.ts:4#HONESTY CONTRACT`, `artifacts/api-server/src/lib/entryRequirements.ts:20#export const DISCLAIMER`), and a live abuse policy that classifies a PEER offering visa assistance as a travel-scam family (`artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts:111#family: "VISA_HELP"`). The Layover lines are real but are at `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1221#Verify visa rules` and `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1308#Visa or transit-permit`, not at the `:585/:619/:628` this row cited. **THIRD CITATION CORRECTED 2026-09-22, VERDICT UNMOVED.** This sentence also cited line 1256 of that file, anchored on the words *Entry is never confirmed* — a comment reading *"Entry is never confirmed on this tree"* sitting above an unconditional `ENTRY_NOT_CONFIRMED`. **That line is deleted.** census-layover §27 built the entry gate, so the code is now emitted where its condition applies (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1336#const reasonCodes: LayoverReasonCode`) and the Layover surface holds a curated entry answer rather than a standing disclaimer. The citation is REPLACED rather than repointed: the only surviving occurrence of that phrase is a comment *about* the deletion, and pointing this claim at it would be a green anchor on a line the claim is not about. **None of it reaches `canProvideVisaBuddyService`**, which is what this row grades — reading a corridor table for the traveller themselves is not offering to help a stranger with their visa, and the capability still does not exist in any form. Choosing a trust threshold for "may provide visa assistance" would invent immigration-advice policy in a formula. Stays **N**: it is a real gap against the spec, and it is not one engineering may close. |
 | P60 | Authorization is server-side; the client must not infer authorization from a displayed score | C | Capabilities and per-viewer actions are booleans computed in `buildOwnerCapabilities`/`buildViewerActions`; the client renders the flags (`src/features/passport/usePassportPlans.ts:210` `canMakePlan: proj.actions.can_make_plan`). A grep for client-side trust-threshold policy (`trust > N`) in the passport tree returns nothing. |
 
 ### §12 Stamps and Provenance
@@ -311,15 +311,15 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | --- | --- | --- | --- |
 | P71 | Journeys are chronological projections of canonical Trip/travel records | C | `services/passport/PassportJourneyService.ts` reads canonical trips; route `GET /passport/:userId/journeys` (`routes/passport.ts:1556`). |
 | P72 | Group by year, country/city and Trip | C | `PassportJourneyService.ts:308` grouping; consumed by `src/features/passport/JourneysScreen.tsx`. |
-| P73 | Show permitted dates, places, memories, stamps, Shared Moments and people context | C | `PassportProjectionService.ts:1720-1658` `JourneyPermissions` threads `canSeeTrips`, `canSeeRestricted`, the per-memory `callerCtx` and `viewerId` for block-filtering the people context; date coarsening at `PassportJourneyService.ts:195`. |
-| P74 | Allow one Featured Journey | C | `PassportJourneyService.ts:281` `buildFeaturedJourney`; surfaced at `PassportProjectionService.ts:1731`. |
+| P73 | Show permitted dates, places, memories, stamps, Shared Moments and people context | C | `PassportProjectionService.ts:1721-1659` `JourneyPermissions` threads `canSeeTrips`, `canSeeRestricted`, the per-memory `callerCtx` and `viewerId` for block-filtering the people context; date coarsening at `PassportJourneyService.ts:195`. |
+| P74 | Allow one Featured Journey | C | `PassportJourneyService.ts:281` `buildFeaturedJourney`; surfaced at `PassportProjectionService.ts:1732`. |
 | P75 | Featured Journey may include route, timeline, places, memories, stamps, people, events and recommendations | **W** | Route, timeline, places, memories, stamps and people are projected; **events and recommendations are not** — `PassportJourneyService` has no event join and no recommendation producer. Six of eight elements. |
 
 ### §15 Memories and Shared Memories
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P76 | Memories are travel-contextual, not a generic media grid | C | `PassportProjectionService.ts:1741-1679` projects city, country, category, tripId, earnedAt alongside the photo — never a bare media list. |
+| P76 | Memories are travel-contextual, not a generic media grid | C | `PassportProjectionService.ts:1742-1680` projects city, country, category, tripId, earnedAt alongside the photo — never a bare media list. |
 | P77 | Views: Trips, Places, People, Timeline and Map | **W** | `src/components/MemoriesTab.tsx:924-926` offers exactly two: **All** (grid) and **Timeline** (`groupMemoriesByTimeline`, `:27,784`). Trips, Places, People and Map views do not exist. **One of five, not two — corrected 2026-09-14 (§14.2)**: only Timeline is one of §15's five; "All" is the ungrouped grid those five are views *of*. (The public-viewer emptiness the certification logged as F3 **is** fixed — `src/components/passport/PassportHomePreviews.tsx:348` `PassportViewerMemoriesList` and `:358` the plans list replace the hardcoded `memories={[]}` / `trips={[]}`.) |
 | P78 | Retain permitted place, city, Trip, date, people, event and stamp context | C | The memory projection carries city/country/category/tripId/earnedAt; per-item gating via `filterMemories(raw, callerCtx)` (`:1594`) under the collection tier (`:1592`). |
 | P79 | Shared history surfaces "You were here together" / "Our Da Nang Trip" when both viewers have rights | C | `SharedContextService.ts:220-234` reads accepted `shared_moment_memberships` for **both** parties and intersects, emitting `shared_moments` and `shared_trips` facts only on that intersection. |
@@ -408,7 +408,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P120 | A Passport block propagates across Discovery, Telegraph, Trips, Presence, Map, Shared Moments, Bump, Buddy and Compass | C | The canonical block set is applied in every one of those trees: `routes/discoverySearch.ts`, `routes/telegraph.ts`, `routes/mapTravelers.ts`, `routes/mapProjection.ts`, `routes/sharedMoments.ts`, `routes/rentABuddy.ts`, `routes/compass.ts`, `routes/follows.ts` (all use `fetchBlockedSet` / `blocks`). Bump/QR resolves through the server passport projection, which collapses a blocked viewer to a minimal restricted card (`PassportProjectionService.ts:1641-1590`). |
+| P120 | A Passport block propagates across Discovery, Telegraph, Trips, Presence, Map, Shared Moments, Bump, Buddy and Compass | C | The canonical block set is applied in every one of those trees: `routes/discoverySearch.ts`, `routes/telegraph.ts`, `routes/mapTravelers.ts`, `routes/mapProjection.ts`, `routes/sharedMoments.ts`, `routes/rentABuddy.ts`, `routes/compass.ts`, `routes/follows.ts` (all use `fetchBlockedSet` / `blocks`). Bump/QR resolves through the server passport projection, which collapses a blocked viewer to a minimal restricted card (`PassportProjectionService.ts:1642-1591`). |
 | P121 | Blocking is not implemented independently per surface | C | Two shared mechanisms and no third: `resolveInteractionPermissions` (`services/interactionPermissions.ts:222`) for relationship-level authorization, and `lib/blocks.fetchBlockedSet` for row filtering. Passport does not re-implement either — `PassportProjectionService.ts:537` calls the canonical resolver. |
 
 ### §25 QR Passport and Bump
@@ -449,7 +449,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P136 | The `PassportProjection` interface with every declared field | C | Returned at `PassportProjectionService.ts:1792-1740` — userId, identity, travelerState, availability, intent, trust, credentials, stats, stamps, featuredJourney, upcomingPlans, memories, travelIdentity, sharedContext, capabilities, viewerContext. All sixteen. |
+| P136 | The `PassportProjection` interface with every declared field | C | Returned at `PassportProjectionService.ts:1793-1741` — userId, identity, travelerState, availability, intent, trust, credentials, stats, stamps, featuredJourney, upcomingPlans, memories, travelIdentity, sharedContext, capabilities, viewerContext. All sixteen. |
 
 ### §30 Actions Must Be Server-Projected
 
@@ -463,8 +463,8 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | P139 | The load order: identity → viewer relationship → privacy → state → availability → trust → shared context → stamps/history → plans/memories | C | `buildPassportProjection` follows it in twelve numbered steps (`:1466` profile/identity, `:1478-1493` viewer + privacy, `:1541-1552` state/availability/intent, `:1554` trust, `:1567` stamps, `:1584` journey/plans, `:1590` memories, `:1621` shared context, `:1632` capabilities). Shared context is assembled after stamps rather than before, which is immaterial because the aggregate returns as one document. |
-| P140 | Cache relatively static identity, stamp metadata, stats, travel identity and permitted journeys | C | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2388#export const PASSPORT_STATIC_MAX_AGE = 3600;`, mapped per section at `:2275-2285`. |
-| P141 | Short TTLs for availability, current state, Open to Plans, Shared Context, trust and capabilities | C | `:1684` `PASSPORT_DYNAMIC_MAX_AGE = 30`, applied to travelerState, availability, intent, trust, sharedContext and capabilities (`:1697-1703`). |
+| P140 | Cache relatively static identity, stamp metadata, stats, travel identity and permitted journeys | C | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2389#export const PASSPORT_STATIC_MAX_AGE = 3600;`, mapped per section at `:2276-2286`. |
+| P141 | Short TTLs for availability, current state, Open to Plans, Shared Context, trust and capabilities | C | `:1685` `PASSPORT_DYNAMIC_MAX_AGE = 30`, applied to travelerState, availability, intent, trust, sharedContext and capabilities (`:1698-1704`). |
 | P142 | Explicitly expire availability, temporary intent, Open to Plans, event Passport, temporary sharing and location projections | C | `OpenToPlansService.effectiveExpiry:130` / `isExpired:140` re-evaluate on every read; `loadQuickStatus:698-711` drops an expired quick status before it can be projected; `routes/availability.ts` returns non-expired only; event Passport shares carry their own revoke path (`routes/passport.ts:1906`). |
 | P143 | Never render stale Availability as current | C | Server drops expired windows before projection; the client blanks the volatile half at the first explicit cutoff or the short TTL (`travel-buddy-standalone/src/hooks/passportProjectionCache.ts:52#export function volatileDeadline`, `travel-buddy-standalone/src/services/passportProjection.ts:603#DENIED_VIEWER_ACTIONS`). The route sets `Cache-Control: <scope>, max-age=<shortest present section TTL>` plus a weak ETag with 304 support (`routes/passport.ts:1504-1513`). |
 
@@ -757,9 +757,9 @@ decision rather than a Passport one.
 
 **Two more are one owner decision about a WORD.** P45 and P50 both turn on whether the neutral 50 a
 missing `trust_profiles` row produces may keep being labelled "Established"
-(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1232#measuredValue(k)`)
+(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1233#measuredValue(k)`)
 and whether the confidence band may keep being derived from travel volume
-(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2512#export function passportTrustConfidence`)
+(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2513#export function passportTrustConfidence`)
 now that `evidence_weight` / `evidence_count` reach the projection. P154 is P45 again under a phase
 number. **Three rows, one decision, 1.8 more points.**
 
@@ -884,7 +884,7 @@ byte-identical domain rows** — the §10 equivalence, one level down from where
 it. Each domain now reports what its word rests on:
 `artifacts/api-server/src/services/passport/PassportProjectionService.ts:286#domainTrustBasis`
 (`measured` / `partial` / `substituted` / `unavailable` / `not_applicable`), wired at
-`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1364#buildDomainTrust` and
+`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1365#buildDomainTrust` and
 carried to the ONE consumer that receives the words at all
 (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:792#d.basis`). `partial`
 exists because a mean of three real scores and one default is neither a measurement nor a default,
@@ -1087,9 +1087,9 @@ are not.
 |---|---|---|
 | P13 | Confirmed unmoved, with two citations repaired. The composition is still a cream document card with a vertical spine (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:360#<View style={s.spine}>`) and a LEFT-COLUMN avatar (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:683#leftCol:`), not a portrait overlapping a hero. The avatar is circular and gold-ringed — but **not at the historical line 655 (now `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:665#width: avatar.s34, height: avatar.s34,`) this row cites**, which is a 34 px absolute-positioned overlay chip; the real evidence is `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:691#goldRing:` and `:697#avatarPressable` (`borderRadius: AVATAR_SIZE / 2`). D-DESIGN. **Still unmoved 2026-09-14, and now for a stated reason rather than a pending decision: the palette ruling does not reach a composition (§15.2).** | W |
 | P42 | **Evidence false — see §14.2.** Compass is two of two; Discovery is zero of one and is the whole of what remains. Discovery's people path is not a ranker at all (`artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:555#.order("name", { ascending: true })` — an alphabetical name-match search that weights no interest term either way), so the clause binds on Discovery's CONTENT ranker, and that ranker is on an explicit owner hold: `docs/discovery/ROADMAP.md:222#RANKER WORK GOES ON EXPLICIT HOLD`, which `census-discovery.md` A18 grades `N — owner hold`. The blocker is an owner ruling, not a contended file. | W |
-| P45 | Confirmed unchanged at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1232#measuredValue(k)` and `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1132#if (score >= 50) return "Established";`. §13.2's `basis` is live and reaches the trips variant (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:792#basis: d.basis`). Re-measured: **`trust.domains` still has no client consumer at all** — a repo-wide grep over `travel-buddy-standalone/src` for `trustDomains` and `domains[` returns **0**, and `useTrustProjection.ts` still builds its own six rows from capability flags. D-WORD, plus a client surface. | W |
-| P50 | Confirmed unchanged and deliberately so: `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2512#export function passportTrustConfidence`. `evidenceWeight` / `evidenceCount` / `confidenceBasis` reach the projection beside it and make the two 82s distinguishable; the BAND is still travel-derived, and because `confidence === "low"` is what selects the non-stigmatizing "New Traveler" copy (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1389#"New Traveler · Verified"`), recalibrating the band changes the word a person is shown. D-WORD. | W |
-| P59 | **Evidence false — see §14.2, and the correction strengthens the N.** Re-confirmed absent: `canProvideVisaBuddyService`, `VisaBuddy` and `visa_buddy` return **0** across the server and client trees, and `artifacts/api-server/src/services/passport/PassportProjectionService.ts:759#export function buildOwnerCapabilities` returns exactly six keys. Now pinned by `artifacts/api-server/src/test/passportProjection.test.ts:616#§11 capabilities — six built` so a seventh cannot arrive by accident. | N |
+| P45 | Confirmed unchanged at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1233#measuredValue(k)` and `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1133#if (score >= 50) return "Established";`. §13.2's `basis` is live and reaches the trips variant (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:792#basis: d.basis`). Re-measured: **`trust.domains` still has no client consumer at all** — a repo-wide grep over `travel-buddy-standalone/src` for `trustDomains` and `domains[` returns **0**, and `useTrustProjection.ts` still builds its own six rows from capability flags. D-WORD, plus a client surface. | W |
+| P50 | Confirmed unchanged and deliberately so: `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2513#export function passportTrustConfidence`. `evidenceWeight` / `evidenceCount` / `confidenceBasis` reach the projection beside it and make the two 82s distinguishable; the BAND is still travel-derived, and because `confidence === "low"` is what selects the non-stigmatizing "New Traveler" copy (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1390#"New Traveler · Verified"`), recalibrating the band changes the word a person is shown. D-WORD. | W |
+| P59 | **Evidence false — see §14.2, and the correction strengthens the N.** Re-confirmed absent: `canProvideVisaBuddyService`, `VisaBuddy` and `visa_buddy` return **0** across the server and client trees, and `artifacts/api-server/src/services/passport/PassportProjectionService.ts:760#export function buildOwnerCapabilities` returns exactly six keys. Now pinned by `artifacts/api-server/src/test/passportProjection.test.ts:616#§11 capabilities — six built` so a seventh cannot arrive by accident. | N |
 | P61 | **Evidence false on Contributor — see §14.2. Ten of eleven, not nine.** PLACE is the only type with no representation, and re-executing it shows the gap is narrower than "no label": the column is already written (`artifacts/api-server/src/services/passport/PassportStampService.ts:154#place_id: placeId ?? null`), and **no caller anywhere passes `placeId`** — all five `createStamp` call sites (`routes/location.ts`, `routes/hiddenGems.ts`, `routes/geofence.ts`, `routes/safeReturn.ts`, `routes/airport.ts`) omit it. So Place needs a CHECK label (migration, owner) AND a rule for what earns one (product, D-STAMP); it does not need schema work. Pinned by `artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts:202#Contributor exists, Place does not`. | W |
 | P66 | Unchanged and still undecidable statically. The perforated half re-confirmed at all four cited files. New evidence the earlier passes did not have, and it is NOT enough to close the row: three RENDERED premium stamps are committed at the repo root (`premium-test-epic.png`, `premium-test-common.png`, `premium-hero-raw.png`) and the epic one shows a gold metallic ring, a scalloped edge, a unique per-city motif and an "OPEN EDITION · EPIC" rarity band. They arrived as a side effect of an unrelated Discovery PR (`a745ba11b`), no code in the tree references them, and a repo-root PNG of unknown provenance is not a rendered screen of the shipped app. | ? |
 | P77 | **Evidence false — one of five, not two (§14.2).** Re-executed: `travel-buddy-standalone/src/components/MemoriesTab.tsx:828#const MEMORY_VIEW_TABS` (**superseded 2026-09-14 — see §17.6; the two-tab catalogue this cited is gone, the verdict is not**) still offers exactly two tabs. §13.5's sequencing reason holds and is now sharper: People is blocked on memory-participant visibility, which is live in this tree as another lane's in-flight work (`artifacts/api-server/src/services/memory/**`), and Trips / Places / Map are client surfaces in `travel-buddy-standalone/**`. No part of this row lies in this census's own paths. | W |
@@ -1444,7 +1444,7 @@ reader itself remains unbuilt and small.
 |---|---|---|---|---|
 | P13 | Unchanged: `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:360#<View style={s.spine}>` and `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:683#leftCol:`. | A layout ruling. `docs/architecture/brand-palette-decision.md` is live and declines this in terms — *"the mockup approves the palette only — not a new layout."* Building the §3 composition against a ratified paper identity would be a guess, not a fix. | **Owner / design** | W |
 | P42 | Unchanged: Discovery's people path is an alphabetical name match, and its content ranker is on the hold at `docs/discovery/ROADMAP.md:222#RANKER WORK GOES ON EXPLICIT HOLD`. | Lifting that hold. Nothing in this census's paths is involved; Compass is already two of two. | **Owner** (the Discovery hold) | W |
-| P50 | Unchanged: `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2512#export function passportTrustConfidence`. §16.1 did not touch it and deliberately so. | Recalibrating the band against migration 2371's `evidence_weight` / `evidence_count`. `confidence === "low"` is what selects the non-stigmatizing copy (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1389#"New Traveler · Verified"`), so this changes the word a person is shown. `D-WORD`. | **Owner / product** | W |
+| P50 | Unchanged: `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2513#export function passportTrustConfidence`. §16.1 did not touch it and deliberately so. | Recalibrating the band against migration 2371's `evidence_weight` / `evidence_count`. `confidence === "low"` is what selects the non-stigmatizing copy (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1390#"New Traveler · Verified"`), so this changes the word a person is shown. `D-WORD`. | **Owner / product** | W |
 | P59 | Re-executed with counting greps: `canProvideVisaBuddyService`, `VisaBuddy` and `visa_buddy` return **0** across both trees outside the guard test itself, and `buildOwnerCapabilities` still returns six keys. | A product decision that a seventh capability should exist and gate something. Today it would gate nothing and be read by nothing. `VISA_BUDDY_CAPABILITY` on the blocker ledger. | **Owner / product** | N |
 | P61 | Re-executed: `2309_passport_stamp_type_vocabulary.sql` still contains **no** `'place'` label; `0198_place_contributor_stamps.sql` names a missing metadata column. Migration 4076 seeds three private `place_contributor` tiers on the baseline structure. Ten of eleven. | A **migration** adding the `place` CHECK label, plus a product rule for what earns one. **This lane was instructed not to write a migration and did not.** | **Owner** (label) + **product** (rule); then a migration lane | W |
 | P66 | Re-executed: the perforated half holds (`travel-buddy-standalone/src/components/PassportStamps.tsx:104#borderStyle: 'dashed',`), and the three repo-root PNGs are still referenced by **nothing but this census**. | A designer's sign-off against a rendered screen of the shipped stamp surfaces, recorded here with a date. Noted for whoever runs it: the tree DOES ship rarity affordances the earlier passes did not credit — `travel-buddy-standalone/src/components/StampDetailArtwork.tsx:148#rarityBadge` plus sawtooth/wave frames and a legendary glow ring — so the question put to the designer is "is this premium enough", not "is there any premium treatment". | **Owner / design** | ? |
@@ -1474,7 +1474,7 @@ moved**, and none of the seven is on a row this pass regraded:
 | P83 | `PlansScreen.tsx` line 146 | `travel-buddy-standalone/src/features/passport/PlansScreen.tsx:169#Connect for {overlap.city}` |
 | P143 | `passportProjection.ts` line 556 | `travel-buddy-standalone/src/services/passportProjection.ts:603#DENIED_VIEWER_ACTIONS` |
 | P165 | `PassportProjectionService.ts` line 226 | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:231#"Not a Trust leaderboard"` |
-| P50 | line 1199 | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1389#"New Traveler · Verified"` |
+| P50 | line 1199 | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1390#"New Traveler · Verified"` |
 
 **One finding fell out of a repair and is recorded rather than acted on.** P52's verdict
 is `C` on *"`trust_events` is an append-only ledger with writers at …"*. The
@@ -1918,7 +1918,7 @@ the diff reads as a decision rather than a repair.
 > merge, which had to tell "this category is absent" apart from "this category
 > reads 0": `measuredValue` now returns `null` for an absent, null or
 > non-finite reading, and the neutral substitution moved one line down into `c`
-> (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1232#measuredValue(k)`),
+> (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1233#measuredValue(k)`),
 > where `?? 50` applies it.
 >
 > **The substituted 50 the rows are about is unchanged**: a missing category
@@ -1963,7 +1963,7 @@ change that should be re-read against them, so it was.
 no delta, no internal score and no event. It qualifies `onProbation`, which was **already** in
 this payload — so a flag saying that read failed reveals strictly less about the subject than the
 field it qualifies. And it reaches nothing: `getSafeTrustSummary` has exactly one non-test
-consumer, `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1404#  const summary = await getSafeTrustSummary(sc, userId);`,
+consumer, `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1405#  const summary = await getSafeTrustSummary(sc, userId);`,
 and that call forwards only `publicLevel`, `strengths` and `profileUnavailable`. **P49 and P164
 stay C.**
 
@@ -2032,13 +2032,13 @@ where it was.
 | | fabricated row | no row |
 |---|---|---|
 | `getSafeTrustSummary().publicLevel` | `reliable_traveler` | `new_traveler` |
-| `LEVEL_RANK` (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:746#new_traveler: 0,`) | 2 | 0 |
+| `LEVEL_RANK` (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:747#new_traveler: 0,`) | 2 | 0 |
 | `canHostTrip`, `canUseCrewLocation` (`rank >= 1`) | granted | withheld |
 | `canContributeLiveIntel` (`rank >= 2`) | granted | withheld |
 
 `P44`, `P53`, `P54`, `P57` and `P60` all grade whether these capabilities are **built and derived
 server-side from level plus restrictions**, not what level a particular user holds.
-`buildOwnerCapabilities` is unchanged — `artifacts/api-server/src/services/passport/PassportProjectionService.ts:764#canHostTrip: !r.hosting && rank >= 1,`
+`buildOwnerCapabilities` is unchanged — `artifacts/api-server/src/services/passport/PassportProjectionService.ts:765#canHostTrip: !r.hosting && rank >= 1,`
 is byte-identical — so all five stay **C**. What changed is an input reaching them, and a row
 that is `C` for computing a boolean correctly stays `C` when the boolean's input becomes more
 honest.
@@ -2486,11 +2486,11 @@ P154 is P45/P50 under a phase number.
 
 **The band is not travel-derived on this tree, and has not been since 2026-09-22/23.** It is
 read from the trust engine's own decay-weighted evidence measure and from nothing else:
-`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1349#const confidence = passportTrustConfidence(profileRead.state, evidenceWeight);`,
-derived at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2512#export function passportTrustConfidence(`,
+`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1350#const confidence = passportTrustConfidence(profileRead.state, evidenceWeight);`,
+derived at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:2513#export function passportTrustConfidence(`,
 which answers `null` — not a band — for an absent, unreadable, pre-2371 or corrupt measurement.
 `stats` and `verified` no longer reach it. The public label is chosen by the MEASURED public
-level, not by the band (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1389#? (verified ? "New Traveler · Verified" : "New Traveler")`).
+level, not by the band (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1390#? (verified ? "New Traveler · Verified" : "New Traveler")`).
 So the question "may the band stay travel-derived?" has no subject: nothing derives it from
 travel. What the owner DID decide covers what is left — consolidated-decisions Q3
 (2026-09-22): *"Keep genuinely measured and partial states faithful to their evidence"* — and
@@ -2529,7 +2529,7 @@ The row: *"the projection fabricates its central number when the engine is dark"
 owner-only score now comes from `getDisplayTrustScore`, which returns `null` for an absent,
 unscored or unreadable profile (`artifacts/api-server/src/services/trust/TrustScoreService.ts:768#if (read.state !== "ok") return null;`),
 and a domain with nothing measured reads "Not yet rated"
-(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1173#if (basis === "substituted") return "Not yet rated";`).
+(`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1174#if (basis === "substituted") return "Not yet rated";`).
 That had no test on the OWNER's own view — the existing null-score assertion was on the public
 path, where the score is withheld anyway. It has one now:
 `artifacts/api-server/src/test/passportTrustEvidenceConfidence.test.ts:335#it("absent profile: score null, every domain 'Not yet rated', none 'Established'"`,
@@ -2587,7 +2587,7 @@ it is copy, and copy that labels a person is the owner's (D-WORD's spirit), so i
 ### 28.2 What changed, and the proof
 
 - The two numbers ride only on the owner's own view, like `score`
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1443#...(context === "self" ? { evidenceWeight, evidenceCount } : {}),`);
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1444#...(context === "self" ? { evidenceWeight, evidenceCount } : {}),`);
   every other viewer gets the band and its basis. Pinned by a matrix over all nine viewer contexts,
   asserting the keys are absent and that the serialized projection carries no raw evidence number for
   any non-owner (`artifacts/api-server/src/test/passportTrustEvidenceConfidence.test.ts:368#describe("P50 §7 — the raw evidence numbers never reach a non-owner, on any viewer path"`).
@@ -2646,15 +2646,15 @@ section corrects it.
 
 **What changed.**
 - The interaction engine carries the two raw edges on its full-resolution path
-  (`artifacts/api-server/src/services/interactionPermissions.ts:900#context: ctx, followEdges: { viewerFollowsTarget, targetFollowsViewer },`;
+  (`artifacts/api-server/src/services/interactionPermissions.ts:902#context: ctx, followEdges: { viewerFollowsTarget, targetFollowsViewer },`;
   absent on every early return = no edge), and the Passport resolver carries them, never across a block
   (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:512#viewerFollowsOwner: !blocked && p.followEdges?.viewerFollowsTarget === true`).
 - `windowRelationshipFor` takes the edges, not the label: self is self, a trip context is crew, every other context
   goes through `windowRelationshipFromEdges`
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2542#export function windowRelationshipFor(context: PassportViewerContext, followEdges`).
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2543#export function windowRelationshipFor(context: PassportViewerContext, followEdges`).
 - The Passport page's second door: an audience the edges reach (mutual, or the owner following the viewer under L3)
   reads the EXPLICIT window only — the quick status, weekly grid and profile tags stay behind `canSeeAvailability`
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2239#} else if (windowAudienceBeyondPublic(context, permissions)) {`).
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2240#} else if (windowAudienceBeyondPublic(context, permissions)) {`).
 - The discovery card, `readVisibleExplicitIntent`, the compatibility tool
   (`artifacts/api-server/src/compass/CompassTools.ts:2055#targetFollowEdges = { viewerFollowsOwner: resolved.permissions.viewerFollowsOwner`)
   and the Compass traveler list
@@ -2704,7 +2704,7 @@ to the verdicts §26.1 gave them.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| P59 | **N** | **C** | **D-41: no Visa Buddy.** §11 is amended to six capabilities. The six are derived at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:759#export function buildOwnerCapabilities(`, and each gates something that exists (this row's own body). **TESTED:** `artifacts/api-server/src/test/passportProjection.test.ts:626#it("buildOwnerCapabilities derives exactly the six` — now P59's acceptance test, not only its tripwire. A seventh key turns it red. The two artefacts that frame the "no" stay pinned in the same suite: `VISA_HELP` is a scam family, and the entry-requirements disclaimer stands. |
+| P59 | **N** | **C** | **D-41: no Visa Buddy.** §11 is amended to six capabilities. The six are derived at `artifacts/api-server/src/services/passport/PassportProjectionService.ts:760#export function buildOwnerCapabilities(`, and each gates something that exists (this row's own body). **TESTED:** `artifacts/api-server/src/test/passportProjection.test.ts:626#it("buildOwnerCapabilities derives exactly the six` — now P59's acceptance test, not only its tripwire. A seventh key turns it red. The two artefacts that frame the "no" stay pinned in the same suite: `VISA_HELP` is a scam family, and the entry-requirements disclaimer stands. |
 | P159 | **W** | **C** | **D-83: the "deeper Experience Graph" is dropped as a separate surface.** On the Passport, §9 Intelligence is Travel DNA and the yearbook, as built. Travel DNA: `artifacts/api-server/src/services/passport/PassportTravelIdentityService.ts:548#export function filterTravelIdentityForViewer(` (P89). The yearbook: `artifacts/api-server/src/services/passport/PassportYearbookService.ts:655#export async function buildYearbook(`, served owner-private at `artifacts/api-server/src/routes/passport.ts:1669#router.get("/passport/:userId/yearbook"`. **TESTED:** `artifacts/api-server/src/test/passportYearbookRoute.test.ts:139#it("withholds another traveller's yearbook` (10 cases, all red when the route is removed) and `artifacts/api-server/src/test/passportTravelIdentity.test.ts:97#it("emits named Travel DNA traits`. |
 | P13 | **W** | **C** | **D-32: keep the document card.** The spec's travel hero with an overlapping portrait is withdrawn, so §3 asks for the shipped composition: a vertical spine (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:360#<View style={s.spine}>`) and a left-column avatar (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:683#leftCol:`). **TESTED:** `travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:216#it('keeps the vertical spine and the left-column avatar'`. Removing the spine turns it red. |
 | P128 | **W** | **C** | **D-32: the light paper identity, not dark-mode first.** The colour half was closed on 2026-09-14 (§15.3). The theme half is now ruled: one light theme (`travel-buddy-standalone/src/theme/passportTokens.ts:8#paper:        '#FFFFFF',`), and no Passport surface reads the device colour scheme. **TESTED:** `travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:107#it('does not read the device colour scheme anywhere in the Passport surfaces'`. Adding `useColorScheme` to the card turns it red. |

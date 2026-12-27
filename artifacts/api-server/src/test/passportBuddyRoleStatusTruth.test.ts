@@ -48,6 +48,10 @@ import { logger } from "../lib/logger.js";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const VIEWER = "22222222-2222-4222-8222-222222222222";
+// A booking names the Buddy by the number of their page, which is not their account. These rows held the account, as the code
+// did, so both agreed with each other while no real booking was ever found.
+const OWNER_PAGE = "33333333-3333-4333-8333-333333333333", VIEWER_PAGE = "44444444-4444-4444-8444-444444444444";
+const rent_buddy_profiles = [{ id: OWNER_PAGE, user_id: OWNER }, { id: VIEWER_PAGE, user_id: VIEWER }];
 
 function declaredStatuses(): Set<string> {
   const set = vocabulary().values.get("rent_buddy_bookings.status");
@@ -92,14 +96,16 @@ test("2. the two halves of the historical defect are both real: 'active' is fict
 test("3. an ACCEPTED (scheduled) booking resolves the relationship in both directions", async () => {
   const ownerProvides = makeFailClosedClient({
     rows: {
-      rent_buddy_bookings: [{ buddy_id: OWNER, traveler_id: VIEWER, status: "scheduled" }],
+      rent_buddy_profiles,
+      rent_buddy_bookings: [{ buddy_id: OWNER_PAGE, traveler_id: VIEWER, status: "scheduled" }],
     },
   });
   assert.equal(await resolveBuddyRole(ownerProvides, OWNER, VIEWER), "provider");
 
   const ownerBuys = makeFailClosedClient({
     rows: {
-      rent_buddy_bookings: [{ buddy_id: VIEWER, traveler_id: OWNER, status: "scheduled" }],
+      rent_buddy_profiles,
+      rent_buddy_bookings: [{ buddy_id: VIEWER_PAGE, traveler_id: OWNER, status: "scheduled" }],
     },
   });
   assert.equal(await resolveBuddyRole(ownerBuys, OWNER, VIEWER), "customer");
@@ -109,7 +115,7 @@ test("4. every status in the set resolves a relationship; none is dead", async (
   let resolved = 0;
   for (const status of BUDDY_RELATIONSHIP_STATUSES) {
     const sc = makeFailClosedClient({
-      rows: { rent_buddy_bookings: [{ buddy_id: OWNER, traveler_id: VIEWER, status }] },
+      rows: { rent_buddy_profiles, rent_buddy_bookings: [{ buddy_id: OWNER_PAGE, traveler_id: VIEWER, status }] },
     });
     const role = await resolveBuddyRole(sc, OWNER, VIEWER);
     assert.equal(role, "provider", `status "${status}" is in the set but resolves no relationship`);
@@ -126,7 +132,7 @@ test("5. a booking that never became a relationship resolves to null", async () 
   for (const status of notYet) {
     assert.ok(declared.has(status), `"${status}" is not a real label — this case tests nothing`);
     const sc = makeFailClosedClient({
-      rows: { rent_buddy_bookings: [{ buddy_id: OWNER, traveler_id: VIEWER, status }] },
+      rows: { rent_buddy_profiles, rent_buddy_bookings: [{ buddy_id: OWNER_PAGE, traveler_id: VIEWER, status }] },
     });
     assert.equal(await resolveBuddyRole(sc, OWNER, VIEWER), null, `"${status}" must not grant a buddy context`);
     checked++;
@@ -143,7 +149,7 @@ test("6. an unreadable rent_buddy_bookings fails CLOSED and is LOGGED, not silen
     const sc = makeFailClosedClient({
       // A booking that WOULD have resolved "provider" had the read succeeded —
       // so a green here cannot come from an empty seed.
-      rows: { rent_buddy_bookings: [{ buddy_id: OWNER, traveler_id: VIEWER, status: "scheduled" }] },
+      rows: { rent_buddy_profiles, rent_buddy_bookings: [{ buddy_id: OWNER_PAGE, traveler_id: VIEWER, status: "scheduled" }] },
       failOn: (ctx) => {
         if (ctx.table !== "rent_buddy_bookings") return null;
         reads++;
@@ -167,10 +173,28 @@ test("7. a healthy read that finds nothing logs nothing (a silence that means 'n
   const warns: any[] = [];
   (logger as any).warn = (...args: any[]) => { warns.push(args); };
   try {
-    const sc = makeFailClosedClient({ rows: { rent_buddy_bookings: [] } });
+    const sc = makeFailClosedClient({ rows: { rent_buddy_profiles, rent_buddy_bookings: [] } });
     assert.equal(await resolveBuddyRole(sc, OWNER, VIEWER), null);
   } finally {
     (logger as any).warn = realWarn;
   }
   assert.equal(warns.length, 0);
+});
+
+test("8. the pages of the two are read first: unreadable is logged and says nothing, and without a page no booking is asked for", async () => {
+  const realWarn = logger.warn.bind(logger);
+  const warns: any[] = [], read: string[] = [];
+  (logger as any).warn = (...args: any[]) => { warns.push(args); };
+  const role = (pages: typeof rent_buddy_profiles, broken: boolean) => resolveBuddyRole(makeFailClosedClient({
+    rows: { rent_buddy_profiles: pages, rent_buddy_bookings: [{ buddy_id: OWNER_PAGE, traveler_id: VIEWER, status: "scheduled" }] },
+    failOn: ({ table }) => { read.push(table); return broken ? { message: "connection terminated unexpectedly", code: "57P01" } : null; },
+  }), OWNER, VIEWER);
+  try {
+    assert.equal(await role(rent_buddy_profiles, true), null);
+    assert.equal(await role([], false), null);
+  } finally {
+    (logger as any).warn = realWarn;
+  }
+  assert.deepEqual(read, ["rent_buddy_profiles", "rent_buddy_profiles"]);
+  assert.deepEqual(warns.map(([ctx]) => [ctx.table, ctx.code]), [["rent_buddy_profiles", "57P01"]]);
 });

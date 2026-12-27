@@ -38,7 +38,9 @@ import { readFileSync } from "node:fs";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import telegraphSharedContextRouter from "../routes/telegraphSharedContext.js";
+import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import {
+  resolveSharedBookings,
   admitCandidate,
   classifyBand,
   compareItems,
@@ -405,6 +407,24 @@ describe("§3.2 — mutuality may never be inferred from chat", () => {
           "rent_buddy_bookings", "collections", "collection_items"].includes(t),
         `unexpected table in the rail resolver: ${t}`,
       );
+    }
+  });
+
+  it("a booking is shared by its traveler and the person behind its Buddy page, seen from either side", async () => {
+    const page = "99999999-0000-4000-8000-000000000001", row = { id: "bk", buddy_id: page, traveler_id: ALICE, city: "Hue", category: "Food", status: "scheduled" };
+    const ask = (viewer: string, people: string[], over: object = {}) => resolveSharedBookings(makeFailClosedClient({
+      rows: { rent_buddy_profiles: [{ id: page, user_id: BOB }], rent_buddy_bookings: [row] }, ...over }), viewer, people);
+    for (const [viewer, other] of [[ALICE, BOB], [BOB, ALICE]] as const) {
+      const { candidates, problems } = await ask(viewer, [ALICE, BOB]);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(candidates.map((c) => [c.objectId, c.counterpartIds, c.viewerStillAuthorized]), [["bk", [other], true]], viewer);
+      assert.equal(admitCandidate(candidates[0]!, NOW_MS).admitted, true, viewer);
+    }
+    assert.deepEqual(await ask(CAROL, [ALICE, BOB, CAROL]), { candidates: [], problems: [] }, "somebody else in the group is not told");
+    assert.deepEqual(await ask(ALICE, [ALICE, CAROL]), { candidates: [], problems: [] }, "the Buddy is not in this chat");
+    for (const table of ["rent_buddy_profiles", "rent_buddy_bookings"]) {
+      const { problems } = await ask(BOB, [ALICE, BOB], { failOn: (c: { table: string }) => c.table === table ? { message: "gone", code: "57P01" } : null });
+      assert.deepEqual(problems.map((p) => p.resolver), ["bookings"], table);
     }
   });
 

@@ -65,7 +65,7 @@ import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
 import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js";
 import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
-import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
+import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js"; import { bookingsBetween, buddyPages } from "../../lib/buddyPages.js";
 
 // The TABLE 24 owner field opt-outs now live in PassportPrivacyGuard so the
 // projection and Shared Context share ONE reader. Re-exported for callers that
@@ -592,23 +592,24 @@ export async function resolveBuddyRole(
   ownerId: string,
   viewerId: string,
 ): Promise<"provider" | "customer" | null> {
-  const { data, error } = await sc
+  const { pages, error: pageError } = await buddyPages(sc, "user_id", [ownerId, viewerId]);
+  const between = bookingsBetween(pages, ownerId, viewerId);
+  if (!pageError && !between) return null; // neither of them is a Buddy
+  const { data, error } = pageError ? { data: null, error: pageError } : await sc
     .from("rent_buddy_bookings")
     .select("buddy_id, traveler_id, status")
-    .or(
-      `and(buddy_id.eq.${ownerId},traveler_id.eq.${viewerId}),and(buddy_id.eq.${viewerId},traveler_id.eq.${ownerId})`,
-    );
+    .or(between!);
   if (error) {
     rootLogger.warn(
-      { table: "rent_buddy_bookings", op: "select", code: (error as any).code ?? null, message: error.message },
+      { table: pageError ? "rent_buddy_profiles" : "rent_buddy_bookings", op: "select", code: (error as any).code ?? null, message: error.message },
       "resolveBuddyRole read failed — viewer context degrades to non-buddy (fail-closed)",
     );
     return null;
   }
   for (const r of ((data as any[]) ?? [])) {
     if (!isOneOf(BUDDY_RELATIONSHIP_STATUSES, r.status)) continue;
-    if (r.buddy_id === ownerId && r.traveler_id === viewerId) return "provider"; // owner provides
-    if (r.traveler_id === ownerId && r.buddy_id === viewerId) return "customer"; // owner is customer
+    if (pages.get(r.buddy_id) === ownerId && r.traveler_id === viewerId) return "provider"; // owner provides
+    if (r.traveler_id === ownerId && pages.get(r.buddy_id) === viewerId) return "customer"; // owner is customer
   }
   return null;
 }

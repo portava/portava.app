@@ -33,7 +33,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { buddyPages } from "../lib/buddyPages.js";
 import { computeActiveUserScore } from "./CompassActiveUserRewardEngine.js";
 import {
   scanWindow,
@@ -581,7 +581,11 @@ async function detectBookingLoops(
       .in("status", ["completed", "confirmed"])
       .gte("created_at", since);
 
-    if (userId) q.or(`traveler_id.eq.${userId},buddy_id.eq.${userId}`);
+    if (userId) {
+      const own = await buddyPages(db, "user_id", [userId]);
+      if (own.error) return failed("booking_loop", own.error.message);
+      q.or([`traveler_id.eq.${userId}`, ...[...own.pages.keys()].map((page) => `buddy_id.eq.${page}`)].join(","));
+    }
 
     const { data, error } = await q;
     if (error) return failed("booking_loop", error.message);
@@ -607,16 +611,20 @@ async function detectBookingLoops(
     const pairCounts = new Map<string, number>();
     for (const r of rows) {
       if (!r.traveler_id || !fiveStarBookingIds.has(r.id as string)) continue; // ensure 5★; travellers who left are not one person
-      const key = [r.traveler_id, r.buddy_id].sort().join("|");
+      const key = `${r.traveler_id}|${r.buddy_id}`;
       pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
     }
 
-    for (const [pair, count] of pairCounts) {
-      if (count > BOOKING_LOOP_MIN) {
-        const [a, b] = pair.split("|");
+    // A flag, its cooldown and its penalty name people, so the Buddy's page is turned into the account behind it.
+    const loops = [...pairCounts].filter(([, count]) => count > BOOKING_LOOP_MIN);
+    const { pages, error: pageErr } = await buddyPages(db, "id", loops.map(([pair]) => pair.split("|")[1]!));
+    if (pageErr) return failed("booking_loop", pageErr.message);
+    for (const [pair, count] of loops) {
+      const [traveler, page] = pair.split("|"), buddy = pages.get(page!);
+      if (buddy) {
         flags.push({
           patternType:   "booking_loop",
-          involvedUsers: [a!, b!],
+          involvedUsers: [traveler!, buddy],
           severity:      count > 10 ? "severe" : "high",
           evidence:      { booking_count: count, window_days: BOOKING_LOOP_WINDOW_DAYS, all_five_star: true },
         });
@@ -1046,10 +1054,12 @@ async function detectAvailableNowAbuse(
       // would make this detector weaker than the timely scan it is standing in
       // for, and the claim the flag makes is specifically "no bookings in the
       // 24 h they were toggling".
+      const { pages, error: pageErr } = await buddyPages(db, "user_id", [uid]);
+      if (pageErr) return failed("available_now_abuse", pageErr.message, flags);
       const bq = db
         .from("rent_buddy_bookings")
         .select("id")
-        .eq("buddy_id", uid)
+        .in("buddy_id", [...pages.keys()])
         .eq("status", "completed")
         .gte("created_at", window24 ? new Date(window24.startMs).toISOString() : since);
       if (window24) bq.lte("created_at", new Date(window24.startMs + widthMs).toISOString());

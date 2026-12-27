@@ -46,7 +46,7 @@
  * viewer was removed from does not survive in the historical view.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
-import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import { timezoneForCoords } from "../../lib/inputAssistance/geoResolver.js";
+import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import { buddyPages } from "../../lib/buddyPages.js"; import { timezoneForCoords } from "../../lib/inputAssistance/geoResolver.js";
 import {
   type SharedRelationship,
   type TelegraphAction,
@@ -535,17 +535,20 @@ export async function resolveSharedBookings(
   participantIds: string[],
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
+  const { pages, error: pageError } = await buddyPages(client, "user_id", participantIds);
+  if (pageError) return { candidates: [], problems: [{ resolver: "bookings", message: pageError.message ?? "rent_buddy_profiles read failed" }] };
+  if (!pages.size) return { candidates: [], problems }; // nobody here is a Buddy
   const { data, error } = await client
     .from("rent_buddy_bookings")
     .select("id, buddy_id, traveler_id, booking_date, city, category, status, updated_at")
-    .in("traveler_id", participantIds);
+    .in("traveler_id", participantIds).in("buddy_id", [...pages.keys()]);
   if (error) {
     problems.push({ resolver: "bookings", message: error.message ?? "rent_buddy_bookings read failed" });
     return { candidates: [], problems };
   }
   const candidates: SharedContextCandidate[] = [];
   for (const b of (data ?? []) as Row[]) {
-    const pair = [b.buddy_id as string, b.traveler_id as string].filter(Boolean);
+    const pair = [pages.get(b.buddy_id as string), b.traveler_id as string].filter((id): id is string => Boolean(id));
     if (!pair.includes(viewerId)) continue;
     const counterpartIds = pair.filter((u) => u !== viewerId && participantIds.includes(u));
     candidates.push({

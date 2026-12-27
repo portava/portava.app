@@ -204,7 +204,7 @@ describe("the search for abuse", () => {
     }
   });
   it("with all travellers it is as before", async () => {
-    assert.deepEqual(await flags([...times(6, ANA), ...times(5, CAM)], "completed"), [["booking_loop", [ANA, PAGE].sort()]]);
+    assert.deepEqual(await flags([...times(6, ANA), ...times(5, CAM)], "completed"), [["booking_loop", [ANA, BUDDY]]]);
     assert.deepEqual(await flags([...times(4, ANA), ...times(3, CAM)], "cancelled_by_traveler"), [["refund_abuse", [ANA]]]);
     assert.deepEqual(await flags([ANA, BEN, CAM, DAN], "completed"), []);
   });
