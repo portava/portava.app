@@ -336,6 +336,24 @@ describe("the person's own timer above the history", () => {
       expect(timerReads()).toHaveLength(2);
     });
 
+  // The server records a miss a minute or more after the end, and the page reads it later still.
+  it('at the end time the heading says with the card that the check-in was missed', async () => {
+    jest.useFakeTimers();
+    try {
+      timer = open({ timerEndAt: new Date(Date.now() + 10_000).toISOString() });
+      await render(<SafetyHistory />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText(/Check in by/)).toBeTruthy();
+      expect(screen.getByText('Active')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(11_000); });
+      expect(timerReads()).toHaveLength(1);
+      expect(screen.getByText('Check-in missed')).toBeTruthy();
+      expect(screen.queryByText(/Check in by/)).toBeNull();
+      expect(screen.getByText(/Check-in was due/)).toBeTruthy();
+      expect(screen.getByText("I'm Safe")).toBeEnabled();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('says whose timer it is', async () => {
     timer = open();
     await show();

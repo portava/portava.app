@@ -101,7 +101,7 @@ const CANCEL_NOT_CONFIRMED = ['Not cancelled', 'Safe Return could not confirm th
 const CLOSED_AFTER_ALL = ['Timer closed', 'This timer is closed. There is nothing more to cancel.'] as const;
 const ALREADY_CLOSED = ['Timer already closed', 'This timer was already closed, so there was nothing to cancel.'] as const;
 
-/** From its end time on a timer counts as missed, also before the server has recorded that. The countdown draws the card again at that moment. */ const statusNow = ({ status, timerEndAt }: SafeReturnSession) => (status === 'active' && timerEndAt !== null && Date.parse(timerEndAt) <= Date.now() ? 'missed' : status);
+/** From its end time on a timer counts as missed, also before the server has recorded that. The countdown draws the card again at that moment. */ export const statusAt = ({ status, timerEndAt }: SafeReturnSession, now: number) => (status === 'active' && timerEndAt !== null && Date.parse(timerEndAt) <= now ? 'missed' : status); const statusNow = (session: SafeReturnSession) => statusAt(session, Date.now());
 /** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */ const canCancel = (session: SafeReturnSession) => statusNow(session) !== 'missed';
 
 // ── Component ─────────────────────────────────────────────────────────────────

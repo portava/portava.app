@@ -8,7 +8,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
-import { ActiveSafeReturnCard } from './ActiveSafeReturnCard.tsx';
+import { useDeadlineClock } from '../../hooks/useDeadlineClock.ts';
+import { ActiveSafeReturnCard, statusAt } from './ActiveSafeReturnCard.tsx';
 import { layoverRule } from './timerLayover.ts';
 
 interface Timer {
@@ -27,6 +28,7 @@ interface Timer {
 
 export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
   const { session, failed, reading, layoverFailed, refresh, recheck, update } = timer;
+  const now = useDeadlineClock([session?.timerEndAt]); // draws the heading again at the end time, as the card does itself
   const [checking, setChecking] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -49,7 +51,7 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
         <>
           <Text style={styles.title} accessibilityRole="header">Your own Safe Return timer</Text>
           {running && session.timerEndAt ? (
-            <Text style={styles.title}>{session.status === 'missed' ? 'Check-in was due' : 'Check in by'} {when(session.timerEndAt)}</Text>
+            <Text style={styles.title}>{statusAt(session, now) === 'missed' ? 'Check-in was due' : 'Check in by'} {when(session.timerEndAt)}</Text>
           ) : null}
           <ActiveSafeReturnCard key={session.id} session={session} onSessionEnded={(id) => answered(null, id)} onSessionUpdated={(next) => answered(next)} />
           {failed ? <Text style={styles.line} accessibilityLiveRegion="polite">We couldn't check this timer just now. This is what we last knew.</Text> : null}
