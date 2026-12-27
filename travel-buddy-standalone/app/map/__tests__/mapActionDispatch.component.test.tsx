@@ -28,7 +28,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
 import React from 'react';
 import { render, screen, act, waitFor, fireEvent } from '@testing-library/react-native';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
-import { Share, Alert } from 'react-native';
+import { Share, Alert, StyleSheet } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, MAP_ACTIONS, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
@@ -260,9 +260,10 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({
   FeatureFlagsProvider: ({ children }: { children: unknown }) => children,
 }));
 
+let mockNowhere = false; // no city and no position
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
-  useLocationContext: () => ({
+  useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn() } : ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
     resolvedLocation: { place: null, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
     requireLocation: jest.fn(),
@@ -325,7 +326,7 @@ jest.mock('../../../src/components/map/MapBottomActions', () => {
 type MapCallbacks = {
   onSelectEntity?: (e: unknown) => void;
   onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
-  onCameraUnsettled?: () => void;
+  onCameraUnsettled?: () => void; allowWorldView?: boolean;
 };
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
@@ -336,7 +337,7 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
     DiscoveryMapView: (props: MapCallbacks) => {
       holder.onSelectEntity = props.onSelectEntity;
       holder.onCameraChange = props.onCameraChange;
-      holder.onCameraUnsettled = props.onCameraUnsettled;
+      holder.onCameraUnsettled = props.onCameraUnsettled; holder.allowWorldView = props.allowWorldView;
       return <View testID="map-view" />;
     },
   };
@@ -345,7 +346,7 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
 jest.mock('../../../src/components/map/MapCarousel', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const MapCarousel = React.forwardRef((_p: unknown, ref: React.Ref<unknown>) => {
+  const MapCarousel = React.forwardRef((p: { style?: unknown }, ref: React.Ref<unknown>) => { (MapCarousel as unknown as { shown: unknown }).shown = p;
     React.useImperativeHandle(ref, () => ({ scrollToIndex: jest.fn() }));
     return <View testID="map-carousel" />;
   });
@@ -880,7 +881,7 @@ describe('Protected places on the map', () => {
     back.mockClear();
   });
   afterEach(async () => {
-    mockArea = undefined;
+    mockArea = undefined; mockNowhere = false;
     await act(async () => { setDiscoveryViewerFromSession(null); });
   });
 
@@ -957,6 +958,24 @@ describe('Protected places on the map', () => {
     await act(async () => { retry(); setDiscoveryViewerFromSession('someone-else'); });
     expect(mockProtect).toHaveBeenCalledTimes(2);
     expect(back).not.toHaveBeenCalled();
+  });
+  const card = () => StyleSheet.flatten((jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as { style: object }).style) as { opacity?: number; pointerEvents?: string };
+  it('takes the card of nearby places away while an area is chosen, so that nothing lies under the panel', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    expect(card()).toMatchObject({ opacity: 0, pointerEvents: 'none' });
+    mockArea = undefined;
+    await view.rerender(<FullScreenMapScreen />);
+    expect(card().opacity).toBeUndefined();
+  });
+  it('gives somebody without a location the whole world to choose from, and says what to do', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(true);
+    expect(screen.getByText('Move the map first')).toBeTruthy();
+    await act(async () => { map().onCameraUnsettled!(); });
+    expect(screen.getByText('Waiting for map…')).toBeTruthy();
+    await settle();
+    expect(screen.queryByText('Waiting for map…')).toBeNull();
   });
   it('leaves normal map actions alone for unknown categories', async () => {
     mockArea = 'other';

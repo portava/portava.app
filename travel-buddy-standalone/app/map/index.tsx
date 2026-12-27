@@ -839,7 +839,7 @@ function FullScreenMapScreenInner() {
   }>();
   const areaParam = firstParam(params.protectArea);
   const protectArea: ProtectedCategory | null =
-    areaParam === 'home' || areaParam === 'work' || areaParam === 'school' ? areaParam : null;
+    areaParam === 'home' || areaParam === 'work' || areaParam === 'school' ? areaParam : null; const choosing = !!protectArea && !!userId; // then the map belongs to the dot and its panel
   const privacyEpoch = useRef(0);
   const savingArea = useRef(false);
   const [protectBusy, setProtectBusy] = useState(false);
@@ -1686,7 +1686,7 @@ function FullScreenMapScreenInner() {
   // written when the screen COMMANDS a camera move (a carousel swipe, a marker
   // tap) and describe where the camera was SENT. When the two disagree the
   // camera is the authority.
-  const worldView = browseWithoutLocation && !origin && !position;
+  const worldView = (browseWithoutLocation || choosing) && !origin && !position;
   const activeZoom = liveCamera?.zoom ?? cameraZoom ?? (worldView ? 1 : paramZoom);
   const zoomBand = zoomRenderBand(activeZoom);
 
@@ -2845,7 +2845,7 @@ function FullScreenMapScreenInner() {
         onPlacesRetry={legacyPlacesActive ? handlePlacesRetry : undefined}
         style={[
           s.carousel,
-          { bottom: bottom.card, maxHeight: bottom.cardMax }, asking && s.away, // where the bar is while the keyboard is open
+          { bottom: bottom.card, maxHeight: bottom.cardMax }, (asking || choosing) && s.away, // where the bar is while the keyboard is open
         ]}
       />
 
@@ -2874,7 +2874,7 @@ function FullScreenMapScreenInner() {
       {/* ── AskCompassBar + active filter label — floating bottom overlay ──
           Only rendered when the map_search_enabled feature flag is on.
           If the flag is off (or unknown / fetch failed), the bar is hidden. */}
-      {isFlagEnabled('map_search_enabled') && (
+      {isFlagEnabled('map_search_enabled') && !choosing && (
         <View style={[s.bottomOverlay, { paddingBottom: Math.max(space.sm, MAP_STATUS_ROOM - Math.max(insets.bottom, space.md)) }]} pointerEvents="box-none" onLayout={(e) => { if (!asking) setBarHeight(e.nativeEvent.layout.height); }}>
           {/* Active Compass filter label — shown while a query is active */}
           {compassQuery ? (
@@ -3345,7 +3345,7 @@ function FullScreenMapScreenInner() {
               accessibilityState={{ busy: protectBusy, disabled: protectBusy || moving || !liveCamera }}
               disabled={protectBusy || moving || !liveCamera}
               style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
-              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving || !liveCamera ? 'Waiting for map…' : 'Protect this area'}</Text>
+              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving ? 'Waiting for map…' : !liveCamera ? 'Move the map first' : 'Protect this area'}</Text>
             </Pressable>
           </View>
         </>
