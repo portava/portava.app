@@ -72,6 +72,10 @@ export function useMapCity({ live, title, destination, opened, camera, me, zoom 
   // Some links give a name without a position. It belongs to where the map stood before somebody took it elsewhere.
   const [leftFrom, setLeftFrom] = useState<Point | null | undefined>(undefined);
   const lookup = useRef<AbortController | null>(null);
+  /** Goes up with each place that the traveler asks for. */
+  const wishes = useRef(0);
+  /** Somebody took the map away from where the last link opened it. */
+  const taken = useRef(false);
 
   useEffect(() => {
     if (!notFound) return;
@@ -93,6 +97,7 @@ export function useMapCity({ live, title, destination, opened, camera, me, zoom 
   useEffect(() => {
     if (wentTo.current === link) return;
     wentTo.current = link;
+    wishes.current += 1; taken.current = false;
     lookup.current?.abort();
     lookup.current = null;
     if (toLat !== undefined && toLng !== undefined) camera.current?.easeTo({ center: [toLng, toLat], zoom, duration: 600 });
@@ -115,7 +120,7 @@ export function useMapCity({ live, title, destination, opened, camera, me, zoom 
 
   const callOff = () => { lookup.current?.abort(); lookup.current = null; setLooking(false); setNotFound(null); };
   /** The map leaves where it stands, by a hand too: then nobody waits for "Show my location" any more. */
-  const leave = () => { setWantsMe(false); setLeftFrom((from) => (from === undefined ? live : from)); };
+  const leave = () => { taken.current = true; setWantsMe(false); setLeftFrom((from) => (from === undefined ? live : from)); };
   /** The one end of all that was asked for before. A chosen city keeps its name for as long as the map shows it. */
   const goElsewhere = () => { callOff(); leave(); setMoved(true); setChosen((was) => (was?.wide ? null : was)); };
   /** "Centre on me": back to the traveler, whatever was chosen. */
@@ -175,9 +180,15 @@ export function useMapCity({ live, title, destination, opened, camera, me, zoom 
     }, () => {});
   };
 
+  const wish = <A extends unknown[]>(go: (...to: A) => void) => (...to: A) => { wishes.current += 1; go(...to); };
+
   return {
     name: shown?.name ?? null, city: shown?.city ?? null, looking, notFound, moved, wantsMe,
-    choose, answer, leave, goElsewhere, goToMe, findMe,
+    choose: wish(choose), goElsewhere: wish(goElsewhere), goToMe: wish(goToMe), findMe: wish(findMe), answer, leave,
+    /** For what is asked now and answered later: whether the traveler has asked for another place meanwhile. */
+    question: () => { const asked = wishes.current; return () => wishes.current !== asked; },
+    /** Whether the map still stands where the last link opened it, as far as the traveler is concerned. */
+    untaken: () => !taken.current,
     /** After a choice, the search looks around what the map shows and not around the traveler. */
     searchFrom: chosen ? live ?? chosen.at ?? null : null,
   };

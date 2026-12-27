@@ -11,6 +11,14 @@ describe('whether the screen may go to the nearest pin by itself', () => {
     assert.equal(live.mayGoToPin('b', 'default'), true);
   });
 
+  it('may not for a search that a later wish has overtaken, and may again for the next search', () => {
+    const live = createMapLive(), late = ['a'], next = ['a'];
+    live.stayFor(late);
+    assert.equal(live.mayGoToPin('a', late), false);
+    assert.equal(live.mayGoToPin('b', late), false);
+    assert.equal(live.mayGoToPin('a', next), true);
+  });
+
   it('may not after a hand, a link or a button, until the pins come from somewhere else', () => {
     const live = createMapLive(), found = ['a'];
     live.place();

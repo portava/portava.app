@@ -48,6 +48,19 @@ it('takes the cursor when "Ask Compass" is chosen elsewhere on the map, once for
   jest.useRealTimers();
 });
 
+it('says that a question is sent before its answer comes', async () => {
+  const told: string[] = [];
+  let answer!: (value: unknown) => void;
+  (jest.requireMock('../../../services/compass.ts') as { fetchCompassRecommendations: jest.Mock }).fetchCompassRecommendations.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  const tree = drawn(<AskCompassBar onAsk={() => told.push('asked')} onResults={() => told.push('answered')} onClear={jest.fn()} city="Lisbon" />);
+  act(() => { tree.root.findByType(TextInput).props.onChangeText('beaches'); });
+  await act(async () => { tree.root.findByType(TextInput).props.onSubmitEditing(); });
+  expect(told).toEqual(['asked']);
+  await act(async () => { answer({ ok: true, data: { recommendations: [] } }); });
+  expect(told).toEqual(['asked', 'answered']);
+  act(() => { tree.unmount(); });
+});
+
 it.each(['android', 'ios'] as const)('on %s a keyboard that is closed with "back" ends the asking on Android only', (os) => {
   jest.replaceProperty(Platform, 'OS', os);
   const stop = jest.fn();

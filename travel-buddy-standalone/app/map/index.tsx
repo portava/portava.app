@@ -1543,7 +1543,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [askNow, setAskNow] = useState(0); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [askNow, setAskNow] = useState(0); const overtakenRef = useRef<(() => boolean) | null>(null); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -1589,7 +1589,7 @@ function FullScreenMapScreenInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleCompassResults(entities: MapEntity[], query: string) {
+  function handleCompassResults(entities: MapEntity[], query: string) { const overtaken = overtakenRef.current?.() ?? false; overtakenRef.current = null; if (overtaken) live?.stayFor(entities);
     setCompassOverrideEntities(entities); setHiddenAtSearch(hiddenNow());
     setCompassQuery(query); if (previewDetent === 'collapsed') setPreviewDetent('medium'); // the answer stands on the cards
 
@@ -1641,7 +1641,7 @@ function FullScreenMapScreenInner() {
     // Fly the camera to the queried location regardless of entity coordinates.
     // toMapEntity (AskCompassBar) now skips results without real lat/lng, so for
     // city/region queries the camera would otherwise stay unless we geocode here.
-    area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(query, cameraRef, geocodeAndFly)); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
+    if (!overtaken) area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(query, cameraRef, geocodeAndFly)); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
   }
 
   function handleCompassClear() {
@@ -1932,7 +1932,7 @@ function FullScreenMapScreenInner() {
         if (focusObj) {
           dispatchMapEvent({ type: 'FOCUS_OBJECT', objectId: focusObj.id, objectKind: focusObj.kind });
         }
-        if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
+        if (area.untaken() && cameraRef.current && typeof cameraRef.current.easeTo === 'function') { // the pin can load after the traveler went elsewhere
           cameraRef.current.easeTo({
             center: [entity.lng, entity.lat],
             zoom: zoomForEntity(entity.type),
@@ -2912,7 +2912,7 @@ function FullScreenMapScreenInner() {
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
-            onResults={handleCompassResults} onAsking={setAsking} compact={barCompact} askNow={askNow}
+            onResults={handleCompassResults} onAsking={setAsking} compact={barCompact} askNow={askNow} onAsk={() => { overtakenRef.current = area.question(); }}
             onClear={handleCompassClear}
           />
         </View>

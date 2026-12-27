@@ -32,7 +32,7 @@ export function ProtectAreaPanel({ category, needs, placeKnown, busy, onProtect,
       <View style={[s.column, { bottom: Math.max(insets.bottom + GAP, MAP_FOOT) }]} pointerEvents="box-none">
         <MapFloatingControls inRow cameraRef={cameraRef} zoom={zoom} />
         <View style={s.panel}>
-          <ScrollView style={s.text} contentContainerStyle={s.textInside}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={s.text} contentContainerStyle={s.textInside}>
             <Text style={s.title}>Protect your {category} area</Text>
             <Text style={s.label}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
           </ScrollView>

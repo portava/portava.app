@@ -804,13 +804,13 @@ export function DiscoveryMapView({
       )}
 
       {/* ── Legend button ───────────────────────────────────────────────────── */}
-      <Pressable accessibilityRole="button" accessibilityLabel="Map legend" accessibilityState={{ expanded: legendOpen }}
+      {onCameraUnsettled ? null : <Pressable accessibilityRole="button" accessibilityLabel="Map legend" accessibilityState={{ expanded: legendOpen }}
         style={[s.legendBtn, { top: 14 + topInset }]}
         onPress={() => setLegendOpen((o) => !o)}
         hitSlop={8}
       >
         <Layers size={18} color={legendOpen ? color.signal : color.mute} />
-      </Pressable>
+      </Pressable>}
 
       {/* ── Travelers layer toggle ──────────────────────────────────────────── */}
       <Pressable accessibilityRole="button" accessibilityState={{ selected: travelersOn }}
@@ -823,7 +823,7 @@ export function DiscoveryMapView({
       </Pressable>
 
       {/* ── Legend dismiss overlay + panel ──────────────────────────────────── */}
-      {legendOpen && (
+      {legendOpen && !onCameraUnsettled /* it would lie over that point */ && (
         <>
           {/* Transparent overlay — tap anywhere outside the panel to close */}
           <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} />

@@ -74,7 +74,7 @@ function toMapEntity(rec: CompassRecommendation): MapEntity | null {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export interface AskCompassBarProps {
+export interface AskCompassBarProps { /** Told when a question is sent; its answer can be a while. */ onAsk?: () => void;
   /** Called with the filtered MapEntity[] and the query string when a search completes. */
   onResults: (entities: MapEntity[], query: string) => void;
   /** Called when the user dismisses an active filter. */
@@ -91,7 +91,7 @@ export interface AskCompassBarProps {
   compact?: boolean; /** Goes up by one each time "Ask Compass" is chosen elsewhere on the map: the field takes the cursor. */ askNow?: number;
 }
 
-export function AskCompassBar({
+export function AskCompassBar({ onAsk,
   onResults,
   onClear,
   city,
@@ -151,7 +151,7 @@ export function AskCompassBar({
     const trimmed = q.trim();
     if (!trimmed || loading) return;
 
-    emitCompassRequested(trigger);
+    emitCompassRequested(trigger); onAsk?.();
 
     setLoading(true);
     setErrorMsg(null);

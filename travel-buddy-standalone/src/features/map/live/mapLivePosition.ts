@@ -54,6 +54,8 @@ export interface MapLive {
    * a search brings the pins of the mode back and is no reason to move.
    */
   mayGoToPin: (id: string, source: unknown) => boolean;
+  /** What a search found is shown without going there: the traveler has asked for another place meanwhile. */
+  stayFor: (search: object) => void;
 }
 
 /** Somebody who tapped "centre on me" this long ago does something else by now. */
@@ -116,6 +118,7 @@ export function createMapLive(): MapLive {
       if (may) { placed = false; goingToPin = true; }
       return may;
     },
+    stayFor: (search) => { lastSearch = search; inSearch = true; placed = true; },
   };
 }
 

@@ -210,6 +210,7 @@ describe.each([['667 points high', 667, 0], ['852 points high', 852, 34]])('on a
     await settle();
     expect(screen.queryByTestId('live-pulse')).toBeNull();
     expect(screen.queryByTestId('map-unread-notice')).toBeNull();
+    expect(screen.queryByLabelText('Map legend')).toBeNull(); // its panel would hang over the dot
     await tapPin();
     expect(screen.queryByTestId('live-pulse')).toBeNull();
     expect(screen.queryByTestId('place-sheet')).toBeNull();
