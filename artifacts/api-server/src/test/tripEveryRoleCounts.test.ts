@@ -21,7 +21,7 @@ const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: 
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
 let doors: Doors;
-before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief", "routes/events", "routes/follows"]); });
+before(async () => { doors = await openDoors(["routes/availability", "routes/dailyBrief", "routes/events", "routes/follows", "routes/mediaFile"]); });
 after(() => doors.close());
 
 function world(over: Row = {}) {
@@ -151,4 +151,23 @@ describe("who is going to the same place", () => {
     countsEverybody(`${page}: everybody on the trip is told of it`, async (who, at) => { going(at); return told(who, "host"); });
     countsEverybody(`${page}: and everybody on it is named`, async (who, at) => { going(at); return told("host", who); });
   }
+});
+
+describe("the drawn cover of a trip that is not shown to people outside", () => {
+  const PATH = (trip: Row) => `generated-visuals/trip/${trip.id}/${thing(61)}/hero.webp`;
+  const drawn = (over: Row = {}) => {
+    const at = world({ show_header_publicly: false, ...over });
+    at.trip.cover_url = `https://x.test/storage/v1/object/public/post-media/${PATH(at.trip)}`;
+    at.w.tables.generated_visuals = [{ id: thing(61), hero_path: PATH(at.trip), entity_type: "trip", entity_id: at.trip.id, owner_user_id: PEOPLE.host, status: "ready" }];
+    for (const t of ["circle_member_visibility_overrides", "trip_ownership_transfers"]) at.w.tables[t] ??= [];
+    at.w.files.add(`post-media/${PATH(at.trip)}`);
+    return at;
+  };
+  const seen = async (who: Who, { trip }: World): Promise<"the picture" | "the general one" | "nothing"> => {
+    const url = `post-media/${PATH(trip)}`, { status, body, text } = await doors.ask(who, "/media/sign", { urls: [url] });
+    assert.equal(status, 200, text);
+    return body.signed[url] === null ? "nothing" : body.signed[url].includes("generic-event-cover") ? "the general one" : "the picture";
+  };
+  for (const who of ["host", ...ON_IT] as const) it(`a ${who} sees it`, async () => { assert.equal(await seen(who, drawn()), "the picture"); });
+  for (const who of NOT_ON_IT) it(`${who}: nothing while the trip goes on`, async () => { assert.equal(await seen(who, drawn()), "nothing"); });
 });

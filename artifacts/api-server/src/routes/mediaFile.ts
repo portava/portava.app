@@ -93,7 +93,7 @@ async function isHeaderPrivate(
         .select("user_id")
         .eq("trip_id", entityId)
         .eq("user_id", viewerId)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .maybeSingle();
       if (member) return false;
       return true; // outsider → generic cover
