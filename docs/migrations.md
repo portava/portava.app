@@ -7543,7 +7543,9 @@ row away. An older server needs `2026-12-27-4440-return-to-previous-server.sql` 
 
 **Proofs.** `src/test/db/tripLeave.db.test.ts` takes the file off in a throwaway clone, shows that the kernel refuses to
 leave, installs it, and covers the second install, the rollback, its refusals and the return. `rollbackOrderGuards` holds
-the order.
+the order. `src/test/db/tripLeave.http.db.test.ts` goes the whole way over the routes with two accounts: leave, decline the
+return, accept it, and no message from the absence anywhere, with the kernel and the history protection on or off.
+
 ## Pending: 4441 the notice of a departure survives a restart (December 27)
 
 `4441_trip_departure_notices.sql` is applied nowhere. It adds the table `trip_departure_notices` (no client and no service

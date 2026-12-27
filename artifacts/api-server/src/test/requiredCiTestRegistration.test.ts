@@ -213,9 +213,10 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The end time of a location share (4450) and the release of an interrupted deletion (4455) joined on 2026-12-27.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 106);
+  assert.equal(databaseFiles.length, 107);
   assert.ok(files.has("src/test/db/tripInviteAccess.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteAccess.http.db.test.ts"));
+  assert.ok(files.has("src/test/db/tripLeave.http.db.test.ts"));
   assert.ok(files.has("src/test/db/visualAcceptance.db.test.ts"));
   assert.ok(files.has("src/test/db/safeReturnAccess.db.test.ts"));
   assert.ok(files.has("src/test/db/postcardCaptureUpload.db.test.ts"));
