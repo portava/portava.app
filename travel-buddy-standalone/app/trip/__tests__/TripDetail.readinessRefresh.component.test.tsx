@@ -382,6 +382,24 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
 });
 
 
+it('brings the reservations into view when their readiness row says Fix', async () => {
+  const { ScrollView } = require('react-native');
+  const flags = jest.spyOn(jest.requireActual('../../../src/context/FeatureFlagsContext'), 'useFeatureFlags')
+    .mockReturnValue({ isEnabled: (flag: string) => flag === 'reservation_import_enabled', isLivePlacesEnabled: () => false, loading: false });
+  const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  try {
+    const deadline = { category: 'reservations', status: 'action_needed', severity: 'critical', title: 'Cancellation deadline soon: Hotel Azul', detail: null, dueAt: null, actionRef: { reservationId: 'r-1' } };
+    mockFetchTripReadiness.mockResolvedValueOnce({ state: 'ok', summary: { score: 60, categories: {}, criticalItems: [deadline], items: [deadline] } });
+    await render(<TripDetail />);
+    await fireEvent(screen.getByTestId('trip-reservations-place'), 'layout', { nativeEvent: { layout: { x: 0, y: 900, width: 390, height: 200 } } });
+    await fireEvent.press(await screen.findByRole('button', { name: /^Cancellation deadline soon/ }));
+    expect(scroll).toHaveBeenCalledWith({ y: 884, animated: true });
+  } finally {
+    flags.mockRestore();
+    scroll.mockRestore();
+  }
+});
+
 it('publishes preferences for this trip and refreshes its nearby events', async () => {
   const module = jest.requireActual<typeof import('../../../src/features/eventMenu/EventSession')>('../../../src/features/eventMenu/EventSession');
   const editor = jest.spyOn(module, 'EventSession');
