@@ -1,6 +1,7 @@
 /**
  * Every location share has an end time: 4450, on top of 0167. This suite takes it off in a throwaway clone, where the
- * control stores an open share without an end, and installs it again.
+ * control stores an open share without an end, and installs it again. 4451 and 4452 do not need it: the suite takes
+ * them off first, because the control stores two shares to one contact, and puts them back in the last case.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ describe("4450: a location share has an end time", { skip: !HAVE_DB }, () => {
     w = await bookingOwnerWorld("share_end");
     pool = new Pool({ connectionString: w.url, max: 2 });
     await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ('4450_safe_return_share_end_time.sql','synthetic','manual') ON CONFLICT (filename) DO NOTHING");
-    await w.root.all(UNDO);
+    for (const undo of [rollback(4452), rollback(4451), UNDO]) await w.root.all(undo);
     assert.equal(await w.root.one(RECEIPT), 0, "the rollback takes the receipt back");
   });
   afterEach(async () => { await w?.sweep(); });
@@ -128,5 +129,13 @@ describe("4450: a location share has an end time", { skip: !HAVE_DB }, () => {
     assert.deepEqual([row(id).status, await w.root.one(CHECKS)], ["active", prior]);
     await w.root.all(LAYER);
     assert.equal(row(id).status, "stopped");
+  });
+
+  it("goes off and on under 4451 and 4452 as well", async () => {
+    for (const later of [migration(4451), migration(4452), UNDO]) await w.root.all(later);
+    const s = open(), id = share(s, "NULL");
+    await w.root.all(LAYER);
+    assert.equal(row(id).status, "stopped");
+    assert.deepEqual(events(s.session), [[s.traveler, "live_share_stopped", { shareId: id, reason: "no_end_time" }]]);
   });
 });

@@ -54,7 +54,7 @@ import {
 import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
 import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
-  startShare, startShareWithReceipt,
+  startShare, startShareWithReceipt, shareReceiptsReady,
   stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
@@ -1249,7 +1249,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
       canReceiveLiveLocation: r.contact_method === "in_app" && !!r.contact_user_id && !!r.can_receive_live_location,
     }));
 
-    res.status(200).json({ ok: true, contacts });
+    res.status(200).json({ ok: true, contacts, ...(await shareReceiptsReady(db) && { shareReceipts: true }) }); // the phone then asks for a receipt of its start
   } catch (err) {
     req.log.error({ err, sessionId: session.id }, "safe-return session contacts: threw");
     sendError(res, "degraded_unavailable", "Your contacts could not be loaded. Please try again.");

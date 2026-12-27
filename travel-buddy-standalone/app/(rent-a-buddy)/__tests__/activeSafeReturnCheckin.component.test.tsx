@@ -67,7 +67,7 @@ jest.mock('../../../src/services/safeReturn', () => ({
   ...jest.requireActual('../../../src/services/safeReturn'),
   getActiveSession: async () => mockActive() ?? {session:null},
   getSessionContacts: async () => [
-    {id:'c', contactName:'Lee', contactUserId:'person', canReceiveLiveLocation:true},
+    {id:'c', contactName:'Lee', contactUserId:'person', canReceiveLiveLocation:true, shareReceipts:true},
     {id:'b', contactName:'Unlinked', contactUserId:null, canReceiveLiveLocation:true},
   ],
   getSenderShares: async () => mockShares(),
@@ -262,7 +262,7 @@ describe('Buddy live location', () => {
     await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(2));
     expect(mockStart).toHaveBeenCalledTimes(1);
     expect(mockStart).toHaveBeenCalledWith('session', {
-      recipientContactId:'c', reviewedRecipientUserId:'person', durationMinutes:60,
+      recipientContactId:'c', reviewedRecipientUserId:'person', durationMinutes:60, receipt:true,
     }, expect.objectContaining({owner:mockOwner}));
     expect(Alert.alert).toHaveBeenCalledWith('Sharing not confirmed', expect.stringContaining('may be active'));
   });

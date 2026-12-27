@@ -257,12 +257,12 @@ export async function cancelSession(sessionId: string, context?: OwnedApiContext
 
 export async function startLiveShare(
   sessionId: string,
-  opts: { recipientContactId: string; reviewedRecipientUserId?: string | null; durationMinutes?: number },
+  { receipt, ...opts }: { recipientContactId: string; reviewedRecipientUserId?: string | null; durationMinutes?: number; receipt?: boolean },
   context?: OwnedApiContext,
 ): Promise<{ ok: boolean; share?: { id: string; expiresAt: string | null }; error?: string; recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean }> {
-  if (process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS === '1') {
-    return submitReviewedShare(sessionId, opts, context ?? {});
-  }
+  // The normal way, where the server offers it with the contact (SessionContact.shareReceipts). An older server gets the plain start.
+  if (receipt) return submitReviewedShare(sessionId, opts, context ?? {});
+
   if (context) {
     try {
       const result = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/live-share/start`, {
@@ -275,8 +275,8 @@ export async function startLiveShare(
          data.share.recipientUserId === opts.reviewedRecipientUserId);
       if (matchesReview && result.ok && data?.ok === true && data.share?.status === 'active' &&
           typeof data.share.id === 'string' && data.share.id.trim() &&
-          (data.share.expiresAt === null || typeof data.share.expiresAt === 'string' &&
-          Number.isFinite(Date.parse(data.share.expiresAt)))) return data;
+          typeof data.share.expiresAt === 'string' &&
+          Number.isFinite(Date.parse(data.share.expiresAt))) return data;
     } catch { /* A lost acknowledgement is reconciled by reading, never replayed. */ }
     return {ok:false,error:'start_unconfirmed'};
   }
@@ -290,7 +290,7 @@ export interface SessionContact {
   id: string;
   contactUserId: string | null;
   contactName: string | null;
-  canReceiveLiveLocation: boolean;
+  canReceiveLiveLocation: boolean; /** The server answers a start with a receipt (startLiveShare). An older one does not say so. */ shareReceipts?: true;
 }
 
 /**
@@ -301,14 +301,14 @@ export interface SessionContact {
  * safety net and a user who believes they have none.
  */
 export async function getSessionContacts(sessionId: string, context?: OwnedApiContext): Promise<SessionContact[] | null> {
-  const data = await apiRead<{ contacts?: SessionContact[] }>(
+  const data = await apiRead<{ contacts?: SessionContact[]; shareReceipts?: unknown }>(
     `/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/contacts`, context,
   );
   if (!Array.isArray(data?.contacts) || !data.contacts.every(c =>
     typeof c?.id === 'string' && !!c.id.trim() && typeof c.canReceiveLiveLocation === 'boolean' &&
     (c.contactUserId === null || (typeof c.contactUserId === 'string' && !!c.contactUserId.trim())) &&
     (c.contactName == null || typeof c.contactName === 'string'))) return null;
-  return data.contacts;
+  return data.shareReceipts === true ? data.contacts.map(c => ({ ...c, shareReceipts: true })) : data.contacts;
 }
 
 // ── Interrupted setup recovery ────────────────────────────────────────────────

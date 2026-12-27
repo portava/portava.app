@@ -1,7 +1,7 @@
 /**
- * PROPOSED (D42-8): a second Safe Return share to the same contact replaces the first
- * (fixtures/safeReturnShareReplacementProposal.sql, on top of 0167), in a throwaway clone.
- * The control starts two shares on 0167 alone and must see both stand.
+ * A second Safe Return share to the same contact replaces the first (4451), and a start has a receipt (4452),
+ * in a throwaway clone. The suite takes both off first: the control starts two shares on 0167 alone and must see
+ * both stand. Then it installs the numbered files themselves.
  */
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
@@ -10,21 +10,22 @@ import { Pool, types } from "pg";
 
 import { HAVE_DB, exec, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bodyOf, fixture, md5 } from "./proposalFixtures.ts";
+import { bodyOf, md5, migration, rollback } from "./proposalFixtures.ts";
 import { lit, makeBridge } from "./postgrestSqlBridge.ts";
 import { readCurrentGrant, startShare, startShareWithReceipt } from "../../services/safeReturn/SafeReturnLiveShareService.ts";
 
 types.setTypeParser(1184, (v) => v);
 
-const LAYER = fixture("safeReturnShareReplacementProposal"), UNDO = fixture("safeReturnShareReplacementRollbackProposal");
-const RECEIPTS = fixture("safeReturnShareReceiptProposal"), DROP_RECEIPTS = fixture("safeReturnShareReceiptRollbackProposal");
+const LAYER = migration(4451), UNDO = rollback(4451);
+const RECEIPTS = migration(4452), DROP_RECEIPTS = rollback(4452);
+const LEDGER = "SELECT coalesce(string_agg(left(filename,4),',' ORDER BY filename),'') FROM public.schema_migration_ledger WHERE filename ~ '^445[12]_'";
 const COMMAND = "public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_agg(jsonb_build_array(proname,md5(prosrc),prosecdef,proconfig,proacl::text)) FROM pg_proc WHERE oid=to_regprocedure('public.start_safe_return_share()')),
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger
      WHERE tgrelid='public.safe_return_live_shares'::regclass AND NOT tgisinternal)) v`;
 
-it("the rollback names the md5 of the proposed function", () => {
+it("each rollback names the md5 of its function", () => {
   assert.ok(DROP_RECEIPTS.includes(`IS DISTINCT FROM '${md5(bodyOf(RECEIPTS, "safe_return_start_live_share"))}'`));
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(bodyOf(LAYER, "start_safe_return_share"))}'`));
 });
@@ -47,7 +48,14 @@ it("a lost, ambiguous or mismatched receipt never triggers a legacy write", asyn
     assert.deepEqual(await call(async () => ({ data })), { outcome: "unknown" });
   }
   assert.deepEqual(await call(async () => { throw new Error("lost reply"); }), { outcome: "unknown" });
-  assert.deepEqual(await call(async () => ({ data: [ok], error: { code: "PGRST202" } })), { outcome: "unknown" });
+  // Without the command nothing ran. A first question started nothing for certain; a later one cannot tell about the first.
+  for (const code of ["PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]) {
+    const absent = async () => ({ data: [ok], error: { code } });
+    assert.deepEqual(await call(absent), { outcome: "refused", reason: "not_started" }, code);
+    assert.deepEqual(await call(absent, true), { outcome: "unknown" }, code);
+    let asked = 0;
+    assert.deepEqual(await call(async () => { if (!asked++) throw new Error("lost reply"); return absent(); }), { outcome: "unknown" }, code);
+  }
   assert.equal((await call(async () => ({ data: [ok] }))).outcome, "ok");
   assert.equal((await call(async () => ({ data: [{ ...ok, outcome: "replayed" }] }))).outcome, "replayed");
   assert.deepEqual(await call(async () => ({ data: [ok] }), true), { outcome: "unknown" });
@@ -55,10 +63,14 @@ it("a lost, ambiguous or mismatched receipt never triggers a legacy write", asyn
   assert.equal(writes, 0);
 });
 
-describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
+describe("4451 and 4452: one live share per contact, and a receipt for its start", { skip: !HAVE_DB }, () => {
   let w: World;
   let pool: Pool;
-  before(async () => { w = await bookingOwnerWorld("share_replace"); pool = new Pool({ connectionString: w.url, max: 4 }); });
+  before(async () => {
+    w = await bookingOwnerWorld("share_replace"); pool = new Pool({ connectionString: w.url, max: 4 });
+    for (const undo of [DROP_RECEIPTS, UNDO]) await w.root.all(undo);
+    assert.equal(await w.root.one(LEDGER), "", "the rollbacks take their receipts back");
+  });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await pool?.end(); await w?.close(); });
 
@@ -231,11 +243,11 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
   it("rolls back, refuses a changed body or a second rollback, and installs again; the next share ends the doubles left in between", async () => {
     const full = await w.root.one<any>(CATALOG), s = open(), kept = start(s), before = rows(s);
     await w.root.all(`BEGIN; CREATE OR REPLACE FUNCTION public.start_safe_return_share() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS 'BEGIN RETURN NEW; END'`);
-    await refused(UNDO.replace(/^BEGIN;$/m, ""), /not the proposed body/);
+    await refused(UNDO.replace(/^BEGIN;$/m, ""), /not the 4451 one/);
     assert.deepEqual(await w.root.one(CATALOG), full);
     await w.root.all(UNDO);
     assert.equal((await w.root.one<any>(CATALOG)).functions, null);
-    await refused(UNDO, /not the proposed body/);
+    await refused(UNDO, /not the 4451 one/);
     assert.equal(rows(s), before);
     const beside = start(s);
     assert.equal(active(s), `${kept},${beside}`);
@@ -362,10 +374,15 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
   it("rollback preserves receipts, and a legacy replacement survives reinstallation and a delayed retry", async () => {
     const s = open(), db = await w.session(), sql = issue(s, randomUUID());
     assert.equal(await db.one(sql), "ok");
-    await refused(UNDO, /Roll back the Safe Return receipt command/);
+    await refused(UNDO, /Roll back 4452 before 4451/);
+    await refused(RECEIPTS, /already exists/);
     assert.equal(await db.one(sql), "replayed", "the refused rollback preserves the command and receipt");
     assert.equal(rows(s), "1/1");
+    await w.root.all(`BEGIN; CREATE OR REPLACE FUNCTION public.safe_return_start_live_share(p_session_id uuid,p_user_id uuid,p_contact_id uuid,p_minutes integer,
+      p_recipient uuid,p_request_id uuid,p_recover_only boolean) RETURNS TABLE (outcome text, share public.safe_return_live_shares) LANGUAGE sql AS 'SELECT NULL::text,NULL::public.safe_return_live_shares'`);
+    await refused(DROP_RECEIPTS.replace(/^BEGIN;$/m, ""), /not the 4452 one/);
     await w.root.all(DROP_RECEIPTS);
+    await refused(DROP_RECEIPTS, /not the 4452 one/);
     assert.equal(rows(s), "1/1");
     const legacy = start(s);
     await w.root.all(RECEIPTS);
@@ -374,6 +391,6 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
     assert.equal(rows(s), "2/2");
     await w.root.all(DROP_RECEIPTS);
     await w.root.all(UNDO);
-    await refused(RECEIPTS, /Install Safe Return replacement first/);
+    await refused(RECEIPTS, /Apply 4451 before 4452/);
   });
 });

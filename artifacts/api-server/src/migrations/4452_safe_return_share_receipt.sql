@@ -1,5 +1,14 @@
--- Disposable rehearsal only. Install after safeReturnShareReplacementProposal.
--- The trigger owns replacement for both callers. This command owns retry receipts.
+-- A receipt for the start of a Safe Return share.
+--
+-- When the answer to a start is lost, the phone does not know whether its share is open. It cannot ask again without
+-- the risk of a second start, which would end a newer share. With this command the phone gives its request a number.
+-- The start and its receipt are stored together, and the same number is answered with the same share or not at all.
+-- The trigger of 4451 owns replacement for both callers. This command owns retry receipts.
+--
+-- Needs 4451. No stored row changes. The server may be deployed before or after: it asks the ledger for exactly this
+-- file and offers receipts to the phone only then. Without the command a start with a number is refused and starts
+-- nothing. A phone from before goes on as it did.
+-- Rollback: db/rollback/2026-12-27-4452-safe-return-share-receipt-rollback.sql, before the one of 4451.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -7,7 +16,7 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.safe_return_live_shares'::regclass
     AND tgname='start_safe_return_share' AND tgenabled IN ('O','A')
     AND tgfoid=to_regprocedure('public.start_safe_return_share()')) THEN
-    RAISE EXCEPTION 'Install Safe Return replacement first';
+    RAISE EXCEPTION 'Apply 4451 before 4452';
   END IF;
 END
 $guard$;
@@ -105,4 +114,13 @@ $$;
 REVOKE ALL ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)
   FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean) TO service_role;
+DO $post$
+DECLARE f regprocedure := 'public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)';
+BEGIN
+  IF has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE')
+     OR NOT has_function_privilege('service_role',f,'EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4452): EXECUTE must be held by service_role and by no client';
+  END IF;
+END $post$;
+NOTIFY pgrst,'reload schema';
 COMMIT;

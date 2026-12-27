@@ -7546,6 +7546,23 @@ Server and database can go in either order. The server that comes with 4450 refu
 shares that were stopped stay stopped.
 
 **Proofs.** `src/test/db/safeReturnShareEndTime.db.test.ts`.
+## Pending: 4451 and 4452 one active share per contact, and a receipt for its start (December 27)
+
+`4451_safe_return_one_share_per_contact.sql` and `4452_safe_return_share_receipt.sql` are applied nowhere. 4451 adds the
+trigger `start_safe_return_share` on `safe_return_live_shares`: under the lock of the session it checks the session and
+the contact again and ends an earlier share to the same contact, with an event. It changes no stored share: doubles from
+before end within four hours, or with the next share. 4452 adds the command `safe_return_start_live_share(...)` for
+`service_role` and the index `sre_live_share_start_request`. A start and its receipt are stored together, and the same
+request is answered with the same share. **Needs** 0167 for 4451, and 4451 for 4452.
+
+Server and database can go in either order. The server reads the ledger, and offers receipts to the phone only with
+exactly 4452. The phone has no switch of its own. An older phone starts a share as before, and 4451 replaces for it too.
+
+**Rollback.** First `db/rollback/2026-12-27-4452-safe-return-share-receipt-rollback.sql`, then
+`db/rollback/2026-12-27-4451-safe-return-one-share-per-contact-rollback.sql`, which refuses while 4452 is there. Shares
+and events stay.
+
+**Proofs.** `src/test/db/safeReturnShareReplacement.db.test.ts`; the order in `src/test/db/rollbackOrderGuards.db.test.ts`.
 
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 

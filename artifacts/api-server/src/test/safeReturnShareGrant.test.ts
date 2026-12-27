@@ -22,7 +22,7 @@ import {
   ShareApp, clock, iso, readsArea, readsSharerProfile, seed, session, share, touching, withOtherSession, writing,
   type Answer, type Match, type Pause, type ShareStore,
 } from "./helpers/safeReturnShareHarness.js";
-import { getRecipientView } from "../services/safeReturn/SafeReturnLiveShareService.js";
+import { SHARE_RECEIPTS, getRecipientView } from "../services/safeReturn/SafeReturnLiveShareService.js";
 import { processExpiredLiveShares, processExpiredSessions } from "../lib/safeReturnScheduler.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 
@@ -419,12 +419,32 @@ describe("starting a share", () => {
     assert.equal(shares().length, 0);
   });
 
-  it("a missing receipt command never falls back to inserting a fresh share", async () => {
-    const r = await keyed();
-    assert.equal(r.status, 503, r.text);
-    assertWithheld(r);
+  it("a missing receipt command never falls back to inserting a fresh share: a first request started nothing, a repeated one is unconfirmed", async () => {
+    const first = await keyed();
+    assert.deepEqual([first.status, first.body.error, first.body.reason], [409, "conflict", "not_started"], first.text);
+    const again = await keyed({ recoverOnly: true });
+    assert.equal(again.status, 503, again.text);
+    for (const r of [first, again]) assertWithheld(r);
     assert.equal(shares().length, 0);
     assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("the contacts of a session offer receipts only on a database with exactly the receipt command", async () => {
+    const offered = async () => {
+      const r = await app.request("GET", `/me/safe-return/sessions/${SESSION}/contacts`, SHARER);
+      assert.equal(r.status, 200, r.text);
+      assert.equal(r.body.contacts.length > 0, true);
+      return r.body.shareReceipts;
+    };
+    const ledger = store.rows("schema_migration_ledger");
+    assert.equal(await offered(), undefined, "4452 is not applied");
+    ledger.push({ filename: SHARE_RECEIPTS.filename, checksum: "another file of that name" });
+    assert.equal(await offered(), undefined);
+    ledger[0]!.checksum = SHARE_RECEIPTS.checksum;
+    assert.equal(await offered(), true);
+    store.fail((s) => s.table === "schema_migration_ledger");
+    assert.equal(await offered(), undefined, "a ledger that cannot be read offers nothing, and the contacts stay readable");
+    ledger.length = 0;
   });
 
   it("the older keyed form, and both forms together, are refused before anything is stored", async () => {

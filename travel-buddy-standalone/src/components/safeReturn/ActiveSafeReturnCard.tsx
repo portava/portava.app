@@ -397,7 +397,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
       sending.current = true;
       setShareLoading(true);
       const result = await startLiveShare(session.id, {
-        recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId,
+        recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId, receipt: contact.shareReceipts,
       }, context);
       if (!isCurrent()) return;
       ++attempt.current;

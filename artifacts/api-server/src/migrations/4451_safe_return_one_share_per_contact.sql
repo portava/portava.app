@@ -1,7 +1,6 @@
--- PROPOSAL for review (D42-8). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by safeReturnShareReplacement.db.test.ts.
+-- One active Safe Return share per contact.
 --
--- Owner decision, 22 December 2026: a second Safe Return share to the same contact replaces the first.
+-- Owner decision, 22 December 2026 (final on 27 December): a second share to the same contact replaces the first.
 -- The server reads the session and the contact, then inserts the share. Either can change in between, and two
 -- shares to one contact both stay active. This trigger checks both again under lock, in the transaction of the
 -- insert, and ends the earlier share there. A refused or failed insert changes nothing.
@@ -11,7 +10,8 @@
 -- refused answers that the share did not start.
 -- Shares that are doubled today are left alone. Those the server made end within four hours, and the next share
 -- to that contact ends them. No stored row changes here.
--- Needs 0167. It uses no new privilege and is not callable by a client.
+-- Needs 0167. It uses no new privilege and is not callable by a client. Server and database can go in either order.
+-- Rollback: db/rollback/2026-12-27-4451-safe-return-one-share-per-contact-rollback.sql, after the one of 4452.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -71,4 +71,11 @@ $$;
 REVOKE ALL ON FUNCTION public.start_safe_return_share() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER start_safe_return_share BEFORE INSERT ON public.safe_return_live_shares
   FOR EACH ROW WHEN (NEW.status='active') EXECUTE FUNCTION public.start_safe_return_share();
+DO $post$
+BEGIN
+  IF has_function_privilege('anon','public.start_safe_return_share()','EXECUTE')
+     OR has_function_privilege('authenticated','public.start_safe_return_share()','EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4451): a client can call the check of a share';
+  END IF;
+END $post$;
 COMMIT;

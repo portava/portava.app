@@ -1,5 +1,5 @@
 import { forgetShareStarts, submitReviewedShare } from '../safeReturnShareReceipt.ts';
-import { cancelSession, confirmSafe, startLiveShare } from '../safeReturn.ts';
+import { cancelSession, confirmSafe, getSessionContacts, startLiveShare } from '../safeReturn.ts';
 import { fetchOwnedApi, RequestNotSentError } from '../ownedApiRequest.ts';
 import { getSecure, setSecure, deleteSecure } from '../../lib/secureStore.ts';
 
@@ -244,27 +244,39 @@ it('sign-out and the end of the session clear the slot; another session and anot
   expect(stored.size).toBe(0);
 });
 
-describe('the switch on the phone', () => {
-  const before = process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
-  afterEach(() => {
-    if (before === undefined) delete process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
-    else process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = before;
-  });
-  const start = () => startLiveShare(id(5), { ...review, durationMinutes: 45 }, { owner });
+describe('the server says whether it gives receipts', () => {
+  const contact = { id: id(3), contactUserId: id(4), contactName: 'Ana', canReceiveLiveLocation: true };
+  /** The contacts as the server lists them, then a start with the first one, as both screens do it. */
+  async function start(offer: object) {
+    send.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, contacts: [contact], ...offer }) } as never);
+    const [chosen] = (await getSessionContacts(id(5), { owner }))!;
+    send.mockClear();
+    return startLiveShare(id(5), { recipientContactId: chosen!.id, reviewedRecipientUserId: chosen!.contactUserId, durationMinutes: 45, receipt: chosen!.shareReceipts }, { owner });
+  }
 
-  it('on: the request holds only the nested form, which an older server refuses', async () => {
-    process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = '1';
-    send.mockImplementationOnce(async () => answer(payload(0).requestId, false));
-    expect(await start()).toMatchObject({ ok: true, replayed: false });
-    expect(send.mock.calls[0]![1]!.body).toEqual({ reviewedShare: { ...review, durationMinutes: 45, requestId: expect.any(String), recoverOnly: false } });
+  it('it does: the request holds only the nested form, with its number', async () => {
+    send.mockImplementation(async () => answer(payload(0).requestId, false));
+    expect(await start({ shareReceipts: true })).toMatchObject({ ok: true, replayed: false });
+    expect(send.mock.calls.map(c => c[1]!.body)).toEqual([{ reviewedShare: { ...review, durationMinutes: 45, requestId: expect.any(String), recoverOnly: false } }]);
   });
 
-  it.each([undefined, '0', 'true'])('%s: the plain form goes out and nothing is stored', async value => {
-    if (value === undefined) delete process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
-    else process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = value;
-    send.mockResolvedValueOnce(answer(id(7), false));
-    expect(await start()).toMatchObject({ ok: true });
-    expect(send.mock.calls[0]![1]!.body).toEqual({ ...review, durationMinutes: 45 });
+  it.each([{}, { shareReceipts: false }, { shareReceipts: 'yes' }])('it does not (%j), as an older one: the plain form goes out and nothing is stored', async offer => {
+    send.mockResolvedValue(answer(id(7), false));
+    expect(await start(offer)).toMatchObject({ ok: true });
+    expect(send.mock.calls.map(c => c[1]!.body)).toEqual([{ ...review, durationMinutes: 45 }]);
     expect(setSecure).not.toHaveBeenCalled();
+  });
+
+  it.each([400, 409])('it did, and an older one answers the start (%s): nothing started, nothing is kept, and no plain form follows', async status => {
+    send.mockResolvedValue({ ok: false, status, json: async () => status === 409 ? { error: 'conflict', reason: 'not_started' } : { error: 'invalid_payload' } } as never);
+    expect(await start({ shareReceipts: true })).toEqual({ ok: false, error: 'not_started' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(stored.size).toBe(0);
+  });
+
+  it('a start without an end time is not confirmed', async () => {
+    const endless = answer(id(7), false), body = await endless.json();
+    send.mockResolvedValue({ ...endless, json: async () => ({ ...body, share: { ...body.share, expiresAt: null } }) } as never);
+    expect(await start({})).toEqual({ ok: false, error: 'start_unconfirmed' });
   });
 });

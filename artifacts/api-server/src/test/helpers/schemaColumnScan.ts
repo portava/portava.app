@@ -1010,10 +1010,6 @@ export function provenance(): Provenance {
   const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
   if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");
   note(out.functions, "compass_outcome_transition", outcomeProposal);
-  const shareReceipt = "src/test/db/fixtures/safeReturnShareReceiptProposal.sql";
-  const shareFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, shareReceipt), "utf8")).functions;
-  if (!shareFunctions.has("safe_return_start_live_share")) throw new Error("Missing Safe Return receipt command");
-  note(out.functions, "safe_return_start_live_share", shareReceipt);
   const cancellation = "src/test/db/fixtures/bookingMaterialChangeProposal.sql";
   const proposed = declarationsIn(fs.readFileSync(path.join(API_ROOT, cancellation), "utf8"));
   const queue = "rab_material_change_cancel_notices";

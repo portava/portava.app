@@ -184,6 +184,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4419_booking_records_without_person.sql", "ee59005fb27d2e4de8ae626a2bea7b159c7b06fcfb24f29bf3b812a9ce4436fd", ["account_booking_records_ready()"]],
   ["4420_account_table_rulings.sql", "d58bf0416a8276f50374a974e94acd85e31dbc904834f5f64b2edf7074de0b76", ["account_table_rulings_ready()", "apply_account_table_ruling()"]],
   ["4421_account_table_doors.sql", "3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b", ["account_table_doors_ready()"]],
+  ["4452_safe_return_share_receipt.sql", "b5541503ab1e7e9be8435cb39a29d99da299b00e0a890e554e26cb65f784929a", ["safe_return_start_live_share()"]],
   ["4460_trail_departure_after_lost_dispute.sql", "785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985", ["trail_departure_facts()"]],
   ["4461_event_community_assignment.sql", "a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414", ["assign_event_menu_community()", "event_menu_community_assignments"]],
 ];

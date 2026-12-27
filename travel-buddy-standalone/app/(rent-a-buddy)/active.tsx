@@ -284,7 +284,7 @@ export default function RentABuddyActive() {
     setContactPickerVisible(false);
     setCircleShareLoading(true);
     const res = await startLiveShare(safeReturnSessionId, {
-      recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId, durationMinutes: 60,
+      recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId, durationMinutes: 60, receipt: contact.shareReceipts,
     }, {owner: shareOwner, isCurrent});
     if (!isCurrent()) return;
     setCircleShareLoading(false);

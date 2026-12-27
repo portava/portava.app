@@ -14,7 +14,7 @@
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { randomUUID } from "node:crypto"; import { logger as rootLogger } from "../../lib/logger";
+import { randomUUID } from "node:crypto"; import { logger as rootLogger } from "../../lib/logger"; import { migrationContracts } from "../../lib/capability/v2MigrationContracts.js";
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js";
 import type { SafeReturnStatus } from "./SafeReturnService"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { classifyPresence, type PresenceFreshnessClass } from "../../domain/trips/policies/tripPresenceFreshness.js";
 
@@ -612,7 +612,7 @@ async function askForReceipt(db: SupabaseClient, input: Parameters<typeof startS
     if (error) {
       // The code only: a database error can quote the row, and the row names the contact.
       logger.error({ code: error.code, sessionId: input.sessionId, recoverOnly }, "startShareWithReceipt: the command did not answer; the share is unconfirmed");
-      return { outcome: error.code === "PGRST202" ? "unknown" : "lost" }; // the command is not installed: asking again cannot help
+      return !NOT_ASKED.has(error.code) ? { outcome: "lost" } : recoverOnly ? { outcome: "unknown" } : { outcome: "refused", reason: "not_started" }; // asking again cannot help, and a first request started nothing
     }
     const { outcome, share } = (Array.isArray(data) && data.length === 1 ? data[0] : null) ?? {};
     const reason = KEYED_REFUSALS.get(outcome);
@@ -632,4 +632,20 @@ async function askForReceipt(db: SupabaseClient, input: Parameters<typeof startS
     logger.error({ sessionId: input.sessionId, recoverOnly }, "startShareWithReceipt: threw; the share is unconfirmed");
     return { outcome: "lost" };
   }
+}
+
+/** The receipt command is not on this database, or our own check (v2SchemaCapability) did not send the request. Nothing ran. */
+const NOT_ASKED = new Set<string | undefined>(["PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
+
+/** The migration that brings the receipts, with its exact text. */
+export const SHARE_RECEIPTS = (([filename, checksum]) => ({ filename, checksum }))(
+  migrationContracts.find(([, , objects]) => objects.includes("safe_return_start_live_share()"))!);
+
+/** May a phone ask for a receipt of its start here? Only then does it use that way. Otherwise it starts as it always did. */
+export async function shareReceiptsReady(db: SupabaseClient): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("schema_migration_ledger").select("filename, checksum")
+      .eq("filename", SHARE_RECEIPTS.filename).maybeSingle();
+    return !error && data?.checksum === SHARE_RECEIPTS.checksum;
+  } catch { return false; }
 }

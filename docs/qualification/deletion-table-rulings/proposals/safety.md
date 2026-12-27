@@ -90,7 +90,7 @@ Would go. One of the 312 undecided tables.
 - **Holds:** The log of a Safe Return: started, extended, missed, and who was alerted.
 - **Why:** The log of your own Safe Return goes with the account. In the log of another traveller only the fact stays that somebody was told: a number that leads to nobody takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
-- **Not certain:** How long this log stays is open (SAF-5). The server still stores the id of the host each time, and it would be better to stop that. The planned receipt of a share stores a hash made from the id of the contact (src/test/db/fixtures/safeReturnShareReceiptProposal.sql:63). That would also lead back to a person (GEN-2).
+- **Not certain:** How long this log stays is open (SAF-5). The server still stores the id of the host each time, and it would be better to stop that. The receipt of a share stores a hash made from the id of the contact (src/migrations/4452_safe_return_share_receipt.sql:72). That would also lead back to a person (GEN-2).
 - **Shown by:** measured: user_id gone, session_id gone. Not measured, read in the code: the log of another traveller names the host of the trip who was told (src/services/safeReturn/SafeReturnNotificationService.ts:443 and :446), and rows of earlier servers name the contact (docs/qualification/safe-return-grants/README.md:50). The step replaces the id wherever it stands in the details. Nothing compares these ids; only the log for staff shows them (src/routes/admin.ts:1053). SAF-3, SAF-5, ruling 3. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `safe_return_live_shares`
