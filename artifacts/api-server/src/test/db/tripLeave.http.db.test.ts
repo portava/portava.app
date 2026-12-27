@@ -25,6 +25,19 @@ import { LOCAL_DB_URL, command, exec, kernel, scalar, seedUser } from "./localDb
 import { onOwnCopy } from "./tripInviteCopy.ts";
 
 type Json = Record<string, any>;
+function chronological(a: Json, b: Json): number {
+  // PostgREST omits zero fractional seconds. A locale sort can put "+" after ".".
+  const delta = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  assert.ok(Number.isFinite(delta), "both messages must have valid creation times");
+  return delta;
+}
+
+it("orders whole-second and fractional PostgREST timestamps by the instant sent", () => {
+  const sent = { createdAt: "2026-12-27T16:10:15+00:00" };
+  const later = { createdAt: "2026-12-27T16:10:15.123+00:00" };
+  assert.deepEqual([later, sent].sort(chronological), [sent, later]);
+});
+
 const binary = process.env["TRIPS_LOCAL_POSTGREST"];
 const LEAVE = "4440_trip_leave.sql";
 const listen = async (server: { once: unknown; address(): unknown }) => {
@@ -103,7 +116,7 @@ it("a traveler leaves, declines the way back, accepts it later, and never sees w
       const thread = String((await ok(200, chat(host))).threadId);
       assert.equal((await ok(200, chat(guest))).threadId, thread);
       const bodies = async (who: string) => ((await ok(200, call(who, "GET", `/threads/${thread}/messages`))).messages as Json[])
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((m) => m.body);
+        .sort(chronological).map((m) => m.body);
       const say = async (body: string) => { await ok(201, call(host, "POST", `/threads/${thread}/messages`, { body })); };
       await say("Before the departure");
       assert.deepEqual(await bodies(guest), ["Before the departure"], way);
