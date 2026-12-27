@@ -123,13 +123,14 @@ describe("a town needs enough people before everybody is told of it", () => {
 
   it("one person who writes the town in wide letters or with signs around it does not change how it is shown to everybody", async () => {
     const wide = (text: string) => text.replace(/[!-~]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) + 0xfee0));
+    const byName = async (profiles: Row[]) => (await popular({ profiles })).sort((a, b) => a.name.localeCompare(b.name)); // popular() asks from another place each time
     for (const town of ["Osaka", "Barcelona", "'s-Hertogenbosch"]) {
-      const plain = await popular({ profiles: people(ENOUGH + 1, { current_city: town }) });
+      const plain = await byName(people(ENOUGH + 1, { current_city: town }));
       assert.ok(plain.some((place) => place.name.startsWith(town)), town);
       for (const odd of [wide(town), `${town}!!!!`, `🌴 ${town} 🌴`]) for (const first of [true, false]) {
         const said = people(ENOUGH + 1, { current_city: town });
         said[first ? 0 : ENOUGH]!.current_city = odd;
-        assert.deepEqual(await popular({ profiles: said }), plain, odd);
+        assert.deepEqual(await byName(said), plain, odd);
       }
     }
   });
