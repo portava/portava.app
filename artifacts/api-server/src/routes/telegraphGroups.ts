@@ -36,7 +36,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { readFlagState } from "../lib/featureFlags.js";
 import { readTelegraphRelationship } from "../services/telegraph/telegraphRelationship.js";
-import { formGroupFromDirect, MAX_ADDED_PEOPLE, MAX_CARRY_FORWARD, MAX_GROUP_TITLE } from "../services/telegraph/groupFormation.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
+import { formGroupFromDirect, MAX_ADDED_PEOPLE, MAX_CARRY_FORWARD, MAX_GROUP_TITLE } from "../services/telegraph/groupFormation.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { announceDeparture } from "../lib/chatSync.js";
 import {
   AUDIENCE_POLICIES,
   GROUP_CONTROLLED_THREAD_TYPES,
@@ -377,17 +377,17 @@ router.post(
     const targetId = String(req.params.userId);
     if (!(await moderationTarget(res, g.sc, g.thread, g.userId!, targetId))) return;
     const now = new Date().toISOString();
-    const { error } = await g.sc
+    const { data: closed, error } = await g.sc
       .from("message_thread_members")
       .update({ left_at: now })
       .eq("thread_id", g.thread.id)
       .eq("user_id", targetId)
-      .is("left_at", null);
+      .is("left_at", null).select("user_id");
     if (error) {
       sendError(res, "db_error", "Failed to remove this member");
       return;
     }
-    res.status(200).json({ threadId: g.thread.id, userId: targetId, removedAt: now });
+    res.status(200).json({ threadId: g.thread.id, userId: targetId, removedAt: now }); if (closed?.length) void announceDeparture(g.sc, g.thread.id, targetId);
   }),
 );
 

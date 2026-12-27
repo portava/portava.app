@@ -44,7 +44,7 @@ import telegraphShareRouter from "../routes/telegraphShare.js";
 import telegraphCoordinationRouter from "../routes/telegraphCoordination.js";
 import telegraphKindsRouter from "../routes/telegraphKinds.js";
 import telegraphChatRouter from "../routes/telegraphChat.js";
-import { postPlainThreadMessage } from "../lib/threadMessage.js";
+import { postPlainThreadMessage } from "../lib/threadMessage.js"; import { subscribe } from "../lib/telegraphEvents.js";
 import { readFileSync } from "node:fs";
 import { decideGroupSend, carriesLink, NO_CONTROLS, controlsFromRow, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
 import { call, makeFakeClient, startRouter, type FakeClient, type FakeDbOptions, type RouterHarness } from "./telegraphCertificationHarness.js";
@@ -417,6 +417,21 @@ describe("§30A.12 control routes — only a host sets them", () => {
     assert.equal((await call(harness.base, "GET", `/threads/${G}/messages`, B)).status, 403);
     assert.equal((await call(harness.base, "POST", `/threads/${TRIP_T}/moderation/${B}/remove`, A)).status, 409);
     assert.equal((await call(harness.base, "POST", `/threads/${G}/moderation/${C}/remove`, C)).status, 403, "a member is not a host");
+  });
+  it("remove: the open phones of the group hear it once, the removed person's as well, and nobody outside does", async () => {
+    use();
+    const heard: string[] = [], stops = [A, B, C, X].map((id, i) => subscribe(id, (e) => { heard.push(`${"ABCX"[i]} ${e.type} ${e.threadId === G} ${JSON.stringify(e.payload)}`); }));
+    try {
+      assert.equal((await call(harness.base, "POST", `/threads/${G}/moderation/${B}/remove`, A)).status, 200);
+      await new Promise((done) => setTimeout(done, 20));
+      const left = `member.left true ${JSON.stringify({ userId: B })}`;
+      assert.deepEqual(heard.sort(), [`A ${left}`, `B ${left}`, `C ${left}`]);
+      heard.length = 0;
+      await call(harness.base, "POST", `/threads/${G}/moderation/${B}/remove`, A);
+      await call(harness.base, "POST", `/threads/${G}/moderation/${C}/remove`, C);
+      await new Promise((done) => setTimeout(done, 20));
+      assert.deepEqual(heard, [], "nobody left a second time, and a refused removal is no removal");
+    } finally { for (const stop of stops) stop(); }
   });
 });
 

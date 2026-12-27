@@ -22,7 +22,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // Telegraph §13.2 `member.joined` — census T185 measured both sync paths as
 // silent to open clients.
-import { errorText } from './logger.js'; import { publishToThread } from './telegraphEvents.js'; import { erasureStarted } from './accountErasureGate.js';
+import { errorText } from './logger.js'; import { publishToThread, publishToUsers } from './telegraphEvents.js'; import { erasureStarted } from './accountErasureGate.js';
 
 export async function syncTripChatMembers(
   tripId: string,
@@ -457,16 +457,25 @@ export async function repeatUntilDone(
 
 /**
  * Closes one person's row in the circle's chat. Reading by thread id asks only for an open row, so a removal must close
- * it itself: a whole sync can fail on somebody else.
+ * it itself: a whole sync can fail on somebody else. `closedIn`: the chat in which this call closed an open row.
  */
 export async function closeCircleChatSeat(
   sc: SupabaseClient, circleOwnerId: string, userId: string,
-): Promise<{ ok: true } | { ok: false; error: { message: string } }> {
+): Promise<{ ok: true; closedIn?: string } | { ok: false; error: { message: string } }> {
   const { data: thread, error: threadErr } = await sc.from('message_threads').select('id')
     .eq('circle_owner_id', circleOwnerId).eq('thread_type', 'circle').maybeSingle();
   if (threadErr) return { ok: false, error: threadErr };
   if (!thread) return { ok: true };
-  const { error } = await sc.from('message_thread_members').update({ left_at: new Date().toISOString() })
-    .eq('thread_id', (thread as { id: string }).id).eq('user_id', userId).is('left_at', null); // an earlier exit keeps its time
-  return error ? { ok: false, error } : { ok: true };
+  const { data: closed, error } = await sc.from('message_thread_members').update({ left_at: new Date().toISOString() })
+    .eq('thread_id', (thread as { id: string }).id).eq('user_id', userId).is('left_at', null).select('user_id'); // an earlier exit keeps its time
+  return error ? { ok: false, error } : { ok: true, ...(closed?.length ? { closedIn: (thread as { id: string }).id } : {}) };
+}
+
+/**
+ * Tells the open phones that somebody is no longer in a chat, as leaving it does (POST /threads/:threadId/leave): the
+ * person's own, which still show the chat, and those of the people who are in it. Best effort, and never rejects.
+ */
+export async function announceDeparture(sc: SupabaseClient, threadId: string, userId: string): Promise<void> {
+  publishToUsers([userId], { type: 'member.left', threadId, payload: { userId } });
+  await publishToThread(sc, threadId, { type: 'member.left', payload: { userId } }, { excludeUserId: userId });
 }

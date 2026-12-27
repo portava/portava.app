@@ -10,7 +10,7 @@ import {
 } from "../lib/friendDecisions";
 import { getServiceClient } from "../lib/supabase";
 import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
+import { announceDeparture, closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
@@ -1017,7 +1017,7 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
       { err: deleteErr, circleOwnerId, memberId },
       "circle member removal FAILED — the member still has circle access and must not be told otherwise",
     );
-    sendError(res, "db_error", deleteErr.message);
+    sendError(res, "db_error", deleteErr.message); if (seat.closedIn) void announceDeparture(sc, seat.closedIn, memberId); // they are out of the chat all the same, and the next try does not close it again
     return;
   }
 
@@ -1033,7 +1033,7 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
     );
   }
 
-  res.status(200).json({ status: "removed", memberId });
+  res.status(200).json({ status: "removed", memberId }); const closedIn = seat.closedIn ?? (again.ok ? again.closedIn : undefined); if (closedIn) void announceDeparture(sc, closedIn, memberId); // not before the membership is gone: a phone that opens the circle's chat again until then is let in
 });
 
 

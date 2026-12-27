@@ -14,7 +14,7 @@ import express from "express";
 import { _clearTestClient, _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { syncCircleChatMembers as fromLib } from "../lib/chatSync.js";
-import { syncCircleChatMembers as fromService } from "../services/groupChatSync.js";
+import { syncCircleChatMembers as fromService } from "../services/groupChatSync.js"; import { subscribe } from "../lib/telegraphEvents.js";
 import { threadRoleRefusal } from "./helpers/failClosedSupabase.js";
 
 const [OWNER, BEN, CAM, DAN] = ["a", "b", "c", "d"].map((c) => `${c.repeat(8)}-1111-4111-8111-111111111111`) as [string, string, string, string];
@@ -167,6 +167,41 @@ describe("DELETE /circles/:circleOwnerId/members/:memberId and the chat", () => 
     const w = world({ fail: (op) => op.table === "message_thread_members" && op.kind === "update" && op.n === 2 });
     assert.equal((await remove(w)).status, 200);
     assert.match(logged.join(), /the removed member may retain chat access/);
+  });
+
+  describe("on the live stream", () => {
+    /** Who hears what while `work` runs. CAM left the chat himself and DAN never was in it. */
+    const heardDuring = async (work: () => Promise<unknown>): Promise<string[]> => {
+      const heard: string[] = [], who = { OWNER, BEN, CAM, DAN };
+      const stops = Object.entries(who).map(([name, id]) => subscribe(id, (e) => { heard.push(`${name} ${e.type} ${e.threadId} ${e.payload?.userId === BEN}`); }));
+      try { await work(); await new Promise((done) => setTimeout(done, 20)); } finally { for (const stop of stops) stop(); }
+      return heard.sort();
+    };
+    const TOLD = ["BEN member.left chat true", "OWNER member.left chat true"];
+
+    it("the removed person and who is still in the chat are told once, when the membership is gone; nobody else is", async () => {
+      const w = world();
+      let members: string[] | null = null;
+      const stop = subscribe(BEN, () => { members = w.circle(); });
+      try { assert.deepEqual(await heardDuring(async () => assert.equal((await remove(w)).status, 200)), TOLD); } finally { stop(); }
+      assert.deepEqual(members, [CAM], "a phone that reads the circle again at this moment must not find itself in it");
+    });
+
+    it("the chat was closed but the membership stayed: they are out of the chat, so that is told; the next try has nothing new to tell", async () => {
+      let down = true;
+      const w = world({ fail: (op) => down && op.table === "circle_memberships" && op.kind === "delete" });
+      assert.deepEqual(await heardDuring(async () => assert.equal((await remove(w)).status, 500)), TOLD);
+      down = false;
+      assert.deepEqual(await heardDuring(async () => assert.equal((await remove(w)).status, 200)), []);
+    });
+
+    it("nothing is told when nothing was closed: they had left the chat, there is none, or the removal was refused", async () => {
+      const left = world();
+      left.seat(BEN).left_at = LEFT;
+      for (const w of [left, world({ threads: [] }), world({ fail: (op) => op.table === "message_thread_members" && op.kind === "update" })]) {
+        assert.deepEqual(await heardDuring(() => remove(w)), []);
+      }
+    });
   });
 });
 
