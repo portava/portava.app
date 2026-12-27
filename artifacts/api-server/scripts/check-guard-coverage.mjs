@@ -1222,6 +1222,18 @@ const EXEMPT = [
       'environment, the exemption is void and this file must import the guard.',
   },
   {
+    file: 'src/test/db/mapWallRealReads.http.db.test.ts',
+    reason:
+      'Registered database test that runs mapProjectionLiveDb and wallFirstPageLiveDb against the local database. ' +
+      'It constructs no client: it starts a PostgREST binary ITSELF (TRIPS_LOCAL_POSTGREST), bound to 127.0.0.1 on ' +
+      'a port it probes, serving its own copy of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host ' +
+      'is loopback. It names SUPABASE_URL and the service key only to SET them for the two child processes, to that ' +
+      'loopback origin and to a token minted from a secret generated per run; the children inherit nothing else ' +
+      'and keep their own target gate, listed below. CI reaches it through the file glob of ' +
+      'scripts/local-db/run-tests.sh, which this named-script scanner does not expand. EXEMPTION MEANS UNGUARDED, ' +
+      'NOT SAFE — if the origin or the token ever comes from the environment, the exemption is void.',
+  },
+  {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
     reason:
