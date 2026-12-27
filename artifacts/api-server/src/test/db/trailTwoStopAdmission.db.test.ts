@@ -1,7 +1,7 @@
 /**
- * PROPOSED (D14-1): dispatching the second stop of a Trail leaves the first stop's request approvable
- * (fixtures/trailTwoStopAdmissionProposal.sql, on top of 4333 and 4348), in a throwaway clone.
- * The control runs the same two stops on the installed digest and must see the host refused.
+ * 4431 (D14-1): dispatching the second stop of a Trail leaves the first stop's request approvable, on top of 4333 and
+ * 4348, in a throwaway clone. The clone is taken back to the time before 4431: the control runs the same two stops on
+ * 4333's digest and must see the host refused.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -10,10 +10,10 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause, type PairWorld } from "./trailPairWorld.ts";
-import { bodyOf, fixture, guardOf, headerOf, md5, migration } from "./proposalFixtures.ts";
+import { bodyOf, guardOf, headerOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 const FN = "trail_dispatch_digest";
-const LAYER = fixture("trailTwoStopAdmissionProposal"), UNDO = fixture("trailTwoStopAdmissionRollbackProposal");
+const LAYER = migration(4431), UNDO = rollback(4431);
 const CATALOG = `SELECT jsonb_build_array(md5(prosrc),prosecdef,provolatile,proconfig,proacl::text,proowner) v FROM pg_proc
   WHERE oid='public.trail_dispatch_digest(public.trail_mixed_recoveries,text,jsonb,jsonb)'::regprocedure`;
 const REVIEW = { error: "party_review_required" };
@@ -30,9 +30,9 @@ it("the two-stop digest differs from 4333 only by the uncovered amount, and its 
   assert.match(migration(4305), /ON CONFLICT\(trip,version,generation,payer\) DO UPDATE SET uncovered=excluded\.uncovered,closed_at=NULL;/);
 });
 
-describe("PROPOSED: a host can approve the first stop after the second was dispatched", { skip: !HAVE_DB }, () => {
+describe("4431: a host can approve the first stop after the second was dispatched", { skip: !HAVE_DB }, () => {
   let w: World, x: PairWorld;
-  before(async () => { w = await bookingOwnerWorld("two_stop"); x = await pairWorld(w, await roamWorld(w)); });
+  before(async () => { w = await bookingOwnerWorld("two_stop"); x = await pairWorld(w, await roamWorld(w)); await paused(UNDO); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 

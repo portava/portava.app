@@ -1,9 +1,14 @@
 BEGIN;
--- 4348 calls trail_dispatch_digest, and 4369 retires what it describes.
+-- 4348 calls trail_dispatch_digest, 4431 changed it, and 4369 retires what it describes.
 DO $order$ BEGIN
  IF to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4369 before 4333'; END IF;
  IF to_regprocedure('public.trail_host_admission_current(public.roam_parties)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4348 before 4333'; END IF;
 END $order$;
+-- 4431 left the uncovered amount out of the digest. Its own file waits for the requests that were signed that way.
+DO $digest$ BEGIN
+ IF EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_dispatch_digest(public.trail_mixed_recoveries,text,jsonb,jsonb)')
+  AND position('f.uncovered' IN prosrc)=0) THEN RAISE EXCEPTION 'Roll back 4431 before 4333'; END IF;
+END $digest$;
 SET LOCAL lock_timeout = '3s';
 -- Drain workers before rollback. Leave job IDs, reservations and published receipts intact.
 DO $patch$

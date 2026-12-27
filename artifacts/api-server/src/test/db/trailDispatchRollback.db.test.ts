@@ -8,7 +8,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
-import { bare, fixture, migration, rollback, withoutAdded } from "./proposalFixtures.ts";
+import { bare, fixture, migration, rollback, rollbackAbove, withoutAdded } from "./proposalFixtures.ts";
 
 const SCRIPT = rollback(4333);
 // Negative control from the version before dependency and waiting-request checks.
@@ -31,7 +31,12 @@ it("checks waiting requests before changing the dispatch owner", () => {
 
 describe("the 4333 rollback keeps the digest of a waiting paired request", { skip: !HAVE_DB }, () => {
   let w: World, x: PairWorld;
-  before(async () => { w = await bookingOwnerWorld("dispatch_rollback"); x = await pairWorld(w, await roamWorld(w)); });
+  before(async () => {
+    w = await bookingOwnerWorld("dispatch_rollback"); x = await pairWorld(w, await roamWorld(w));
+    await pause(w);
+    for (const sql of rollbackAbove(4333)) await w.root.all(sql);
+    await pause(w, false);
+  });
   afterEach(async () => { await pause(w, false); await w?.sweep(); });
   after(async () => { await w?.close(); });
 

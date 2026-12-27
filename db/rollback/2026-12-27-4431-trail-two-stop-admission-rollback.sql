@@ -1,6 +1,7 @@
--- PROPOSAL for review. Restores the 4333 body of trail_dispatch_digest, and nothing else.
--- It refuses while a paired request waits for its host, whose digest follows the replaced formula.
--- Run before the 4348, 4334 and 4333 rollbacks. To return, apply trailTwoStopAdmissionProposal.sql again.
+-- Rollback of 4431. Restores the 4333 body of trail_dispatch_digest, and nothing else.
+-- It refuses while a paired request waits for its host, whose digest follows the replaced formula: rolled back then, the
+-- host could never approve that request. Let it be answered or withdrawn first.
+-- Run before the rollbacks of 4348, 4334 and 4333.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -33,4 +34,5 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pu
      FROM public.trail_party_funding f WHERE f.trip=x.trip AND f.version=x.version AND f.generation=x.generation
       AND f.closed_at IS NULL))::text,'UTF8'));
 $$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4431_trail_two_stop_admission.sql';
 COMMIT;
