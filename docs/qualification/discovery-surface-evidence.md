@@ -494,6 +494,8 @@ On December 16, local revisions `683e82cdb` and `1a1866ecc` closed the four defe
 
 The [local results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-audience/README.md) and [replay commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-audience/COMMANDS.md) include the failure runs and final results. The [database exercise](../../artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts) requires an isolated loopback PostgreSQL clone, the local PostgREST executable and synthetic accounts. The commands bootstrap the app baseline, verify the running database directory, clone to a fresh name, run HTTP and SQL checks serially, and stop the server. The local replay retains known exclusions 2970 and 3982. The December 17 replay below covers a withdrawal between the API read and the community write. Unstamped legacy records, other issuers, devices and deployed workers have separate coverage requirements.
 
+Since December 27 the database job in CI runs this exercise through [discoveryAudience.http.db.test.ts](../../artifacts/api-server/src/test/db/discoveryAudience.http.db.test.ts), which makes and drops the clone itself.
+
 ## Discovery writes after a change of access
 
 December 17, 2026, local revision `9837b0da3`. The [first HTTP run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-write-races/http-red.log) failed five checks. A block, mute or moderation change could land after the eligibility read. The service could also lose an increment when two people bookmarked a place, or leave a bookmark behind when updating the count failed.

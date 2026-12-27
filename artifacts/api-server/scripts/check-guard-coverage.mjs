@@ -1146,10 +1146,10 @@ const EXEMPT = [
   {
     file: 'src/test/db/discoveryAudience.postgrest.local.ts',
     reason:
-      'Standalone Discovery replay outside the package test scripts and workflows. It requires the local ' +
-      'AUDIENCE_LAB_POSTGREST executable and a disposable discovery_audience_ clone. The lab constructs ' +
-      'its client on the spawned loopback port with a per-run key and checks the database and gateway hosts. ' +
-      'This exemption leaves it unguarded by the CI project allowlist. Reassess before any CI registration.',
+      'Discovery replay that CI runs through src/test/db/discoveryAudience.http.db.test.ts. That suite gives it ' +
+      'its own copy of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host is loopback. It spawns ' +
+      'its own PostgREST on 127.0.0.1 and mints its token from a per-run secret; origin and token never come from ' +
+      'the environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if either ever does.',
   },
   {
     file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
