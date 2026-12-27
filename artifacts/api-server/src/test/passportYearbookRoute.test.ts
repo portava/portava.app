@@ -190,6 +190,8 @@ describe("GET /passport/:userId/yearbook", () => {
     const second = await get(`/passport/me/yearbook`, { ...asOwner, "if-none-match": etag });
     assert.equal(second.status, 304);
     assert.equal(second.json, null, "304 carries no body");
+    // "me" is one address for everybody: a device that kept it must not show it to the next person who signs in there.
+    for (const answer of [first, second]) assert.match(String(answer.headers["vary"] ?? ""), /\bauthorization\b/i);
 
     const stale = await get(`/passport/me/yearbook`, { ...asOwner, "if-none-match": 'W/"deadbeef"' });
     assert.equal(stale.status, 200);

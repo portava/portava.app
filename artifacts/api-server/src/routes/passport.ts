@@ -1532,7 +1532,7 @@ router.get("/passport/:userId/projection", async (req, res) => {
     const scope = viewerId ? "private" : "public";
     // Weak ETag over the projection body (the cache policy derives from it).
     const etag = `W/"${createHash("sha1").update(JSON.stringify(projection)).digest("hex")}"`;
-    res.setHeader("Cache-Control", `${scope}, max-age=${cache.maxAge}`);
+    res.vary("Authorization").setHeader("Cache-Control", `${scope}, max-age=${cache.maxAge}`); // one address, two answers: a cache that keeps the one for everybody must not give it to whoever is signed in
     res.setHeader("ETag", etag);
     // A conditional request whose validator still matches → 304, no body.
     const inm = req.headers["if-none-match"];
@@ -1707,7 +1707,7 @@ router.get("/passport/:userId/yearbook", async (req, res) => {
     );
 
     const etag = `W/"${createHash("sha1").update(JSON.stringify(yearbook)).digest("hex")}"`;
-    res.setHeader("Cache-Control", `private, max-age=${PASSPORT_STATIC_MAX_AGE}`);
+    res.vary("Authorization").setHeader("Cache-Control", `private, max-age=${PASSPORT_STATIC_MAX_AGE}`); // "me" is one address for everybody who signs in on a device
     res.setHeader("ETag", etag);
     const inm = req.headers["if-none-match"];
     if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag)) {

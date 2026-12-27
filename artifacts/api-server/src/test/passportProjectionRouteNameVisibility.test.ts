@@ -317,3 +317,24 @@ describe("GET /api/passport/:userId/projection — the owner reading their own p
     );
   });
 });
+
+describe("GET /api/passport/:userId/projection — a cache on the way", () => {
+  const get = (path: string, headers: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${(server.address() as import("net").AddressInfo).port}${path}`, { headers });
+  const varies = (r: Response) => (r.headers.get("vary") ?? "").split(",").map((name) => name.trim().toLowerCase());
+
+  it("the answer to everybody is not the answer to whoever is signed in: both, and their 304, vary by Authorization", async () => {
+    const path = `/api/passport/${HIDDEN}/projection`, signedIn = { authorization: `Bearer ${HIDDEN_TOK}` };
+    const everybody = await get(path), owner = await get(path, signedIn);
+    assert.match(everybody.headers.get("cache-control")!, /^public, max-age=\d+$/);
+    assert.match(owner.headers.get("cache-control")!, /^private, max-age=\d+$/);
+    assert.notDeepEqual(await everybody.json(), await owner.json(), "CONTROL: one address, two answers");
+    assert.ok(varies(everybody).includes("authorization"), "a shared cache may keep this one, and would hand it to the owner as well");
+    assert.ok(varies(owner).includes("authorization"), "the cache of a device would hand it to the next person who signs in there");
+    for (const [first, headers] of [[everybody, {}], [owner, signedIn]] as const) {
+      const again = await get(path, { ...headers, "if-none-match": first.headers.get("etag")! });
+      assert.equal(again.status, 304);
+      assert.ok(varies(again).includes("authorization"));
+    }
+  });
+});
