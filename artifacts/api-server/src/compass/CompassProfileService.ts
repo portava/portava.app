@@ -253,8 +253,8 @@ async function buildProfile(
   }
 
   // ── Safety / visibility from location_preferences ────────────────────────
-  const safetyPref: 'standard' | 'cautious' | 'relaxed' =
-    locPref?.safe_return_enabled ? 'cautious' : 'standard';
+  // Safe Return is a safety net that is on for everybody at first, so it says nothing about taste. Whether somebody
+  // is cautious is their choice on the Compass page: withChoices.
 
   const visPref: 'public' | 'semi_private' | 'private' =
     locPref?.sharing_paused
@@ -275,7 +275,7 @@ async function buildProfile(
     budgetStyle: profile?.budget_style ?? null,
     travelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [], profileTravelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [],
     socialStyle: profile?.travel_group_style ?? null,
-    safetyPreference: safetyPref,
+    safetyPreference: 'standard',
     visibilityPreference: visPref,
     blockedUserIds,
     blockerUserIds,
@@ -363,6 +363,6 @@ export function withChoices(profile: CompassProfile, choices: CompassChoices): C
     // A profile that was put together for a group carries the styles of the group.
     ...(profile.profileTravelStyles ? { travelStyles: travelStylesInUse(profile.profileTravelStyles, choices) } : {}),
     ...(profile.spokenLanguages ? { preferredLanguages: choices.preferredLanguages.length > 0 ? choices.preferredLanguages : profile.spokenLanguages } : {}),
-    mutedHashtags: choices.mutedTopics,
+    mutedHashtags: choices.mutedTopics, safetyPreference: choices.safety === 'standard' ? 'standard' : 'cautious',
   };
 }
