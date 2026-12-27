@@ -251,10 +251,10 @@ async function fetchUpcomingEvents(
     return q; }, hidden = hiddenUserIds(profile);
     const { data: offered, error } = await readOffers<any>((from, to) => browse().range(from, to),
       async (rows) => offeredWhole(safeReturn, await offersThatHold(sc, viewerId, "event", offeredDuring(safeReturn, rows.filter((e) => !hidden.has(e.host_id as string)), attendedEvent), (e) => e.host_id, recommendedEvent), attendedEvent), limit);
-    if (error || !offered) return unusable([]);
+    if (error) return unusable([]);
     // A read that errored, or that gave up before the end without an event, is not an empty
     // calendar. All still surface as no events; only one of them is a fact about the world.
-    return sourced(offered
+    return !offered ? unusable([]) : sourced(offered
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
