@@ -971,11 +971,20 @@ describe('Protected places on the map', () => {
     mockNowhere = true;
     await render(<FullScreenMapScreen />);
     expect(map().allowWorldView).toBe(true);
+    await act(async () => { map().onCameraUnsettled!(); }); // the map itself moves while it opens
     expect(screen.getByText('Move the map first')).toBeTruthy();
-    await act(async () => { map().onCameraUnsettled!(); });
-    expect(screen.getByText('Waiting for map…')).toBeTruthy();
     await settle();
-    expect(screen.queryByText('Waiting for map…')).toBeNull();
+    expect(screen.queryByText('Move the map first')).toBeNull();
+  });
+  it('does not protect a point of a whole country: the person has to come closer first', async () => {
+    await render(<FullScreenMapScreen />);
+    await act(async () => { map().onCameraChange!({ zoom: 9.9, center }); });
+    expect(screen.getByText('Zoom in closer')).toBeTruthy();
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    expect(screen.getByLabelText('Protect this area').props.accessibilityHint).toBe('Zoom in closer');
+    await act(async () => { map().onCameraChange!({ zoom: 10, center }); });
+    expect(screen.queryByText('Zoom in closer')).toBeNull();
+    expect(screen.getByLabelText('Protect this area')).not.toBeDisabled();
   });
   it('leaves normal map actions alone for unknown categories', async () => {
     mockArea = 'other';

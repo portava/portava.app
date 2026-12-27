@@ -1078,8 +1078,8 @@ function FullScreenMapScreenInner() {
     [protectArea, invalidateCenter],
   );
 
-  function confirmProtectedArea() {
-    if (!screenFocused || !protectArea || !liveCamera || moving || savingArea.current || !userId) return;
+  const areaNeeds = !liveCamera ? (origin || position ? 'Waiting for map…' : 'Move the map first') : moving ? 'Waiting for map…' : liveCamera.zoom < 10 ? 'Zoom in closer' : null; // 10: the 1.5 km circle can still be told from the town
+  function confirmProtectedArea() { if (areaNeeds || !liveCamera || !screenFocused || !protectArea || savingArea.current || !userId) return;
     const owner = currentDiscoveryScope();
     if (owner.viewer !== viewerKeyForUser(userId)) return;
     const epoch = privacyEpoch.current;
@@ -3342,10 +3342,10 @@ function FullScreenMapScreenInner() {
             <Text style={s2.ttlChooserTitle}>Protect your {protectArea} area</Text>
             <Text style={s2.optimizeChipText}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Protect this area"
-              accessibilityState={{ busy: protectBusy, disabled: protectBusy || moving || !liveCamera }}
-              disabled={protectBusy || moving || !liveCamera}
+              accessibilityState={{ busy: protectBusy, disabled: protectBusy || !!areaNeeds }} accessibilityHint={areaNeeds ?? undefined}
+              disabled={protectBusy || !!areaNeeds}
               style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
-              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving ? 'Waiting for map…' : !liveCamera ? 'Move the map first' : 'Protect this area'}</Text>
+              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : areaNeeds ?? 'Protect this area'}</Text>
             </Pressable>
           </View>
         </>
