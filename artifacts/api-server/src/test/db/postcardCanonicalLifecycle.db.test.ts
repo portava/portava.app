@@ -28,8 +28,12 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     db = await openPressedLayoverDb(); owner = (await db.seedUser('postcard-canonical')).id;
     await db.setFlag('media_canonical_enabled', true);
     await db.setFlag('media_canonical_schema_fallback_enabled', false);
+    // A review takes these two tables at once or answers 'restoration_memory_review_busy'. Automatic
+    // cleanup holds the same lock for a moment, so only this suite's own sessions may touch them.
+    await housekeeping(false);
   });
-  after(async () => { await Promise.all(sessions.map(client => client.end())); await db?.close(); });
+  const housekeeping = (on: boolean) => db.exec(['memory_items','memories'].map(table => `ALTER TABLE public.${table} ${on ? 'RESET (autovacuum_enabled)' : 'SET (autovacuum_enabled=false)'}`).join(';'));
+  after(async () => { await Promise.all(sessions.map(client => client.end())); if (db) { await housekeeping(true); await db.close(); } });
   afterEach(async () => { await Promise.all(sessions.splice(0).map(client => client.end())); });
   async function source(shared = false, upperCasePost = false, options: {pending?: boolean; owner?: string} = {}) {
     const sourceOwner = options.owner ?? owner;
