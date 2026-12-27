@@ -73,7 +73,7 @@ const GEM_ACTIVE = "55550000-0000-4000-8000-000000000002";
 const MEMORY_FRIENDS = "66660000-0000-4000-8000-000000000001";
 const MEMORY_PUBLIC = "66660000-0000-4000-8000-000000000002";
 const PROFILE_BLOCKED = CAROL;
-const BOOKING_OTHER = "77770000-0000-4000-8000-000000000001";
+const BOOKING_OTHER = "77770000-0000-4000-8000-000000000001"; const OFFER_CAROL = "77770000-0000-4000-8000-0000000000c1"; // rent_buddy_bookings.buddy_id names this row of rent_buddy_profiles, not Carol
 
 interface State {
   errorTable?: string;
@@ -134,8 +134,8 @@ function fixture(state: State): Record<string, any[]> {
       { id: BOB, handle: "bob", name: "Bob", avatar_url: null, account_status: "active", updated_at: "2026-05-01T00:00:00.000Z" },
       { id: CAROL, handle: "carol", name: "Carol", avatar_url: null, account_status: "active", updated_at: "2026-05-01T00:00:00.000Z" },
     ],
-    rent_buddy_bookings: [
-      { id: BOOKING_OTHER, buddy_id: CAROL, traveler_id: BOB, city: "Hue", category: "food", booking_date: "2026-07-02", status: "confirmed", updated_at: "2026-05-01T00:00:00.000Z" },
+    rent_buddy_profiles: [{ id: OFFER_CAROL, user_id: CAROL }], rent_buddy_bookings: [
+      { id: BOOKING_OTHER, buddy_id: OFFER_CAROL, traveler_id: BOB, city: "Hue", category: "food", booking_date: "2026-07-02", status: "confirmed", updated_at: "2026-05-01T00:00:00.000Z" },
     ],
   };
 }
@@ -667,5 +667,19 @@ describe("Memory sharing from the detail screen", () => {
     const refused = await post(`/threads/${THREAD}/share`, ALICE, request);
     assert.ok([403, 404].includes(refused.status));
     assert.equal(messages().length, 1);
+  });
+});
+
+describe("the Buddy of a booking is one of its two parties", () => {
+  it("sees the card, with what a party may do", async () => {
+    const buddy = await resolveOne(useState({}), "BOOKING", BOOKING_OTHER, CAROL);
+    assert.deepEqual([buddy.available, buddy.projection?.title, buddy.actions], [true, "food in Hue", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+  });
+
+  it("whose offer it is cannot be read: the Buddy hears 'unknown', and the traveler still sees the booking", async () => {
+    const as = (viewer: string) => resolveOne(useState({ errorTable: "rent_buddy_profiles" }), "BOOKING", BOOKING_OTHER, viewer);
+    const buddy = await as(CAROL);
+    assert.deepEqual([buddy.available, buddy.available === false && buddy.reason, buddy.projection], [false, "unknown", null]);
+    assert.equal((await as(BOB)).available, true);
   });
 });

@@ -745,8 +745,8 @@ const loadBooking: Loader = async (client, id, viewerId) => {
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row;
-  if (r.buddy_id !== viewerId && r.traveler_id !== viewerId) {
-    return { state: UNAVAILABLE("unauthorized"), projection: null };
+  if (r.traveler_id !== viewerId) { // `buddy_id` names the offer that was booked, not the person: hence the read of whose offer it is
+    const mine = await ownsOffer(client, r.buddy_id, viewerId); if (mine !== true) return { state: UNAVAILABLE(mine === null ? "unknown" : "unauthorized"), projection: null };
   }
   return {
     state: AVAILABLE(String(r.status)),
@@ -1689,4 +1689,11 @@ async function closedByAccount(client: SupabaseClient, viewerId: string, ownerId
   if (typeof ownerId !== "string" || !ownerId) return null;
   const why = (await refusedOwners(client, viewerId, [ownerId], undefined, "shared card")).get(ownerId);
   return !why ? null : why === "owner_unreadable" ? { state: UNAVAILABLE("unknown"), projection: null } : ABSENT;
+}
+
+/** Whether this Buddy offer (a row of `rent_buddy_profiles`) is the viewer's own. Null: it could not be read. */
+async function ownsOffer(client: SupabaseClient, offerId: unknown, viewerId: string): Promise<boolean | null> {
+  if (typeof offerId !== "string" || !offerId) return false;
+  const { data, error } = await client.from("rent_buddy_profiles").select("id, user_id").eq("id", offerId).maybeSingle();
+  return error ? null : (data as Row | null)?.user_id === viewerId;
 }

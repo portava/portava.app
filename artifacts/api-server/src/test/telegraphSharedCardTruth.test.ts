@@ -63,7 +63,7 @@ const POST_OK = "33333333-0000-4000-8000-000000000001";
 const POST_DELETED = "33333333-0000-4000-8000-000000000002";
 const POST_BLOCKER = "33333333-0000-4000-8000-000000000003";
 const BOOKING_MINE = "44444444-0000-4000-8000-000000000001";
-const BOOKING_OTHER = "44444444-0000-4000-8000-000000000002";
+const BOOKING_OTHER = "44444444-0000-4000-8000-000000000002"; const OFFER = "44444444-0000-4000-8000-0000000000f1"; // SENDER's offer: rent_buddy_bookings.buddy_id names this row of rent_buddy_profiles, not SENDER
 const MEETUP_INVITED = "55555555-0000-4000-8000-000000000001";
 const MEETUP_NOT_INVITED = "55555555-0000-4000-8000-000000000002";
 
@@ -106,9 +106,9 @@ function baseDb(): Record<string, any[]> {
       ...Array.from({ length: 10 }, (_, i) => ({ id: `dddddddd-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`, handle: `author${i}`, account_status: "active" })),
     ],
     blocks: [{ blocker_id: BLOCKER, blocked_id: VIEWER }],
-    rent_buddy_bookings: [
-      { id: BOOKING_MINE, buddy_id: SENDER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status: "cancelled", updated_at: null },
-      { id: BOOKING_OTHER, buddy_id: SENDER, traveler_id: BLOCKER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-02", status: "confirmed", updated_at: null },
+    rent_buddy_profiles: [{ id: OFFER, user_id: SENDER }], rent_buddy_bookings: [
+      { id: BOOKING_MINE, buddy_id: OFFER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status: "cancelled", updated_at: null },
+      { id: BOOKING_OTHER, buddy_id: OFFER, traveler_id: BLOCKER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-02", status: "confirmed", updated_at: null },
     ],
     meetups: [
       { id: MEETUP_INVITED, creator_id: SENDER, title: "Pho at 7 (moved)", location_name: "Pho 10", starts_at: "2026-11-01T19:00:00Z", status: "confirmed", visibility: "private", updated_at: null },
@@ -611,7 +611,7 @@ describe("two viewers, one process — the truth is the VIEWER's, never a shared
 describe("T320 / T411 — a booking card offers booking-only actions only while the booking is operational", () => {
   const BK = "44444444-0000-4000-8000-0000000000aa";
   function bookingClient(status: string) {
-    const row = { id: BK, buddy_id: SENDER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status, updated_at: null };
+    const row = { id: BK, buddy_id: OFFER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status, updated_at: null };
     return {
       from(table: string) {
         const q: any = {
@@ -741,5 +741,24 @@ describe("T409 (wave 5) — a highlight_reply row is a joined card: preview, aut
     assert.match(insert, /body: JSON\.stringify\(\{ type: "highlight_reply", highlightId: id \}\)/);
     assert.match(insert, /subtype: null/);
     assert.doesNotMatch(insert, /subtype: id\b/, "the Highlight's id is back in the discriminator column (§29)");
+  });
+});
+
+// ── the Buddy's side of a booking ────────────────────────────────────────────
+
+describe("the Buddy of a booking sees its card in a chat", () => {
+  it("with its status and what a party may do, and fifty of them cost one read of the offers", async () => {
+    const { client, reads, db } = makeClient();
+    const cards = Array.from({ length: 50 }, (_, i) => {
+      const id = `6${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`;
+      db.rent_buddy_bookings.push({ ...db.rent_buddy_bookings[1], id });
+      return row("booking_card", "booking_status_confirmed", snapshotBody("booking_card", { booking_id: id }));
+    });
+    const { truth } = await applySharedCardTruth(client, SENDER, cards);
+    for (const c of cards) {
+      const t = truth.get(c.id);
+      assert.deepEqual([t?.state, t?.state === "live" && t.status, t?.state === "live" && t.actions], ["live", "confirmed", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+    }
+    assert.equal(reads.rent_buddy_profiles, 1);
   });
 });
