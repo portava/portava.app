@@ -245,13 +245,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setRoleLoaded(true);
       return;
     }
-    let active = true;
+    let active = true; let newest = 0; // the number of the newest request: a late answer to an earlier one is dropped
     const current = () => active && publishedEpoch === sessionEpoch.current;
     setRoleLoaded(false);
-    const stop = askUntilRead(async () => { // a failed read gives no role, but does not say that there is none
-      const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+    const stop = askUntilRead(async signal => { const asked = ++newest; // a failed read does not say that there is no role
+      const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).abortSignal(signal).maybeSingle()
         .then(answer => answer, () => ({ data: null, error: true }));
-      if (current()) { setRole((data as any)?.role ?? null); setRoleLoaded(true); } return !error || !current();
+      if (current() && asked === newest) { if (!error) setRole((data as any)?.role ?? null); setRoleLoaded(true); } return !error || !current();
     });
     return () => { active = false; stop(); };
   }, [userId, publishedEpoch]);

@@ -28,7 +28,7 @@ jest.mock('../../lib/supabase.ts', () => ({
   isSupabaseConfigured: true,
   supabase: {
     auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: null } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ abortSignal: () => ({ maybeSingle: async () => ({ data: { role: null } }) }) }) }) }),
   },
 }));
 // NOTE: exhaustive by design: these four reach the API client chain at import time and only do work beside the login.

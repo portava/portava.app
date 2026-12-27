@@ -23,7 +23,7 @@ jest.mock('../../lib/supabase.ts', () => ({
       getSession: jest.fn().mockResolvedValue({ data: { session: null } }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
     },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ abortSignal: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }) }),
   },
 }));
 // NOTE: intentionally exhaustive — SessionProvider's unrelated side effects.

@@ -25,7 +25,7 @@ import { Text } from 'react-native';
 jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: jest.fn().mockResolvedValue(undefined) }));
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 
-const mockRole = jest.fn(async () => ({ data: { role: null as string | null } }));
+const mockRole = jest.fn(async () => ({ data: { role: null as string | null } })); const mockRoleSignals: AbortSignal[] = [];
 let mockFirstAnswer: string | null = 'user-x'; let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 // NOTE: intentionally exhaustive — services/profile.ts pulls in the API client
@@ -63,7 +63,8 @@ jest.mock('../../lib/supabase.ts', () => ({
     },
     from: () => ({
       select: () => ({
-        eq: () => ({ maybeSingle: mockRole }),
+        // Answered without a signal too, so that a request that nobody can end shows in the signals and not as a crash.
+        eq: () => ({ maybeSingle: mockRole, abortSignal: (signal: AbortSignal) => { mockRoleSignals.push(signal); return { maybeSingle: mockRole }; } }),
       }),
     }),
   },
@@ -307,6 +308,28 @@ it('reads the role again after a start without a server, and only then lets the 
     const asked = mockRole.mock.calls.length;
     await wait(300_000);
     expect(mockRole).toHaveBeenCalledTimes(asked);
+  } finally {
+    mockRole.mockReset().mockResolvedValue({ data: { role: null } });
+    jest.useRealTimers();
+  }
+});
+
+it('keeps the role that a later read gave when the first one fails at last', async () => {
+  jest.useFakeTimers();
+  try {
+    const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    mockRoleSignals.length = 0;
+    let fail!: () => void;
+    mockRole.mockImplementationOnce(() => new Promise(resolve => {
+      fail = () => resolve({ data: null, error: { message: 'TypeError: Network request failed' } } as never);
+    }));
+    mockRole.mockResolvedValue({ data: { role: 'admin' } });
+    await render(<SessionProvider><Probe /></SessionProvider>);
+    await wait(17_100); // 15 seconds without an answer, then 2 until it is asked again
+    expect(visibleRole).toBe('admin');
+    await act(async () => { fail(); });
+    expect(visibleRole).toBe('admin');
+    expect(mockRoleSignals.map(signal => signal.aborted)).toEqual([true, false]); // the request without an answer was ended
   } finally {
     mockRole.mockReset().mockResolvedValue({ data: { role: null } });
     jest.useRealTimers();

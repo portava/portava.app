@@ -40,7 +40,7 @@ jest.mock('../../lib/supabase.ts', () => ({
   isSupabaseConfigured: true,
   supabase: {
     auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ abortSignal: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }) }),
   },
 }));
 // NOTE: intentionally exhaustive — sign-out side-effect modules that reach the
