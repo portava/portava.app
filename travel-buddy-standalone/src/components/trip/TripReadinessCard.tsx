@@ -112,7 +112,7 @@ function CriticalItemRow({ item }: { item: ReadinessItem }) {
 
   if (hasTap) {
     return (
-      <Pressable
+      <Pressable accessibilityRole="button"
         onPress={() => {
           const ref = item.actionRef as Record<string, unknown>;
           const href = (ref.href ?? ref.path ?? ref.route) as string | undefined;

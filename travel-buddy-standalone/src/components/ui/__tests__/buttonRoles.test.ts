@@ -19,6 +19,7 @@ const FOLDERS = [
   'src/components/compass/',
   'src/components/CompassTelegraphTray.tsx',
   'src/components/map/AskCompassBar.tsx',
+  'src/components/trip/',
 ];
 
 const PRESSED = /^(Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;

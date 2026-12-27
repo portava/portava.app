@@ -130,7 +130,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
             keyExtractor={(p) => p.id}
             renderItem={({ item }) => (
               <Pressable
-                style={({ pressed }) => [sheet.row, pressed && { opacity: 0.75 }]}
+                accessibilityRole="button" style={({ pressed }) => [sheet.row, pressed && { opacity: 0.75 }]}
                 onPress={() => onSelect(item)}
               >
                 <View style={{ flex: 1 }}>
@@ -151,7 +151,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
         )}
 
         <Pressable
-          style={sheet.addRow}
+          accessibilityRole="button" style={sheet.addRow}
           onPress={() => {
             // BUG CC/CD fix: defer navigation until after the sheet close animation.
             closeThenNavigate(onClose, '/profile/edit/passports');
@@ -210,7 +210,7 @@ function CallerStatusCard({
 
       {sourceUrl ? (
         <Pressable
-          style={card.sourceRow}
+          accessibilityRole="link" style={card.sourceRow}
           onPress={() => Linking.openURL(sourceUrl).catch(() => {})}
         >
           <Globe size={13} color={color.signal} />

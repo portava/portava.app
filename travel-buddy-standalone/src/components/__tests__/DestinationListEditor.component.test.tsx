@@ -130,7 +130,7 @@ describe('DestinationListEditor', () => {
   });
 
   it('adds a destination row when a city is picked (create mode)', async () => {
-    const { getByTestId, findByTestId, findByText } = await render(<Wrapper />);
+    const { getByTestId, getByRole, findByTestId, findByText } = await render(<Wrapper />);
 
     // Awaiting fireEvent is required in RNTL v14 — it returns a Promise and
     // the state update (setPlacePickerRow) only commits after the await.
@@ -142,6 +142,8 @@ describe('DestinationListEditor', () => {
 
     await findByText('Tokyo, Japan');
     expect(getByTestId('remove-dest-0')).toBeTruthy();
+    for (const name of ['Pick city for stop 1', 'Remove stop 1', 'Add destination']) expect(getByRole('button', { name })).toBeTruthy();
+    expect(getByRole('button', { name: 'Move destination 1 up' }).props.accessibilityState).toMatchObject({ disabled: true });
   });
 
   it('removes a destination row', async () => {

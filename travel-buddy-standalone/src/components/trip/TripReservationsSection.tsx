@@ -243,7 +243,7 @@ function ReviewRow({
       {/* Actions */}
       <View style={s.reviewActions}>
         <Pressable
-          style={s.dismissBtn}
+          accessibilityRole="button" style={s.dismissBtn}
           onPress={() => onDismiss(row.id)}
           disabled={row.confirming}
         >
@@ -251,7 +251,7 @@ function ReviewRow({
           <Text style={s.dismissText}>Dismiss</Text>
         </Pressable>
         <Pressable
-          style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
+          accessibilityRole="button" accessibilityState={{ busy: row.confirming }} style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
           onPress={() => onConfirm(row.id, addToPlan)}
           disabled={row.confirming}
         >
@@ -436,7 +436,7 @@ export function ImportSheet({
                     <Text style={sh.submitText}>Extracting…</Text>
                   </View>
                   <Pressable
-                    style={sh.cancelBtn}
+                    accessibilityRole="button" style={sh.cancelBtn}
                     onPress={handleCancel}
                     testID="cancel-extract-button"
                   >
@@ -446,7 +446,7 @@ export function ImportSheet({
                 </View>
               ) : (
                 <Pressable
-                  style={[sh.submitBtn, !text.trim() && { opacity: 0.5 }]}
+                  accessibilityRole="button" style={[sh.submitBtn, !text.trim() && { opacity: 0.5 }]}
                   onPress={handleImport}
                   disabled={!text.trim()}
                   testID="extract-button"
@@ -542,7 +542,7 @@ export function TripReservationsSection({ tripId, zone, isOwner = false }: { tri
       <View style={s.head}>
         <Text style={s.headTitle}>Reservations</Text>
         <Pressable
-          style={s.pasteBtn}
+          accessibilityRole="button" style={s.pasteBtn}
           onPress={() => setSheet('paste')}
           testID="paste-confirmation-btn"
         >

@@ -94,7 +94,7 @@ describe('TripEntrySection — the server contract', () => {
     expect(screen.getByText('RESTRICTED')).toBeTruthy();
     expect(screen.queryByText('UNKNOWN')).toBeNull();
     expect(screen.getByText('30 days')).toBeTruthy();
-    expect(screen.getByText('Official source')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Official source' })).toBeTruthy();
     expect(mockFetchEntry).toHaveBeenCalledTimes(1);
 
     // The trip screen re-renders; BeforeYouGoSection hands a NEW inline onLoad each time.

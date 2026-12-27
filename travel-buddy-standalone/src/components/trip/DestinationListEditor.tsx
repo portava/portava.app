@@ -263,7 +263,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
               onPress={() => handleMove(visIdx, 'up')}
               disabled={visIdx === 0}
               hitSlop={6}
-              accessibilityLabel={`Move destination ${visIdx + 1} up`}
+              accessibilityRole="button" accessibilityLabel={`Move destination ${visIdx + 1} up`}
               style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === 0 && { opacity: 0.25 }]}
             >
               <ChevronUp size={14} color={color.mute} />
@@ -272,7 +272,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
               onPress={() => handleMove(visIdx, 'down')}
               disabled={visIdx === visible.length - 1}
               hitSlop={6}
-              accessibilityLabel={`Move destination ${visIdx + 1} down`}
+              accessibilityRole="button" accessibilityLabel={`Move destination ${visIdx + 1} down`}
               style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === visible.length - 1 && { opacity: 0.25 }]}
             >
               <ChevronDown size={14} color={color.mute} />
@@ -284,7 +284,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <Pressable
               style={styles.pickerField}
               onPress={() => setPlacePickerKey(entry.key)}
-              accessibilityLabel={`Pick city for stop ${visIdx + 1}`}
+              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityState={{ busy: isBusy }}
             >
               {isBusy
                 ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
@@ -325,7 +325,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
           <Pressable
             onPress={() => { void handleRemove(entry.key); }}
             hitSlop={8}
-            accessibilityLabel={`Remove stop ${visIdx + 1}`}
+            accessibilityRole="button" accessibilityLabel={`Remove stop ${visIdx + 1}`}
             style={({ pressed }) => [styles.removeBtn, pressed && { opacity: 0.6 }]}
             testID={`remove-dest-${visIdx}`}
           >
@@ -354,7 +354,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
       <Pressable
         style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.7 }]}
         onPress={handleAdd}
-        accessibilityLabel="Add destination"
+        accessibilityRole="button" accessibilityLabel="Add destination"
         testID="add-destination"
       >
         <Plus size={14} color={color.signal} />

@@ -256,10 +256,10 @@ describe('TripReadinessCard', () => {
   it('navigates via router.push when a critical item with actionRef is tapped', async () => {
     fetchTripReadiness.mockResolvedValue({ state: 'ok', summary: FULL_SUMMARY });
 
-    const { findByText } = await mountCard();
+    const { findByRole } = await mountCard();
 
     // Wait for the critical item to appear
-    const criticalRow = await findByText('Visa required');
+    const criticalRow = await findByRole('button', { name: /^Visa required/ });
     fireEvent.press(criticalRow);
 
     expect(mockPush).toHaveBeenCalledWith('/trip/entry');

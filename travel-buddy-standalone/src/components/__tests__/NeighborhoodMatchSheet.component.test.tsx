@@ -189,7 +189,7 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     expect(view.getByText('Neighborhood data © OpenStreetMap contributors.')).toBeTruthy();
 
     // ── Step 2: "Check this location" CTA present ─────────────────────────────
-    expect(view.getByText('Check this location')).toBeTruthy();
+    for (const name of ['Check this location', '← Adjust preferences', 'Close']) expect(view.getByRole('button', { name })).toBeTruthy();
   });
 });
 

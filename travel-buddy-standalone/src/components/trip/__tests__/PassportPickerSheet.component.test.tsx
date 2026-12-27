@@ -210,6 +210,8 @@ describe('PassportPickerSheet', () => {
 
     // Primary badge on US passport
     expect(screen.getByText('Primary')).toBeTruthy();
+
+    for (const name of [/^Main/, /^PH/, 'Add passport']) expect(screen.getByRole('button', { name })).toBeTruthy();
   });
 
   // ── 2. "Add passport" navigates correctly ──────────────────────────────────

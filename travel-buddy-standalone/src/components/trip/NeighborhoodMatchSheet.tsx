@@ -374,7 +374,7 @@ export function LocationCheckSheet({
             </>
           )}
 
-          <Pressable style={styles.locationCheckBtn} onPress={handleCheckAnother}>
+          <Pressable accessibilityRole="button" style={styles.locationCheckBtn} onPress={handleCheckAnother}>
             <Text style={styles.locationCheckBtnText}>Check another</Text>
           </Pressable>
         </View>
@@ -424,7 +424,7 @@ export function LocationCheckSheet({
                 <Pressable
                   onPress={() => setMapFullScreen(false)}
                   hitSlop={8}
-                  accessibilityLabel="Close full-screen map"
+                  accessibilityRole="button" accessibilityLabel="Close full-screen map"
                 >
                   <X size={22} color={color.mute} />
                 </Pressable>
@@ -504,7 +504,7 @@ export function LocationCheckSheet({
               <Pressable
                 hitSlop={8}
                 onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); setLat(''); setLng(''); }}
-                accessibilityLabel="Clear selected place"
+                accessibilityRole="button" accessibilityLabel="Clear selected place"
               >
                 <X size={13} color={color.mute} />
               </Pressable>
@@ -603,7 +603,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
           <Text style={styles.headerTitle}>
             {step === 1 ? 'Where should I stay?' : 'Neighborhood matches'}
           </Text>
-          <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
             <X size={22} color={color.mute} />
           </Pressable>
         </View>
@@ -697,11 +697,11 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
 
             {/* Check this location CTA */}
             <View style={[styles.step2Footer, { paddingBottom: insets.bottom + space.md }]}>
-              <Pressable style={styles.locationCheckCta} onPress={() => setLocationCheckOpen(true)}>
+              <Pressable accessibilityRole="button" style={styles.locationCheckCta} onPress={() => setLocationCheckOpen(true)}>
                 <MapPin size={15} color={color.signal} />
                 <Text style={styles.locationCheckCtaText}>Check this location</Text>
               </Pressable>
-              <Pressable style={styles.backBtn} onPress={() => setStep(1)}>
+              <Pressable accessibilityRole="button" style={styles.backBtn} onPress={() => setStep(1)}>
                 <Text style={styles.backBtnText}>← Adjust preferences</Text>
               </Pressable>
             </View>
