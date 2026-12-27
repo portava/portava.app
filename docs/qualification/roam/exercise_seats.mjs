@@ -99,6 +99,9 @@ const cmd = (action, more = {}) => ({
 });
 const view = async (role, outing = id) =>
   (await call(role, path1)).outings.find((o) => o.id === outing);
+// A move raises it, and from 4434 on so does every change of co-hosts.
+const currentCheckpoint = async (outing) =>
+  (await call("host", "/roam/outings/" + outing)).checkpoint;
 const log = (scenario, data) =>
   console.log(JSON.stringify({ scenario, ...data }));
 function sql(s) {
@@ -324,33 +327,53 @@ async function exerciseSeats() {
     { remaining: 0 },
   );
 
+  // From 4434 on an admitted party keeps its places and confirms the changed hosts. Before it there is nothing to confirm.
+  const withoutCohost = await currentCheckpoint(standby);
+  if (withoutCohost > 1) {
+    assert.equal((await view("b", standby)).mine.state, "reconfirm");
+    assert.equal((await view("b", standby)).remaining, 0);
+    const confirmed = cmd("accept_move", {
+      requestId: b1.key,
+      checkpoint: withoutCohost,
+    });
+    assert.equal(
+      (await action("b", confirmed, 200, standby)).outcome,
+      "approved",
+    );
+  }
   const shortHold = cmd("move", {
     meeting: "New meeting",
     meetUntil: ahead(6000000),
+    checkpoint: withoutCohost,
   });
-  await action("host", shortHold, 200, standby);
+  assert.equal(
+    (await action("host", shortHold, 200, standby)).outcome,
+    "moved",
+  );
+  const checkpoint = await currentCheckpoint(standby);
+  assert.equal(checkpoint, withoutCohost + 1);
   // Advance only the disposable fixture's stored deadline; the owner still reads real database time.
   sql(
     `update roam_parties set deadline=clock_timestamp() where outing_id='${standby}' and booker_id='${f.users.b}'`,
   );
-  const late = cmd("accept_move", { requestId: b1.key, checkpoint: 2 });
+  const late = cmd("accept_move", { requestId: b1.key, checkpoint });
   assert.equal(
     (await action("b", late, 200, standby)).outcome,
     "no_active_change",
   );
   assert.equal((await view("b", standby)).remaining, 2);
   assert.equal((await view("b", standby)).mine.state, "expired");
-  const afterExpiry = cmd("request", { party: 2, checkpoint: 2 });
+  const afterExpiry = cmd("request", { party: 2, checkpoint });
   await action("a", afterExpiry, 200, standby);
   await action(
     "host",
-    { ...review("a", afterExpiry.key), checkpoint: 2 },
+    { ...review("a", afterExpiry.key), checkpoint },
     200,
     standby,
   );
   assert.equal((await view("a", standby)).remaining, 0);
   assert.equal(
-    (await action("host", cmd("end", { checkpoint: 2 }), 200, standby)).outcome,
+    (await action("host", cmd("end", { checkpoint }), 200, standby)).outcome,
     "ended",
   );
   assert.equal(
@@ -581,9 +604,11 @@ async function exerciseSeats() {
     client,
     log,
   });
+  // The co-host that came and went there may have raised it.
+  const liveCheckpoint = await currentCheckpoint(live);
   const earlierCard = (await picker("b")).cards.find(card => card.id === live);
   assert.ok(earlierCard);
-  const delayed = cmd("request", { card: earlierCard.card, party: 2 });
+  const delayed = cmd("request", { card: earlierCard.card, party: 2, checkpoint: liveCheckpoint });
   sql(`insert into blocks(blocker_id,blocked_id) values ('${f.users.host}','${f.users.b}')`);
   try {
     await action("b", delayed, 404, live);
@@ -601,7 +626,7 @@ async function exerciseSeats() {
   const picked = (await picker("a")).cards;
   assert.equal(picked.length, 1);
   assert.equal(picked[0].remaining, 3);
-  const apply = cmd("request", { card: picked[0].card, party: 2 });
+  const apply = cmd("request", { card: picked[0].card, party: 2, checkpoint: liveCheckpoint });
   await action("b", apply, 409, live);
   await action("a", { ...apply, party: 1 }, 409, live);
   const received = await action("a", apply, 200, live);
@@ -619,6 +644,7 @@ async function exerciseSeats() {
           requestId: received.requestId,
           bookerId: f.users.a,
           party: 2,
+          checkpoint: liveCheckpoint,
         }),
         200,
         live,
@@ -628,7 +654,7 @@ async function exerciseSeats() {
   );
   assert.equal((await call("a", "/roam/outings/" + live)).remaining, 1);
   assert.equal(
-    (await action("host", cmd("unpublish"), 200, live)).outcome,
+    (await action("host", cmd("unpublish", { checkpoint: liveCheckpoint }), 200, live)).outcome,
     "active_parties",
   );
   const orphan = randomUUID();
@@ -1118,7 +1144,7 @@ async function exerciseSeats() {
   assert.ok(attendeeCard);
   await action(
     "attendee",
-    cmd("request", { party: 1, card: attendeeCard.card }),
+    cmd("request", { party: 1, card: attendeeCard.card, checkpoint: liveCheckpoint }),
     409,
     live,
   );
@@ -1281,7 +1307,10 @@ async function exerciseSeats() {
     runRoamCoordinator: (await src("server/trips/roamCoordinator.ts")).runRoamCoordinator,
   });
   // Isolate the city picker from preceding synthetic outings.
-  await action("host", cmd("end"), 200, live);
+  assert.equal(
+    (await action("host", cmd("end", { checkpoint: liveCheckpoint }), 200, live)).outcome,
+    "ended",
+  );
   assert.ok(
     (await call("b", "/roam/posts/" + post + "/recaps")).outings.some(
       (o) => o.id === live,

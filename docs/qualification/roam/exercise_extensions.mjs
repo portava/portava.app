@@ -23,7 +23,10 @@ export async function exerciseExtensions({
   client,
   log,
 }) {
-  const checkpoint = (await call("host", "/roam/outings/" + live)).checkpoint;
+  // From 4434 on every change of co-hosts raises it, so it is read again after one.
+  const currentCheckpoint = async (outing) =>
+    (await call("host", "/roam/outings/" + outing)).checkpoint;
+  const checkpoint = await currentCheckpoint(live);
   const invites = "/roam/outings/" + live + "/host-invites",
     inviteId = randomUUID(),
     handle = sql(`select handle from profiles where id='${f.users.recover}'`);
@@ -138,15 +141,20 @@ export async function exerciseExtensions({
     await new Promise((resolve) => fileServer.close(resolve));
   }
 
-  await action(
+  const revoked = await action(
     "host",
-    cmd("revoke_cohost", { cohostId: f.users.recover, checkpoint }),
+    cmd("revoke_cohost", {
+      cohostId: f.users.recover,
+      checkpoint: await currentCheckpoint(live),
+    }),
     200,
     live,
   );
+  assert.equal(revoked.outcome, "cohost_removed");
   assert.deepEqual(await albumNotices(), []);
   await call("recover", group, { action: "list" }, 404);
   await call("recover", group + "/" + saved.id, null, 404);
+  // The same acceptance once more, as it was sent: it does not bring the co-host back.
   await call(
     "recover",
     invites,
@@ -210,7 +218,11 @@ export async function exerciseExtensions({
   );
   const pend = await action(
     "prior",
-    cmd("request", { card: cards[0].card, party: 2 }),
+    cmd("request", {
+      card: cards[0].card,
+      party: 2,
+      checkpoint: await currentCheckpoint(ids[0]),
+    }),
     200,
     ids[0],
   );
@@ -875,7 +887,10 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
     candidates,
   );
   await exerciseDiscovery({ sql, f, call, log, src, client });
-  const empty = cmd("request", { party: 2 }),
+  const empty = cmd("request", {
+      party: 2,
+      checkpoint: await currentCheckpoint(live),
+    }),
     resolve = "/roam/outings/" + live + "/receipts/" + empty.key + "/resolve";
   assert.equal(
     (await call("b", resolve, {})).receipt.outcome,
