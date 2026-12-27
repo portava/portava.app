@@ -6,7 +6,7 @@
  *
  * Mounted alongside the existing trips router via routes/index.ts.
  */
-import { Router, type Response } from "express"; import { isAcceptedStatus, isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
+import { Router, type Response } from "express"; import { isAcceptedStatus, isEndedMembership, takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { z } from "zod";
@@ -1472,12 +1472,12 @@ router.get("/trips/:tripId/invite-links", async (req, res) => {
   if (allJoinerIds.length > 0) {
     const { data: members, error: membersErr } = await sc
       .from("trip_members")
-      .select("user_id")
-      .eq("trip_id", tripId).eq("status", "accepted").neq("role", "invited")
+      .select("user_id, role, status, permissions")
+      .eq("trip_id", tripId)
       .in("user_id", allJoinerIds);
     if (membersErr) throw readUnavailable("trip_members", membersErr);
     for (const m of (members ?? []) as any[]) {
-      currentMemberIds.add(m.user_id as string);
+      if (takesPartInTrip(m)) currentMemberIds.add(m.user_id as string);
     }
   }
 

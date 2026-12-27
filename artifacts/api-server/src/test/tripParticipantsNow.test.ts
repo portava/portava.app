@@ -139,6 +139,22 @@ function hostWith(...others: Who[]) {
   return w;
 }
 
+describe("the people who joined through an invite link", () => {
+  it("whoever is not on the trip any more is marked as removed, with its record too", async () => {
+    const { tables, trip } = world(), link = thing(40);
+    tables.trip_invite_links = [{ id: link, trip_id: trip.id, token: "t", use_count: 4, max_uses: null, expires_at: null, created_at: at("00:00", "01"), revoked_at: null }];
+    const joined: Who[] = ["crew", "invited", "record", "left"];
+    tables.trip_activity_log = joined.map((who) => ({ trip_id: trip.id, actor_id: PEOPLE[who], event_type: "joined_via_invite_link", metadata: { linkId: link } }));
+    const doors = await openDoors(["routes/trips-expansion"]);
+    try {
+      const r = await doors.ask("host", `/trips/${trip.id}/invite-links`);
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual(names(r.body[0].joiners.filter((j: Row) => !j.removed).map((j: Row) => j.id)), ["crew"]);
+      assert.deepEqual(names(r.body[0].joiners.filter((j: Row) => j.removed).map((j: Row) => j.id)), ["invited", "record", "left"]);
+    } finally { doors.close(); }
+  });
+});
+
 describe("whether to suggest a Safe Return for a plan that one does alone", () => {
   const alone = async (...others: Who[]) => {
     const { tables } = hostWith(...others);
