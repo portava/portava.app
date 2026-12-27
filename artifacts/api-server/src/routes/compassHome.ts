@@ -27,7 +27,7 @@ import { getCompassProfile } from "../compass/CompassProfileService.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
-import { getWhosAround } from "../compass/CompassSocialEngine.js"; import { onlySuggestable, type About } from "../lib/chosenVisibility.js";
+import { getWhosAround } from "../compass/CompassSocialEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import type { CompassProfile } from "../compass/types.js";
 import {
@@ -435,7 +435,7 @@ export async function buildCompassHomeProjection(
 ): Promise<CompassHomeProjection> {
   const { localHour } = opts;
   {
-    const [kept, safeReturn] = await Promise.all([getCompassProfile(sc, userId), readSafetyAttention(sc, userId)]), profile = safeReturn.consulted ? { ...kept, safeReturnActive: safeReturn.suppressed } : kept; // a session that started or ended by way of another server
+    const [kept, safeReturn] = await Promise.all([profileNow(sc, userId), readSafetyAttention(sc, userId)]), profile = safeReturn.consulted ? { ...kept, safeReturnActive: safeReturn.suppressed } : kept; // a session that started or ended by way of another server
     const timeOfDay = timeOfDayForHour(localHour);
     const signals = { ...defaultSignals(profile), hourUtc: localHour };
     const context = buildCompassContext(profile, signals);
@@ -543,34 +543,33 @@ export async function buildCompassHomeProjection(
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
-import { inGoodStanding, offersThatHold, readOffers } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { offersThatHold, readOffers } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { attendedEvent, offeredDuring, offeredNow, offeredWhole, readSafetyAttention,type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
 
 export default router;
 
 /**
- * Whether a cached payload may still be sent. The hosts of its events still want to be suggested, their accounts are
- * still open and no Safe Return session began that withholds one of them. Its next move came from the Compass list, so it is asked what a card in view is asked (CompassCardRecheck).
+ * Whether a cached payload may still be sent. Its events and its next move are asked what a card in view is asked
+ * (CompassCardRecheck): whether each is still offered at all, and to this person. The people around are asked for again.
  * What cannot be read is no yes: the page is then built afresh and says itself what is missing.
  */
 async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection, choices: CompassChoices): Promise<boolean> {
-  const best = home.bestNextMove;
-  if (best) {
-    const read = await Promise.all([getCompassProfile(sc, viewerId), fetchCompassFlags(sc)]).catch(() => null);
-    if (!read) return false;
-    const [profile, switches] = read;
-    const now = { id: viewerId, excluded: hiddenUserIds(profile), hidden: new Set(profile.ignoredItemIds), off: new Set<string>(), choices, flags: switches.flags };
-    if (!switches.ok || !(await cardsStillShown(sc, now, [cardOfItem(best)]))?.length) return false;
-  }
-  const events = [...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])], eventIds = new Set(events.map((e) => e.id));
-  const about: About[] = [];
-  if (eventIds.size > 0) {
-    const safeReturn = await readSafetyAttention(sc, viewerId);
-    if (!safeReturn.consulted || offeredDuring(safeReturn, events, attendedEvent).length !== events.length) return false;
-    const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
-    if (error || data?.length !== eventIds.size || data.some((e: any) => !e.host_id)) return false; // without a host an event is offered to nobody new
-    for (const e of data) about.push({ type: "event", personId: e.host_id });
-  }
-  const open = await inGoodStanding(sc, viewerId, about, (one) => ({ type: one.type, ownerId: one.personId }));
-  return open.rows.length === about.length && (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
+  const read = await Promise.all([profileNow(sc, viewerId), fetchCompassFlags(sc)]).catch(() => null);
+  if (!read?.[1].ok) return false;
+  const [profile, switches] = read, excluded = hiddenUserIds(profile);
+  const events = [...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])].map(({ id }) => ({ type: "event", id }));
+  const cards = [...new Map([...(home.bestNextMove ? [home.bestNextMove] : []), ...events].map(cardOfItem).map((card) => [card.key, card])).values()];
+  const now = { id: viewerId, excluded, hidden: new Set(profile.ignoredItemIds), off: new Set<string>(), choices, flags: switches.flags };
+  if (cards.length > 0 && (await cardsStillShown(sc, now, cards))?.length !== cards.length) return false;
+  if (!home.circleActivity) return true;
+  const around = await getWhosAround(sc, viewerId, excluded).catch(() => null);
+  const told = (people: ReadonlyArray<Partial<HomePerson>>) => JSON.stringify(people.map((p) => [p.label, p.handle ?? null, p.status, p.approximateArea ?? null, p.venue ?? null]));
+  return !!around && around.unreadSources.length === 0 && told(around.people.slice(0, 5)) === told(home.circleActivity.people);
 }
+
+/** The person as of now: whom they blocked or muted, who blocked them and what they hid may have changed on another server, whose word does not reach the profile kept here. */
+async function profileNow(sc: any, userId: string): Promise<CompassProfile> {
+  const audience = await readCompassAudience(sc, userId);
+  return audience && typeof audience !== "string" ? getCompassProfile(sc, userId, false, audience) : getCompassProfile(sc, userId, true); // read whole, it refuses without the blocks and the mutes
+}
+import { readCompassAudience } from "../compass/CompassProfileService.js";

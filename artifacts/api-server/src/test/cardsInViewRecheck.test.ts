@@ -63,6 +63,7 @@ function database(): SupabaseClient {
         if (name === "select") return (asked = "") => { columns = String(asked); return builder; };
         if (name === "eq" || name === "is") return (column: string, value: unknown) => { named.push(value); tests.push((row) => row[column] === value); return builder; };
         if (name === "neq") return (column: string, value: unknown) => { tests.push((row) => row[column] !== value); return builder; };
+        if (name === "not") return (column: string, how: string, value: unknown) => { tests.push((row) => how === "in" ? !String(value).includes(`"${row[column]}"`) : how !== "is" || row[column] !== value); return builder; };
         if (name === "gte") return (column: string, value: string) => { tests.push((row) => row[column] >= value); return builder; };
         if (name === "in") return (column: string, values: unknown[]) => { batch = true; tests.push((row) => values.includes(row[column])); return builder; };
         if (name === "limit") return (most: number) => { part = [0, most]; return builder; };
@@ -632,6 +633,29 @@ describe("Compass Home, by whose its events and its next move are", () => {
     assert.deepEqual(startingSoon(await page()), [ids.event]);
     tables.profiles![1]!.account_status = "deactivated";
     assert.deepEqual(startingSoon(await page()), []);
+  });
+
+  // Another server took it: nothing tells this one, whose copies of the page and of the person's blocks are still there.
+  for (const [what, withdraw] of [
+    ["was cancelled", () => { tables.events![0]!.state = "cancelled"; }],
+    ["was made private", () => { tables.events![0]!.visibility = "private"; }],
+    ["is of somebody the person blocked", () => { tables.blocks = [{ blocker_id: viewer, blocked_id: author }]; }],
+    ["is of somebody who blocked the person", () => { tables.blocks = [{ blocker_id: author, blocked_id: viewer }]; }],
+    ["is of somebody the person muted", () => { tables.user_mutes = [{ muter_id: viewer, muted_id: author }]; }],
+  ] as const) {
+    it(`does not send a kept page with an event that ${what} since`, async () => {
+      tables.posts = []; tables.discovery_places = []; tables.hidden_gems = []; tables.rent_buddy_profiles = [];
+      assert.deepEqual(startingSoon(await page()), [ids.event]);
+      withdraw();
+      const { startingSoon: events, tonightVibe, bestNextMove } = await page();
+      assert.deepEqual([events, tonightVibe, bestNextMove], [null, null, null]);
+    });
+  }
+
+  it("keeps the page while nothing changed", async () => {
+    const kept = await page();
+    tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Another walk" });
+    assert.deepEqual(await page(), kept);
   });
 
   /** One source at a time, so that its row is the next move. */
