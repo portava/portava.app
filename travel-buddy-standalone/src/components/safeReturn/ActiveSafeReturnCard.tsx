@@ -337,7 +337,7 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
 }
 
 function ActiveCard({ session, compact = false, deadlineLocked = false, onConfirmArrival, ownPage, loading, submitTimer, cancelTimer }: Props & TimerActions & { /** On the layover's own page, which explains itself. */ ownPage: boolean }) {
-  const router = useRouter();
+  'use no memo'; const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
@@ -567,7 +567,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
   onMessageCircle: () => void;
   children?: React.ReactNode;
 }) {
-  const audiences = [
+  'use no memo'; const audiences = [
     session.trustedCircleEnabled && 'trusted contacts',
     session.notifyHostEnabled && 'trip host',
     session.notifyTripCrewEnabled && 'trip crew',
