@@ -38,10 +38,10 @@ describe("Roam: the last two seats", { skip: !HAVE_DB }, () => {
   const count = (sql: string, args: unknown[] = []) => w.root.one<number>(`SELECT count(*)::int ${sql}`, args);
   const used = (outing: string) => w.root.one<number>("SELECT public.roam_seats_used($1,clock_timestamp())::int", [outing]);
   const deliver = () => dispatchRoamOffer(r.client as never, inboxDelivery(r.client as never), "app_inbox");
-  async function ask(who: string, plan: { id: string; city: string }, party: number, op: "request" | "waitlist" = "request", card?: string) {
-    card ??= (await r.panel(who, plan.city, party)).find((c) => c.id === plan.id)?.card as string | undefined;
+  async function ask(who: string, plan: { id: string; city: string }, party: number, op: "request" | "waitlist" = "request", card?: Json) {
+    card ??= (await r.panel(who, plan.city, party)).find((c) => c.id === plan.id);
     assert.ok(card, `a card for a party of ${party}`);
-    return r.act(who, plan.id, r.cmd(op, { party, card }));
+    return r.act(who, plan.id, r.cmd(op, { party, card: card.card, checkpoint: card.checkpoint }));
   }
 
   /** One of three seats is taken. Three people want the other two, and nobody has been answered yet. */
@@ -51,7 +51,7 @@ describe("Roam: the last two seats", { skip: !HAVE_DB }, () => {
     // The traveler was really refused, at an outing of the same day that was full and is over.
     const source = await r.livePlan({ capacity: 1 }, { host, city });
     const lost = await ask(traveler!, source, 1), won = await ask(occupier!, source, 1);
-    const approve = (person: string, made: Json) => r.cmd("approve", { requestId: made.requestId, bookerId: person, party: made.party });
+    const approve = (person: string, made: Json, checkpoint = 1) => r.cmd("approve", { checkpoint, requestId: made.requestId, bookerId: person, party: made.party });
     assert.equal((await r.act(host, source.id, approve(occupier!, won))).outcome, "approved");
     const denial = await r.act(host, source.id, approve(traveler!, lost));
     assert.equal(denial.outcome, "full");
@@ -61,17 +61,17 @@ describe("Roam: the last two seats", { skip: !HAVE_DB }, () => {
     const invites = `/roam/outings/${plan.id}/host-invites`, invite = randomUUID(), handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [cohost]);
     await r.call(host, invites, { action: "invite", id: invite, checkpoint: 1, handle });
     assert.equal((await r.call(cohost!, invites, { action: "accept", id: invite, checkpoint: 1 })).state, "accepted");
-    const first = await ask(seated!, plan, 1);
-    await r.act(host, plan.id, approve(seated!, first));
-    const waitCard = (await r.panel(waiting!, city, 1)).find((c) => c.id === plan.id)!.card as string;
+    const first = await ask(seated!, plan, 1), { checkpoint } = await r.call(host, `/roam/outings/${plan.id}`); // a new co-host raises it (4434)
+    await r.act(host, plan.id, approve(seated!, first, checkpoint));
+    const waitCard = (await r.panel(waiting!, city, 1)).find((c) => c.id === plan.id)!;
     const two = await ask(leaver!, plan, 2);
-    assert.equal((await r.act(cohost!, plan.id, approve(leaver!, two))).outcome, "approved");
+    assert.equal((await r.act(cohost!, plan.id, approve(leaver!, two, checkpoint))).outcome, "approved");
     const waits = await ask(waiting!, plan, 1, "waitlist", waitCard);
     assert.equal(waits.outcome, "waitlisted");
-    assert.equal((await r.act(leaver!, plan.id, r.cmd("withdraw", { requestId: two.requestId }))).outcome, "withdrawn");
+    assert.equal((await r.act(leaver!, plan.id, r.cmd("withdraw", { checkpoint, requestId: two.requestId }))).outcome, "withdrawn");
 
     const assist = (who: string, body: Json) => r.call(who, "/roam/assistance", body), grant = randomUUID();
-    await assist(host, { action: "grant", id: grant, outing: plan.id, checkpoint: 1, lane: "last", opens: inMs(-60_000), closes: inMs(120_000), releaseAt: inMs(240_000), releaseUntil: inMs(300_000),
+    await assist(host, { action: "grant", id: grant, outing: plan.id, checkpoint, lane: "last", opens: inMs(-60_000), closes: inMs(120_000), releaseAt: inMs(240_000), releaseUntil: inMs(300_000),
       cutoff: inMs(600_000), publicClose: inMs(420_000), marginUntil: inMs(360_000), pendingSeconds: 90, delaySeconds: 0, entrySeconds: 0, offerSeconds: 90 });
     await assist(traveler!, { action: "consent", lane: "last", enabled: true });
     const [offer] = (await assist(traveler!, { action: "open", lane: "last", source: source.id, denial: denial.actionKey, venue: source.place })).cards as Json[];
@@ -86,9 +86,9 @@ describe("Roam: the last two seats", { skip: !HAVE_DB }, () => {
     assert.equal(await used(plan.id), 1, "asking, waiting and filing take no seat");
 
     const decisions: Record<Who, { by: string; command: Json }> = {
-      walkup: { by: host, command: approve(walkup!, asks) },
-      waitlist: { by: cohost!, command: r.cmd("offer", { requestId: waits.requestId, bookerId: waiting, party: 1 }) },
-      lastCall: { by: cohost!, command: approve(traveler!, { requestId: offer.token, party: 1 }) },
+      walkup: { by: host, command: approve(walkup!, asks, checkpoint) },
+      waitlist: { by: cohost!, command: r.cmd("offer", { checkpoint, requestId: waits.requestId, bookerId: waiting, party: 1 }) },
+      lastCall: { by: cohost!, command: approve(traveler!, { requestId: offer.token, party: 1 }, checkpoint) },
     };
     /** A decision through the route. A refusal that is an error is an answer too. */
     async function decide(who: Who): Promise<string> {
@@ -115,7 +115,7 @@ describe("Roam: the last two seats", { skip: !HAVE_DB }, () => {
       for (const who of ["walkup", "lastCall"] as const)
         assert.equal(await count("FROM public.roam_admission_receipts WHERE outing_id=$1 AND action_key=$2", [plan.id, decisions[who].command.key]), outcomes[who] === "approved" ? 1 : 0, `${who}: a receipt only for a place`);
       if (outcomes.waitlist === "held") {
-        assert.equal((await r.act(waiting!, plan.id, r.cmd("take_offer", { requestId: waits.requestId, party: 1 }))).outcome, "approved");
+        assert.equal((await r.act(waiting!, plan.id, r.cmd("take_offer", { checkpoint, requestId: waits.requestId, party: 1 }))).outcome, "approved");
         assert.equal(await seats("the held place is taken up"), CAPACITY);
       }
       const { state, party } = (await r.call(traveler!, `/roam/outings/${plan.id}`)).mine as Json;
