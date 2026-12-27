@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.check_telegraph_poll_suggestion()'))
-     IS DISTINCT FROM '6edc203da048cf33258491794927ce27' THEN
+     IS DISTINCT FROM '55bf79df445827e74d0a38919a4d3504' THEN
     RAISE EXCEPTION 'check_telegraph_poll_suggestion is not the 4454 one';
   END IF;
 END

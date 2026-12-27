@@ -293,6 +293,29 @@ describe("4454: a chat suggestion becomes a poll only while it may be used", { s
     assert.equal(posted(c), finish === "COMMIT" ? 0 : 1);
   });
 
+  for (const which of ["one card on two devices", "the cards of two members"]) for (const numbered of [true, false]) {
+    it(`two polls at the same moment both get an answer: ${which}, message numbers ${numbered ? "on" : "off"}`, async () => {
+      const c = chat(), other = seedUser("poll_second"), card = randomUUID();
+      exec(`INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${c.thread}','${other}');
+        INSERT INTO public.telegraph_chat_suggestions(id,thread_id,user_id,intent_type,title,reason,status,expires_at)
+        VALUES ('${card}','${c.thread}','${other}','time_poll','Lunch','soon','shown',now()+interval '1 hour');`);
+      const second = which === "one card on two devices" ? c : { ...c, owner: other, card, id: pollMessageId(card) };
+      const flag = (on: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='telegraph_message_kernel_enabled'", [on]);
+      await flag(numbered);
+      const [a, b] = [await w.session(), await w.session()];
+      // Both are stopped at the switch of their sender, behind the look at the conversation.
+      const settings = await w.hold("SELECT id FROM public.profiles WHERE id=ANY($1::uuid[]) FOR UPDATE", [[c.owner, other]]);
+      const answer = (p: Promise<unknown>) => p.then(() => "posted", (e: any) => String(e.code));
+      const answers = [answer(a.all(post(c))), answer(b.all(post(second)))];
+      try { await w.waitingTogether(a.pid, b.pid); } finally { await settings.release(); }
+      const got = (await Promise.all(answers)).sort();
+      await flag(false);
+      assert.deepEqual(got, second === c ? ["23505", "posted"] : ["posted", "posted"]);
+      assert.equal(posted(c), second === c ? 1 : 2);
+      if (numbered) assert.equal(scalar(`SELECT string_agg(sequence::text,',' ORDER BY sequence) FROM public.messages WHERE thread_id='${c.thread}'`), second === c ? "1" : "1,2");
+    });
+  }
+
   it("rolls back alone without touching a message, refuses another function, and installs again", async () => {
     const state = () => w.root.one("SELECT md5(string_agg(m::text,'|' ORDER BY m.id)) FROM public.messages m");
     const refuse = async () => { await assert.rejects(w.root.all(NO_POLLS), /not the 4454 one/); await w.root.all("ROLLBACK"); };

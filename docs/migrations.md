@@ -7652,7 +7652,8 @@ SELECT count(*) FROM (SELECT FROM public.trip_plan_items WHERE source_type = 'te
 ```
 
 It holds the writes of plans while it builds the index: use a quiet window. Server and database can go in either order;
-an older server answers a refusal with a failed save.
+an older server answers a refusal with a failed save. A poll takes its conversation for itself, as the numbering of
+messages (2810) does right after: two polls at the same moment go one after the other.
 
 **Rollback.** `db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql` and
 `db/rollback/2026-12-27-4454-telegraph-card-once-in-a-poll-rollback.sql`, in any order. No plan and no message changes.

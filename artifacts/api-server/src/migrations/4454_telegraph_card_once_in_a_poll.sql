@@ -37,8 +37,9 @@ BEGIN
       AND replace(NEW.id::text,'-','')=left(d.h,12)||'8'||substr(d.h,14,3)
         ||substr('89ab',(('x'||substr(d.h,17,1))::bit(4)::int & 3)+1,1)||substr(d.h,18,15)
     FOR SHARE OF c;
+  -- The number of the message (2810) is written to this same row next. Two polls that shared it would wait for each other.
   SELECT * INTO chat FROM public.message_threads
-    WHERE id=card.thread_id AND is_e2ee IS FALSE FOR SHARE;
+    WHERE id=card.thread_id AND is_e2ee IS FALSE FOR NO KEY UPDATE;
   SELECT CASE chat.thread_type WHEN 'trip' THEN show_telegraph_trip
       WHEN 'circle' THEN show_telegraph_circle ELSE show_telegraph_dm END
     INTO allowed FROM public.profiles WHERE id=NEW.sender_id FOR SHARE;
