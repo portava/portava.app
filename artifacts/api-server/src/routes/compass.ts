@@ -676,7 +676,7 @@ router.get("/compass/feed", async (req, res) => {
       settings.use_location === false && settings.use_chosen_city === false
         ? { ...profile, currentCity: null as string | null }
         : profile;
-    const items = await hydrateCompassItems(sc, hydrateProfile);
+    const unread = new Set<string>(), items = await hydrateCompassItems(sc, hydrateProfile, unread);
 
     // Apply type-based candidate gates driven by settings toggles.
     const excludeTypes = new Set<string>();
@@ -691,15 +691,15 @@ router.get("/compass/feed", async (req, res) => {
         (excludeTypes.size === 0 || !excludeTypes.has(item.type ?? "")),
     );
 
-    const feed = await buildFeed(candidateItems, profile, context, sc, cursor ?? null);
-
+    const feed = await buildFeed(candidateItems, profile, context, sc, cursor ?? null, {}, unread);
+    if (saidNothingUnread(res, feed, unread)) return;
     const enrichedFeed = await registerPage(sc, user.id, feed, res);
     if (!enrichedFeed) return;
 
     if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
-    // Write-through: cache the result (fire-and-forget — never blocks response)
-    void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "feed", enrichedFeed);
-    res.json(enrichedFeed);
+    // Write-through: cache the result (fire-and-forget — never blocks response), but not one that lacks what could not be read
+    if (unread.size === 0) void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "feed", enrichedFeed);
+    res.json({ ...enrichedFeed, ...unreadSources(unread) });
   } catch (err) {
     req.log.error({ err }, "compass/feed: build failed, using fallback");
     const profile = await getCompassProfile(sc, user.id).catch(() => null);
@@ -794,7 +794,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       sectionSettings.use_location === false && sectionSettings.use_chosen_city === false
         ? { ...profile, currentCity: null as string | null }
         : profile;
-    const items = await hydrateCompassItems(sc, sectionHydrateProfile);
+    const unread = new Set<string>(), items = await hydrateCompassItems(sc, sectionHydrateProfile, unread);
 
     // Apply type-gate and session-suppression filters (same logic as /feed)
     const sectionExcludeTypes = new Set<string>();
@@ -812,7 +812,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       profile,
       context,
       sc,
-      cursor ?? null,
+      cursor ?? null, {}, unread,
     );
 
     const page = {
@@ -820,14 +820,14 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       nextCursor: result.nextCursor,
       fallback: false,
       compassEnabled: true,
-    };
+    }; if (saidNothingUnread(res, page, unread)) return;
     const response = await registerPage(sc, user.id, page, res, sectionParam);
     if (!response) return;
 
     if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
-    // Write-through: cache the result (fire-and-forget)
-    void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "section", response);
-    res.json(response);
+    // Write-through: cache the result (fire-and-forget), but not one that lacks what could not be read
+    if (unread.size === 0) void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "section", response);
+    res.json({ ...response, ...unreadSources(unread) });
   } catch (err) {
     // On unhandled error, return section-schema fields + safe fallback content.
     // `section: null` is the consistent fallback signal; `safeItems` carries
@@ -4591,7 +4591,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // the k-anonymity aggregation, so it can only reorder what a user may
     // already see, never widen it.
     if (temporaryIntent) context.temporaryIntent = temporaryIntent;
-    const items = (await hydrateCompassItems(sc, effectiveProfile)).filter(item =>
+    const unread = new Set<string>(), items = (await hydrateCompassItems(sc, effectiveProfile, unread)).filter(item =>
       !privacy.suppressed.has(item.id) &&
       (privacy.settings.show_buddy_recommendations || item.type !== "buddy") &&
       (privacy.settings.show_people_recommendations || (item.type !== "user" && item.type !== "traveler"))
@@ -4606,8 +4606,8 @@ router.get("/compass/recommendations", async (req, res) => {
       items,
       effectiveProfile as typeof profile,
       context,
-      sc,
-    );
+      sc, null, {}, unread,
+    ); if (saidNothingUnread(res, { sections: [feedSection] }, unread)) return;
 
     let candidateItems: any[] = feedSection?.items ?? [];
     // §17.2 (census-trips TR319): the trip surface consults the trip's priority switch.
@@ -5405,3 +5405,13 @@ async function answerCardRecheck(
   res.json({ section, still });
 }
 import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js";
+
+/** Answers with an error, and says so, when a page is empty and something could not be read: that is not "there is nothing". */
+function saidNothingUnread(res: Response, page: { sections: ReadonlyArray<{ items: readonly unknown[] }> }, unread: ReadonlySet<string>): boolean {
+  if (unread.size === 0 || page.sections.some((section) => section.items.length > 0)) return false;
+  sendError(res, "degraded_unavailable", "Could not read these recommendations. Please try again.");
+  return true;
+}
+
+/** What a page that does have items lacks because it could not be read. */
+const unreadSources = (unread: ReadonlySet<string>) => (unread.size > 0 ? { unreadSources: [...unread].sort() } : {});

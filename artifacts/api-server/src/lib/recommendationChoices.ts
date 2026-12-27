@@ -223,11 +223,11 @@ export async function choicesForRecommendations(db: SupabaseClient | null, viewe
 /**
  * The rows that may be recommended to this viewer, in the order they came.
  * At most three reads, whatever the number of rows; one for somebody without choices.
- * `authorsOf` is for rows that do not say who added them; null: could not be read. `mustRead`: throw instead of hiding what could not be checked.
+ * `authorsOf` is for rows that do not say who added them; null: could not be read. `mustRead`: throw instead of hiding what could not be checked. `notRead`: hide it, and be told.
  */
 export async function keepRecommendations<T>(
   db: SupabaseClient | null, viewerId: string | null | undefined, rows: T[], describe: (row: T) => Recommended,
-  { choices: known, authorsOf, mustRead = false }: { choices?: CompassChoices; authorsOf?: (rows: T[]) => Promise<Map<T, string> | null>; mustRead?: boolean } = {},
+  { choices: known, authorsOf, mustRead = false, notRead }: { choices?: CompassChoices; authorsOf?: (rows: T[]) => Promise<Map<T, string> | null>; mustRead?: boolean; notRead?: () => void } = {},
 ): Promise<T[]> {
   if (!db || !viewerId || rows.length === 0) return rows;
   const choices = known ?? await choicesForRecommendations(db, viewerId);
@@ -238,10 +238,10 @@ export async function keepRecommendations<T>(
   if (choices.safety === "standard" && !choices.verifiedUsersOnly) return kept.map(({ row }) => row);
 
   const added = authorsOf ? await authorsOf(kept.map(({ row }) => row)) : new Map<T, string>();
-  if (!added) { if (mustRead) throw new Error("who added the rows could not be read"); return []; }
+  if (!added) { if (mustRead) throw new Error("who added the rows could not be read"); notRead?.(); return []; }
   const authorOf = (one: { row: T; item: Recommended }) => String(one.item.authorId ?? added.get(one.row) ?? "");
   const people = [...new Set(kept.filter(({ item }) => !item.theirs).map(authorOf))].filter((id) => id && id !== viewerId);
-  const refused = people.length > 0 ? await authorRule(db, people, choices) : null; if (mustRead && refused === NOT_READ) throw new Error("the authors could not be checked");
+  const refused = people.length > 0 ? await authorRule(db, people, choices) : null; if (mustRead && refused === NOT_READ) throw new Error("the authors could not be checked"); if (refused === NOT_READ) notRead?.();
   return kept.filter((one) => {
     const id = authorOf(one);
     return !refused || !id || id === viewerId || one.item.theirs || !refused(id);

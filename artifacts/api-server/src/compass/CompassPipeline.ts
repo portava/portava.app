@@ -183,9 +183,9 @@ export interface PipelineTestOverrides {
  * the pipeline wants the live flag state for the batch it is about to score,
  * not a value up to 30 s old.
  */
-async function loadFlags(db: SupabaseClient | null): Promise<Record<string, boolean>> {
+async function loadFlags(db: SupabaseClient | null, unread?: Set<string>): Promise<Record<string, boolean>> {
   const load = await fetchCompassFlags(db);
-  if (!load.ok) {
+  if (!load.ok) { unread?.add("switches");
     logger.warn(
       { err: load.error },
       "Compass feed: COMPASS_* feature flag lookup failed — degraded to the fail-safe answer " +
@@ -202,7 +202,7 @@ async function loadFlags(db: SupabaseClient | null): Promise<Record<string, bool
  * @param profile        The calling user's Compass profile (from Phase 1)
  * @param context        The resolved Compass context (from Phase 1)
  * @param db             Optional Supabase client for audit logging and flag loads
- * @param _testOverrides Injectable gate functions for unit tests only
+ * @param _testOverrides Injectable gate functions for unit tests only. `unread`, the last parameter, is filled with what could not be read and therefore holds candidates back
  * @returns              PipelineSummary with results sorted by finalScore descending
  */
 export async function runPipeline(
@@ -211,10 +211,10 @@ export async function runPipeline(
   context: CompassContext,
   db: SupabaseClient | null = null,
   _testOverrides?: PipelineTestOverrides,
-  circleMemoryTags?: Set<string>, choices?: CompassChoices,
-): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db, choices)); // Gate 0: the Compass Preferences page, see the end of this file
+  circleMemoryTags?: Set<string>, choices?: CompassChoices, unread?: Set<string>,
+): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db, choices, unread)); // Gate 0: the Compass Preferences page, see the end of this file
   // Pre-load feature flags once for the whole batch
-  const flags = await loadFlags(db);
+  const flags = await loadFlags(db, unread);
 
   // Phase 7 — load memory-derived preference tags once per pipeline call.
   // Callers may pass pre-gated circle-scoped group memory tags (group
@@ -461,17 +461,17 @@ export async function runPipeline(
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
-import { withChoices } from "./CompassProfileService.js"; import type { CompassChoices } from "../lib/compassChoices.js";
+import { withChoices } from "./CompassProfileService.js"; import { CLOSED_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
 
 /**
  * What the person chose on the Compass Preferences page. Read on every run and
  * never from the cached profile: another server may just have saved it.
  * `known`: read a moment ago, for a search by name.
  */
-async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null, known?: CompassChoices) {
+async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null, known?: CompassChoices, unread?: Set<string>) {
   if (!db) return { items, profile };
-  const choices = known ?? await choicesForRecommendations(db, profile.userId);
-  const kept = await keepRecommendations(db, profile.userId, items, recommendedItem, { choices });
+  const choices = known ?? await choicesForRecommendations(db, profile.userId); if (choices === CLOSED_CHOICES) unread?.add("choices");
+  const kept = await keepRecommendations(db, profile.userId, items, recommendedItem, { choices, notRead: () => unread?.add("authors") });
   return {
     profile: withChoices(profile, choices),
     // The language of a text counts only for somebody who chose languages.

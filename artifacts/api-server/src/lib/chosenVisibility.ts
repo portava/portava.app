@@ -30,7 +30,7 @@ const LIFTED = new Map<string, Rule>([
 ]);
 
 /** The items that the person they are about switched off, by one read per rule. */
-async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (item: T) => About, rules: Map<string, Rule>, viewerId?: string): Promise<Set<T>> {
+async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (item: T) => About, rules: Map<string, Rule>, viewerId?: string, notRead?: () => void): Promise<Set<T>> {
   const asked = new Map<Rule, T[]>();
   for (const item of items) {
     const { type, personId } = about(item), rule = rules.get(type);
@@ -39,7 +39,7 @@ async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (i
   }
   const off = new Set<T>();
   await Promise.all([...asked].map(async ([rule, held]) => {
-    const allowing = await whoAllows(db, held.map((item) => String(about(item).personId)), rule);
+    const allowing = await whoAllows(db, held.map((item) => String(about(item).personId)), rule, notRead);
     for (const item of held) if (!allowing.has(String(about(item).personId))) off.add(item);
   }));
   return off;
@@ -48,11 +48,11 @@ async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (i
 /**
  * The list without Buddies, events and people who do not want to be recommended, and without Buddies whose account is
  * closed or could not be read: nothing of a ban stands on their offer. Their own things stay for the viewer.
- */
-export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About): Promise<T[]> {
+ `notRead`: their choices could not be read, so theirs are missing. */
+export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About, notRead?: () => void): Promise<T[]> {
   const buddyOf = (item: T) => { const { type, personId } = about(item); return type === "buddy" && personId ? personId : null; };
   const [off, closed] = await Promise.all([
-    switchedOff(db, items, about, SUGGESTED, viewerId),
+    switchedOff(db, items, about, SUGGESTED, viewerId, notRead),
     refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"),
   ]);
   return items.filter((item) => !off.has(item) && !closed.has(buddyOf(item) ?? ""));

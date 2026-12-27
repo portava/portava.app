@@ -66,7 +66,7 @@ const POST_COLUMNS =
 
 async function fetchPosts(
   db: SupabaseClient,
-  profile: CompassProfile,
+  profile: CompassProfile, unread: Set<string>,
 ): Promise<CompassItem[]> {
   try {
     const since = new Date(Date.now() - POSTS_WINDOW_HOURS * 60 * 60 * 1_000).toISOString();
@@ -95,21 +95,21 @@ async function fetchPosts(
         .order("created_at", { ascending: false })
         .limit(MAX_POSTS / 2);
 
-      const { data: globalData } = await query;
-      const { data: cityData } = cityRes;
+      const { data: globalData, error: globalError } = await query;
+      const { data: cityData, error: cityError } = cityRes; if (globalError || cityError) throw globalError ?? cityError;
 
       const seen = new Set<string>();
       const merged: any[] = [];
       for (const row of [...(cityData ?? []).filter((r) => !postTownWithheldFrom(r, profile.userId)), ...(globalData ?? [])]) { // mode `hidden`: not among the city's posts; among all of them it has no place
         if (!seen.has(row.id)) { seen.add(row.id); merged.push(postRowForViewer(row, profile.userId)); }
       }
-      return (await filterCurrentPostAuthors(db, profile.userId, merged.filter(isPostPublished))).slice(0, MAX_POSTS).map(postToItem);
+      return (await filterCurrentPostAuthors(db, profile.userId, merged.filter(isPostPublished), { throwOnUnavailable: true })).slice(0, MAX_POSTS).map(postToItem);
     }
 
-    const { data } = await query;
-    return (await filterCurrentPostAuthors(db, profile.userId, ((data as any[]) ?? []).filter(isPostPublished))).map((row) => postToItem(postRowForViewer(row, profile.userId)));
+    const { data, error } = await query; if (error) throw error;
+    return (await filterCurrentPostAuthors(db, profile.userId, ((data as any[]) ?? []).filter(isPostPublished), { throwOnUnavailable: true })).map((row) => postToItem(postRowForViewer(row, profile.userId)));
   } catch (err) {
-    logCompassSourceFailure("posts", err, profile.userId);
+    logCompassSourceFailure("posts", err, profile.userId); unread.add("posts");
     return [];
   }
 }
@@ -138,7 +138,7 @@ function postToItem(post: any): CompassItem {
 
 // ── Buddy profiles ────────────────────────────────────────────────────────────
 
-async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promise<CompassItem[]> {
+async function fetchBuddies(db: SupabaseClient, profile: CompassProfile, unread: Set<string>): Promise<CompassItem[]> {
   // Rent a Buddy is a real-world meetup service — a buddy in another city
   // can never actually be booked by this viewer, so (unlike posts/events,
   // which fall back to a global pool) buddies are strictly scoped to the
@@ -147,13 +147,13 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
   // which also shows nothing until a city is chosen.
   if (!profile.currentCity) return [];
   try {
-    const { data } = await db
+    const { data, error } = await db
       .from("rent_buddy_profiles")
       .select("user_id, status, verified, verified_at, city, categories, profiles!user_id(id, created_at)")
       .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // a stopped offer stays 'active' in `status` (lib/buddyOfferAudience.ts)
       .ilike("city", profile.currentCity)
       .limit(MAX_BUDDIES);
-
+    if (error) throw error;
     return ((data as any[]) ?? []).map((buddy): CompassItem => {
       const profile = Array.isArray(buddy.profiles)
         ? buddy.profiles[0]
@@ -176,7 +176,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
       };
     });
   } catch (err) {
-    logCompassSourceFailure("buddies", err, profile.userId);
+    logCompassSourceFailure("buddies", err, profile.userId); unread.add("buddies");
     return [];
   }
 }
@@ -185,7 +185,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
 
 async function fetchEvents(
   db: SupabaseClient,
-  profile: CompassProfile,
+  profile: CompassProfile, unread: Set<string>,
 ): Promise<CompassItem[]> {
   try {
     const nowMs      = Date.now();
@@ -211,13 +211,13 @@ async function fetchEvents(
       const [cityRes, globalRes] = await Promise.all([
         baseQuery().ilike("city", profile.currentCity),
         baseQuery(),
-      ]);
+      ]); if (cityRes.error || globalRes.error) throw cityRes.error ?? globalRes.error;
       const seen = new Set<string>();
       for (const ev of [...(cityRes.data ?? []), ...(globalRes.data ?? [])] as any[]) {
         if (!seen.has(ev.id)) { seen.add(ev.id); rawEvents.push(ev); }
       }
     } else {
-      const { data } = await baseQuery();
+      const { data, error } = await baseQuery(); if (error) throw error;
       rawEvents = (data as any[]) ?? [];
     }
 
@@ -282,7 +282,7 @@ async function fetchEvents(
       },
     }));
   } catch (err) {
-    logCompassSourceFailure("events", err, profile.userId);
+    logCompassSourceFailure("events", err, profile.userId); unread.add("events");
     return [];
   }
 }
@@ -291,11 +291,11 @@ async function fetchEvents(
 
 async function fetchPlaces(
   db: SupabaseClient,
-  profile: CompassProfile,
+  profile: CompassProfile, unread: Set<string>,
 ): Promise<CompassItem[]> {
   if (!profile.currentCity) return [];
   try {
-    const { data } = await db
+    const { data, error } = await db
       .from("discovery_places")
       .select(
         "id, city, name, category, place_type, status, rating, created_at, submitted_by, " +
@@ -304,7 +304,7 @@ async function fetchPlaces(
       .ilike("city", profile.currentCity)
       .eq("status", "active")
       .limit(MAX_PLACES);
-
+    if (error) throw error;
     return ((data as any[]) ?? []).map((place): CompassItem => ({
       id:              `place:${place.id}`,
       type:            "place",
@@ -336,7 +336,7 @@ async function fetchPlaces(
       },
     }));
   } catch (err) {
-    logCompassSourceFailure("places", err, profile.userId);
+    logCompassSourceFailure("places", err, profile.userId); unread.add("places");
     return [];
   }
 }
@@ -345,7 +345,7 @@ async function fetchPlaces(
 
 async function fetchHiddenGems(
   db: SupabaseClient,
-  profile: CompassProfile,
+  profile: CompassProfile, unread: Set<string>, linkedPlaces: Map<string, string>,
 ): Promise<CompassItem[]> {
   if (!profile.currentCity) return [];
   try {
@@ -355,7 +355,7 @@ async function fetchHiddenGems(
       // because the in-memory re-check below is the gate and it cannot judge a
       // column it was not given. submitted_by is already here for authorId and
       // doubles as the predicate's owner bypass.
-      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status, vibe_tags, price_range").or(gemVisibleFilter(profile.userId))
+      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status, vibe_tags, price_range, canonical_place_id").or(gemVisibleFilter(profile.userId))
       .ilike("city", profile.currentCity)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is NOT a label, and Postgres rejects an unknown enum literal
@@ -379,11 +379,11 @@ async function fetchHiddenGems(
     // gems in this city" and "the read failed" the same empty array —
     // logCompassSourceFailure only ever fired on a REJECTED promise. Bind it.
     if (error) {
-      logCompassSourceFailure("hidden_gems", error, profile.userId);
+      logCompassSourceFailure("hidden_gems", error, profile.userId); unread.add("hidden_gems");
       return [];
     }
 
-    return ((data as any[]) ?? [])
+    for (const gem of (data as any[]) ?? []) if (gem.canonical_place_id) linkedPlaces.set(`gem:${gem.id}`, gem.canonical_place_id); return ((data as any[]) ?? [])
       // The query narrowed; this REFUSES. Both halves are deliberate: a filter
       // in a query string is not reachable by the reader, so a later edit that
       // drops the `.eq` above would silently re-open the disclosure. This is the
@@ -412,7 +412,7 @@ async function fetchHiddenGems(
       data: { id: String(gem.id), name: gem.name, category: gem.category, city: gem.city, country: gem.country },
     }));
   } catch (err) {
-    logCompassSourceFailure("hidden_gems", err, profile.userId);
+    logCompassSourceFailure("hidden_gems", err, profile.userId); unread.add("hidden_gems");
     return [];
   }
 }
@@ -421,18 +421,20 @@ async function fetchHiddenGems(
 
 /**
  * Fetch a pool of candidate CompassItems for the given user's feed.
- * Never throws — returns an empty array on any DB error.
+ * Never throws. A source that could not be read gives no items and is named in
+ * `unread`: with a name in it, an empty list does not mean "there is nothing".
  */
 export async function hydrateCompassItems(
   db: SupabaseClient,
-  profile: CompassProfile,
+  profile: CompassProfile, unread: Set<string> = new Set(),
 ): Promise<CompassItem[]> {
+  const linkedPlaces = new Map<string, string>(); // of the gems, never served
   const [posts, buddies, places, events, hiddenGems] = await Promise.allSettled([
-    fetchPosts(db, profile),
-    fetchBuddies(db, profile),
-    fetchPlaces(db, profile),
-    fetchEvents(db, profile),
-    fetchHiddenGems(db, profile),
+    fetchPosts(db, profile, unread),
+    fetchBuddies(db, profile, unread),
+    fetchPlaces(db, profile, unread),
+    fetchEvents(db, profile, unread),
+    fetchHiddenGems(db, profile, unread, linkedPlaces),
   ]);
 
   // Each fetch* already catches its own errors internally, so these branches
@@ -444,7 +446,7 @@ export async function hydrateCompassItems(
   ];
   for (const [name, result] of settled) {
     if (result.status === "rejected") {
-      logCompassSourceFailure(name, result.reason, profile.userId);
+      logCompassSourceFailure(name, result.reason, profile.userId); unread.add(name);
     }
   }
 
@@ -458,9 +460,14 @@ export async function hydrateCompassItems(
 
   // Exclude blocked users
   const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
-  return onlySuggestable(db, profile.userId, allItems.filter(
+  const standing = await inGoodStanding(db, profile.userId, allItems.filter(
     (item) => !item.authorId || !blockedSet.has(item.authorId),
-  ), (item) => ({ type: item.type, personId: item.authorId }));
+  ), (item) => ({
+    type: item.type, ownerId: item.authorId, linkedPlaceId: linkedPlaces.get(item.id),
+    communityPlaceId: item.type === "place" ? String(item.placeId) : undefined,
+  }));
+  for (const source of standing.unread) unread.add(source);
+  return onlySuggestable(db, profile.userId, standing.rows, (item) => ({ type: item.type, personId: item.authorId }), () => unread.add("choices_of_others"));
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
@@ -468,7 +475,7 @@ import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithhel
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
-import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
+import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js"; import { inGoodStanding, type Standing } from "./CompassItemStanding.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
@@ -476,7 +483,8 @@ import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, typ
  * cache. A mismatch, partial result or unreadable source requires a rebuild.
  * So does a Buddy, a host or an author who switched the recommendation, or the
  * lift this page gave them, off since, and an operator who switched off a kind,
- * a country or a city (CompassLaunchRegions).
+ * a country or a city (CompassLaunchRegions), and an account that was closed or a
+ * place that a moderator withheld since (CompassItemStanding).
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
@@ -489,7 +497,7 @@ export async function currentCompassSources(
     posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
     events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
-    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city"),
+    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city,canonical_place_id"),
     rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,city"),
     buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
     notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),
@@ -506,10 +514,11 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
-  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & { type: string }> = [];
+  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & { type: string }> = [], standing: Standing[] = [];
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
       ranked.push(item);
+      if (item.type !== "hidden_gem") standing.push({ type: item.type, ownerId: item.authorId, communityPlaceId: item.type === "place" ? item.data.id : undefined });
       suggested.push({ type: item.type, personId: item.authorId });
       if (item.activeVisibilityBoost > 0 || item.isFairExposureBoosted) lifted.push({ id: item.id, type: item.type, personId: item.authorId });
       const author = (id: unknown) => (id ?? null) === (item.authorId ?? null);
@@ -536,7 +545,8 @@ export async function currentCompassSources(
           break;
         case "hidden_gem":
           add("hidden_gems", data.id, r => r.status === "active" && r.sensitivity_level === "public" &&
-            author(r.submitted_by) && mayDiscloseGemIdentity(r as any,viewer) && r.name === data.name && r.city === data.city);
+            author(r.submitted_by) && mayDiscloseGemIdentity(r as any,viewer) && r.name === data.name && r.city === data.city &&
+            !!standing.push({ type: item.type, ownerId: r.submitted_by, linkedPlaceId: r.canonical_place_id }));
           break;
         default: throw new Error("Unknown Compass source");
       }
@@ -590,7 +600,9 @@ export async function currentCompassSources(
       return true;
     }));
     if (!valid.every(Boolean)) return false;
-    const [kept, unlifted] = await Promise.all([onlySuggestable(db, viewer, suggested, (one) => one), withoutLift(db, lifted)]);
-    return kept.length === suggested.length && unlifted.size === 0;
+    const [kept, unlifted, offered] = await Promise.all([
+      onlySuggestable(db, viewer, suggested, (one) => one), withoutLift(db, lifted), inGoodStanding(db, viewer, standing, (one) => one),
+    ]);
+    return kept.length === suggested.length && unlifted.size === 0 && offered.rows.length === standing.length;
   } catch { return false; }
 }

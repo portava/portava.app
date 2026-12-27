@@ -910,7 +910,9 @@ it("Passport recommendations batch only the chosen places and keep the requested
   const selected = passportIds(await invoke("recommendations"));
   assert.equal(new Set(selected).size, 8);
   assert.equal(selected.length, 8);
-  assert.equal(fake.reads.filter(r=>r.table==="discovery_places").length, 2, "hydration and one source check");
+  // Each of the two also asks once, for all of its places together, whether a moderator holds one.
+  assert.equal(fake.reads.filter(r=>r.table==="discovery_places" && !r.columns.includes("canonical_location_id")).length, 2, "hydration and one source check");
+  assert.equal(fake.reads.filter(r=>r.table==="discovery_places").length, 4, "and one question about holds for each");
   assert.deepEqual(fake.unexpectedMethods, []);
 });
 

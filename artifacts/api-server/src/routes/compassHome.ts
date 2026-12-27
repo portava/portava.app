@@ -450,11 +450,11 @@ export async function buildCompassHomeProjection(
         // Best next move — top item from the Phase 7 pipeline (for_you section)
         (async () => {
           try {
-            const items = await hydrateCompassItems(sc, profile);
-            if (items.length === 0) return sourced(null);
-            const result = await buildSection("for_you", items, profile, context, sc, null);
+            const unread = new Set<string>(), items = await hydrateCompassItems(sc, profile, unread);
+            if (items.length === 0) return unread.size > 0 ? unusable(null) : sourced(null);
+            const result = await buildSection("for_you", items, profile, context, sc, null, {}, unread);
             const top: any = result.section?.items?.[0] ?? null;
-            if (!top?.item) return sourced(null);
+            if (!top?.item) return unread.size > 0 ? unusable(null) : sourced(null);
             return sourced({
               id: String(top.item.id),
               type: String(top.item.type ?? ""),

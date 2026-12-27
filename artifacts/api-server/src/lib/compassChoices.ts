@@ -171,8 +171,8 @@ export async function readManyCompassChoices(db: SupabaseClient, userIds: Iterab
 }
 
 /** The ids, out of those asked, that left this one switched on. None when it could not be read. */
-export async function whoAllows(db: SupabaseClient, userIds: Iterable<string>, allows: (choices: CompassChoices) => boolean): Promise<Set<string>> {
-  const read = await readManyCompassChoices(db, userIds);
+export async function whoAllows(db: SupabaseClient, userIds: Iterable<string>, allows: (choices: CompassChoices) => boolean, notRead?: () => void): Promise<Set<string>> {
+  const read = await readManyCompassChoices(db, userIds); if (!read) notRead?.();
   return new Set(read ? [...read].filter(([, choices]) => allows(choices)).map(([id]) => id) : []);
 }
 

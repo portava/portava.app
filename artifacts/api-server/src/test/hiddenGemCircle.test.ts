@@ -729,6 +729,7 @@ describe("what shows the gem to other people stays closed to its circle", () => 
         useWorld([gem({ visibility, canonical_place_id: PLACE, save_count: 30, visit_count: 30, crowd_level: "quiet" })], {
           feature_flags: [...FLAGS, "hidden_gems_compass_enabled"].map((flag) => ({ flag, enabled: true })),
           user_location_state: [{ user_id: FRIEND, current_city: "Da Nang", city: "Da Nang", current_country: "Vietnam", updated_at: NOW }],
+          places: [{ id: PLACE, moderation_status: "visible", merged_into_place_id: null }], // a gem linked to a place that is not there is not offered
         });
         return JSON.stringify(await ask());
       };

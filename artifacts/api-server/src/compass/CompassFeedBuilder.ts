@@ -403,7 +403,7 @@ async function runFeedPipeline(
   profile:    CompassProfile,
   context:    CompassContext,
   db:         SupabaseClient | null,
-  _overrides: FeedBuilderTestOverrides,
+  _overrides: FeedBuilderTestOverrides, unread?: Set<string>,
 ): Promise<FeedPipelineOutput> {
   // ── Place-affinity enrichment ─────────────────────────────────────────────
   // Build place affinities once per feed/section build and inject them into
@@ -418,7 +418,7 @@ async function runFeedPipeline(
 
   // ── Phase 2 pipeline ────────────────────────────────────────────────────────
   const { results, inputCount, blockedCount, rejectedCount, passedCount, liveConstraints } =
-    await runPipeline(items, profile, enrichedContext, db, _overrides);
+    await runPipeline(items, profile, enrichedContext, db, _overrides, undefined, undefined, unread);
 
   // ── Active-user reward boosts ──────────────────────────────────────────────
   // Each author's own trust/safety data is fetched from DB — NEVER the viewer's.
@@ -727,7 +727,7 @@ export async function rankItemsForDiscovery(
 
 /**
  * Build a paginated Compass feed for the calling user.
- * Returns all non-empty sections with a GLOBAL pagination cursor.
+ * Returns all non-empty sections with a GLOBAL pagination cursor. `unread` names what could not be read and so held items back.
  */
 export async function buildFeed(
   items:      CompassItem[],
@@ -735,7 +735,7 @@ export async function buildFeed(
   context:    CompassContext,
   db:         SupabaseClient | null = null,
   cursor:     string | null = null,
-  _overrides: FeedBuilderTestOverrides = {},
+  _overrides: FeedBuilderTestOverrides = {}, unread?: Set<string>,
 ): Promise<FeedPage> {
   // ── Feedback-preference pre-filtering ─────────────────────────────────────
   // Items the user explicitly dismissed are removed before the pipeline runs so
@@ -746,7 +746,7 @@ export async function buildFeed(
     : items;
 
   const { sectionMap, pipelineMeta } = await runFeedPipeline(
-    filteredItems, profile, context, db, _overrides,
+    filteredItems, profile, context, db, _overrides, unread,
   );
 
   // ── Category-weight post-adjustment ───────────────────────────────────────
@@ -820,14 +820,14 @@ export async function buildSection(
   context:     CompassContext,
   db:          SupabaseClient | null = null,
   cursor:      string | null = null,
-  _overrides:  FeedBuilderTestOverrides = {},
+  _overrides:  FeedBuilderTestOverrides = {}, unread?: Set<string>, // as for buildFeed
 ): Promise<{ section: FeedSection; nextCursor: string | null; fallback: false }> {
   const ignoredSet = new Set(profile.ignoredItemIds);
   const filteredItems = ignoredSet.size > 0
     ? items.filter((it) => !ignoredSet.has(String(it.id ?? "")))
     : items;
   const { sectionMap } = await runFeedPipeline(
-    filteredItems, profile, context, db, _overrides,
+    filteredItems, profile, context, db, _overrides, unread,
   );
 
   // ── Category-weight post-adjustment (mirrors buildFeed) ───────────────────

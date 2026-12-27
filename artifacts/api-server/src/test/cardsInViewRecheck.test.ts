@@ -15,7 +15,9 @@ import compassRouter from "../routes/compass.js";
 import discoveryRouter from "../routes/discovery.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestServiceClient as setLibServiceClient } from "../lib/supabase.js";
-import { clearCompassProfileCache } from "../compass/CompassProfileService.js";
+import { buildCompassHomeProjection } from "../routes/compassHome.js";
+import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
+import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 
@@ -29,6 +31,8 @@ const cards = [`post/${ids.post}`, `event/${ids.event}`, `buddy/${author}`, `pla
 
 let tables: Record<string, Row[]>;
 let faults: Set<string>;
+/** Tables of which only a read of many rows by their ids fails, not the viewer's own row. */
+let faultyBatches: Set<string>;
 /** Only a read that names this column fails. */
 let unreadableColumn: string | null;
 let writes: string[];
@@ -36,9 +40,9 @@ let writes: string[];
 function database(): SupabaseClient {
   const from = (table: string) => {
     const tests: Array<(row: Row) => boolean> = [];
-    let columns = "";
+    let columns = "", batch = false;
     const answer = (single: boolean) => {
-      if (faults.has(table) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
+      if (faults.has(table) || (batch && faultyBatches.has(table)) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
       const rows = structuredClone((tables[table] ?? []).filter((row) => tests.every((test) => test(row))));
       return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
     };
@@ -49,7 +53,7 @@ function database(): SupabaseClient {
         if (name === "select") return (asked = "") => { columns = String(asked); return builder; };
         if (name === "eq" || name === "is") return (column: string, value: unknown) => { tests.push((row) => row[column] === value); return builder; };
         if (name === "gte") return (column: string, value: string) => { tests.push((row) => row[column] >= value); return builder; };
-        if (name === "in") return (column: string, values: unknown[]) => { tests.push((row) => values.includes(row[column])); return builder; };
+        if (name === "in") return (column: string, values: unknown[]) => { batch = true; tests.push((row) => values.includes(row[column])); return builder; };
         if (["insert", "upsert", "update", "delete"].includes(name)) return () => { writes.push(`${name} ${table}`); return builder; };
         return () => builder;
       },
@@ -91,6 +95,7 @@ const community = (asked: string) => get(discoveryRouter, "/discovery/community"
 
 beforeEach(() => {
   faults = new Set();
+  faultyBatches = new Set();
   unreadableColumn = null;
   writes = [];
   tables = {
@@ -274,6 +279,167 @@ describe("Compass cards in view", () => {
       Array.from({ length: 41 }, () => `post/${randomUUID()}`).join(",")]) {
       assert.equal((await compass(asked)).status, 400, asked.slice(0, 40));
     }
+  });
+});
+
+/** Asked of the list as it is kept, of a list built afresh, and of the cards on a screen. */
+describe("the Compass list and its cards in view, by whose they are and what a moderator holds", () => {
+  const [post, event, buddy, place, gem] = cards as [string, string, string, string, string];
+  const other = randomUUID();
+  const listed = async () => cardsOf((await compassList()).body).sort();
+  const without = (...gone: string[]) => cards.filter((one) => !gone.includes(one)).sort();
+  async function everywhere(expected: string[], asked: string[] = cards): Promise<void> {
+    const { status, body } = await compass(asked.join(","));
+    assert.equal(status, 200);
+    assert.deepEqual([...body.still].sort(), expected, "the cards in view");
+    assert.deepEqual(await listed(), expected, "the list, which may have been kept");
+    clearL1Cache();
+    assert.deepEqual(await listed(), expected, "a list built afresh");
+  }
+
+  /** This card is of `other` and everything else is not. */
+  const givenByOther: Array<[string, () => string]> = [
+    ["a post", () => { tables.posts![0]!.author_id = other; return post; }],
+    ["an event", () => { tables.events![0]!.host_id = other; return event; }],
+    ["a Buddy offer", () => { tables.rent_buddy_profiles![0]!.user_id = other; return `buddy/${other}`; }],
+    ["a place", () => { tables.discovery_places![0]!.submitted_by = other; return place; }],
+    ["a gem", () => { tables.hidden_gems![0]!.submitted_by = other; return gem; }],
+  ];
+  const closings: Array<[string, Row]> = [
+    ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+    ["suspended", { user_account_states: [{ state: "suspended", expires_at: "2999-01-01T00:00:00.000Z" }] }],
+    ["deactivated", { account_status: "deactivated" }],
+    ["being deleted", { account_status: "pending_deletion" }],
+  ];
+  for (const [what, give] of givenByOther) for (const [how, closed] of closings) {
+    it(`leaves out ${what} of somebody whose account is ${how}, and only that`, async () => {
+      const card = give();
+      const all = cards.map((one) => (one === buddy && card.startsWith("buddy/") ? card : one));
+      const account: Row = { id: other, account_status: "active", is_private: false, user_account_states: [] };
+      tables.profiles!.push(account);
+      await everywhere([...all].sort(), all);
+      Object.assign(account, closed);
+      await everywhere(all.filter((one) => one !== card).sort(), all);
+    });
+  }
+
+  it("shows them again when the ban has ended", async () => {
+    tables.profiles![1]!.user_account_states = [{ state: "banned", expires_at: "2020-01-01T00:00:00.000Z" }];
+    await everywhere(without());
+  });
+
+  it("leaves out a place that a moderator withheld, by its canonical place or under its own id", async () => {
+    canonicalPlace("visible");
+    await everywhere(without());
+    canonicalPlace("withheld");
+    await everywhere(without(place));
+    tables.discovery_places![0]!.canonical_location_id = null;
+    tables.places = [{ id: ids.place, moderation_status: "withheld", merged_into_place_id: null }];
+    await everywhere(without(place));
+  });
+
+  it("leaves out a gem whose place a moderator withheld, however the gem spells that id", async () => {
+    const canonical = randomUUID();
+    for (const spelled of [canonical, canonical.replace(/-/g, "").toUpperCase()]) {
+      clearL1Cache(); // a kept list gets back what was allowed again only when it is built afresh
+      tables.hidden_gems![0]!.canonical_place_id = spelled;
+      tables.places = [{ id: canonical, moderation_status: "visible", merged_into_place_id: null }];
+      await everywhere(without());
+      tables.places[0]!.moderation_status = "withheld";
+      await everywhere(without(gem));
+    }
+  });
+
+  it("does not call the list empty, nor a card withdrawn, when the accounts cannot be read", async () => {
+    faultyBatches.add("profiles");
+    for (const { status, body } of [await compassList(), await compass(cards.join(","))]) {
+      assert.equal(status, 503);
+      assert.equal(body.sections ?? body.still, undefined);
+    }
+  });
+
+  it("says that the list is not whole when a hold cannot be read, and does not keep it", async () => {
+    faults.add("places");
+    assert.equal((await compass(cards.join(","))).status, 503);
+    const { status, body } = await compassList();
+    assert.equal(status, 200);
+    assert.deepEqual(cardsOf(body).sort(), without(place));
+    assert.deepEqual(body.unreadSources, ["place_holds"]);
+    faults.clear();
+    const whole = await compassList();
+    assert.deepEqual(cardsOf(whole.body).sort(), without());
+    assert.equal(whole.body.unreadSources, undefined);
+  });
+
+  it("says so when it cannot be read whom Compass may suggest", async () => {
+    faultyBatches.add("compass_user_preferences");
+    const { status, body } = await compassList();
+    assert.equal(status, 200);
+    assert.deepEqual(cardsOf(body).sort(), without(event, buddy));
+    assert.deepEqual(body.unreadSources, ["choices_of_others"]);
+  });
+
+  const sources: Array<[string, string, string]> = [
+    ["posts", "posts", post], ["events", "events", event], ["rent_buddy_profiles", "buddies", buddy], ["discovery_places", "places", place], ["hidden_gems", "hidden_gems", gem],
+  ];
+  for (const [table, named, card] of sources) {
+    it(`does not call the list empty or whole when ${table} cannot be read`, async () => {
+      faults.add(table);
+      const { status, body } = await compassList();
+      assert.equal(status, 200);
+      assert.deepEqual(cardsOf(body).sort(), without(card));
+      assert.deepEqual(body.unreadSources, [named]);
+      for (const [one] of sources) if (one !== table) tables[one] = [];
+      assert.equal((await compassList()).status, 503, "nothing is left, and that is not known to be all");
+    });
+  }
+
+  for (const [what, prepare] of [
+    ["the trust scores that a choice asks for", () => {
+      tables.compass_user_preferences = [{ user_id: viewer, safety_preference: "cautious" }]; faults.add("trust_profiles"); }],
+    ["the verification that a choice asks for", () => {
+      tables.compass_user_preferences = [{ user_id: viewer, min_trust_level: "verified" }]; tables.profiles![1]!.verified = true; unreadableColumn = "id_verified_at"; }],
+  ] as const) {
+    it(`does not call the list empty when it is ${what} that cannot be read`, async () => {
+      prepare();
+      assert.equal((await compassList()).status, 503);
+    });
+  }
+
+  it("does not call the list empty when only the read of the switches for the gates fails", async () => {
+    await compass(post); // the switches are read, and kept for the question whether Compass is on
+    faults.add("feature_flags");
+    assert.equal((await compassList()).status, 503);
+  });
+
+  const feed = () => get(compassRouter, "/compass/feed", {}, {});
+  const preloaded = async () => (await buildFrontLoadPayload(database(), viewer, null, await getCompassProfile(database(), viewer))).tier1.find((one) => one.type === "first_feed_page")!.data;
+  const nextMove = async () => (await buildCompassHomeProjection(database(), viewer, { localHour: 12 })).bestNextMove;
+
+  it("holds for the whole feed, the page that is loaded ahead and the next move on the home page as well", async () => {
+    assert.ok([...new Set(cardsOf((await feed()).body))].includes(event));
+    assert.ok(cardsOf(await preloaded() as Row).includes(event));
+    assert.ok(await nextMove());
+    tables.profiles![1]!.account_status = "deactivated";
+    clearL1Cache();
+    assert.deepEqual(cardsOf((await feed()).body), []);
+    assert.deepEqual(cardsOf(await preloaded() as Row), []);
+    assert.equal(await nextMove(), null);
+  });
+
+  it("and none of them says that there is nothing when the accounts cannot be read", async () => {
+    faultyBatches.add("profiles");
+    assert.equal((await feed()).status, 503);
+    assert.equal(await preloaded(), null);
+    assert.equal((await buildCompassHomeProjection(database(), viewer, { localHour: 12 })).sources.bestNextMove, "unavailable");
+  });
+
+  it("an empty list that was read is still an empty list", async () => {
+    for (const [one] of sources) tables[one] = [];
+    const { status, body } = await compassList();
+    assert.equal(status, 200);
+    assert.deepEqual(cardsOf(body), []);
+    assert.equal(body.unreadSources, undefined);
   });
 });
 

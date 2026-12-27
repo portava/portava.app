@@ -10,13 +10,14 @@
  * The rules are those that let the card into the feed: what is offered at all
  * (CompassItemHydrator), the choices on the viewer's Compass Preferences page
  * (CompassPipeline) and the kinds, countries and cities an operator switched
- * off (CompassLaunchRegions). A card is judged by the place the feed knows of
- * it: a Buddy's card names none. What only moves a card,
- * such as its score, an event that filled up or a live queue, takes none away
- * here. Content that was edited but not withdrawn keeps its card.
+ * off (CompassLaunchRegions), whose account is still open and what a moderator
+ * holds (CompassItemStanding). A card is judged by the place the feed knows of
+ * it: a Buddy's card names none. What only moves a card, such as its score, an
+ * event that filled up or a live queue, takes none away here. Content that was edited but not withdrawn keeps its card.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventsStillOpenTo } from "./CompassEventAccess.js";
+import { inGoodStanding } from "./CompassItemStanding.js";
 import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
 import { isLiveOffer, OFFER_STATE_COLUMNS } from "../lib/buddyOfferAudience.js";
 import { maySuggest } from "../lib/chosenVisibility.js";
@@ -65,7 +66,7 @@ export interface CardViewer {
 }
 
 /** `place`: what the feed's item of this row says of its place (CompassItemHydrator). */
-interface CurrentRow { id: string; author: string | null; item: Recommended; place?: NamedPlace }
+interface CurrentRow { id: string; author: string | null; item: Recommended; place?: NamedPlace; linkedPlaceId?: string | null }
 
 /** The rows of one kind that may still be shown. Throws when that could not be read. */
 async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: string[]): Promise<CurrentRow[]> {
@@ -99,9 +100,9 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
         .filter((r) => r.status === "active")
         .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: { kind: "place", authorId: r.submitted_by, title: r.name, labels: [r.category, r.place_type] }, place: { city: r.city } }));
     case "hidden_gem":
-      return (await rowsOf(db.from("hidden_gems").select("id, submitted_by, status, sensitivity_level, visibility, moderation_status, name, category, vibe_tags, price_range, country, city").in("id", ids)))
+      return (await rowsOf(db.from("hidden_gems").select("id, submitted_by, status, sensitivity_level, visibility, moderation_status, name, category, vibe_tags, price_range, country, city, canonical_place_id").in("id", ids)))
         .filter((r) => r.status === "active" && r.sensitivity_level === "public" && mayDiscloseGemIdentity(r as any, viewer))
-        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r), place: { country: r.country, city: r.city } }));
+        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r), place: { country: r.country, city: r.city }, linkedPlaceId: r.canonical_place_id }));
   }
 }
 
@@ -121,9 +122,13 @@ export async function cardsStillShown(db: SupabaseClient, viewer: CardViewer, ca
       const row = current.get(card.kind)?.get(card.rowId);
       if (!row || viewer.hidden.has(card.itemId) || (row.author && viewer.excluded.has(row.author))) return [];
       if (heldBackByOperator(viewer.flags, { type: card.kind, ...row.place })) return [];
-      return [{ key: card.key, type: card.kind, personId: row.author, item: row.item }];
+      return [{ key: card.key, type: card.kind, personId: row.author, item: row.item, linkedPlaceId: row.linkedPlaceId, rowId: card.rowId }];
     });
-    const here = await keepRecommendations(db, viewer.id, offered, (card) => card.item, { choices: viewer.choices, mustRead: true });
+    const standing = await inGoodStanding(db, viewer.id, offered, (card) => ({
+      type: card.type, ownerId: card.personId, linkedPlaceId: card.linkedPlaceId, communityPlaceId: card.type === "place" ? card.rowId : undefined,
+    }));
+    if (standing.unread.length > 0) return null;
+    const here = await keepRecommendations(db, viewer.id, standing.rows, (card) => card.item, { choices: viewer.choices, mustRead: true });
     // Elsewhere choices that cannot be read suggest nobody. For a card in view that is "cannot tell".
     const choices = await readManyCompassChoices(db, here.flatMap((card) => card.personId && card.personId !== viewer.id ? [card.personId] : []));
     return choices && here.filter((card) => {

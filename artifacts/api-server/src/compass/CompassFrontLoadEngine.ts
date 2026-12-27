@@ -366,18 +366,18 @@ async function loadTier1(
         signals.activeTripNow = signals.upcomingTripWithin48h = signals.hasFutureTripScheduled = signals.activeBooking = false;
       }
       const context = buildCompassContext(profile, signals);
-      const items_ = (await hydrateCompassItems(db, profile)).filter(item =>
+      const unread = new Set<string>(), items_ = (await hydrateCompassItems(db, profile, unread)).filter(item =>
         !hidden.has(item.id) && !(item.type === "buddy" && settings?.show_buddy_recommendations === false) &&
         !(item.type === "user" && settings?.show_people_recommendations === false) &&
         !flags[`COMPASS_${item.type.toUpperCase()}_SAFETY_BLOCK`]);
-      let   feed    = await buildFeed(items_, profile, context, db, null);
+      let   feed    = await buildFeed(items_, profile, context, db, null, {}, unread);
       // Cellular: strip video items from the first feed page (no video previews on cellular)
       if (isCellular && feed && typeof feed === 'object' && Array.isArray((feed as any).items)) {
         (feed as any).items = (feed as any).items.filter(
           (item: any) => item.post_type !== 'video' && item.type !== 'video',
         );
       }
-      firstFeedPage = feed;
+      if (unread.size === 0) firstFeedPage = feed; // a page that lacks what could not be read is not kept: the app asks for the feed itself
     } catch { /* non-fatal — client falls back to direct feed request */ }
   }
   items.push({ type: 'first_feed_page', tier: 1, cachedAt: now, data: firstFeedPage });

@@ -15125,7 +15125,7 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
     (`artifacts/api-server/src/routes/compass.ts:701#void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "feed", enrichedFeed);`);
   - `/compass/feed/section`;
   - the front-load first page
-    (`artifacts/api-server/src/compass/CompassFrontLoadEngine.ts:373#let   feed    = await buildFeed(items_, profile, context, db, null);`);
+    (`artifacts/api-server/src/compass/CompassFrontLoadEngine.ts:373#let   feed    = await buildFeed(items_, profile, context, db, null, {}, unread);`);
   - the home "best next move", `/compass/recommendations`, the Telegraph cards
     and `/ask`, which project subsets that never carried a post's `placeId`.
 
