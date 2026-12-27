@@ -68,7 +68,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
         testID="intel-consent-allow"
         accessibilityRole="button"
         accessibilityLabel="Allow and share"
-        accessibilityState={{ disabled: busy || !disclosure }}
+        accessibilityState={{ disabled: busy || !disclosure, busy }}
         disabled={busy || !disclosure}
         onPress={allow}
         style={({ pressed }) => [styles.primary, pressed && !busy && styles.primaryPressed, (busy || !disclosure) && styles.primaryBusy]}

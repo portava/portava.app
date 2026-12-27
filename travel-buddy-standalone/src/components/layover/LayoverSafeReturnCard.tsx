@@ -150,7 +150,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Return to airport now"
-          accessibilityState={{ disabled: busy }}
+          accessibilityState={{ disabled: busy, busy }}
           testID="return-to-airport-btn"
           style={[styles.abortBtn, busy && styles.abortBtnBusy]}
           onPress={handleReturnNow}

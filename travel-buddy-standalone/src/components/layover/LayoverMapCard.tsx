@@ -498,7 +498,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Return to airport now"
-                  accessibilityState={{ disabled: airportReturn.busy }}
+                  accessibilityState={{ disabled: airportReturn.busy, busy: airportReturn.busy }}
                   testID="layover-map-airport-return-btn"
                   style={[styles.sheetBtn, airportReturn.busy && styles.sheetBtnBusy]}
                   onPress={airportReturn.onReturnNow}

@@ -1078,7 +1078,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Return to airport now"
-              accessibilityState={{ disabled: returnAbort.busy }}
+              accessibilityState={{ disabled: returnAbort.busy, busy: returnAbort.busy }}
               style={[styles.footerBtn, styles.footerReturn, returnAbort.busy && styles.footerBtnDim]}
               onPress={returnAbort.run}
               disabled={returnAbort.busy}
