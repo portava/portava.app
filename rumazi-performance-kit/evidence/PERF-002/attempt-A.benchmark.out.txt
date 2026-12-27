@@ -1,0 +1,41 @@
+[perf004] rank_events: 150 rows in 2 statements carried 1 distinct served_at value(s)
+[perf000] uncached fake: 121 calls = 119 reads + 2 writes (0 issued after the response); writes {"rank_events":2}; threads on 8/20 items
+[perf004] rank_events: 150 rows in 2 statements carried 1 distinct served_at value(s)
+[perf004] rank_events: 150 rows in 2 statements carried 1 distinct served_at value(s)
+[perf000] flag cache: cold 96 calls (20 flag reads), warm 76 calls (1 flag reads); 8 pages together on an empty cache: 160 flag reads (20.0/page — 20 would mean no page shared another's read)
+[perf000] round  1: user_follows trip_members profiles trips compass_user_preferences
+[perf000] round  2: user_follows
+[perf000] round  3: wall_session_intents
+[perf000] round  4: posts
+[perf000] round  5: posts
+[perf000] round  6: profiles
+[perf000] round  7: places
+[perf000] round  8: hidden_gems
+[perf000] round  9: hidden_gems
+[perf000] round 10: profiles×2 passport_postcards identity_verifications user_follows trip_members trips
+[perf000] round 11: posts
+[perf000] round 12: places
+[perf000] round 13: blocks×2
+[perf000] round 14: user_mutes
+[perf000] round 15: profiles
+[perf000] round 16: post_hides
+[perf000] round 17: post_saves rank_events
+[perf000] round 18: blocks×2 places profiles
+[perf000] round 19: feature_flags
+[perf000] round 20: creator_activity_scores viewer_creator_fatigue
+[perf000] round 21: rank_events×2 hidden_gems posts blocks
+[perf000] round 22: places
+[perf000] round 23: events×2
+[perf000] round 24: trips×2 posts×2 hidden_gems×2 passport_memories×2
+[perf000] round 25: trips×2 posts×2 hidden_gems×2 passport_memories×2
+[perf000] round 26: trips×2 posts×2 hidden_gems×2 passport_memories×2
+[perf000] round 27: trips×2 posts×2 hidden_gems×2 passport_memories×2
+[perf000] depth, flags warm: 20-item page 27 rounds with context threads, 23 without (the stage owns 4); by limit 5/20/40 on: 24/27/30, off: 23/23/23
+ℹ tests 9
+ℹ suites 1
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9937.727208

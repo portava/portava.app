@@ -1,0 +1,9 @@
+# PERF-002 attempt A on 733c32b265 + working tree, 2026-12-26T16:14:49Z
+# existing differential test (wallContextThreadSaturation.test.ts, 400 seeded pages against a loop that gathers for every item):
+ℹ tests 22
+ℹ pass 21
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: seed 4: a read the every-item loop never issued: intel_live_promoted_scopes?[]
+[extra] reads the every-item loop never issued, by table: {"intel_live_promoted_scopes":149}; pages affected: 149 of 400; extra flag reads: 0
+ℹ pass 1
+ℹ fail 0
