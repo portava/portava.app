@@ -148,6 +148,12 @@ describe("the page of its picture in Media", () => {
       });
     }
   }
+  for (const post of [{ visibility: "public" }, { visibility: "followers_only" }, { visibility: "private" }, { visibility: "trip_only", trip_id: TRIP }]) {
+    it(`a ${post.visibility} post opens for its author`, async () => {
+      world({ ...post, ...picture });
+      assert.deepEqual([(await ask("author", "GET", `/posts/${POST}`)).status, (await ask("author", "GET", `/media/${POST}`)).status], [200, 200]);
+    });
+  }
 });
 
 describe("nobody is told of a comment that was refused", () => {
