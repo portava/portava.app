@@ -511,7 +511,7 @@ describe("the city of a trip in the Passport", () => {
     t = addTrip("the harvest");
     const at = `${day(-1)}T10:00:00Z`, mine = { user_id: PEOPLE.traveller, country: "Portugal", city: CITY, earned_at: at, created_at: at };
     w.tables.passport_memories!.push({ ...mine, id: "memory-1", status: "active", title: "Morning walk", visibility: "public", trip_id: t.id });
-    w.tables.user_stamps!.push({ ...mine, id: "stamp-1", source_type: "trips", source_id: t.id, is_revoked: false, stamp_definitions: { slug: "long_haul", name: "Long haul", evidences_presence: true } });
+    w.tables.user_stamps!.push({ ...mine, id: "stamp-1", source_type: "trips", source_id: t.id, is_revoked: false, visibility: "public", stamp_definitions: { slug: "long_haul", name: "Long haul", evidences_presence: true } });
     w.tables.plan_checkins!.push({ user_id: PEOPLE.traveller, trip_id: t.id, status: "arrived", checked_in_at: at });
     w.tables.events!.push({
       id: "ad000000-0000-4000-c000-000000000001", trip_id: t.id, circle_id: null, host_id: PEOPLE.traveller, title: "Dinner", city: CITY, country: "Portugal", starts_at: at, ends_at: null, state: "open", visibility: "public",

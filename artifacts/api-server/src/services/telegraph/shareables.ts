@@ -460,7 +460,7 @@ const loadEvent: Loader = async (client, id, viewerId) => {
     if (!att) return { state: UNAVAILABLE("private"), projection: null };
   }
   if (!mine) {
-    const access = await readEventViewAccess(client, r as unknown as Parameters<typeof readEventViewAccess>[1], viewerId); if (access !== "allowed") return { state: UNAVAILABLE(access === "unavailable" ? "unknown" : "private"), projection: null };
+    const access = await readEventViewAccess(client, r as unknown as Parameters<typeof readEventViewAccess>[1], viewerId); if (access !== "allowed") return { state: UNAVAILABLE(access === "unavailable" ? "unknown" : r.visibility === "public" && r.state !== "draft" ? "unauthorized" : "private"), projection: null };
     const eligible = await checkEventEligibility(client, r, viewerId);
     if (!eligible.ok) {
       return { state: UNAVAILABLE(eligible.unavailable === true ? "unknown" : "unauthorized"), projection: null };
