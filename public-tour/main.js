@@ -120,19 +120,13 @@
   const hero = $("[data-hero]");
   if (nav && hero) {
     const sentinel = document.createElement("div");
-    sentinel.style.cssText = "position:absolute;left:0;top:calc(100% - 40px);width:1px;height:1px;pointer-events:none";
+    sentinel.style.cssText = "position:absolute;left:0;width:1px;height:1px;pointer-events:none";
+    sentinel.className = "hero__mark";
     hero.appendChild(sentinel);
-    // The bar leaves as soon as the page moves, so it never sits on top of the headline.
-    const edge = sentinel.cloneNode(); edge.style.top = "24px"; hero.appendChild(edge);
-    let away = false, isl = false;
-    const syncBar = () => { nav.classList.toggle("is-away", away); navBar.inert = away || isl; };
-    new IntersectionObserver((seen) => { const e = seen[seen.length - 1];
-      away = !e.isIntersecting && e.boundingClientRect.top < 0; syncBar();
-    }).observe(edge);
     new IntersectionObserver((seen) => { const e = seen[seen.length - 1];
       const on = !e.isIntersecting && e.boundingClientRect.top < 0;
       nav.classList.toggle("is-island", on);
-      island.inert = !on; isl = on; syncBar();
+      island.inert = !on; navBar.inert = on;
     }).observe(sentinel);
 
     const labelled = $$("[data-label]");
@@ -155,7 +149,8 @@
     labelled.forEach((el) => labelIO.observe(el));
   }
 
-  /* ---------- 1. Hero: the headline is windows onto the street. It holds still and scrolls away whole. ---------- */
+  /* ---------- 1. Hero: the headline is windows onto the street. As you scroll, the windows open
+     while the screen holds still; then it scrolls away and the product follows. Nothing slides over it. ---------- */
   const NS = "http://www.w3.org/2000/svg";
   const veil = $("[data-veil]");
   if (hero && veil) {
@@ -166,16 +161,32 @@
     const zooms = $$("[data-veil-zoom]", veil);
     const world = $("[data-hero-world]");
     const foot = $("[data-hero-foot]");
-    let g = null, W = 0, H = 0, heroScene = null;
+    const cue = $(".scroll-cue", foot);
+    const lift = $("[data-hero-lift]");
+    const shade = $("[data-hero-shade]");
+    let g = null, W = 0, H = 0, run = 0, heroScene = null;
 
     const text = (str, x, y, size) => {
       const t = document.createElementNS(NS, "text");
       t.setAttribute("x", f(x, 2)); t.setAttribute("y", f(y, 2)); t.setAttribute("font-size", f(size, 2));
       t.textContent = str; return t;
     };
+    // The pinned scene needs the whole hero on one screen. When it doesn't fit (large text, an error, a
+    // short screen) or someone is typing, the hero scrolls like an ordinary page instead.
+    const probe = document.createElement("div");
+    probe.className = "vh-probe"; document.body.appendChild(probe);
+    // Once someone has used the form, the hero stays ordinary until they are back at the top, where
+    // changing its height moves nothing on screen.
+    let typing = false, left = false;
+    const fit = () => {
+      hero.classList.toggle("is-tall", typing || inner.offsetHeight > probe.offsetHeight + 1);
+      run = hero.offsetHeight - pin.offsetHeight > 1 ? probe.offsetHeight * .5 : 0; // how far a scroll takes to open the letters
+      if (heroScene) heroScene.dirty = true;
+    };
     function build(force) {
+      fit();
       const w = pin.clientWidth, h = pin.clientHeight;
-      const bottom = foot.offsetTop - (w < 768 ? 22 : 34);
+      const bottom = foot.offsetTop - cue.offsetHeight / 2 - 14;
       if (!force && g && w === W && h === H && bottom === g.bottom) return;
       W = w; H = h;
       veil.style.display = "";
@@ -190,11 +201,11 @@
       holes.textContent = "";
       const dotK = 0.16, dotGap = 0.05;
       const widest = Math.max(...probes.map((w100, i) => w100 / 100 + (i === lines.length - 1 ? dotGap + dotK : 0)));
-      // The headline shares its edges with the copy and the form, however wide the window gets.
-      const pad = foot.offsetLeft, availW = foot.offsetWidth;
+      const pad = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
+      const availW = W - pad * 2;
       const lineH = 0.86, block = (lines.length - 1) * lineH + 0.94;
       const fs = Math.min(availW / widest, availH / block);
-      const yTop = bottom - block * fs;
+      const yTop = stacked ? top + (availH - block * fs) * 0.5 : bottom - block * fs;
       const x = pad - fs * 0.035;
       let lastBase = 0, lastW = 0;
       lines.forEach((l, i) => {
@@ -211,7 +222,7 @@
       }
       const dash = Math.round(fs * 9);
       $$("text, rect", edges).forEach((el) => { el.style.strokeDasharray = dash; el.style.setProperty("--dash", dash); });
-      g = { bottom };
+      g = { cx: dx + d / 2, cy: dy + d / 2, smax: (Math.hypot(W, H) / d) * 1.35, bottom };
       veil.classList.remove("is-measuring");
       if (heroScene) heroScene.dirty = true;
     }
@@ -219,16 +230,31 @@
     const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
     Promise.race([fontsReady, new Promise((r) => setTimeout(r, 1500))]).then(() => { build(true); kick(); });
     layouts.push(() => build(false));
-    // Validation messages and the confirmed state can move the copy without resizing the window.
+    // Validation messages and the confirmed state can move the stamp without resizing the window.
     new ResizeObserver(() => requestAnimationFrame(() => { build(false); kick(); })).observe(foot);
+    const release = () => { typing = left = false; build(false); kick(); };
+    foot.addEventListener("focusin", () => {
+      left = false;
+      if (typing) return;
+      const held = run > 1 && scrollY > 0;
+      typing = true; fit();
+      // The top of the ordinary page looks the same as the held screen, so the form stays under the pointer.
+      if (held) scrollTo({ top: 0, behavior: "instant" });
+      kick();
+    });
+    foot.addEventListener("focusout", () => setTimeout(() => {
+      if (foot.contains(document.activeElement)) return;
+      if (scrollY <= 1) release(); else left = true;
+    }));
+    addEventListener("scroll", () => { if (left && scrollY <= 1) release(); }, { passive: true });
 
     const setZoom = (tf) => zooms.forEach((z) => z.setAttribute("transform", tf));
     if (MOTION) {
       // The film plays inside the letters. It waits for the page to load, and any failure leaves the photo.
       const film = world.querySelector(".hero-motion");
-      let onScreen = true;
+      let covered = false, onScreen = true;
       const syncFilm = () => {
-        if (onScreen && !paused && !document.hidden) film.play().catch(() => {}); else film.pause();
+        if (onScreen && !covered && !paused && !document.hidden) film.play().catch(() => {}); else film.pause();
       };
       const loadFilm = () => {
         if (navigator.connection?.saveData) return;
@@ -241,11 +267,26 @@
       onPause.push(syncFilm);
       heroScene = scene(hero, {
         pointer: true,
-        // Only a slight drift with the pointer. Nothing here follows the scroll.
-        update() {
-          setZoom(`translate(${f(ptr.sx * 7, 2)} ${f(ptr.sy * 5, 2)})`);
-          world.style.setProperty("--wx", f(-ptr.sx * 22, 2) + "px");
-          world.style.setProperty("--wy", f(-ptr.sy * 14, 2) + "px");
+        update(px) {
+          if (!g) return;
+          const t = run > 1 ? clamp(px / run) : 0; // an ordinary hero scrolls away whole
+          const s = Math.pow(g.smax, easeSine(t));
+          const m = sstep(0, 0.7, t);
+          const rest = 1 - sstep(0, 0.25, t);
+          const tx = lerp(g.cx, W / 2, m) + ptr.sx * 7 * rest, ty = lerp(g.cy, H / 2, m) + ptr.sy * 5 * rest;
+          setZoom(`translate(${f(tx, 2)} ${f(ty, 2)}) scale(${f(s, 4)}) translate(${f(-g.cx, 2)} ${f(-g.cy, 2)})`);
+          edges.style.opacity = f(1 - sstep(0.3, 0.7, t));
+          veil.style.display = t >= 0.999 ? "none" : "";
+          if (t >= 0.999 !== covered) { covered = t >= 0.999; syncFilm(); }
+          lift.style.opacity = f(1 - sstep(0.1, 0.6, t));
+          world.style.setProperty("--ws", f(lerp(1.16, 1.02, easeOut(t)), 4));
+          world.style.setProperty("--wx", f(-ptr.sx * 22 * rest, 2) + "px");
+          world.style.setProperty("--wy", f(-ptr.sy * 14 * rest, 2) + "px");
+          // The copy is gone before the growing letters reach it, and can't be pressed once it is.
+          const copy = 1 - sstep(0.05, 0.28, t);
+          foot.style.opacity = f(copy); foot.style.pointerEvents = copy < 0.05 ? "none" : "";
+          shade.style.opacity = f(1 - 0.65 * sstep(0.1, 0.9, t));
+          pin.style.setProperty("--place-o", f(Math.max(1 - sstep(0, 0.18, t), sstep(0.82, 1, t))));
         },
       });
     }
@@ -890,7 +931,7 @@
     inFlight = on;
     roots.forEach((r) => {
       r.form.classList.toggle("is-loading", on); r.form.setAttribute("aria-busy", String(on));
-      r.btn.setAttribute("aria-disabled", String(on)); r.input.readOnly = on; if (r.city) r.city.disabled = on;
+      r.btn.setAttribute("aria-disabled", String(on)); r.input.readOnly = on; r.city.disabled = on;
     });
   };
 
@@ -903,7 +944,7 @@
       const email = r.input.value.trim();
       if (!email) { setError(r, SAY.empty); refocus(r); return; }
       if (email.length > 254 || !EMAIL_RE.test(email)) { setError(r, SAY.malformed); refocus(r); return; }
-      const city = r.city?.value || null; // only the closing form asks
+      const city = r.city.value || null;
       setError(r, ""); setBusy(true); r.status.textContent = tr("Joining the waitlist");
       const outcome = await join({ email, city, source: r.el.closest("section")?.classList[0] || "page" });
       setBusy(false); r.status.textContent = "";

@@ -92,7 +92,7 @@
   </header>
 
   <main>
-    <!-- 1. HERO: the headline is a set of windows onto the street. It scrolls away like any page. -->
+    <!-- 1. HERO: the headline is a set of windows onto the street. Scrolling falls through the full stop. -->
     <section class="hero" id="top" aria-labelledby="hero-title" data-hero data-label="Look up">
       <div class="hero__pin">
         <div class="hero__world graded" data-hero-world>
@@ -135,6 +135,10 @@
                 <p class="waitlist__msg" id="email-hero-msg" role="alert"></p>
                 <p class="sr-only" role="status" data-wait-status></p>
                 <div class="waitlist__more">
+                  <div class="pick">
+                    <label for="city-hero">First city (optional)</label>
+                    <span class="pick__box"><select id="city-hero" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option></select></span>
+                  </div>
                   <p class="waitlist__note" id="email-hero-note"><span>We’ll use your email to tell you when Rumazi opens.</span></p>
                 </div>
                 <p class="nojs">Joining needs JavaScript. Turn it on and reload this page to sign up.</p>
@@ -146,10 +150,30 @@
               </div>
             </div>
             <a class="explore" href="#product" data-explore>
+              <span class="scroll-cue" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
+                <defs>
+                  <path id="scroll-arc" d="M25.36 80a40 40 0 1 1 69.28 0"/>
+                </defs>
+                <circle cx="60" cy="60" r="56" opacity=".7"/>
+                <g class="scroll-cue__rim">
+                  <circle cx="60" cy="60" r="59" stroke-width="2" stroke-dasharray="1 4.15" opacity=".65"/>
+                  <circle cx="1" cy="60" r="2.5" fill="currentColor"/>
+                  <circle cx="119" cy="60" r="2.5" fill="currentColor"/>
+                </g>
+                <circle class="scroll-cue__center" cx="60" cy="60" r="32"/>
+                <text fill="currentColor" stroke="none" text-anchor="middle"><textPath href="#scroll-arc" startOffset="50%">Explore the app</textPath></text>
+                <path fill="currentColor" stroke="none" d="M21 73l1.5 4.5L27 79l-4.5 1.5L21 85l-1.5-4.5L15 79l4.5-1.5ZM99 73l1.5 4.5L105 79l-4.5 1.5L99 85l-1.5-4.5L93 79l4.5-1.5Z"/>
+                <path d="M28 90a44 44 0 0 0 64 0" stroke-dasharray="1.4 4.1" stroke-width="6"/>
+                <g class="scroll-cue__arrow" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M60 43v28m-12-12 12 12 12-12"/>
+                  <path class="scroll-cue__echo" d="m48 68 12 12 12-12"/>
+                </g>
+              </svg></span>
               <span class="explore__text">Explore the app</span> <span class="explore__arrow" aria-hidden="true">↓</span>
             </a>
           </div>
         </div>
+        <p class="hero__place" data-hero-place>Omoide Yokocho, Tokyo</p>
       </div>
     </section>
 
