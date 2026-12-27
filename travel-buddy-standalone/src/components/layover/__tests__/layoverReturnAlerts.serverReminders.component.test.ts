@@ -143,6 +143,20 @@ test('a traveler who reported being back at the airport keeps no alert; one whos
   expect([...f.held.keys()]).toEqual([SOON, LEAVE]);
 });
 
+/* Where the two alerts could not be set, the page's "Remind me" set one of its own. It stands in no record: only its name finds it. */
+test.each([
+  ['back at the airport, on the page', (f: ReturnType<typeof phone>) => setReturnAlertsBy('s1', { session: { status: 'active' }, airport: {}, localTimes: {}, reentry: { state: 'reentered' } } as never, f.deps), false],
+  ['back at the airport, on the Safe Return page', (f: ReturnType<typeof phone>) => cancelReturnAlerts('s1', f.deps), false],
+  ['a layover that is over', (f: ReturnType<typeof phone>) => setReturnAlertsBy('s1', { session: { status: 'completed' } } as never, f.deps), false],
+  ['still out, and no return time was read', (f: ReturnType<typeof phone>) => setReturnAlertsBy('s1', { session: { status: 'active' }, airport: {}, localTimes: {} } as never, f.deps), true],
+  ['still out, and one of the two was said by the server', (f: ReturnType<typeof phone>) => syncReturnAlerts({ ...plan(), alerts: [] }, f.deps), true],
+])('the alert of "Remind me": %s', async (_name, what, stays) => {
+  const f = phone();
+  f.held.set('layover:s1:remind_me', 'x'); f.held.set('layover:s2:remind_me', 'x');
+  await what(f);
+  expect([...f.held.keys()]).toEqual(stays ? ['layover:s1:remind_me', 'layover:s2:remind_me'] : ['layover:s2:remind_me']);
+});
+
 test('the root layout hands over every notification that comes while the app is open', () => {
   const root = readFileSync(join(__dirname, '../../../../app/_layout.tsx'), 'utf8');
   expect(root).toMatch(/handleNotification: async \(notification\) => \{ void serverReminderArrived\(notification\.request\.content\.data\); return phoneAlertBehavior\(notification\.request\.content\.data\); \}/);

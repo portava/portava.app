@@ -114,7 +114,7 @@ it('a layover that is over keeps no alerts', async () => {
   await alertsFor('s1');
   mockOverview.mockResolvedValue(overview(NEW_BACK, 'completed'));
   await changeTheFlight();
-  expect(cancelled()).toEqual(['s1-soon', 's1-now']);
+  expect(cancelled()).toEqual(['s1-soon', 's1-now', 'layover:s1:remind_me']); // the last: the layover page's own "Remind me"
   expect(mockPhone.schedule).not.toHaveBeenCalled();
 });
 

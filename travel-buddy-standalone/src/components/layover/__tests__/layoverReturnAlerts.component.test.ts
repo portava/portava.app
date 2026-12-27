@@ -140,7 +140,7 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
     const f = fakeDeps({ granted: true });
     await syncReturnAlerts(plan(), f.deps);
     await cancelReturnAlerts('s1', f.deps);
-    expect(f.cancelled).toEqual(['notif-1', 'notif-2']);
+    expect(f.cancelled).toEqual(['notif-1', 'notif-2', 'layover:s1:remind_me']); // the last: the page's own "Remind me"
     expect(f.scheduled.size).toBe(0);
     expect(f.store.has(returnAlertsKey('s1'))).toBe(false);
   });

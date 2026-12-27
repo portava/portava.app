@@ -492,7 +492,7 @@ export function arrivedRemindersKey(sessionId: string): string {
 export function returnAlertId(sessionId: string, rung: ReturnAlertRung): string {
   return `layover:${sessionId}:${rung}`;
 }
-
+/** The name of the page's own "Remind me" alert, which stands only where the two above could not be set. */ export const remindMeAlertId = (sessionId: string): string => `layover:${sessionId}:remind_me`;
 /** Android: the channel that the return alerts and the server's return pushes name. It must be there before the first push. */
 export function ensureReturnAlertChannel(): Promise<boolean> {
   return setNotificationChannelAsync(LAYOVER_RETURN_CHANNEL_ID, { ...LAYOVER_RETURN_CHANNEL, vibrationPattern: [...LAYOVER_RETURN_CHANNEL.vibrationPattern] });
@@ -514,10 +514,10 @@ export function syncReturnAlerts(plan: ReturnAlertPlan, deps: ReturnAlertDeps = 
   });
 }
 
-/** Cancel every alert this module stored for the session, and forget them. */
+/** Nobody has to head back any more: cancel every alert this module stored for the session, and forget them, and the page's "Remind me". */
 export function cancelReturnAlerts(sessionId: string, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> {
   return inTurn(async () => {
-    await cancelNow(sessionId, deps);
+    await cancelNow(sessionId, deps); await deps.cancel(remindMeAlertId(sessionId));
     try { await deps.remove(arrivedRemindersKey(sessionId)); } catch { /* nothing stored */ }
   });
 }

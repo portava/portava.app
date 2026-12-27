@@ -65,7 +65,7 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../src/services/pushTokenService.ts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, remindMeAlertId, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../src/services/pushTokenService.ts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
@@ -174,7 +174,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
   const [showExploration, setShowExploration] = useState(false);
   // §17.1 L165 — the rationale that precedes the OS notification prompt.
   const [notifRationaleOpen, setNotifRationaleOpen] = useState(false);
-  const remindMeId = `layover:${id}:remind_me`; /* one name for the "Remind me" alert, so that a later visit replaces and cancels what an earlier one set */ const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
+  const remindMeId = remindMeAlertId(String(id)); /* one name for the "Remind me" alert, so that a later visit replaces and cancels what an earlier one set */ const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
