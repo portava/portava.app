@@ -321,6 +321,78 @@ test('a missing session field leaves the existing timer check unresolved', async
   await reviewReady();
 });
 
+// The setup a person reviews is read from the API. One that does not name all of it (an older one, or a changed
+// answer) leaves nothing to review: the timer must stay unstarted, not start on what the app happens to know.
+describe('an API that does not name the whole saved setup', () => {
+  const SESSION = ['timerEndAt', 'updatedAt', 'tripId', 'planItemId', 'escalationLevel', 'trustedCircleEnabled',
+    'liveShareEnabled', 'notifyHostEnabled', 'notifyTripCrewEnabled'] as const;
+  const CONTACT = ['id', 'contactUserId', 'canReceiveLiveLocation'] as const;
+  const MISSING = [...SESSION.map(field => ['session', field] as const), ...CONTACT.map(field => ['contact', field] as const)];
+  let drop: readonly [string, string] | null = null;
+
+  /** One pending timer that would alert one contact; its answers leave out `drop`. */
+  function savedTimer() {
+    const timer = newTimer('traveler');
+    const transport = global.fetch;
+    const without = (of: string, row: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(row).filter(([field]) => drop?.[0] !== of || field !== drop[1]));
+    global.fetch = async (url, init) => {
+      const path = new URL(String(url), 'https://safe.test').pathname;
+      const shared = { trustedCircleEnabled: true, escalationLevel: 1 };
+      if (path.endsWith('/sessions/active')) return { ...reply(200, { session: without('session', { ...publicRow(timer), ...shared }) }), url: String(url) } as unknown as Response;
+      if (path.endsWith('/contacts') && path.includes('/sessions/')) return { ...reply(200, { ok: true, contacts: [
+        without('contact', { id: 'c1', contactUserId: 'second', contactName: 'Synthetic contact', canReceiveLiveLocation: false })] }), url: String(url) } as unknown as Response;
+      return transport(url, init);
+    };
+    return timer;
+  }
+  const unstarted = (timer: Row, onStarted: jest.Mock) => {
+    expect(posts('/start')).toBe(0);
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(rows).toEqual([timer]);
+    expect(timer).toMatchObject({ status: 'pending', timerStartAt: null, events: ['session_created'] });
+  };
+  beforeEach(() => { drop = null; });
+
+  test('with every field named, this timer can be started', async () => {
+    const timer = savedTimer(), onStarted = jest.fn();
+    await render(sheet(onStarted));
+    await reviewReady();
+    await fireEvent.press(screen.getByLabelText('Start monitoring'));
+    await waitFor(() => expect(posts('/start')).toBe(1));
+    expect(timer.status).toBe('active');
+  });
+
+  test.each(MISSING)('no %s %s when the sheet opens: nothing can be started', async (of, field) => {
+    const timer = savedTimer(), onStarted = jest.fn();
+    drop = [of, field];
+    await render(sheet(onStarted));
+    if (field !== 'timerEndAt') {
+      await screen.findByText(of === 'contact' ? /^Couldn.t load who this timer would alert/ : /^We couldn.t check this timer/);
+      expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByLabelText('Start monitoring'));
+    } else {
+      await screen.findByTestId('safe-return-check-unresolved');
+      // Without an end the answer is no timer at all, so the form stays open beside the warning. The server refuses a second timer, and the saved one is not started for it.
+      await fireEvent.press(screen.getByLabelText('Start Safe Return'));
+      await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Session already active', expect.any(String)));
+      expect(screen.queryByLabelText('Start monitoring')).toBeNull();
+    }
+    unstarted(timer, onStarted);
+  });
+
+  test.each(MISSING)('no %s %s any more when Start is pressed: nothing is started', async (of, field) => {
+    const timer = savedTimer(), onStarted = jest.fn();
+    await render(sheet(onStarted));
+    await reviewReady();
+    drop = [of, field];
+    await fireEvent.press(screen.getByLabelText('Start monitoring'));
+    await screen.findByText(of === 'contact' ? /^The saved setup could not be verified/ : /^We couldn.t confirm that monitoring started/);
+    expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
+    unstarted(timer, onStarted);
+  });
+});
+
 test('a pending cancellation cannot cancel a timer started elsewhere during the prompt', async () => {
   const timer = newTimer('traveler');
   const onStarted = jest.fn();
