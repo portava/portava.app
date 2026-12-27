@@ -568,14 +568,14 @@ export async function currentCompassSources(
           break;
         case "top_events":
           for (const e of rows) add("events",e.id,r => upcoming(r) && r.host_id !== null && !excluded.has(r.host_id) && r.title === e.title &&
-            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }));
+            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }) && !!standing.push({ type: "event", ownerId: r.host_id }));
           break;
         case "saved_places":
           for (const p of rows) add("discovery_places",p.id,r => r.submitted_by === viewer &&
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), standing.push({ type: "buddy", ownerId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":

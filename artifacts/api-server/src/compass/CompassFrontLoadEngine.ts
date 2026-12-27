@@ -464,10 +464,10 @@ async function loadTier2(
 
   // 1. Top upcoming events in current city
   //    Per-item authz: exclude events from blocked users; only published/active events.
-  let topEvents: unknown[] = [];
+  let topEvents: unknown[] | null = []; // null, as for the first page: it could not be read, which is not "no events"
   if (db && profile.currentCity && !flags.COMPASS_EVENT_SAFETY_BLOCK) {
     try {
-      const { data: raw } = await db
+      const { data: raw, error } = await db
         .from("events")
         .select("id, title, description, starts_at, city, created_at, host_id, state, visibility, category, tags, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
         .eq("visibility", "public")
@@ -476,33 +476,33 @@ async function loadTier2(
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .limit(10);
-      topEvents = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, await eventsStillOpenTo(db, (raw as any[]) ?? [], userId) ?? [], recommendedEvent))
-        .filter((e: any) =>
+      topEvents = (await previewOf(db, userId, "event", error ? null : (await eventsStillOpenTo(db, (raw as any[]) ?? [], userId))
+        ?.filter((e: any) =>
           e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
-        ), (e: any) => ({ type: "event", personId: e.host_id })))
-        .slice(0, 3)
-        .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at }));
-    } catch { /* non-fatal */ }
+        ), (e: any) => e.host_id, recommendedEvent))
+        ?.slice(0, 3)
+        .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at })) ?? null;
+    } catch { topEvents = null; /* non-fatal */ }
   }
   items.push({ type: 'top_events', tier: 2, cachedAt: now, data: topEvents });
 
   // 2. Top available buddy profiles. Per-item authz: exclude buddies the user has blocked or who have blocked them.
   //    PAY-074: the item is a CLOSED projection with no money field (topBuddyItem, at the end of this file).
-  let topBuddies: unknown[] = [];
+  let topBuddies: unknown[] | null = [];
   if (db && settings?.show_buddy_recommendations !== false && !flags.COMPASS_BUDDY_SAFETY_BLOCK) {
     try {
-      const { data: raw } = await db
+      const { data: raw, error } = await db
         .from("buddy_profiles")
         .select("user_id, display_name, tagline, city, average_rating, categories")
         .eq("status", "active")
         .eq("verified", true)
         .order("average_rating", { ascending: false })
         .limit(10);
-      topBuddies = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, await withoutStoppedOffers(db, (raw as any[]) ?? []), (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))
-        .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id)), (b: any) => ({ type: "buddy", personId: b.user_id })))
-        .slice(0, 3).map(topBuddyItem);
-    } catch { /* non-fatal */ }
+      let whole = !error; const offers = await withoutStoppedOffers(db, (raw as any[]) ?? [], () => { whole = false; });
+      topBuddies = (await previewOf(db, userId, "buddy", whole ? offers.filter((b) => !excluded.has(b.user_id) && !hidden.has(b.user_id)) : null,
+        (b) => b.user_id, (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))?.slice(0, 3).map(topBuddyItem) ?? null;
+    } catch { topBuddies = null; /* non-fatal */ }
   }
   items.push({ type: 'top_buddies', tier: 2, cachedAt: now, data: topBuddies });
 
@@ -796,4 +796,24 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
+import { keepRecommendations, recommendedEvent, recommendedPost, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { inGoodStanding } from "./CompassItemStanding.js"; import { readCompassChoices } from "../lib/compassChoices.js";
+
+/**
+ * The rows of a preview that may be offered, by the rules of the Compass list: whose account is still
+ * open (CompassItemStanding), the person's choices, and those of the people who offer them. Null when
+ * the rows or one of these could not be read, because an empty preview says that there is nothing.
+ */
+async function previewOf(
+  db: SupabaseClient, userId: string, type: "event" | "buddy", rows: any[] | null | undefined,
+  owner: (row: any) => string, describe: (row: any) => Recommended,
+): Promise<any[] | null> {
+  if (!rows?.length) return rows ?? null;
+  const mine = await readCompassChoices(db, userId);
+  if (!mine.ok) return null;
+  let whole = true;
+  const notRead = () => { whole = false; };
+  const standing = await inGoodStanding(db, userId, rows, (row) => ({ type, ownerId: owner(row) }));
+  const kept = await keepRecommendations(db, userId, standing.rows, describe, { choices: mine.choices, notRead });
+  const offered = await onlySuggestable(db, userId, kept, (row) => ({ type, personId: owner(row) }), notRead);
+  return whole && standing.unread.length === 0 ? offered : null;
+}

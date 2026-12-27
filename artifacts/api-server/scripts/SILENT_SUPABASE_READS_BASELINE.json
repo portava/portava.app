@@ -3,7 +3,7 @@
   "artifacts/api-server/src/compass/CompassExplanationEngine.ts::S2": 1,
   "artifacts/api-server/src/compass/CompassFeedBuilder.ts::S2": 1,
   "artifacts/api-server/src/compass/CompassFeedBuilder.ts::S4": 1,
-  "artifacts/api-server/src/compass/CompassFrontLoadEngine.ts::S2": 7,
+  "artifacts/api-server/src/compass/CompassFrontLoadEngine.ts::S2": 5,
   "artifacts/api-server/src/compass/CompassGraphEngine.ts::S2": 10,
   "artifacts/api-server/src/compass/CompassItemHydrator.ts::S4": 1,
   "artifacts/api-server/src/compass/CompassLiveEngine.ts::S2": 1,

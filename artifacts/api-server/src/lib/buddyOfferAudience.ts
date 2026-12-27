@@ -26,12 +26,12 @@ export function isLiveOffer(row: { status?: unknown; admin_status?: unknown; ris
 /**
  * Without the people whose offer was stopped. For lists that read the older table `buddy_profiles`, which has neither
  * `admin_status` nor `risk_hold`: the stop stands on the same person's row in `rent_buddy_profiles`. Nobody is left
- * when that could not be read.
+ * when that could not be read, and `notRead` is told.
  */
-export async function withoutStoppedOffers<T extends { user_id: string }>(sc: SupabaseClient, rows: readonly T[]): Promise<T[]> {
+export async function withoutStoppedOffers<T extends { user_id: string }>(sc: SupabaseClient, rows: readonly T[], notRead?: () => void): Promise<T[]> {
   if (!rows.length) return [];
   const { data, error } = await sc.from("rent_buddy_profiles").select(`user_id, ${OFFER_STATE_COLUMNS}`).in("user_id", [...new Set(rows.map((r) => r.user_id))]);
-  if (error || !Array.isArray(data)) return [];
+  if (error || !Array.isArray(data)) { notRead?.(); return []; }
   const stopped = new Set((data as any[]).filter((offer) => !isLiveOffer(offer)).map((offer) => offer.user_id as string));
   return rows.filter((r) => !stopped.has(r.user_id));
 }

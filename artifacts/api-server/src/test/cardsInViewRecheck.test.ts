@@ -19,6 +19,7 @@ import { buildCompassHomeProjection } from "../routes/compassHome.js";
 import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
+import { currentCompassSources } from "../compass/CompassItemHydrator.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 
 type Row = Record<string, any>;
@@ -504,6 +505,51 @@ describe("Compass cards while the person has an active Safe Return session", () 
     tables.safe_return_sessions = [];
     faults.add("safe_return_sessions");
     assert.equal(await passport(), 2);
+  });
+});
+
+describe("the events and Buddies that the app loads ahead, by whose they are", () => {
+  beforeEach(() => {
+    tables.buddy_profiles = [{ user_id: author, display_name: "Rui", tagline: "Old town walks", status: "active", verified: true, average_rating: 5, city: "Lisbon", categories: ["museums"] }];
+  });
+  const previews = async () => {
+    const { tier2 } = await buildFrontLoadPayload(database(), viewer, null, await getCompassProfile(database(), viewer));
+    return tier2.filter((one) => ["top_events", "top_buddies"].includes(one.type)).map(({ type, data }) => ({ type, data }));
+  };
+  const shown = async () => Object.fromEntries((await previews()).map(({ type, data }) => [type, data && (data as Row[]).map((row) => row.id ?? row.user_id)]));
+  const both = { top_events: [ids.event], top_buddies: [author] };
+
+  for (const [what, over] of [["deactivated", { account_status: "deactivated" }], ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }]] as const) {
+    it(`leaves out what somebody offers whose account is ${what}, and does not send a kept preview of it`, async () => {
+      const kept = await previews();
+      assert.deepEqual(await shown(), both);
+      assert.equal(await currentCompassSources(database(), viewer, null, kept), true);
+      Object.assign(tables.profiles![1]!, over);
+      for (const one of kept) assert.equal(await currentCompassSources(database(), viewer, null, [one]), false, `the kept ${one.type}`);
+      clearL1Cache();
+      assert.deepEqual(await shown(), { top_events: [], top_buddies: [] });
+    });
+  }
+
+  it("does not say that there is nothing when a source or the accounts cannot be read", async () => {
+    faultyBatches.add("profiles");
+    assert.deepEqual(await shown(), { top_events: null, top_buddies: null }, "the accounts");
+    for (const [table, type] of [["events", "top_events"], ["buddy_profiles", "top_buddies"], ["rent_buddy_profiles", "top_buddies"]] as const) {
+      faultyBatches.clear(); faults = new Set([table]); clearL1Cache();
+      assert.deepEqual(await shown(), { ...both, [type]: null }, table);
+    }
+    faults = new Set(["compass_user_preferences"]); clearL1Cache();
+    assert.deepEqual(await shown(), { top_events: null, top_buddies: null }, "the choices");
+  });
+
+  it("does not keep a preview that lacks what could not be read", async () => {
+    faultyBatches.add("profiles");
+    assert.equal(await currentCompassSources(database(), viewer, null, await previews()), false);
+  });
+
+  it("says that there is nothing when that is so", async () => {
+    tables.events = []; tables.buddy_profiles = [];
+    assert.deepEqual(await shown(), { top_events: [], top_buddies: [] });
   });
 });
 
