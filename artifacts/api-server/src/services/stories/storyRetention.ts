@@ -934,6 +934,15 @@ export async function runStoryRetention(
 
   const backlog = await readPurgeBacklog(sc);
   if (backlog === null) failures.push("purge backlog is unreadable — treat the count as unknown, not zero");
+  // An entry that failed is tried again after up to twelve hours. The passes in
+  // between do not touch it, and they are no success either while it is there.
+  const { count: waiting, error: waitingErr } = await sc
+    .from("story_purge_queue")
+    .select("story_id", { count: "exact", head: true })
+    .gt("attempts", 0)
+    .neq("last_attempt_at", new Date(nowMs).toISOString());
+  if (waitingErr) failures.push("which entries failed before is unreadable");
+  else if ((waiting ?? 0) > 0) failures.push(`${waiting} that failed before still wait for their next try`);
 
   return {
     startedAt: new Date(nowMs).toISOString(),
