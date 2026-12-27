@@ -2258,7 +2258,7 @@ function FullScreenMapScreenInner() {
   // union: an object when one is under the finger, a bare coordinate otherwise.
   const [longPress, setLongPress] = useState<{
     target: LongPressTarget;
-    anchor?: { x: number; y: number };
+    anchor?: { x: number; y: number } | null;
   } | null>(null);
   const [contributeObject, setContributeObject] = useState<MapObject | null>(null);
   /**

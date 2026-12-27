@@ -204,7 +204,7 @@ describe("cache B — a row revoked inside the TTL is not replayed (§47)", () =
 
   it("R3c DEFECT: the community list and the check on a kept card ask the same", async () => {
     w.tables.discovery_places!.find((r) => r.id === "p1")!.submitted_by = B;
-    const states = { [B]: [], [S]: [{ state: "suspended", expires_at: null }], [T]: [{ state: "banned", expires_at: null }] };
+    const states: Record<string, unknown[]> = { [B]: [], [S]: [{ state: "suspended", expires_at: null }], [T]: [{ state: "banned", expires_at: null }] };
     for (const p of w.tables.profiles!) p.user_account_states = states[p.id] ?? [];
     const res = await fetch(`${base}/discovery/community?city=${DEST}`), body = await res.json() as any;
     assert.deepEqual([res.status, body.items?.map((i: any) => i.id)], [200, ["p1"]], JSON.stringify(body));

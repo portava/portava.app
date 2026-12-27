@@ -19,7 +19,7 @@ jest.mock('../../../features/eventMenu/useVisibleEvent.ts', () => ({ useVisibleE
 // NOTE: intentional stub — no signed-in viewer in this test.
 jest.mock('../../../services/messagingOwnerRequest.ts', () => ({ captureMessagingOwnerRequest: () => null }));
 
-const LAYERS: ToggleableEntityType[] = ['buddies', 'events', 'gems', 'trips', 'friends', 'places'];
+const LAYERS: ToggleableEntityType[] = ['buddies', 'events', 'gems', 'trips', 'friends'];
 const show = (entity: MapEntity) => render(
   <EntityMapLayers entities={[entity]} enabledLayers={LAYERS} zoom={18} onSelectEntity={jest.fn()} onPressCluster={jest.fn()} />,
 );

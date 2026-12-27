@@ -44,7 +44,7 @@ function expectAllSpoken(control: Node): number {
 }
 
 it('a person: verified, and the trust score', async () => {
-  await render(<ProfileCard displayName="Rae Moss" handle="rae" trustScore={82} isVerified onPress={jest.fn()} />);
+  await render(<ProfileCard id="rae" displayName="Rae Moss" handle="rae" trustScore={82} isVerified onPress={jest.fn()} />);
   expect(screen.getByRole('button', { name: 'Rae Moss @rae', value: { text: 'Verified, Trust score: 82' } })).toBeTruthy();
 });
 

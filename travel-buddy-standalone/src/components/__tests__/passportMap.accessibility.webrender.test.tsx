@@ -7,11 +7,15 @@ import { createRoot } from 'react-dom/client';
 import { MapTab } from '../MapTab.web.tsx';
 import { DestinationsTab } from '../passport/DestinationsTab.web.tsx';
 
+// NOTE: intentionally exhaustive — no sign-in and no database in this test.
 jest.mock('../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigured: false }));
+// NOTE: intentionally exhaustive — one country with stamps is all the page reads here.
 jest.mock('../../services/passportStamps.ts', () => ({
   getPassportMap: async () => ({ ok: true, data: { countries: ['Japan'], cities: ['Tokyo'], markers: [{ country: 'Japan', city: 'Tokyo', stampCount: 2, verificationLevel: 'gps' }] } }),
 }));
+// NOTE: intentionally exhaustive — the two people behind the rings.
 jest.mock('../../services/map.ts', () => ({ listNearbyUsers: async () => [{ id: 'new', name: 'Ana Costa', avatarUrl: null }, { id: 'seen', name: 'Ben Ito', avatarUrl: null }] }));
+// NOTE: intentionally exhaustive — one ring that is new and one that was seen.
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({ useHighlightRingState: (id: string) => ({ hasActive: true, allViewed: id === 'seen', highlights: null }) }));
 // NOTE: intentional stub — the viewer behind the ring is not under test.
 jest.mock('../HighlightViewer.tsx', () => ({ HighlightViewer: () => null }));
@@ -22,7 +26,7 @@ async function show(page: React.ReactElement) {
   return root;
 }
 const button = (name: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>('[role="button"], button')].filter((el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() === name);
+  const found = Array.from(document.querySelectorAll<HTMLElement>('[role="button"], button')).filter((el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() === name);
   expect(found.map(() => name)).toEqual([name]);
   return found[0];
 };
