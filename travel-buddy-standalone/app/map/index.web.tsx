@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../src/theme/tokens.ts';
 
@@ -21,7 +21,7 @@ export default function FullScreenMapScreenWeb() {
       <Text style={s.body}>
         Open the Rumazi app on your phone to explore the interactive map.
       </Text>
-      <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => router.back()}>
+      <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/discovery')}>
         <Text style={s.backBtnText}>Go back</Text>
       </Pressable>
     </View>

@@ -12,7 +12,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { firstParam } from '../../../src/lib/routeParams.ts';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../src/theme/tokens.ts';
@@ -59,7 +59,7 @@ function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAcces
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen(tripId ? `/trip/${tripId}` : '/(tabs)/trips')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Trip recap</Text>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { CalendarClock, Check, Plus, Trash2, MapPin, Sparkles, Zap } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { ErrorState } from '../src/components/ui/ErrorState';
@@ -89,7 +89,7 @@ export default function AvailabilityScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Availability" onBack={router.back} />
+      <AppHeader variant="detail" title="Availability" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
       {loading ? (
         <ActivityIndicator style={s.waiting} color={color.signal} accessibilityLabel="Loading your availability" />
       ) : loadFailed ? (
@@ -219,7 +219,7 @@ export default function AvailabilityScreen() {
         {/* Save */}
         {saveError ? <Text style={s.errorText}>{saveError}</Text> : null}
         <View style={s.saveRow}>
-          <Pressable accessibilityRole="button" style={s.cancel} onPress={() => router.back()}><Text style={s.cancelText}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" style={s.cancel} onPress={() => returnToPreviousScreen('/(tabs)/passport')}><Text style={s.cancelText}>Cancel</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }} style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
             {saving
               ? <ActivityIndicator size="small" color={color.onInk} />

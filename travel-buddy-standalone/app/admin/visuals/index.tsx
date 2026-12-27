@@ -21,7 +21,7 @@ import {
   View,
 } from 'react-native';
 import { CachedImage } from '../../../src/components/CachedImage';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import {
   ArrowLeft,
   CheckCircle,
@@ -941,7 +941,7 @@ export default function AdminVisualsScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>AI Visuals</Text>

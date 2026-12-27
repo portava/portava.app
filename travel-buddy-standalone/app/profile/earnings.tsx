@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { displayAmount } from '../../src/features/eventMenu/api';
@@ -81,7 +81,7 @@ function PrivateLedger({refresh}:{refresh:()=>void}) {
   },[]));
 
   return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
-    <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={styles.link}>Back</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/profile/analytics')}><Text style={styles.link}>Back</Text></Pressable>
     <Text accessibilityRole="header" style={styles.title}>My earnings</Text>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {!!eligibility && <Text>{eligibility}</Text>}

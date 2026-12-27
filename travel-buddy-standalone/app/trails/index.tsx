@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { firstParam } from '../../src/lib/routeParams.ts';
@@ -18,7 +18,7 @@ export default function TrailsScreen() {
   const { userId } = useSession();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trails" onBack={router.back} />
+      <AppHeader variant="detail" title="Trails" onBack={() => returnToPreviousScreen('/(tabs)/discovery')} />
       <TrailsBrowser
         key={userId ?? 'guest'}
         initialDestination={destination}

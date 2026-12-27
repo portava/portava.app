@@ -6,12 +6,12 @@
  */
 import React from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { ArrowLeft, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import type { MemorySurfaceError } from '../../services/compassMemorySurfaces.ts';
 
-export function MemoryHeader({ title, Icon, onBack = () => router.back() }: { title: string; Icon: React.ComponentType<{ size?: number; color?: string }>; onBack?: () => void }) {
+export function MemoryHeader({ title, Icon, onBack = () => returnToPreviousScreen('/(tabs)/passport') }: { title: string; Icon: React.ComponentType<{ size?: number; color?: string }>; onBack?: () => void }) {
   return (
     <View style={ms.header}>
       <Pressable style={ms.backBtn} onPress={onBack} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">

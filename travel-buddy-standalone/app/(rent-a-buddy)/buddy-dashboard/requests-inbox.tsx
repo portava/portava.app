@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, RefreshControl,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -115,7 +115,7 @@ function OpenRequests() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View>

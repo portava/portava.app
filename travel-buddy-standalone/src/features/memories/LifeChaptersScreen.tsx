@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
 import { currentSocialVersion, useSocialVersion } from '../../hooks/useSocialVersion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -57,7 +57,7 @@ export function LifeChaptersScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + space.md }]} testID="life-chapters-screen">
       <View style={styles.heading}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back"><Text style={styles.link}>Back</Text></Pressable>
+        <Pressable onPress={() => returnToPreviousScreen('/memory/timeline')} accessibilityRole="button" accessibilityLabel="Go back"><Text style={styles.link}>Back</Text></Pressable>
         <Text style={styles.title} accessibilityRole="header">Life Chapters</Text>
       </View>
       <Text style={styles.note}>Private to you. Chapters connect existing memories across trips and visits; they do not make copies.</Text>

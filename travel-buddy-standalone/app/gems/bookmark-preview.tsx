@@ -15,7 +15,7 @@ import {
   Pressable,
 } from 'react-native';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../src/theme/tokens';
@@ -151,7 +151,7 @@ export default function BookmarkPreviewScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => returnToPreviousScreen('/gems')}
             style={styles.backButton}
             accessibilityRole="button"
             accessibilityLabel="Back to Gems"

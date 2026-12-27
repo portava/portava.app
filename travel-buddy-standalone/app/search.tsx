@@ -610,7 +610,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <ScreenHeader title="Search" back />
+      <ScreenHeader title="Search" back="/(tabs)/discovery" />
 
       {/* Search bar */}
       <View style={styles.searchBar}>

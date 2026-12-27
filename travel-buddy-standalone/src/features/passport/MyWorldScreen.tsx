@@ -21,7 +21,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trackMyWorldOpened } from './passportTelemetry.ts';
 import {
@@ -301,7 +301,7 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>

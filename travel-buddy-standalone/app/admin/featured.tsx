@@ -19,7 +19,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
 import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -209,7 +209,7 @@ export default function AdminFeaturedScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/admin/portava-posts')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>

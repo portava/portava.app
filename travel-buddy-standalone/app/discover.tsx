@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { notDone } from '../src/lib/notDone';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Search, X, RefreshCw, Sparkles, Users } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { ProfileCard } from '../src/components/cards/ProfileCard';
@@ -212,7 +212,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Find Travelers" onBack={router.back} />
+      <AppHeader variant="detail" title="Find Travelers" onBack={() => returnToPreviousScreen('/')} />
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>

@@ -10,7 +10,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { Avatar } from '../../../src/components/ui/Avatar';
 import { ArrowLeft, Users, Settings, PauseCircle, X } from 'lucide-react-native';
@@ -193,7 +193,7 @@ export default function WhoCanSeeMeScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/profile/edit/location')}
           style={s.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"

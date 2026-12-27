@@ -27,7 +27,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from './ui/RouteBackButton.tsx';
 import { ArrowLeft, CircleHelp, TriangleAlert } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet } from '../services/adminApi.ts';
@@ -180,7 +180,7 @@ export default function IntelObservabilityDashboard({ section, title }: IntelObs
     <View style={[s.screen, { paddingTop: insets.top }]}>
       <View style={s.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/profile/edit/connected')}
           style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
           hitSlop={8}
           accessibilityRole="button"

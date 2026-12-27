@@ -24,7 +24,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -276,7 +276,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/admin/content-reports')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>User Moderation</Text>

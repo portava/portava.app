@@ -3,7 +3,7 @@ import {
   View, Text, TextInput, ScrollView, Pressable, StyleSheet,
   ActivityIndicator, RefreshControl, Switch,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Search, Sparkles, MapPin, SlidersHorizontal } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../src/theme/tokens';
@@ -153,7 +153,7 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/')} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Find a Buddy</Text>

@@ -22,7 +22,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import {
   fetchModerationReports,
   reviewModerationReport,
@@ -315,7 +315,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <Pressable onPress={() => { blurRemoval(); router.back(); }} style={s.backBtn} accessibilityRole="button">
+        <Pressable onPress={() => { blurRemoval(); returnToPreviousScreen('/admin/content-reports'); }} style={s.backBtn} accessibilityRole="button">
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>User Reports</Text>

@@ -6,7 +6,7 @@
  */
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Hash } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
@@ -47,7 +47,7 @@ function FollowedHashtags() {
 
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Hashtags you follow" onBack={router.back} />
+      <AppHeader variant="detail" title="Hashtags you follow" onBack={() => returnToPreviousScreen('/saved')} />
       {tags === null && failed ? (
         <ErrorState message="We couldn't load the hashtags you follow." onRetry={() => { void read(); }} />
       ) : tags === null ? (

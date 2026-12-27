@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ArrowRight, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
@@ -178,7 +178,7 @@ export default function MatchQuiz() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => step > 0 ? setStep((prev) => prev - 1) : router.back()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => step > 0 ? setStep((prev) => prev - 1) : returnToPreviousScreen('/(rent-a-buddy)/marketplace')}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.stepLabel}>Step {step + 1} of {STEPS.length}</Text>

@@ -9,15 +9,15 @@
  */
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../ui/RouteBackButton.tsx';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 
-export function AdminHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+export function AdminHeader({ title, subtitle, parent = '/admin/console' }: { title: string; subtitle?: string; parent?: '/admin/console' | '/profile/edit/connected' }) {
   return (
     <View style={s.header}>
       <Pressable
-        onPress={() => router.back()}
+        onPress={() => returnToPreviousScreen(parent)}
         style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
         hitSlop={8}
         accessibilityRole="button"

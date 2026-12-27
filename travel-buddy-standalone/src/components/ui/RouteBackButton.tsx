@@ -5,11 +5,11 @@ import { ChevronLeft } from 'lucide-react-native';
 import { color } from '../../theme/tokens.ts';
 
 type ReturnRoute = '/' | '/reminders' | '/(tabs)/passport' | '/(tabs)/messages'
-  | '/(tabs)/media' | '/(tabs)/discovery' | '/(tabs)/events';
+  | '/(tabs)/media' | '/(tabs)/discovery' | '/(tabs)/events' | ParentPage;
 
 export function returnToPreviousScreen(fallback: ReturnRoute) {
   if (router.canGoBack()) router.back();
-  else router.replace(fallback);
+  else router.replace(fallback as never);
 }
 
 export function RouteBackButton({ fallback, dark = false }: { fallback: ReturnRoute; dark?: boolean }) {
@@ -38,3 +38,11 @@ export function mediaReturnHeader(title: string) {
     headerLeft: () => <RouteBackButton fallback="/(tabs)/media" />,
   };
 }
+
+/** Pages that others belong to. Each has a way back of its own. */
+type ParentPage = '/(tabs)/trips' | '/settings' | '/saved' | '/stamps' | '/gems' | '/meetups' | '/trails' | '/compass-preferences'
+  | '/memory/timeline' | '/profile/analytics' | '/profile/edit/location' | '/profile/edit/connected'
+  | `/post/${string}` | `/memory/${string}` | `/trip/${string}`
+  | '/admin/console' | '/admin/stamps' | '/admin/portava-posts' | '/admin/trust-reviews' | '/admin/content-reports'
+  | '/(rent-a-buddy)/' | '/(rent-a-buddy)/admin' | '/(rent-a-buddy)/become' | '/(rent-a-buddy)/marketplace' | '/(rent-a-buddy)/my-bookings'
+  | '/(rent-a-buddy)/buddy-dashboard' | '/(rent-a-buddy)/buddy-dashboard/requests-inbox';

@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { fetchReviews, type TrustReview } from '../../src/services/trustAdmin';
@@ -85,7 +85,7 @@ function ReviewQueue({ operator }: ReportQueueProps) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8}>
           <ArrowLeft size={20} color="#111827" />
         </Pressable>
         <Text style={styles.title}>Trust Review Queue</Text>

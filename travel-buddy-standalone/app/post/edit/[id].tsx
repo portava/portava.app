@@ -11,7 +11,7 @@ import {
   View, Text, TextInput, Pressable, StyleSheet,
   ActivityIndicator, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
 import { useSession } from '../../../src/context/SessionContext';
@@ -80,7 +80,7 @@ export default function EditPostScreen() {
     >
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(id ? `/post/${id}` : '/')} hitSlop={10} accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Edit Post</Text>

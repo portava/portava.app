@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TextInput, Pressable, StyleSheet,
   Alert, Switch, ActivityIndicator,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, ArrowRight, Check, Plus, X, BookOpen, Search, AlertCircle, CheckCircle, Circle } from 'lucide-react-native';
@@ -473,7 +473,7 @@ export default function ApplyToBeBuddy() {
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
         <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
-        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
+        <TravelButton label="Back" variant="ghost" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} />
       </View>
     );
   }
@@ -482,7 +482,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.paper, paddingTop: insets.top }}>
         <TravelErrorState title="Couldn't load your application" sub="Please try again." onRetry={() => { void readMine(); }} />
-        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
+        <TravelButton label="Back" variant="ghost" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} />
       </View>
     );
   }
@@ -496,7 +496,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -597,7 +597,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -687,7 +687,7 @@ export default function ApplyToBeBuddy() {
       {/* Header */}
       <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back"
-          onPress={() => step === 1 ? router.back() : setStep((s) => s - 1)}
+          onPress={() => step === 1 ? returnToPreviousScreen('/(rent-a-buddy)/become') : setStep((s) => s - 1)}
           style={hdr.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >

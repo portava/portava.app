@@ -4,7 +4,7 @@ import {
   ActivityIndicator, Alert, StyleSheet,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { changePassword } from '../../src/services/auth';
@@ -56,7 +56,7 @@ export default function ChangePassword() {
           style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/settings')}
           hitSlop={12}
         >
           <ArrowLeft size={22} color={color.ink} />

@@ -53,7 +53,7 @@ export default function AdminConsoleScreen() {
 
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Testing console" subtitle="Admin actions that close the in-app test loops" />
+      <AdminHeader parent="/profile/edit/connected" title="Testing console" subtitle="Admin actions that close the in-app test loops" />
       <ScrollView contentContainerStyle={a.body}>
         {SCREENS.map((s) => (
           <Pressable

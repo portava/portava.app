@@ -12,7 +12,7 @@ import {
   StyleSheet, ActivityIndicator,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { router, useLocalSearchParams, Redirect } from 'expo-router';
+import { router, useLocalSearchParams, Redirect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Globe, Users, Lock, Eye, MapPin, ChevronDown } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
@@ -180,7 +180,7 @@ export default function EditMemoryScreen() {
   if (!userId) return (
     <View style={s.centered}>
       <Text style={s.errorText}>Sign in to edit this Memory.</Text>
-      <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`)} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
     </View>
   );
   return <OwnerMemoryEditor key={`${userId}:${id}`} id={id} ownerId={userId} isTargetCurrent={isTargetCurrent} />;
@@ -328,7 +328,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   const close = () => {
     lifecycle.current?.abort();
     setRequest(null);
-    router.back();
+    returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`);
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────
@@ -346,7 +346,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
         <TryAgain onPress={() => setAttempt((n) => n + 1)} />
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backLink}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`)} style={s.backLink}>
           <Text style={s.backLinkText}>Go back</Text>
         </Pressable>
       </View>

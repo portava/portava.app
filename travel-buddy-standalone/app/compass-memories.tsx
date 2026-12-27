@@ -12,7 +12,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Alert, Pressable } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, space, type as t } from '../src/theme/tokens';
@@ -261,7 +261,7 @@ function CompassMemories() {
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Compass Remembers</Text>

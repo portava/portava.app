@@ -14,7 +14,7 @@ import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, MapPin, Compass, Bookmark, Clock,
@@ -138,7 +138,7 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
       <View style={s.header}>
         <Pressable
           style={s.backBtn}
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/compass-preferences')}
           hitSlop={8}
           accessibilityRole="button" accessibilityLabel="Back"
         >

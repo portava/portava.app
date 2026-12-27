@@ -11,7 +11,7 @@ import {
   ActivityIndicator, StyleSheet,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, MapPin } from 'lucide-react-native';
 import { usePassport } from '../../src/hooks/usePassport.ts';
@@ -188,7 +188,7 @@ export default function DestinationDetailScreen() {
 
   const header = (
     <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backButton} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backButton} hitSlop={8}>
         <ChevronLeft size={22} color={color.ink} />
       </Pressable>
       <View style={s.headerTitles}>
@@ -217,7 +217,7 @@ export default function DestinationDetailScreen() {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
         <ErrorState message="This destination could not be loaded." onRetry={retry} />
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backBtn}>
           <Text style={s.backBtnText}>Go back</Text>
         </Pressable>
       </View>
@@ -228,7 +228,7 @@ export default function DestinationDetailScreen() {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
         <Text style={s.notFoundText}>Destination not found.</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backBtn}>
           <Text style={s.backBtnText}>Go back</Text>
         </Pressable>
       </View>

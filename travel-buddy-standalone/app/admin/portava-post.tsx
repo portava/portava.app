@@ -25,7 +25,7 @@ import {
   TextInput,
   View,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { createOfficialPost } from '../../src/services/officialPosts';
 import { useSession } from '../../src/context/SessionContext';
@@ -182,7 +182,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/admin/portava-posts')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>New Rumazi Post</Text>

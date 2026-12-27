@@ -9,7 +9,7 @@ import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Search, Shield, ShieldOff, Star } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -179,7 +179,7 @@ export default function AdminBuddiesScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={({ pressed }) => pressed && { opacity: 0.6 }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>

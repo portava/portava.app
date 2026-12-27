@@ -10,7 +10,7 @@ import {
   TextInput, Alert, ActivityIndicator, Modal,
 } from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { Phone, Mail, User, Plus, Trash2, Edit2, ShieldCheck, X } from 'lucide-react-native';
 import { AppHeader } from '../../../src/components/ui/AppHeader';
@@ -345,7 +345,7 @@ export default function EmergencyContactsScreen() {
       <AppHeader
         variant="detail"
         title="Emergency Contacts"
-        onBack={router.back}
+        onBack={() => returnToPreviousScreen('/settings')}
         rightActions={contacts.length > 0 && contacts.length < 10 ? [
           { icon: <Plus size={18} color={color.deep} />, onPress: openAdd, accessibilityLabel: 'Add emergency contact' },
         ] : []}

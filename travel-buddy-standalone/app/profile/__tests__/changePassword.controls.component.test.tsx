@@ -8,7 +8,7 @@ import ChangePassword from '../change-password.tsx';
 // NOTE: intentionally exhaustive — no live account service in UI tests.
 jest.mock('../../../src/services/auth', () => ({ changePassword: jest.fn() }));
 // NOTE: intentionally exhaustive — no navigation container in this fixture.
-jest.mock('expo-router', () => ({ router: { back: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { canGoBack: () => true, back: jest.fn() } }));
 
 it('names both visibility buttons, preserves independent masking and announces mismatches', async () => {
   const screen = await render(

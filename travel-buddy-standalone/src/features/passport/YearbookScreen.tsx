@@ -37,7 +37,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -252,7 +252,7 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
       <View style={s.header}>
         <Pressable
           style={s.backBtn}
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Go back"

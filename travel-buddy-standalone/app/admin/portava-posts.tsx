@@ -18,7 +18,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
 import { adminDelete, adminGet } from '../../src/services/adminApi'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -180,7 +180,7 @@ export default function PortavaPostsScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/profile/edit/connected')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>

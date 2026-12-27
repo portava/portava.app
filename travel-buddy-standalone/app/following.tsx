@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { useFocusEffect, router, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSocialVersion } from '../src/hooks/useSocialVersion';
 import { UserPlus } from 'lucide-react-native';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
@@ -65,7 +65,7 @@ function FollowingList({userId,title}: {userId?: string;title?: string}) {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title={title ? `${title}'s Following` : 'Following'} onBack={router.back} />
+      <AppHeader variant="detail" title={title ? `${title}'s Following` : 'Following'} onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />

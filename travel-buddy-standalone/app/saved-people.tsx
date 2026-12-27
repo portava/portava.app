@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { useFocusEffect, router } from 'expo-router';
+import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Bookmark, BookmarkX } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { Avatar } from '../src/components/ui/Avatar';
@@ -59,7 +59,7 @@ export default function SavedPeopleScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Saved people" onBack={router.back} />
+      <AppHeader variant="detail" title="Saved people" onBack={() => returnToPreviousScreen('/saved')} />
       {load.state === 'loading' ? (
         <View style={s.center} testID="saved-people-loading"><ActivityIndicator color={color.signal} /></View>
       ) : load.state === 'error' ? (

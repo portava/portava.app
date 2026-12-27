@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ChevronLeft, Eye, Users, TrendingUp, Stamp, Award } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getProfileAnalytics, type ProfileAnalytics } from '../../src/services/profile';
@@ -128,7 +128,7 @@ function PrivateAnalytics() {
       <View style={s.header}>
         <Pressable
           style={s.backBtn}
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
           hitSlop={8}
           accessibilityLabel="Back"
           accessibilityRole="button"

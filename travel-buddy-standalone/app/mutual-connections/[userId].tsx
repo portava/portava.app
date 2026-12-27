@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Users } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { Avatar } from '../../src/components/ui/Avatar';
@@ -54,7 +54,7 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Mutual Connections" onBack={router.back} />
+      <AppHeader variant="detail" title="Mutual Connections" onBack={() => returnToPreviousScreen('/')} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />

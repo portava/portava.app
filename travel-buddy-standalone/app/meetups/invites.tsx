@@ -14,7 +14,7 @@ import React, { useCallback, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, RefreshControl,
 } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Inbox, CalendarClock, MapPin, CalendarCheck } from 'lucide-react-native';
 import {
@@ -78,7 +78,7 @@ export default function MeetupInvitesScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={styles.backBtn} onPress={() => returnToPreviousScreen('/meetups')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Meetup Invites</Text>

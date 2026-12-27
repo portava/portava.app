@@ -17,7 +17,7 @@
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens.ts';
@@ -100,7 +100,7 @@ function StoriesForViewer() {
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Stories</Text>

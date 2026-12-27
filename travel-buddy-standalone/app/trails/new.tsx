@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { firstParam } from '../../src/lib/routeParams.ts';
@@ -23,7 +23,7 @@ export default function NewTrailScreen() {
   const { isEnabled, loading } = useFeatureFlags();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Start a Trail" onBack={router.back} />
+      <AppHeader variant="detail" title="Start a Trail" onBack={() => returnToPreviousScreen('/trails')} />
       {loading ? (
         <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trail-create-flags-loading" />
       ) : !isEnabled('trail_creation_enabled') ? (

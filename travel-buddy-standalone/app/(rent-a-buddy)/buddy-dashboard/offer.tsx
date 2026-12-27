@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import {
   View, Text, ScrollView, TextInput, StyleSheet, Pressable, Alert, ActivityIndicator,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Send, Plus, X } from 'lucide-react-native';
 import { TravelButton, TravelCard, TravelChip } from '../../../src/components/primitives';
@@ -129,7 +129,7 @@ export default function BuddyOffer() {
           The traveller has been notified of your offer.
           You'll see their response in Booking Requests.
         </Text>
-        <TravelButton label="Back to dashboard" onPress={() => router.back()} variant="primary" full />
+        <TravelButton label="Back to dashboard" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} variant="primary" full />
       </View>
     );
   }
@@ -137,7 +137,7 @@ export default function BuddyOffer() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Create Offer</Text>

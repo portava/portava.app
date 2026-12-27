@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
@@ -297,7 +297,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
           message="Provide a reason for accessing this user's private trust profile. This is logged for the admin audit trail."
           placeholder="Reason for access…"
           confirmLabel="Access record"
-          onCancel={() => router.back()}
+          onCancel={() => returnToPreviousScreen('/admin/trust-reviews')}
           onSubmit={(reason) => { if (context.isCurrent() && reason.trim()) setAccessReason(reason.trim()); }}
         />
       </View>
@@ -336,7 +336,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
 
         {/* ── Header ── */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => returnToPreviousScreen('/admin/trust-reviews')} hitSlop={8}>
             <ArrowLeft size={20} color="#111827" />
           </Pressable>
           <Text style={s.userId} numberOfLines={1}>{userId}</Text>

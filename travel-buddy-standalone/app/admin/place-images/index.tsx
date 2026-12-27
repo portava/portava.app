@@ -21,7 +21,7 @@ import {
   View,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
@@ -701,7 +701,7 @@ export default function PlaceImagesAdminScreen() {
     <View style={[sc.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={sc.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={sc.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8} style={sc.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={sc.headerTitle}>Place Images</Text>

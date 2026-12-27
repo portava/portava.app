@@ -21,7 +21,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
@@ -256,7 +256,7 @@ export default function PlaceMismatchReportsScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/profile/edit/connected')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>Place Mismatch Reports</Text>

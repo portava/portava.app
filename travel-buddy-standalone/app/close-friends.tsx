@@ -7,7 +7,7 @@ import {
   ActivityIndicator, Alert, FlatList, Pressable,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { ArrowLeft, Heart, Search, X } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens';
@@ -90,7 +90,7 @@ export default function CloseFriendsScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={s.headerRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => returnToPreviousScreen('/settings')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={[s.headerTitle]}>Trusted Crew</Text>

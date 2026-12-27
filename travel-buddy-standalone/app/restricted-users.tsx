@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { Avatar } from '../src/components/ui/Avatar';
@@ -38,7 +38,7 @@ export default function RestrictedUsersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Restricted Accounts" onBack={router.back} />
+      <AppHeader variant="detail" title="Restricted Accounts" onBack={() => returnToPreviousScreen('/settings')} />
       <View style={s.content}>
         {loading ? (
           <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />

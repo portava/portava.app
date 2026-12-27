@@ -19,7 +19,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-
 // NOTE: intentional stub — expo-router's focus effect needs a navigator; here it runs once on mount.
 jest.mock('expo-router', () => {
   const R = jest.requireActual('react');
-  return { router: { back: jest.fn(), push: jest.fn() }, useFocusEffect: (cb: () => void) => R.useEffect(cb, [cb]) };
+  return { router: { canGoBack: () => true, back: jest.fn(), push: jest.fn() }, useFocusEffect: (cb: () => void) => R.useEffect(cb, [cb]) };
 });
 
 // These isolated service spies use one synthetic login. The recovery suite exercises the real observer.

@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
   TextInput, ScrollView, Switch,
 } from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native';
 import {
@@ -336,7 +336,7 @@ export default function BuddyPackages() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Packages</Text>

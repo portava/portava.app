@@ -26,7 +26,7 @@ import {
   View, Text, Pressable, TextInput, Image,
   StyleSheet, ActivityIndicator, Alert,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Globe, Users, Lock, MapPin, ChevronDown, ImagePlus } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -193,7 +193,7 @@ export default function NewMemoryScreen() {
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
           hitSlop={8}
           style={s.headerSide}
           accessibilityRole="button"

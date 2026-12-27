@@ -363,7 +363,7 @@ function ViewerSettings() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScreenHeader title="Settings" back />
+      <ScreenHeader title="Settings" back="/(tabs)/passport" />
       <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
 
         {/* Telegraph suggestions section */}

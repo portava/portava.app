@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, ScrollView, StyleSheet, Text, Pressable } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
@@ -39,11 +39,11 @@ export default function TripJoinRequestsScreen() {
 
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Join requests" onBack={router.back} />
+      <AppHeader variant="detail" title="Join requests" onBack={() => returnToPreviousScreen('/(tabs)/trips')} />
       {!isAuthed ? (
         <View style={s.center}>
           <Text style={s.body}>Sign in to review who has asked to join your trips.</Text>
-          <Pressable style={s.button} onPress={() => router.back()} accessibilityRole="button">
+          <Pressable style={s.button} onPress={() => returnToPreviousScreen('/(tabs)/trips')} accessibilityRole="button">
             <Text style={s.buttonText}>Go back</Text>
           </Pressable>
         </View>

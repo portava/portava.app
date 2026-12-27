@@ -33,7 +33,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Archive as ArchiveIcon, RotateCcw, Trash2, Undo2 } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
@@ -191,7 +191,7 @@ export default function StoryArchiveScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={s.headerRow}>
-        <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Go back">
+        <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Story Archive</Text>

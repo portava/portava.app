@@ -14,7 +14,7 @@ import {
   ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
-import { useRouter } from 'expo-router';
+import { useRouter } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { applyForGuide, getGuideProfile } from '../../src/services/hiddenGems';
@@ -73,7 +73,7 @@ export default function BecomeGuideScreen() {
 
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => router.back()} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
+      <TouchableOpacity onPress={() => returnToPreviousScreen('/gems')} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
         <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
       </TouchableOpacity>
       <Text style={styles.headerTitle}>Become a Local Guide</Text>

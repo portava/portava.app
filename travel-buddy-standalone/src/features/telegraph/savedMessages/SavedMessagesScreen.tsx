@@ -27,7 +27,7 @@
  */
 import React, { useCallback, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
 import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../../../components/ui/AppHeader.tsx';
 import { NavBarFiller, useNavBarScrollHandler } from '../../../hooks/useNavBarCollapse.ts';
@@ -91,7 +91,7 @@ export function SavedMessagesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Saved messages" onBack={router.back} />
+      <AppHeader variant="detail" title="Saved messages" onBack={() => returnToPreviousScreen('/(tabs)/messages')} />
 
       {phase === 'loading' ? (
         <View style={s.center} testID="saved-messages-loading">

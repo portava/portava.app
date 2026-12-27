@@ -8,7 +8,7 @@ import React from 'react';
 export const router = {
   push:     (_href: unknown) => {},
   replace:  (_href: unknown) => {},
-  back:     () => {},
+  back:     () => {}, canGoBack: () => true,
   navigate: (_href: unknown) => {},
   dismiss:  () => {},
 };

@@ -26,7 +26,7 @@ import {
   TextInput,
   View,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { adminPatch } from '../../src/services/adminApi';
 import { icon } from '../../src/theme/tokens'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -118,7 +118,7 @@ export default function PortavaPostEditScreen() {
     return (
       <View style={s.centered}>
         <Text style={s.errorText}>Post data unavailable. Please go back and try again.</Text>
-        <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => returnToPreviousScreen('/admin/portava-posts')}>
           <Text style={s.retryText}>← Back</Text>
         </Pressable>
       </View>
@@ -182,7 +182,7 @@ export default function PortavaPostEditScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/admin/portava-posts')} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>Edit Rumazi Post</Text>

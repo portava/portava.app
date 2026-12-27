@@ -25,7 +25,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { useSocialVersion } from '../../hooks/useSocialVersion.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { offerPassportPlan } from './passportPlanHandoff.ts';
@@ -239,7 +239,7 @@ function SharedContextView({
       <View style={s.header}>
         <Pressable
           style={s.backBtn}
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Go back"

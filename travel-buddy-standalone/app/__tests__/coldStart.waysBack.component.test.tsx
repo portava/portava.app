@@ -76,6 +76,15 @@ const PAGES: Array<[path: string, load: Load, params: Record<string, string>, ba
   ['compass-preferences.tsx', () => require('../compass-preferences'), {}, 'Back', '/'],
   ['highlights/[id].tsx', () => require('../highlights/[id]'), { id: ID }, 'Go back', '/'],
   ['(tabs)/messages.tsx', () => require('../(tabs)/messages'), {}, 'Back', '/'],
+  ['meetups/invites.tsx', () => require('../meetups/invites'), {}, 'Back', '/meetups'],
+  ['events/invites.tsx', () => require('../events/invites'), {}, 'Back', '/(tabs)/events'],
+  ['trip/join-requests.tsx', () => require('../trip/join-requests'), {}, 'Back', '/(tabs)/trips'],
+  ['trails/index.tsx', () => require('../trails/index'), {}, 'Back', '/(tabs)/discovery'],
+  ['stories.tsx', () => require('../stories'), {}, 'Go back', '/(tabs)/passport'],
+  ['followers.tsx', () => require('../followers'), {}, 'Back', '/(tabs)/passport'],
+  ['blocked-users.tsx', () => require('../blocked-users'), {}, 'Back', '/settings'],
+  ['settings/index.tsx', () => require('../settings/index'), {}, 'Back', '/(tabs)/passport'],
+  ['trip/[id]/recap.tsx', () => require('../trip/[id]/recap'), { id: ID }, 'text:Go back and reopen Memories with your current account.', '/(tabs)/passport'],
 ];
 
 const realFetch = globalThis.fetch;

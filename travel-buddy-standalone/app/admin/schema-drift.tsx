@@ -17,7 +17,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, CheckCircle2, Database, RefreshCw, TriangleAlert } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
@@ -130,7 +130,7 @@ export default function SchemaDriftScreen() {
       {/* Header */}
       <View style={s.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/profile/edit/connected')}
           style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
           hitSlop={8}
         >

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../ui/RouteBackButton.tsx';
 import { AppHeader } from '../ui/AppHeader.tsx';
 import { getBlockList, unblockUser, type BlockedUser } from '../../services/blocks.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
@@ -37,7 +37,7 @@ export function SocialSafetyControlsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Safety & Privacy" onBack={router.back} />
+      <AppHeader variant="detail" title="Safety & Privacy" onBack={() => returnToPreviousScreen('/settings')} />
       <View style={s.section}>
         <Text style={s.sectionTitle}>Blocked accounts</Text>
         {loading ? (

@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Text } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { currentSocialVersion, useSocialVersion } from '../../../hooks/useSocialVersion.ts';
@@ -22,7 +22,7 @@ export function MemoryCollection({ children }: { children: Content }) {
   if (viewer?.ownerId === userId && viewer?.isCurrent() && !openedBy.current) openedBy.current = viewer;
   if (!viewer?.isCurrent() || userId !== viewer.ownerId || openedBy.current?.ownerId !== userId
     || openedBy.current.sessionId !== viewer.sessionId) {
-    return <SmallButton centered label="Go back and reopen Memories with your current account." onPress={() => router.back()} />;
+    return <SmallButton centered label="Go back and reopen Memories with your current account." onPress={() => returnToPreviousScreen('/(tabs)/passport')} />;
   }
   return <FocusedCollection key={JSON.stringify([scope, social])} viewer={viewer} social={social}>
     {children}

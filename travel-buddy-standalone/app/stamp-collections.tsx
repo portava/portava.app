@@ -16,7 +16,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Layers, Tag } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
@@ -142,7 +142,7 @@ export default function StampCollectionsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Stamp collections" onBack={router.back} />
+      <AppHeader variant="detail" title="Stamp collections" onBack={() => returnToPreviousScreen('/stamps')} />
       <View style={s.segRow} accessibilityRole="tablist">
         {([['collections', 'Collections'], ['catalog', 'All stamps']] as const).map(([k, label]) => (
           <Pressable

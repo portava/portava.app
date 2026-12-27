@@ -9,7 +9,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Ionicons } from '@expo/vector-icons';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import { PortavaShareButton } from '../../src/components/share/PortavaShareButton.tsx';
@@ -65,7 +65,7 @@ export default function ShareIconPreviewScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => returnToPreviousScreen('/gems')}
             style={styles.backButton}
             accessibilityRole="button"
             accessibilityLabel="Back"

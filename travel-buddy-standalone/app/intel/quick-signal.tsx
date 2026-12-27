@@ -239,7 +239,7 @@ export default function QuickSignalScreen() {
       <IntelConsentGate
         disclosureVersion={consentRead.state.currentDisclosureVersion ?? null}
         onAllow={(state) => setConsentRead({ status: 'ok', state })}
-        onNotNow={() => { if (router.canGoBack()) router.back(); }}
+        onNotNow={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any))}
       />
     );
   } else {

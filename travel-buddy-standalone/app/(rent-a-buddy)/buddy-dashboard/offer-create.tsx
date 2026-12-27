@@ -4,7 +4,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet, Alert,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Send, DollarSign } from 'lucide-react-native';
@@ -127,7 +127,7 @@ export default function OfferCreate() {
   if (!request) return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Create Offer</Text>
@@ -140,7 +140,7 @@ export default function OfferCreate() {
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Create Offer</Text>
@@ -175,7 +175,7 @@ export default function OfferCreate() {
           <TextInput accessibilityLabel="If something falls through" style={s.input} multiline value={route.fallback} onChangeText={fallback=>setRoute(old=>({...old,fallback}))}/>
         </>}
         {request?.gap&&<><Text style={s.label}>Optional time spent preparing this offer (minutes)</Text><TextInput accessibilityLabel="Preparation minutes" keyboardType="decimal-pad" style={s.input} value={effort} onChangeText={setEffort}/>
-        <SmallButton label="Leave without submitting" onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,'Time entry could not be saved',undefined,REPEAT_IS_SAFE));else router.back();}}/></>}
+        <SmallButton label="Leave without submitting" onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,'Time entry could not be saved',undefined,REPEAT_IS_SAFE));else returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox');}}/></>}
         <Text style={s.label}>Your price (total) *</Text>
         <View style={s.inputRow}>
           <Text style={s.currencySign}>$</Text>

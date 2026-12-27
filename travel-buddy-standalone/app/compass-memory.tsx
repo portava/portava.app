@@ -23,7 +23,7 @@ import {
   ActivityIndicator, Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import {
   ArrowLeft, Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
   Download, RotateCcw,
@@ -172,7 +172,7 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Memory Intelligence</Text>

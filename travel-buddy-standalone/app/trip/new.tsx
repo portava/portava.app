@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet, Switch, Image } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
@@ -352,7 +352,7 @@ export default function NewTrip() {
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="New trip" onBack={router.back} />
+      <AppHeader variant="detail" title="New trip" onBack={() => returnToPreviousScreen('/(tabs)/trips')} />
 
       <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}

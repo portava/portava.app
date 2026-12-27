@@ -14,7 +14,7 @@ const mockBack = jest.fn();
 const mockToken = jest.fn();
 const mockAuthListeners = new Set<(event: string, session: unknown) => void>();
 
-jest.mock('expo-router', () => { return { router: { back: () => mockBack() },
+jest.mock('expo-router', () => { return { router: { canGoBack: () => true, back: () => mockBack() },
   useLocalSearchParams: () => ({ id: mockMemoryId }), Redirect: () => null }; });
 jest.mock('react-native-safe-area-context', () => { return { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }; });
 jest.mock('../../../src/context/SessionContext.tsx', () => { return { useSession: () => ({ userId: mockUserId, loading: false }) }; });

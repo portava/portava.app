@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useIsFocused } from '@react-navigation/native';
 import { useSession } from '../../src/context/SessionContext.tsx';
 
@@ -20,7 +20,7 @@ export default function TrailScreen() {
   const { userId } = useSession();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trail" onBack={router.back} />
+      <AppHeader variant="detail" title="Trail" onBack={() => returnToPreviousScreen('/trails')} />
       {id ? <TrailDetailView key={`${userId ?? 'guest'}:${id}`} trailId={id} visible={focused} onNavigate={(href) => router.push(href as never)} /> : null}
     </View>
   );

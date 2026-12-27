@@ -1,7 +1,7 @@
 import { MessageSourcePreview } from './MessageSourcePreview.tsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
@@ -60,7 +60,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
   };
 
   return <View style={[s.page, { backgroundColor: p.surface, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-    <View style={s.header}><Button label="Back" onPress={() => router.back()} /><Text accessibilityRole="header" style={[s.title, { color: p.recvText }]}>{title}</Text></View>
+    <View style={s.header}><Button label="Back" onPress={() => returnToPreviousScreen('/(tabs)/messages')} /><Text accessibilityRole="header" style={[s.title, { color: p.recvText }]}>{title}</Text></View>
     {!activity.active ? null : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Text style={{ color: p.mute }}>{mode === 'people'
         ? 'These people responded to the plan. Choose a profile to follow someone you met; an RSVP does not confirm attendance.'

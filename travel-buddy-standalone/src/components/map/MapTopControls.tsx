@@ -2,7 +2,7 @@
  * MapTopControls — floating top control bar for the full-screen map.
  *
  * Absolute-positioned, safe-area-aware. Contains three buttons:
- *   ← Back    — closes the full-screen map (router.back())
+ *   ← Back    — closes the full-screen map, or opens Discovery when no page is below
  *   ◎ Recenter — re-centers the camera on the user's location or city fallback
  *   ⊞ Filters  — placeholder; expanded in a later task
  *
@@ -24,7 +24,7 @@
  */
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../ui/RouteBackButton.tsx';
 import { ArrowLeft, Navigation, SlidersHorizontal } from 'lucide-react-native';
 import { radius, space, avatar, icon, type as t } from '../../theme/tokens.ts';
 import { mapChrome } from '../../theme/mapChrome.ts'; import type { CameraRef } from '@maplibre/maplibre-react-native';
@@ -114,7 +114,7 @@ export function MapTopControls({
         {/* ← Back */}
         <Pressable
           style={s.btn}
-          onPress={() => router.back()}
+          onPress={() => returnToPreviousScreen('/(tabs)/discovery')}
           hitSlop={8}
           accessibilityLabel="Back"
           accessibilityRole="button"
