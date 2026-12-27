@@ -17,4 +17,5 @@ const omitted = new Set(oldRelease ? readdirSync(oldRelease).filter(f => f >= "4
 if (oldRelease && !omitted.has("4044_rent_buddy_package_itineraries.sql")) {
   throw new Error("Missing pinned PR 827 history for release control");
 }
-export const installedRepoFiles = readdirSync(repo).filter(f => f.endsWith(".sql") && !omitted.has(f));
+// That control also ends at 4406: 4407 and later need both histories (FOLLOWUPS in the crosswalk's trees.mjs).
+export const installedRepoFiles = readdirSync(repo).filter(f => f.endsWith(".sql") && !omitted.has(f) && !(oldRelease && f >= "4407"));
