@@ -453,7 +453,7 @@ export function explainReadiness(
     const parts: string[] = [];
     if (needsAction.length > 0) parts.push(`${listPhrases(needsAction)} need${needsAction.length === 1 ? "s" : ""} action`);
     if (incomplete.length > 0) parts.push(`${listPhrases(incomplete)} ${incomplete.length === 1 ? "is" : "are"} incomplete`);
-    headline = parts.join("; ");
+    headline = parts.join("; "); headline = headline.charAt(0).toUpperCase() + headline.slice(1);
   } else if (measured === 0) {
     headline = "Nothing about this trip could be checked yet";
   } else {

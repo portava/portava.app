@@ -1084,7 +1084,7 @@ describe("§8 readiness explained, never scored", () => {
       item({ category: "transport", title: "No way there" }),
       item({ category: "documents", title: "Passport not chosen", status: "incomplete" }),
     ], AT);
-    assert.equal(s.explanation.headline, "somewhere to stay, transport need action; documents is incomplete");
+    assert.equal(s.explanation.headline, "Somewhere to stay, transport need action; documents is incomplete");
     assert.doesNotMatch(s.explanation.headline, /\d+ ?%/);
     assert.equal(s.score, 57, "the count survives for the snapshot table; it is not the headline");
   });
