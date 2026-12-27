@@ -214,7 +214,7 @@ describe("POST: the departure", () => {
     assert.deepEqual([r.status, r.body.error, did], [status, error, []]);
   });
 
-  for (const code of ["PGRST202", "42883", "42P01", "42703", "42501"]) it(`without the kernel, ${code} says that leaving is not available`, async () => {
+  for (const code of ["SCHEMA_MISSING", "SCHEMA_UNKNOWN", "PGRST202", "42883", "42P01", "42703", "42501"]) it(`without the kernel, ${code} says that leaving is not available`, async () => {
     kernelOn = false; rpc = () => ({ data: null, error: { code, message: "x" } });
     const r = await ask("POST");
     assert.deepEqual([r.status, did], [503, []]);

@@ -377,6 +377,18 @@ The [registry](../../artifacts/api-server/src/lib/discoveryServeLog.ts#L69) and 
 
 The [scored writer](../../artifacts/api-server/src/lib/rankLog.ts#L124) and [serve writer](../../artifacts/api-server/src/lib/discoveryServeLog.ts#L410) supply the source. The compatibility retry can omit the token column while retaining the features. The [analytics writer](../../artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts#L755) emits analytics rows excluded from exposure selection. Migration 3491 constrains `recommendations.serve_point`. The local [rank event constraints](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-legacy-evidence-dec17/fixture-init.log) permit a missing source inside features and a null recommendation ID. Migration 4297 binds viewport observations. Migration 4355 also guards community writes for source 10. A feed and community result sharing an item UUID remain independent.
 
+### Community saves and removals
+
+| Operation | Where the write happens | What keeps the count consistent |
+| --- | --- | --- |
+| Mark a community recommendation visible or acted on | The rank event writer uses the original issuing surface. The 4355 trigger checks the viewer, author and current place. | Changing a block or mute takes the same pair lock. A later interaction cannot reuse a withdrawn recommendation. |
+| Save a community place | The Discovery route calls `discovery_save_community_place`. | The new user and place row and the increment commit together. Repeating a save adds nothing. |
+| Save an OpenStreetMap place | The wishlist callback calls `sync_discovery_osm_bookmark` from 4086 with the current place details. | It checks the current lists under the place lock. A delayed callback after the final removal cannot recreate a save. |
+| Remove a list entry or clear several | The deletion trigger in 4086 reconciles each affected owner and place. The API also requests the current count for its local cache. | A plain or prefixed place ID on another list keeps the save. The last removal drops it once. A collection reference alone does not count as a wishlist entry. |
+| Older databases | Only a missing reconciliation function permits the older save and delete handlers. The save handler prefers the 4355 function when available. | Server and transport errors stop reconciliation. Verify installed functions and triggers before rollout. |
+
+The service client verifies the 4086 checksum before sending the bookmark request. A missing migration receipt permits the older counting path. A conflicting or unreadable receipt, a partial result, a stale function cache or a lost reply leaves the committed wishlist intact and stops the count update. The capability tests cover these decisions. The concurrent save and last-copy regression cases are in `releaseContractGaps.db.test.ts`. The API callback and sorting cases are in `wishlist.test.ts` and `discoverySort.test.ts`.
+
 ### Verified behavior
 
 The [outcome route](../../artifacts/api-server/src/routes/rankEvents.ts#L295) checks save and trip-add credit even when the source is absent. It binds the authenticated actor, exposure, item, surface, claimed token and supplied session. The original exposure must be visible at or after serving and by the action. Existing receipts survive retries, and a different token or session cannot move credit. An eligible analytics repair uses the stored session and action time. The [learning reader](../../artifacts/api-server/src/lib/discoveryCandidates/outcomeLearning.ts) uses the same time rule on stored outcomes, keeps the served denominator and leaves the scoring formula unchanged.
