@@ -8422,7 +8422,7 @@ screen shows that refusal as an error with a retry.
 
 ### 47.3 Tests and mutations
 
-`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:256#describe('Airports (LAY-F16)'`
+`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:271#describe('Airports (LAY-F16)'`
 (3 cases) and the airport-builder cases in
 `travel-buddy-standalone/src/services/__tests__/adminConsole.services.component.test.ts`. Mutation: a
 failed profile read rendered as "no airport profile exists yet" (1 red), restored by sha256.

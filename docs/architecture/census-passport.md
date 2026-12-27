@@ -2202,7 +2202,7 @@ never be found again to restore.
   — all four cases RED before the route existed (404). Mutations, each restored by sha256: the read
   error turned into a list, the audit write dropped, the `user_id` filter dropped (1 red each), and the
   admin gate removed (2 red).
-- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:212#describe('User stamps (PASS-F23)'`
+- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:227#describe('User stamps (PASS-F23)'`
   (3 cases). Mutations: the reason no longer required; a failed stamp read rendered as "holds no
   stamps" (1 red each).
 

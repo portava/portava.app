@@ -16053,7 +16053,7 @@ happened, which a screen would have repeated to the admin.
   Mutations (each restored by sha256, each reddened exactly one case): swallow the guide UPDATE error;
   drop the guide 404; drop the audit line; swallow the gem UPDATE error; drop the gem 404.
 - Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:98#describe('Hidden gem review (PLAT-F39)'`
-  and `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:141#describe('Local guides (PLAT-F38)'`. Mutations: a refused decision still removing its
+  and `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:145#describe('Local guides (PLAT-F38)'`. Mutations: a refused decision still removing its
   row (gems and guides, 1 red each); a failed queue read rendered as empty (2 red).
 
 ### 45.4 Decisions (this census has no decision register)

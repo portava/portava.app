@@ -6110,7 +6110,7 @@ defaulted). A closed surface or writer flag is shown as the server's own message
 
 ### 28.3 Tests and mutations
 
-`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:170#describe('Live-label scopes (SEN-F06)'`
+`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:174#describe('Live-label scopes (SEN-F06)'`
 (4 cases) and the `buildPromoteBody` cases in
 `travel-buddy-standalone/src/services/__tests__/adminConsole.services.component.test.ts`. Mutations,
 each restored by sha256: a closed surface rendered as empty (1 red); the zone-less scope sent as `""`
