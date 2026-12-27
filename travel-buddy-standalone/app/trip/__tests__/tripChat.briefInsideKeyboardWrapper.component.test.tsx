@@ -21,8 +21,9 @@ import { act, render, screen, fireEvent } from '@testing-library/react-native';
 // The shared expo-router stub (moduleNameMapper), with the trip id param.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useLocalSearchParams: () => ({ id: 'trip-1' }),
+  useLocalSearchParams: () => mockParams,
 }));
+let mockParams: { id?: string } = { id: 'trip-1' };
 
 // NOTE: intentional stub — the owner's iPhone 17 Pro Max insets.
 jest.mock('react-native-safe-area-context', () => ({
@@ -217,4 +218,13 @@ it('a refusal on returning to the app empties the compact brief and leaves the c
     spy.mockRestore();
     mockRealBrief = false;
   }
+});
+
+it('says that the page is not there when the link names no trip, and does not wait for ever', async () => {
+  mockParams = {};
+  try {
+    await render(<TripChatScreen />);
+    expect(screen.getByText('Page not found')).toBeTruthy();
+    expect(screen.queryByTestId('keyboard-wrapper')).toBeNull();
+  } finally { mockParams = { id: 'trip-1' }; }
 });
