@@ -215,8 +215,8 @@ function ViewerPassport() {
   const handleEditProfile = useCallback(() => { router.push('/profile/edit' as any); }, []);
   const handleViewAsPublic = useCallback(() => {
     const username = profile?.username;
-    if (username) router.push(`/u/${username}` as any);
-  }, [profile]);
+    if (username) router.push(`/u/${username}` as any); else Alert.alert('No public profile yet', 'Your public profile opens by your username. Choose one first.', [{ text: 'Not now', style: 'cancel' }, { text: 'Choose a username', onPress: () => openSettings('profile') }]);
+  }, [profile, openSettings]);
 
   // ── MUST be called before any early return ───────────────────────────────
   // Hooks called after a conditional return violate React's Rules of Hooks:

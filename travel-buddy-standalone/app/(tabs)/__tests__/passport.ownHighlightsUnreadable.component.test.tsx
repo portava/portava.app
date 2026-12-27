@@ -12,6 +12,8 @@
  */
 
 import React from 'react';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import { render, act } from '@testing-library/react-native';
 import PassportScreen from '../passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
@@ -157,8 +159,9 @@ jest.mock('../../../src/components/MapTab', () => ({ MapTab: Null }));
 jest.mock('../../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet: Null }));
 // NOTE: intentional stub — not under test here; real card pulls SVG + native image.
 jest.mock('../../../src/components/passport/PassportIdentityCard', () => ({ PassportIdentityCard: Null, PassportStatsRow: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => ({ PassportOwnerMenuSheet: Null }));
+// NOTE: intentional stub — records what the page gives the owner's menu.
+const mockMenu = jest.fn();
+jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => ({ PassportOwnerMenuSheet: (p: Record<string, unknown>) => { mockMenu(p); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportDivider', () => ({ PassportDivider: Null }));
 // NOTE: intentional stub — not under test here.
@@ -252,6 +255,29 @@ describe('Passport screen — own Highlights unreadable', () => {
     expect(asked()).toBe(false);
     await act(async () => { front(true); });
     expect(asked()).toBe(true);
+  });
+
+  it('"Preview Public Profile" opens the profile, and says what is missing while there is no username', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const preview = async (username: string | null) => {
+      mockUsePassport.mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, username }, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      await act(async () => { mockMenu.mock.calls[mockMenu.mock.calls.length - 1]?.[0].onViewAsPublic(); });
+      await view.unmount();
+    };
+    await preview('testuser');
+    expect(push).toHaveBeenLastCalledWith('/u/testuser');
+    expect(alert).not.toHaveBeenCalled();
+    await preview(null);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(1);
+    const choose = alert.mock.calls[0][2]?.find((b) => b.text === 'Choose a username');
+    choose?.onPress?.();
+    expect(push).toHaveBeenLastCalledWith('/profile/edit/identity');
+    push.mockRestore(); alert.mockRestore();
   });
 
   it('a readable empty read is not unreadable', async () => {
