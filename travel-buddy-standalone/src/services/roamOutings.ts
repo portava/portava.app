@@ -110,8 +110,8 @@ export const searchRoamMedia = (city: string, query: string) =>
       "&query=" +
       encodeURIComponent(query),
   );
-/** The server answered and did not carry out the request. */
-class RoamRefusal extends Error {}
+/** The server answered and did not carry out the request. `nothingStored`: it holds no result under the key either. */
+class RoamRefusal extends Error { nothingStored = false; }
 /** A change was sent but no usable answer came back. It may have taken effect. */
 export class RoamResultUnknown extends Error {
   constructor() {
@@ -153,10 +153,10 @@ async function call<T>(
       invalid_window: "Check the host window against the outing deadlines.",
       outing_busy: "Somebody else is using this outing right now. Nothing was changed. Try again in a moment.",
     };
-    throw new RoamRefusal(
+    throw Object.assign(new RoamRefusal(
       messages[error] ??
         "The outing changed. Refresh to check the current state.",
-    );
+    ), { nothingStored: error === "outing_busy" });
   }
   if (response.status === 403 || response.status === 404)
     throw new RoamRefusal("You no longer have access to this outing.");

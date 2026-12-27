@@ -147,6 +147,11 @@ async function perform<T>(
     const result = await work(key, owner);
     await AsyncStorage.removeItem(slot);
     return result;
+  } catch (err) {
+    // The server stored nothing for this new key, so there is no result to check and the person may try again.
+    if (!resolve && (err as { nothingStored?: unknown } | null)?.nothingStored === true)
+      await AsyncStorage.removeItem(slot).catch(() => {});
+    throw err;
   } finally {
     inFlight.delete(slot);
     changed();

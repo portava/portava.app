@@ -17,10 +17,16 @@ jest.mock("../observedOwnerSnapshot.ts", () => ({
     };
   },
 }));
+const mockFetch = jest.fn();
+jest.mock("../ownedApiRequest.ts", () => ({
+  ...jest.requireActual("../ownedApiRequest.ts"),
+  fetchOwnedApi: (...sent: unknown[]) => mockFetch(...sent),
+}));
 const boot = () =>
   require("../roamRecovery.ts") as typeof import("../roamRecovery.ts");
 beforeEach(async () => {
   await mockStorage.clear();
+  mockFetch.mockReset();
   mockUser = "traveler";
   jest.resetModules();
 });
@@ -109,4 +115,38 @@ it("sends no request when durable storage is unavailable", async () => {
     "storage full",
   );
   expect(send).not.toHaveBeenCalled();
+});
+describe("a host who removes a co-host", () => {
+  const outing = { id: "outing", checkpoint: 2 };
+  const removal = { action: "revoke_cohost" as const, cohostId: "friend" };
+  const answer = (status: number, body: object) => ({ ok: status === 200, status, json: async () => body });
+  const service = () => require("../roamOutings.ts") as typeof import("../roamOutings.ts");
+
+  it("can tap again after the server said that the outing was busy and nothing was changed", async () => {
+    mockFetch
+      .mockResolvedValueOnce(answer(409, { error: "outing_busy" }))
+      .mockResolvedValueOnce(answer(200, { outcome: "cohost_removed" }));
+    const { actOnOuting } = service();
+    await expect(actOnOuting(outing, removal)).rejects.toThrow("Nothing was changed. Try again in a moment.");
+    expect(await boot().pendingRoamOutings("traveler")).toEqual([]);
+    await expect(actOnOuting(outing, removal)).resolves.toEqual({ outcome: "cohost_removed" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[1]![1].body).toMatchObject({ ...removal, checkpoint: 2 });
+    expect(await boot().pendingRoamOutings("traveler")).toEqual([]);
+  });
+
+  it.each([
+    ["the answer was lost", () => mockFetch.mockRejectedValueOnce(new Error("Request timed out."))],
+    ["the server failed", () => mockFetch.mockResolvedValueOnce(answer(500, { error: "db_error" }))],
+  ])("must check the first request when %s", async (_what, prepare) => {
+    prepare();
+    const { actOnOuting, resolveRoamAction } = service();
+    await expect(actOnOuting(outing, removal)).rejects.toThrow("The result is not known.");
+    await expect(actOnOuting(outing, removal)).rejects.toThrow("Check the interrupted request");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    // A busy answer to the check itself says nothing about the first request.
+    mockFetch.mockResolvedValueOnce(answer(409, { error: "outing_busy" }));
+    await expect(resolveRoamAction("traveler", "outing")).rejects.toThrow("Try again in a moment.");
+    expect(await boot().pendingRoamOutings("traveler")).toEqual(["outing"]);
+  });
 });
