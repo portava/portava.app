@@ -132,6 +132,18 @@ describe("a word that the person chose stays with the post", () => {
     save({ pulse_visibility: "venue_tagged" });
     assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [[], ALL]);
   });
+  const NARROWER = ["city_only", "neighborhood"], WIDER = ["everyone", "venue_tagged"];
+  it("for Pulse posts, also when it is set back to Default", async () => {
+    for (const word of NARROWER) for (const later of WIDER) {
+      save({ pulse_visibility: word });
+      const now = await publish(), waiting = await publish({ locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + 3_600_000).toISOString() });
+      assert.equal(post(waiting).post_status, "pending_delay");
+      save({ pulse_visibility: later });
+      post(waiting).publish_eligible_at = new Date(Date.now() - 1000).toISOString();
+      assert.equal((await runDelayedPostPublisher({ client: world })).published, 1);
+      for (const id of [now, waiting]) assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [[TOWN, COUNTRY], ALL], `${word}, then ${later}`);
+    }
+  });
   it("for this one post, also when sharing is paused meanwhile", async () => {
     save({ sharing_paused: true });
     const hidden = await publish({ locationVisibility: "exact_hidden" }), town = await publish({ locationVisibility: "city_only" });
@@ -180,11 +192,11 @@ describe("a postcard is a post with a place too", () => {
     return id;
   };
   it("keeps the word its author had chosen when it was made, when the setting changes later", async () => {
-    for (const [word, told] of [["nobody", []], ["exact_hidden", []], ["city_only", [TOWN, COUNTRY]], ["venue_tagged", ALL]] as const) {
+    for (const [word, told] of [["nobody", []], ["exact_hidden", []], ["city_only", [TOWN, COUNTRY]], ["neighborhood", [TOWN, COUNTRY]], ["venue_tagged", ALL]] as const) for (const later of ["venue_tagged", "everyone"]) {
       save({ pulse_visibility: word });
       const id = await send();
-      save({ pulse_visibility: "venue_tagged" });
-      assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [told, ALL], word);
+      save({ pulse_visibility: later });
+      assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [told, ALL], `${word}, then ${later}`);
     }
   });
   it("made during a pause: hidden while that lasts, and then as the composer said", async () => {
@@ -298,9 +310,13 @@ describe("privacy blur near stays", () => {
       const { told, others } = await made(over);
       assert.deepEqual([told, others], [undefined, []]);
     }
-    save({ pulse_visibility: "city_only" });
-    const { told, others } = await made();
-    assert.deepEqual([told, others], [undefined, [TOWN, COUNTRY]]);
+    for (const word of ["city_only", "neighborhood"]) {
+      save({ pulse_visibility: word });
+      const { told, others, id } = await made();
+      assert.deepEqual([told, others], [undefined, [TOWN, COUNTRY]]);
+      save({ pulse_visibility: "everyone" });
+      assert.deepEqual(await reads(BEN, id), [TOWN, COUNTRY], `${word}: the hotel is not told later either`);
+    }
   });
   it("a post that waits: neither when it goes out nor when its author lets it out early", async () => {
     during([trip()], [stay()]);

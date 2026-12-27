@@ -7,10 +7,14 @@
  *     out at once is stored as `hidden`. Then the readers inside the database
  *     leave it out of every list by town as well. The columns of the place stay in
  *     the author's own post; others are never given them.
+ *   - A chosen word that shows the town but not the venue: the post is stored as
+ *     `city_only`, also one that waits. The word in its geo tag alone would not
+ *     last: it looks the same as a default one, which gives way when the person
+ *     goes back to "Default" (wordInForce).
  *   - Sharing that is PAUSED or OFF is no such word. It ends again, so it is asked
  *     for whenever the post is read (lib/postPlaceWordRead.ts) and never stored.
- *   - A post that waits keeps its mode, which says when it goes out. Its word is
- *     read then.
+ *   - Any other post that waits keeps its mode, which says when it goes out. Its
+ *     word is read then.
  *   - Settings that CANNOT BE READ: null, and the caller refuses before anything is
  *     stored (PLACE_SETTINGS_UNREAD). Showing the place could break a choice, and
  *     hiding it would be for good while the composer said something else. Nothing
@@ -60,7 +64,8 @@ export async function placeOfNewPost(db: SupabaseClient, authorId: string, post:
     if (stay.near === "unknown") logger.warn({ authorId, reason: stay.reason }, "whether a new post is beside a stay is unknown; its exact place is withheld");
     if (stay.near !== false) return { mode: mode === "none" || waits ? "city_only" : mode, settings, nearStay: true, exactPlaceHidden: stay.near === true ? "near_stay" : "near_stay_unknown" };
   }
-  return { mode: mode === "none" && wordHidesVenue(asked) ? "city_only" : mode, settings, nearStay: false };
+  const chosen = [asked, settings?.pulseVisibility], townOnly = chosen.some(wordHidesVenue) && !chosen.some(wordHidesTown);
+  return { mode: townOnly && (mode === "none" || waits) ? "city_only" : mode, settings, nearStay: false };
 }
 
 /** The same notice for an answer that was lost. Whether the check had failed is not kept, so it says only that the post counts as near. */
