@@ -267,6 +267,25 @@ describe('HighlightViewer — named controls', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('can be paused and resumed without holding a finger on it: a photo goes on by itself after five seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      const onHighlightChange = jest.fn();
+      await mount({ onHighlightChange });
+      const act_ = (name: string) => fireEvent(button(name), 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+      const offered = (name: string) => button(name).props.accessibilityActions;
+      expect(offered('Next highlight')).toEqual([{ name: 'longpress', label: 'Pause' }]);
+      expect(offered('Previous highlight')).toEqual([{ name: 'longpress', label: 'Pause' }]);
+      await act_('Next highlight');
+      await act(async () => { jest.advanceTimersByTime(20_000); });
+      expect(onHighlightChange).not.toHaveBeenCalled();
+      expect(offered('Previous highlight')).toEqual([{ name: 'longpress', label: 'Resume' }]);
+      await act_('Previous highlight');
+      await act(async () => { jest.advanceTimersByTime(5_100); });
+      expect(onHighlightChange).toHaveBeenCalledWith(1);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('says the first highlight has no previous one and the last one closes', async () => {
     const onHighlightChange = jest.fn(); const onClose = jest.fn();
     await mount({ onHighlightChange, onClose });

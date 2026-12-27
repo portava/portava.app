@@ -626,7 +626,7 @@ export function DiscoveryMapView({
               <VisibleProjectedRecommendation recommendation={place.recommendationId
                 ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
-                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`}
+                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!, 0, 0); }}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.

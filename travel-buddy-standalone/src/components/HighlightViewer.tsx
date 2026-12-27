@@ -485,7 +485,7 @@ export function HighlightViewer({
   if (!visible || !current) return null;
 
   const likeState = likeMap[current.id] ?? { liked: current.likedByMe, count: current.likeCount };
-  const locLabel = [current.locationName ?? current.locationCity, current.locationCountry].filter(Boolean).join(', ');
+  const locLabel = [current.locationName ?? current.locationCity, current.locationCountry].filter(Boolean).join(', '); const pauseAction = { accessibilityActions: [{ name: 'longpress', label: paused ? 'Resume' : 'Pause' }], onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => { if (nativeEvent.actionName === 'longpress') setPaused(!paused); } }; // hold-to-pause for whoever cannot hold: a highlight goes on by itself
 
   const isVideoHighlight = (current.mediaType ?? '').startsWith('video/');
   const hasFilter = current.filterId && current.filterId !== 'original';
@@ -653,13 +653,13 @@ export function HighlightViewer({
         {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
         <View style={s.tapZones} pointerEvents={isReference ? "none" : "box-none"} accessibilityElementsHidden={isReference} importantForAccessibility={isReference ? 'no-hide-descendants' : 'auto'}>
           <Pressable
-            style={s.tapLeft} accessibilityRole="button" accessibilityLabel="Previous highlight" accessibilityState={{ disabled: index === 0 }}
+            {...pauseAction} style={s.tapLeft} accessibilityRole="button" accessibilityLabel="Previous highlight" accessibilityState={{ disabled: index === 0 }}
             onPress={goPrev}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
           />
           <Pressable
-            style={s.tapRight} accessibilityRole="button" accessibilityLabel="Next highlight" accessibilityHint={index === localHighlights.length - 1 ? 'Last highlight. Closes the viewer.' : undefined}
+            {...pauseAction} style={s.tapRight} accessibilityRole="button" accessibilityLabel="Next highlight" accessibilityHint={index === localHighlights.length - 1 ? 'Last highlight. Closes the viewer.' : undefined}
             onPress={goNext}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}

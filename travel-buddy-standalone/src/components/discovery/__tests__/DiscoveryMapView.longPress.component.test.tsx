@@ -375,6 +375,39 @@ describe('DiscoveryMapView — §25 long-press', () => {
     expect(opened).toEqual(['node/4']);
   });
 
+  it('a pin offers the same menu as an accessibility action, and only where the surface has one', async () => {
+    const shown = (onLongPressMap?: (p: Press) => void, onSelect = jest.fn()) => (
+      <DiscoveryMapView
+        places={[{ id: 'node/5', name: 'C', category: 'food', lat: 16.05, lng: 108.22 } as never]}
+        onSelectPlace={onSelect}
+        fallbackLat={AT[0]}
+        fallbackLng={AT[1]}
+        fallbackZoom={12}
+        entities={[entity('event:e1', 'events', 16.06, 108.23)]}
+        enabledEntityLayers={ALL_LAYERS}
+        onSelectEntity={onSelect}
+        onLongPressMap={onLongPressMap}
+      />
+    );
+    const reported: Press[] = [];
+    const selected = jest.fn();
+    const view = await render(shown((p) => reported.push(p), selected));
+    for (const id of ['place-pin-node/5', 'entity-pin-event:e1']) {
+      const pin = await screen.findByTestId(id);
+      expect(pin.props.accessibilityActions).toEqual([{ name: 'longpress', label: 'More actions here' }]);
+      await fireEvent(pin, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+    }
+    expect(reported).toEqual([
+      { lat: 16.05, lng: 108.22, screenX: 0, screenY: 0 },
+      { lat: 16.06, lng: 108.23, screenX: 0, screenY: 0 },
+    ]);
+    expect(selected).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('entity-pin-event:e1')); // the next tap is a tap
+    expect(selected).toHaveBeenCalledTimes(1);
+    await view.rerender(shown());
+    for (const id of ['place-pin-node/5', 'entity-pin-event:e1']) expect(screen.getByTestId(id).props.accessibilityActions).toBeUndefined();
+  });
+
   it('keeps the coordinate when only the pixel point is unusable', async () => {
     const { reported, fire } = await mountWithLongPress();
     fire({ lngLat: [108.22, 16.05], point: [Number.NaN, 402] });

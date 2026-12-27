@@ -83,16 +83,16 @@ const makeAvatarStyles = (p: TelegraphPalette) => StyleSheet.create({
 // ── TelegraphRow ──────────────────────────────────────────────────────────────
 
 interface TelegraphRowProps {
-  avatar: React.ReactNode;
+  avatar: React.ReactNode; /** What else the avatar opens. The row is one stop for VoiceOver, which cannot reach a control inside it. */ highlights?: { label: string; open: () => void };
   onPress?: () => void;
   children: React.ReactNode;
 }
 
 /** Reusable inbox row shell: avatar slot + content column with press state. */
-export function TelegraphRow({ avatar, onPress, children }: TelegraphRowProps) {
+export function TelegraphRow({ avatar, highlights, onPress, children }: TelegraphRowProps) {
   const row = useTelegraphStyles(makeRowStyles);
   return (
-    <Pressable accessibilityRole={onPress ? 'button' : undefined}
+    <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityActions={highlights ? [{ name: 'highlights', label: highlights.label }] : undefined} onAccessibilityAction={highlights ? ({ nativeEvent }) => { if (nativeEvent.actionName === 'highlights') highlights.open(); } : undefined}
       style={({ pressed }) => [row.wrap, pressed && row.pressed]}
       onPress={onPress}
     >

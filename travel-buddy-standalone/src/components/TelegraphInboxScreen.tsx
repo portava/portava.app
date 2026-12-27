@@ -134,11 +134,11 @@ function SkeletonRow() {
     </View>
   );
 }
-function DmThreadAvatar({ item, currentUserId }: { item: ThreadSummary; currentUserId: string | null }) {
+type ThreadRing = { ringState: ReturnType<typeof useHighlightRingState>; viewerOpen: boolean; setViewerOpen: (open: boolean) => void }; // held by the row, which opens the highlights too
+function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; currentUserId: string | null; ring: ThreadRing }) {
   const s = useTelegraphStyles(makeStyles);
   const other = item.otherMembers[0];
-  const ringState = useHighlightRingState(other?.id ?? null);
-  const [viewerOpen, setViewerOpen] = useState(false);
+  const { ringState, viewerOpen, setViewerOpen } = ring;
 
   const inner = (
     <Avatar
@@ -166,15 +166,15 @@ function DmThreadAvatar({ item, currentUserId }: { item: ThreadSummary; currentU
   );
 }
 
-function ThreadAvatarIcon({ item, currentUserId }: { item: ThreadSummary; currentUserId: string | null }) {
+function ThreadAvatarIcon({ item, currentUserId, ring }: { item: ThreadSummary; currentUserId: string | null; ring: ThreadRing }) {
   if (item.threadType === 'trip') return <TelegraphAvatar kind="trip" size={TG_AVATAR.row} />;
   if (item.threadType === 'circle') return <TelegraphAvatar kind="circle" size={TG_AVATAR.row} />;
-  return <DmThreadAvatar item={item} currentUserId={currentUserId} />;
+  return <DmThreadAvatar item={item} currentUserId={currentUserId} ring={ring} />;
 }
 function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | null }) {
   'use no memo'; const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
-  const otherMember = item.otherMembers[0];
+  const otherMember = item.otherMembers[0]; const [viewerOpen, setViewerOpen] = useState(false); const ringState = useHighlightRingState(item.threadType === 'trip' || item.threadType === 'circle' ? null : otherMember?.id ?? null);
   const displayName = isGroup
     ? (item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat'))
     : (otherMember ? primaryIdentityText({ name: otherMember.name, handle: otherMember.handle }) : 'Unknown');
@@ -194,7 +194,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
 
   return (
     <TelegraphRow
-      avatar={<ThreadAvatarIcon item={item} currentUserId={userId} />}
+      avatar={<ThreadAvatarIcon item={item} currentUserId={userId} ring={{ ringState, viewerOpen, setViewerOpen }} />} highlights={ringState?.hasActive ? { label: ringState.allViewed ? 'Open highlights' : 'Open new highlights', open: () => setViewerOpen(true) } : undefined}
       onPress={() => navigateToThread(item)}
     >
       <View style={{ flex: 1, gap: 3 }}>

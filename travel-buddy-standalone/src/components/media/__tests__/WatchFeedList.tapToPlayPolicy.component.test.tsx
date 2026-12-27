@@ -97,6 +97,12 @@ jest.mock('../WatchRadialMenu.tsx', () => ({
   },
 }));
 
+let mockRouteItOpen = false;
+jest.mock('../RouteItPlaceSheet.tsx', () => ({
+  ...jest.requireActual('../RouteItPlaceSheet.tsx'),
+  RouteItPlaceSheet: ({ visible }: { visible: boolean }) => { mockRouteItOpen = visible; return null; },
+}));
+
 import { WatchFeedList } from '../WatchFeedList.tsx';
 import { mediaEvents } from '../../../lib/mediaEvents.ts';
 
@@ -279,4 +285,14 @@ it('exposes play and video actions without a long press and keeps paused videos 
   expectPlaying(false);
   await view.rerender(<WatchFeedList {...feedProps} activeIndex={-1} />);
   expect(view.queryByRole('button',{name:'Play video'})).toBeNull();
+});
+
+it('opens Route It without the swipe to the right',async()=>{
+  const view=await render(<WatchFeedList {...feedProps} />);
+  const control=view.getByRole('button',{name:'Pause video'});
+  expect(control.props.accessibilityActions).toContainEqual({name:'routeIt',label:'Route It'});
+  expect(mockRouteItOpen).toBe(false);
+  await fireEvent(control,'accessibilityAction',{nativeEvent:{actionName:'routeIt'}});
+  expect(mockRouteItOpen).toBe(true);
+  expect(mockMenuVisible).toBe(false);
 });

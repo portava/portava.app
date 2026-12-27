@@ -207,7 +207,7 @@ function MarkerTouch({
     <Pressable
       testID={`entity-pin-${entity.id}`}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity, { x: 0, y: 0 }); }}
       hitSlop={6}
       onPress={() => {
         // Suppress the onPress that React Native fires after onLongPress.

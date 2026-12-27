@@ -390,11 +390,11 @@ const CellWrapper = React.memo(function CellWrapper({
           accessible={isActive && !showRadialMenu}
           accessibilityRole="button"
           accessibilityLabel={userPaused ? 'Play video' : 'Pause video'}
-          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}]}
+          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}, {name:'routeIt', label:'Route It'}]}
           onAccessibilityAction={({nativeEvent}) => {
             if (!isActive || showRadialMenu) return;
             if (nativeEvent.actionName === 'activate') toggleVideo();
-            if (nativeEvent.actionName === 'showMenu') openVideoActions();
+            if (nativeEvent.actionName === 'showMenu') openVideoActions(); if (nativeEvent.actionName === 'routeIt') setShowRouteIt(true); // the swipe to the right
           }}
         />
       </GestureDetector>
