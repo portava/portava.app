@@ -738,7 +738,8 @@ describe('what the server did not hear', () => {
       await act(async () => { pending.push(first.result.current.setManualCity(porto)); });
       await sending.held();
       await act(async () => { pending.push(screen.result.current.requestLocation()); });
-      await waitFor(async () => expect(await kept()).not.toContain('Porto')); // the position has replaced it
+      await act(async () => { await new Promise(done => { setTimeout(done, 20); }); }); // two decisions never have the same time
+      expect(await kept()).not.toContain('Porto');
       await end(screen, first);
       await act(async () => { await new Promise(done => { setTimeout(done, 20); }); });
       await sending.release();
@@ -825,5 +826,15 @@ describe('what the server did not hear', () => {
       await connected();
       await waitFor(() => expect(writes.slice(1)).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
     });
+  });
+
+  it('gives way to another phone that cleared the city later, also with a withdrawal kept beside it', async () => {
+    const hook = await withdrawOffline();
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    offline = false;
+    stored = { source: 'none', coords: null, manualCity: null, manualSelectedAt: ago(60), lastKnownAt: ago(10), updatedAt: ago(-5) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([{ source: 'none', coords: null, permissionStatus: 'denied' }]));
+    expect(await kept()).toBe('');
   });
 });

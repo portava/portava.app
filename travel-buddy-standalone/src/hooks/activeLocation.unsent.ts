@@ -146,37 +146,37 @@ export function forgetUnsentCity(ownerId: string): Promise<boolean> {
 
 // ── Against the server ───────────────────────────────────────────────────────
 
-/** As long as a request may take. What is newer by less can be from this phone, from just before the decision. */
+/** As long as the phone waits for an answer. What is newer by less can be from this phone, from just before the decision. */
 const DOUBT_MS = 10_000;
+/** So long after that, a request that this phone gave up can still reach a server that has to start first. */
+const LATE_MS = 120_000;
 
 const nameOf = (name: string | null | undefined) => (name ?? '').trim().slice(0, 128); // as the server stores it
 /** Whether the server holds this choice. No city on either side is the same choice too. */
 export const holdsCity = (row: CityNames | null, city: CityNames): boolean => (
   nameOf(row?.manualCity) === nameOf(city.manualCity) && nameOf(row?.manualCountry) === nameOf(city.manualCountry));
 
-/** What still counts beside the server's state. */
-export function stillUnsent(unsent: UnsentLocation, { row, aheadMs }: ServerReading<ServerState>, permission: string): UnsentLocation {
+/** What still counts beside the server's state. In doubt a withdrawal stands. A city may go. */
+export function stillUnsent({ withdrawnAt, city }: UnsentLocation, { row, aheadMs }: ServerReading<ServerState>, permission: string): UnsentLocation {
   const newer = (time: string | null | undefined, at: number, aheadBy = aheadMs) => Date.parse(time ?? '') - aheadBy > at + DOUBT_MS;
   // A position carries the time of the phone that measured it, or that of the server: it has to be newer by both.
   const movedSince = (at: number) => newer(row?.lastKnownAt, at) && newer(row?.lastKnownAt, at, 0);
-  const { withdrawnAt, city } = unsent;
 
-  const withdrawalStands = () => {
+  const withdrawalStands = (at: number) => {
     // The server is precise only about a position of this phone.
-    if (row?.coords && row.coordsPrecision === 'precise' && permission === 'denied') return true;
-    return !(row?.coords && movedSince(withdrawnAt!));
+    const ownPosition = row?.coordsPrecision === 'precise' && permission === 'denied';
+    return !row?.coords || ownPosition || !movedSince(at);
   };
   const cityStands = ({ at, body, earlier }: NonNullable<UnsentLocation['city']>) => {
     if (holdsCity(row, body)) return false; // only the answer was lost
-    if (!row?.manualCity && movedSince(at)) return false;
-    if (earlier?.some(choice => holdsCity(row, choice))) return true;
-    if (row?.manualCity) return !newer(row.manualSelectedAt, at);
-    // A city that was cleared elsewhere leaves only the time of the last write. A position (which counts by its own
-    // time, above) and the withdrawal of this phone leave that too when they arrive late.
-    if (row?.source?.startsWith('gps') || (withdrawnAt && row?.source === 'none')) return true;
-    return !newer(row?.updatedAt, at);
+    const ownBefore = !!earlier?.some(choice => holdsCity(row, choice));
+    if (row?.manualCity) return ownBefore || !newer(row.manualSelectedAt, at);
+    // No city there. An earlier choice, a position or the withdrawal of this phone leave that too when they arrive late,
+    // but only for a while: after it, and after any later choice, the city was cleared elsewhere.
+    const late = ownBefore || !!row?.source?.startsWith('gps') || (!!withdrawnAt && row?.source === 'none');
+    return !movedSince(at) && !newer(row?.manualSelectedAt, at) && !newer(row?.updatedAt, late ? at + LATE_MS : at);
   };
-  return { ...(withdrawnAt && withdrawalStands() ? { withdrawnAt } : {}), ...(city && cityStands(city) ? { city } : {}) };
+  return { ...(withdrawnAt && withdrawalStands(withdrawnAt) ? { withdrawnAt } : {}), ...(city && cityStands(city) ? { city } : {}) };
 }
 
 /** The server's state as it will be once it has heard the rest. */
