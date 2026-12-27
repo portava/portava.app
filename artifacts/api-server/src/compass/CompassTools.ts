@@ -1154,14 +1154,14 @@ async function toolSearchEvents(
     : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && (data ?? []).length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
 }
 
-async function toolGetPlaceDetails(sc: SupabaseClient, args: Record<string, unknown>): Promise<unknown> {
+async function toolGetPlaceDetails(sc: SupabaseClient, userId: string, args: Record<string, unknown>): Promise<unknown> {
   const placeId = String(args["placeId"] ?? "");
   if (!placeId) return { place: null, info: "placeId is required." };
-  const { data, error } = await sc
-    .from("discovery_places")
-    .select(PLACE_SAFE_COLUMNS + ", secondary_categories, place_type, lat, lng")
-    .eq("id", placeId)
-    .maybeSingle();
+  // A place that is taken down, or whose author this person may not see, is "not found" as in the search.
+  const { data, error } = await placeOfOpenAuthor(
+    sc, userId, placeId,
+    PLACE_SAFE_COLUMNS + ", secondary_categories, place_type, lat, lng",
+  );
   if (error || !data) return error ? { place: null, unreadable: true, info: "The place catalog is unreadable right now — this is temporary, NOT a statement that the place does not exist; say its details are unavailable and offer to try again." } : { place: null, info: "Place not found." }; // a failed read is never "not found"; only no error AND no row is a miss
   const { lat: anchorLat, lng: anchorLng, ...p } = data as any; // lead ruling D-67: lat/lng are read ONLY as the live lookup's identity anchor — PLACE_SAFE_COLUMNS keeps coordinates out of every tool result, so they are split off here and never reach the returned place
 
@@ -1782,11 +1782,11 @@ async function toolAddToTrip(
   let placeId: string | null = null;
 
   if (typeof args["placeId"] === "string" && args["placeId"]) {
-    const { data: place, error: placeErr } = await sc
-      .from("discovery_places")
-      .select("id, name, category")
-      .eq("id", args["placeId"] as string)
-      .maybeSingle();
+    // The same door as the place's details: who added it, and is it still up?
+    const { data: place, error: placeErr } = await placeOfOpenAuthor(
+      sc, userId, args["placeId"] as string,
+      "id, name, category",
+    );
     // AN OUTAGE IS NOT A FINDING. Without this branch an unreadable catalog
     // produced `data: null`, took the `!place` arm, and answered "Place not
     // found — only real catalog places can be proposed." — a SETTLED claim
@@ -2482,7 +2482,7 @@ export async function executeCompassTool(
       // also re-resolve blocked/muted users per call (same reason as the
       // Phase 9 social tools below) — a just-blocked host must not surface.
       case "search_events":        raw = await toolSearchEvents(sc, userId, await refreshHiddenUsers(sc, userId, profile), args); break;
-      case "get_place_details":    raw = await toolGetPlaceDetails(sc, args); break;
+      case "get_place_details":    raw = await toolGetPlaceDetails(sc, userId, args); break;
       case "get_circle_activity":  raw = await toolGetCircleActivity(sc, profile ?? await refreshHiddenUsers(sc, userId, null), userId); break;  // census-compass §35: with NO profile (the ask route's profile read failed) it named muted and blocked members from an EMPTY hidden set; it now reads the set, and an unreadable one throws (closed)
       case "check_trip_conflicts": raw = await toolCheckTripConflicts(sc, userId, args); break;
       case "get_freedom_windows":  raw = await toolGetFreedomWindows(sc, userId, args); break;
@@ -2570,6 +2570,21 @@ const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads
 import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
 import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js";
+/**
+ * One catalog place by its id, with the questions that the lists ask: is it
+ * active, and may this person be shown what its author added? A muted author's
+ * place stays, because the person asks for this very one. `error` also when who
+ * added it could not be checked; who that is never comes back.
+ */
+async function placeOfOpenAuthor(sc: SupabaseClient, userId: string, placeId: string, columns: string): Promise<{ data: any; error: unknown }> {
+  const { data, error } = await sc.from("discovery_places").select(columns + ", submitted_by").eq("id", placeId).eq("status", "active").maybeSingle();
+  if (error || !data) return { data: null, error };
+  const open = await placesOfOpenAuthors(sc, userId, [data as any], "Compass place by its id", { suggested: false });
+  if (!open.readable) return { data: null, error: new Error("Who added the place could not be checked") };
+  if (open.rows.length === 0) return { data: null, error: null };
+  const { submitted_by: _author, ...place } = data as any;
+  return { data: place, error: null };
+}
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
 }

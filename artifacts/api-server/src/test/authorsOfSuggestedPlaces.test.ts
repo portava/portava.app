@@ -145,6 +145,39 @@ describe("places that Compass suggests in a conversation", () => {
       assert.deepEqual([r.candidates, r.info], [[], "Place search unavailable right now."]);
     });
   }
+  // One place, asked for by its id. Who is only muted stays: the reader asks for this very place.
+  const byId: [string, string, (id: string) => Promise<any>, (r: any) => string | null, any][] = [
+    ["the details of a place", "info", (placeId) => asked("get_place_details", { placeId }), (r) => r.place?.id ?? null, "Place not found."],
+    ["adding a place to a trip", "error", (placeId) => {
+      if (!w.tables.trip_members!.length) w.add("trip_members", { trip_id: OWN_TRIP, user_id: BEN, role: "owner", status: "accepted" });
+      return asked("add_to_trip", { tripId: OWN_TRIP, placeId });
+    }, (r) => r.proposal?.placeId ?? null, "Place not found — only real catalog places can be proposed."],
+  ];
+  for (const [name, says, ask, idIn, notThere] of byId) {
+    it(`${name}: by who added it`, () => holds(async () => {
+      const got = [];
+      for (const id of all) {
+        const r = await ask(id), found = idIn(r);
+        if (found) { assert.equal(found, id); got.push(id); } else assert.equal(r[says], notThere, JSON.stringify(r));
+        assert.ok(!JSON.stringify(r).includes("submitted_by") && !JSON.stringify(r).includes(ANNA), JSON.stringify(r));
+      }
+      return got.sort();
+    }, all, without, all));
+    it(`${name}: not one that was taken down or waits for review`, async () => {
+      for (const status of ["removed", "pending", "flagged"]) {
+        world(); w.tables.discovery_places!.find((p) => p.id === NOBODYS)!.status = status;
+        const r = await ask(NOBODYS);
+        assert.deepEqual([idIn(r), r[says]], [null, notThere], status);
+      }
+    });
+    it(`${name}: a question that could not be asked is no "not found"`, async () => {
+      world(); w.readErrors.blocks = { code: "57014", message: "timeout" };
+      const r = await ask(HERS);
+      assert.equal(idIn(r), null);
+      assert.match(r[says], /unreadable right now — this is temporary/);
+      assert.equal(idIn(await ask(NOBODYS)), NOBODYS, "nobody has to be asked about");
+    });
+  }
   it("for the group: not a place of somebody whom another member blocked", async () => {
     world(); w.block(CARL, ANNA);
     assert.deepEqual(ids(await tools[1]![1]()), [NOBODYS, HIS].sort());

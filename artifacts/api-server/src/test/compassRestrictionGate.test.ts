@@ -109,7 +109,7 @@ function world(restrictions: Row[] = [], opts: { solo?: boolean; ownerIsOther?: 
     trip_members: members,
     feature_flags: [{ flag: "trip_kernel_enabled", enabled: true }],
     trust_restrictions: restrictions,
-    discovery_places: [{ id: PLACE, name: "Lantaw Cafe", category: "cafe" }],
+    discovery_places: [{ id: PLACE, status: "active", name: "Lantaw Cafe", category: "cafe" }],
   };
 }
 const PLACE = "d4d4d4d4-dddd-4ddd-8ddd-000000000004";

@@ -97,7 +97,7 @@ function tables(opts: { layover: boolean; explicitYes?: boolean; trip?: boolean;
     // trip: a trip the traveller may edit and a catalog place, so the model's add_to_trip round yields a proposal.
     trips: opts.trip ? [{ id: TRIP_ID, owner_id: USER, title: "Taipei trip", plan_edit_permission: "all_members", status: "upcoming" }] : [],
     trip_members: opts.trip ? [{ trip_id: TRIP_ID, user_id: USER, role: "owner", status: "accepted" }] : [],
-    discovery_places: opts.trip ? [{ id: PLACE_ID, name: "Longshan Temple", category: "temple", city: "Taipei" }] : [],
+    discovery_places: opts.trip ? [{ id: PLACE_ID, status: "active", name: "Longshan Temple", category: "temple", city: "Taipei" }] : [],
   } as Record<string, any[]>;
 }
 
