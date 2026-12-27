@@ -437,6 +437,48 @@ describe("the released app's join requests and invitations, answered by today's 
       }
     });
 
+    /** One request of the route to the database goes wrong: the nth that `is` this one. `stored`: the database carries it out, and only the reply is lost. Otherwise the database gives up. */
+    async function goingWrong<T>(nth: number, is: (method: string, path: string) => boolean, stored: boolean, act: () => Promise<T>): Promise<T> {
+      const real = globalThis.fetch;
+      let seen = 0;
+      globalThis.fetch = (async (url: any, init?: any) => {
+        if (!String(url).startsWith(gateway.origin) || !is(init?.method ?? "GET", new URL(String(url)).pathname) || ++seen !== nth) return real(url, init);
+        if (!stored) return Response.json({ code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null }, { status: 500 });
+        await (await real(url, init)).text();
+        throw new TypeError("fetch failed");
+      }) as typeof fetch;
+      try { return await act(); } finally { globalThis.fetch = real; assert.ok(seen >= nth, "the request that goes wrong was sent"); }
+    }
+
+    it("an approval that cannot see if there is a seat keeps the sign that a killed one may have given it", async () => {
+      for (const act of ["withdraw", "refuse"] as const) {
+        const p = await pending();
+        await killedAtTheSeat(p, "after", `join-approve:${p.request}:killed`);
+        await longAgo(p.request);
+        const since = await mark(p.request);
+        let marked = false; // the seat is read once more after the approval has marked the request
+        const answer = await goingWrong(1, (method, path) => { marked ||= method === "PATCH" && path === "/trip_join_requests"; return marked && method === "GET" && path === "/trip_members"; }, false, () => released(p.owner).approve(p.id, p.request));
+        assert.notEqual(answer.state, "done", JSON.stringify(answer));
+        assert.deepEqual([(await seat(p.id, p.guest)).length, await mark(p.request)], [1, since]);
+        assert.deepEqual(await released(act === "refuse" ? p.owner : p.guest)[act](p.id, p.request), { state: "refused", reason: "invalid_state_transition", detail: "Request is already approved" });
+        assert.equal((await released(p.owner).approve(p.id, p.request)).state, "done");
+      }
+    });
+
+    it("an approval whose own mark was stored without a reply does not go on holding the request", async () => {
+      for (const found of ["no mark", "an old mark", "a mark"] as const) {
+        const p = await pending();
+        if (found !== "no mark") await w.root.all(`UPDATE public.trip_join_requests SET reviewed_at=date_trunc('milliseconds',now())+interval '1 microsecond'-interval '${found === "a mark" ? 1 : 11} minutes' WHERE id=$1`, [p.request]);
+        const since = await mark(p.request);
+        const answer = await goingWrong(1, (method, path) => method === "PATCH" && path === "/trip_join_requests", true, () => released(p.owner).approve(p.id, p.request));
+        assert.equal(answer.state === "refused" && answer.reason, "db_error", JSON.stringify(answer));
+        assert.deepEqual([await seat(p.id, p.guest), await mark(p.request)], [[], since], found);
+        const withdrawn = await released(p.guest).withdraw(p.id, p.request);
+        if (found === "a mark") assert.deepEqual(withdrawn, { state: "refused", reason: "invalid_state_transition", detail: "Request is already being approved" });
+        else assert.equal(withdrawn.state, "done", JSON.stringify(withdrawn));
+      }
+    });
+
     it("a trip invitation is accepted, declined or cancelled without a revision or a key", async () => {
       async function invited() {
         const owner = await person("owner"), guest = await person("guest"), id = await newTrip(owner);
