@@ -15,7 +15,10 @@ import './composerDraftTestRuntime.ts';
 import React from 'react';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 
-const mockCreate = jest.fn(async (..._args: unknown[]) => ({ ok: true, data: { id: 'post-1' } }));
+const mockCreate = jest.fn(async (..._args: unknown[]): Promise<{ ok: boolean; data: Record<string, unknown> }> => ({ ok: true, data: { id: 'post-1' } }));
+const mockSettings = jest.fn(async (): Promise<unknown> => null);
+// NOTE: intentionally exhaustive — the person's location settings are the only export the composer reads.
+jest.mock('../../services/map.ts', () => ({ getMyLocationPrivacy: () => mockSettings() }));
 // NOTE: intentionally exhaustive — create/submitting are the only hook fields the composer reads.
 jest.mock('../../hooks/usePosts.ts', () => ({
   usePostActions: () => ({ create: (...a: unknown[]) => mockCreate(...a), submitting: false }),
@@ -80,7 +83,7 @@ async function openWithPlace(place: object = {}) {
 }
 
 describe('the location choices say what the server does', () => {
-  beforeEach(() => mockCreate.mockClear());
+  beforeEach(() => { mockCreate.mockClear(); mockSettings.mockReset(); mockSettings.mockResolvedValue(null); });
 
   it('exposes the current category, location and audience choices independently', async () => {
     const view = await openWithPlace();
@@ -117,12 +120,31 @@ describe('the location choices say what the server does', () => {
     await waitFor(() => expect(view.getByText(/We can't tell when you leave this place, so your post waits 24 hours/)).toBeTruthy());
   });
 
-  it('says that the location settings can show less than the choice made here', async () => {
+  // The words were "shows less". On the default the settings page reads "City only", and that does not apply here.
+  it('says that a narrower choice in the location settings applies', async () => {
     const view = await openWithPlace();
-    const words = 'If "Pulse posts" in your location settings shows less, that applies.';
+    const words = 'If you chose something narrower for "Pulse posts" in your location settings, that applies.';
     await waitFor(() => expect(view.getByText(words)).toBeTruthy());
     await act(async () => { fireEvent.press(view.getByText('Hidden')); });
     expect(view.queryByText(words)).toBeNull(); // nothing shows less than nothing
+  });
+
+  const PAUSED = 'Location sharing is paused, so others will not see this place until you resume it.';
+  const OFF = 'Location sharing is off, so others will not see this place until you turn it on.';
+  it.each([
+    ['paused', { locationMode: 'nearby', sharingPaused: true }, PAUSED],
+    ['off', { locationMode: 'off', sharingPaused: false }, OFF],
+    ['off and paused', { locationMode: 'off', sharingPaused: true }, OFF],
+    ['on', { locationMode: 'nearby', sharingPaused: false }, null],
+    ['not known', null, null],
+  ])('while sharing is %s it says what that does to this place', async (_name, settings, words) => {
+    mockSettings.mockResolvedValue(settings);
+    const view = await openWithPlace();
+    await waitFor(() => expect(mockSettings).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(view.queryAllByText(/^Location sharing is /).map((line) => line.props.children)).toEqual(words ? [words] : []);
+    await act(async () => { fireEvent.press(view.getByText('Hidden')); });
+    expect(view.queryByText(/^Location sharing is /)).toBeNull(); // hidden stays hidden, whatever is resumed
   });
 
   it('"Hidden" says that nothing of the place is shared, and that it earns no stamp', async () => {

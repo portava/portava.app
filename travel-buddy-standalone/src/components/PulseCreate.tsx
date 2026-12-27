@@ -41,7 +41,7 @@ import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { normaliz
 import { uploadMedia, validateMedia, type PickedMedia } from '../services/media.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyEarlierPost, notifyHeldPost, notifyUnseenPost } from './heldPostNotice.ts';
+import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyEarlierPost, notifyHeldPost, notifyUnseenPost } from './heldPostNotice.ts'; import { getMyLocationPrivacy } from '../services/map.ts';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { DatePickerField } from './DateTimePickerField';
@@ -76,6 +76,11 @@ const SUBMIT_LABEL: Record<PostTypeId, string> = {
   share_hidden_gem: 'Share Hidden Gem',
   share_food_spot: 'Share Food Spot',
   share_highlight: 'Share Highlight',
+};
+
+const SHARING_AWAY = {
+  paused: 'Location sharing is paused, so others will not see this place until you resume it.',
+  off: 'Location sharing is off, so others will not see this place until you turn it on.',
 };
 
 /** Types that bypass the standard post form and open a dedicated composer. */
@@ -342,6 +347,16 @@ function PostDraft({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlace, draft.ready]);
+
+  // While sharing is paused or off the server keeps the place back. Asked when a place is attached, and not kept: it can change on the settings page.
+  const [sharingAway, setSharingAway] = useState<keyof typeof SHARING_AWAY | null>(null);
+  const placed = selectedPlace !== null;
+  useEffect(() => {
+    if (!placed) return;
+    let left = false;
+    void getMyLocationPrivacy().then(now => { if (!left) setSharingAway(now?.locationMode === 'off' ? 'off' : now?.sharingPaused ? 'paused' : null); });
+    return () => { left = true; };
+  }, [placed]);
 
   // Pre-fill scheduledTime when switching to "At a time" so the submit always has a value even if the user never
   // touches the hour. A draft kept from yesterday holds an hour that has passed: it means the next one, not "at once".
@@ -996,7 +1011,7 @@ function PostDraft({
                     </View>
                     <Text style={uc.privacyHint}>
                       {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime, watched: selectedPlace.lat != null && selectedPlace.lng != null && !['region', 'country'].includes(selectedPlace.type) })}
-                    </Text>{locationPrivacyMode !== 'hidden' ? <Text style={uc.privacyHint}>If &quot;Pulse posts&quot; in your location settings shows less, that applies.</Text> : null}
+                    </Text>{locationPrivacyMode !== 'hidden' ? <>{sharingAway ? <Text style={uc.privacyHint}>{SHARING_AWAY[sharingAway]}</Text> : null}<Text style={uc.privacyHint}>If you chose something narrower for &quot;Pulse posts&quot; in your location settings, that applies.</Text></> : null}
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
                         {/* The field, not the bare wheel: on Android the wheel is a dialog, and it came up again
