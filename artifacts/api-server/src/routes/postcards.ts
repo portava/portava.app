@@ -330,7 +330,7 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     add_to_passport:    p.addToPassport,
     created_by:         user.id,
     updated_by:         user.id,
-    source:             'api_server',
+    source:             'api_server', location_privacy_mode: 'none' as LocationPrivacyMode, // decided below, as in POST /posts
   };
 
   // 4028 gives each author one draft per operation. Both requests may see
@@ -341,7 +341,8 @@ async function createPostcard(req: Request, res: ExpressResponse) {
   const replay = () => replyForPostcardOperation(sc, user.id, p, baseRow, res);
 
   if (p.operationId && await replay()) return;
-
+  const place = await placeOfNewPost(sc, user.id, { mode: 'none', waits: false, placed: carriesPlace({ locationName: p.locationName, locationCity: baseRow.location_city, locationCountry: baseRow.location_country, locationLat: p.locationLat, locationLng: p.locationLng, locationPlaceId: p.placeId }) });
+  if (!place) { sendError(res, 'degraded_unavailable', PLACE_SETTINGS_UNREAD); return; } else baseRow.location_privacy_mode = place.mode;
   // Cast note: canonical_location_id exists in the live DB (migration 0128,
   // applied) but src/lib/database.types.ts predates the canonical registry —
   // the same staleness that let the old nonexistent event_id/place_id writes
@@ -391,7 +392,8 @@ async function createPostcard(req: Request, res: ExpressResponse) {
   const postId = (post as any).id as string;
 
   // A repeat with the same operationId was answered above, before anything was
-  // written, so this is always a new post.
+  // written, so this is always a new post. Its word stays with it, as with any other post.
+  await writePulseGeoTag(sc, { postId, userId: user.id, locationCity: baseRow.location_city, locationCountry: baseRow.location_country, venueName: p.locationName, settings: place.settings });
 
   // Fire-and-forget: link post to a Portava Event if eventId was provided.
   // Errors here (e.g. unknown event_id, migration not yet applied) must never
@@ -2038,5 +2040,5 @@ async function postcardRadius(sc: NonNullable<ReturnType<typeof getServiceClient
   const { data, error } = await sc.from('canonical_locations' as never).select('kind').eq('id', p.canonicalLocationId).maybeSingle();
   return leftAfterMeters(error ? 'city' : (data as { kind?: string } | null)?.kind, sensitivity); // unread: too long rather than too short
 }
-import { leftAfterMeters } from '../lib/delayedPosting.js';
-import { sensitivityLevel } from '../lib/postSchemas.js';
+import { carriesPlace, leftAfterMeters } from '../lib/delayedPosting.js'; import { placeOfNewPost, PLACE_SETTINGS_UNREAD } from '../lib/newPostPlace.js';
+import { sensitivityLevel, type LocationPrivacyMode } from '../lib/postSchemas.js'; import { writePulseGeoTag } from '../services/location/PulseGeoTagService.js';

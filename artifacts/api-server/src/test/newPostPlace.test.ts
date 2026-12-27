@@ -18,7 +18,7 @@ import { runDelayedPostPublisher } from "../lib/delayedPostPublisher.js";
 import postsRouter from "../routes/posts.js";
 import postcardsRouter from "../routes/postcards.js";
 import pulseRouter from "../routes/pulse.js";
-import { makeWorld, person } from "./helpers/secondPerson.js";
+import { choose, makeWorld, person } from "./helpers/secondPerson.js";
 
 const ANA = "a0000000-0000-4000-8000-000000000001", BEN = "b0000000-0000-4000-8000-000000000002";
 type Row = Record<string, any>;
@@ -162,5 +162,65 @@ describe("settings that cannot be read while a post is made", () => {
     post(id).publish_eligible_at = new Date(Date.now() - 1000).toISOString();
     assert.equal((await runDelayedPostPublisher({ client: world })).published, 1);
     assert.ok((await reads(BEN, id)).includes(TOWN));
+  });
+});
+
+describe("a postcard is a post with a place too", () => {
+  const card = { caption: "Coffee", locationName: VENUE, locationCity: TOWN, locationCountry: COUNTRY, locationLat: AT.lat, locationLng: AT.lng, deferPublication: true };
+  const draft = async (over: Row = {}) => {
+    const made = await as(ANA, "POST", "/postcards", { ...card, ...over });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    return made.body.id as string;
+  };
+  const send = async (over: Row = {}) => {
+    const id = await draft(over), sent = await as(ANA, "POST", `/postcards/${id}/publish`);
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    return id;
+  };
+  it("keeps the word its author had chosen when it was made, when the setting changes later", async () => {
+    for (const [word, told] of [["nobody", []], ["exact_hidden", []], ["city_only", [TOWN, COUNTRY]], ["venue_tagged", ALL]] as const) {
+      save({ pulse_visibility: word });
+      const id = await send();
+      save({ pulse_visibility: "venue_tagged" });
+      assert.deepEqual([await reads(BEN, id), await reads(ANA, id)], [told, ALL], word);
+    }
+  });
+  it("made during a pause: hidden while that lasts, and then as the composer said", async () => {
+    save({ sharing_paused: true });
+    const id = await send();
+    assert.deepEqual(await reads(BEN, id), []);
+    save({ sharing_paused: false });
+    assert.deepEqual(await reads(BEN, id), ALL);
+  });
+  it("settings that cannot be read: nothing is made, and trying again works", async () => {
+    world.unreadable.add("location_preferences");
+    const operationId = "00000000-0000-4000-8000-0000000000aa", refused = await as(ANA, "POST", "/postcards", { ...card, operationId });
+    assert.deepEqual([refused.status, refused.body.error, world.tables.posts.length], [503, "degraded_unavailable", 0]);
+    world.unreadable.clear();
+    const id = await draft({ operationId });
+    world.unreadable.add("location_preferences");
+    assert.equal(await draft({ operationId }), id, "one that is stored is answered as before");
+    assert.equal(world.tables.pulse_geo_tags.length, 1);
+  });
+  it("with delayed posting it still waits, and afterwards keeps to the word", async () => {
+    await choose(world, { delayed_post_default: true }, ANA);
+    save({ pulse_visibility: "nobody" });
+    const id = await send();
+    save({ pulse_visibility: "venue_tagged" });
+    assert.deepEqual([post(id).post_status, post(id).visibility, post(id).location_privacy_mode], ["pending_location_exit", "public", "hidden"]);
+    Object.assign(post(id), { post_status: "pending_delay", publish_eligible_at: new Date(Date.now() - 1000).toISOString() });
+    assert.equal((await runDelayedPostPublisher({ client: world })).published, 1);
+    assert.deepEqual(await reads(BEN, id), []);
+  });
+  it("also when the publication broke off in between", async () => {
+    await choose(world, { delayed_post_default: true }, ANA);
+    save({ pulse_visibility: "nobody" });
+    const id = await draft(), rpc = world.rpc;
+    world.rpc = async () => ({ data: null, error: { message: "connection lost" } });
+    assert.equal((await as(ANA, "POST", `/postcards/${id}/publish`)).status, 503);
+    assert.equal(post(id).visibility, "private");
+    world.rpc = rpc;
+    assert.equal((await as(ANA, "POST", `/postcards/${id}/publish`)).status, 200);
+    assert.deepEqual([post(id).post_status, post(id).visibility, post(id).location_privacy_mode], ["pending_location_exit", "public", "hidden"]);
   });
 });
