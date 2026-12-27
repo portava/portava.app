@@ -86,10 +86,10 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
         <Text style={s.title} numberOfLines={1}>{title}</Text>
         {meta ? <Text style={s.meta} numberOfLines={1}>{meta}</Text> : null}
       </View>
-      {row.state === 'loading' ? <ActivityIndicator size="small" color={color.mute} /> : null}
     </>
   );
-  if (row.state !== 'error') return <View style={s.row}>{content}</View>;
+  if (row.state !== 'error') return <View style={s.row}>{content}{row.state === 'loading' ? <ActivityIndicator size="small" color={color.mute} /> : null}</View>;
+
   return (
     <Pressable
       style={s.row}

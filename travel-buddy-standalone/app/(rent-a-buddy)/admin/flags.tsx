@@ -305,7 +305,7 @@ export default function AdminFlagsScreen() {
               <Pressable accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
                 <Text style={modal.cancelText}>Cancel</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={actionTarget ? ACTION_COPY[actionTarget.type].button : undefined} accessibilityState={{ busy: saving }}
+              <Pressable accessibilityRole="button" accessibilityLabel={ACTION_COPY[actionTarget?.type ?? 'confirm'].button} accessibilityState={{ busy: saving }}
                 style={[modal.btn, actionTarget?.type === 'confirm' || actionTarget?.type === 'suspend' ? modal.danger : modal.confirm]}
                 onPress={executeAction}
                 disabled={saving}
