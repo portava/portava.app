@@ -9,16 +9,20 @@
  *
  * The rules are those that let the card into the feed: what is offered at all
  * (CompassItemHydrator), the choices on the viewer's Compass Preferences page
- * and the kinds an operator stopped (CompassPipeline). What only moves a card,
+ * (CompassPipeline) and the kinds, countries and cities an operator switched
+ * off (CompassLaunchRegions). A card is judged by the place the feed knows of
+ * it: a Buddy's card names none. What only moves a card,
  * such as its score, an event that filled up or a live queue, takes none away
  * here. Content that was edited but not withdrawn keeps its card.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventsStillOpenTo } from "./CompassEventAccess.js";
+import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
 import { isLiveOffer, OFFER_STATE_COLUMNS } from "../lib/buddyOfferAudience.js";
 import { maySuggest } from "../lib/chosenVisibility.js";
 import { readManyCompassChoices, type CompassChoices } from "../lib/compassChoices.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { keepRecommendations, recommendedBuddy, recommendedEvent, recommendedGem, recommendedPost, type Recommended } from "../lib/recommendationChoices.js";
 import { mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
@@ -26,8 +30,7 @@ import { mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyG
 /** More than a phone shows at a time (useCardRecheck.ts sends no more). */
 export const MAX_ASKED_CARDS = 40;
 
-const KINDS = ["post", "event", "buddy", "place", "hidden_gem"] as const;
-type Kind = typeof KINDS[number];
+type Kind = "post" | "event" | "buddy" | "place" | "hidden_gem";
 interface AskedCard { key: string; kind: Kind; itemId: string; rowId: string }
 type Row = Record<string, any>;
 
@@ -53,18 +56,16 @@ export interface CardViewer {
   excluded: ReadonlySet<string>;
   /** Items the viewer hid or dismissed. */
   hidden: ReadonlySet<string>;
-  /** Kinds the viewer switched off or an operator stopped. */
+  /** Kinds the viewer switched off. */
   off: ReadonlySet<string>;
   /** What the viewer chose on the Compass Preferences page. */
   choices: CompassChoices;
+  /** The operator's switches. */
+  flags: Readonly<Record<string, boolean>>;
 }
 
-/** The kinds that these switches keep out of the feed (rule 15 of CompassSafetyFilter, rule 1 of CompassEligibilityEngine). */
-export function kindsStoppedBy(flags: Readonly<Record<string, boolean>>): string[] {
-  return KINDS.filter((kind) => flags[`COMPASS_${kind.toUpperCase()}_SAFETY_BLOCK`] || flags[`COMPASS_${kind.toUpperCase()}_ENABLED`] === false);
-}
-
-interface CurrentRow { id: string; author: string | null; item: Recommended }
+/** `place`: what the feed's item of this row says of its place (CompassItemHydrator). */
+interface CurrentRow { id: string; author: string | null; item: Recommended; place?: NamedPlace }
 
 /** The rows of one kind that may still be shown. Throws when that could not be read. */
 async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: string[]): Promise<CurrentRow[]> {
@@ -75,29 +76,32 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
   };
   switch (kind) {
     case "post": {
-      const rows = (await rowsOf(db.from("posts").select("id, author_id, status, visibility, post_status, category, content").in("id", ids)))
+      const rows = (await rowsOf(db.from("posts").select("id, author_id, status, visibility, post_status, category, content, location_city, location_country, location_privacy_mode").in("id", ids)))
         .filter((r) => r.visibility === "public" && r.status === "active" && isPostPublished(r));
       const kept = await filterCurrentPostAuthors(db, viewer, rows as (Row & { author_id?: string })[], { throwOnUnavailable: true });
-      return kept.map((r) => ({ id: r.id, author: r.author_id ?? null, item: recommendedPost(r) }));
+      return kept.map((r) => {
+        const told: Row = postRowForViewer(r, viewer); // a place its author hides is no reason here either
+        return { id: r.id, author: r.author_id ?? null, item: recommendedPost(r), place: { country: told.location_country, city: told.location_city } };
+      });
     }
     case "event": {
-      const rows = (await rowsOf(db.from("events").select("id, host_id, state, visibility, starts_at, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, title, category, tags").in("id", ids)))
+      const rows = (await rowsOf(db.from("events").select("id, host_id, state, visibility, starts_at, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, title, category, tags, city").in("id", ids)))
         .filter((r) => r.host_id && r.visibility === "public" && ["open", "full", "waitlist"].includes(r.state) && Date.parse(r.starts_at) > Date.now());
       const open = await eventsStillOpenTo(db, rows as (Row & { id: string; host_id: string })[], viewer);
       if (!open) throw new Error("who may open the events could not be read");
-      return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r) }));
+      return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r), place: { city: r.city } }));
     }
     case "buddy":
       return (await rowsOf(db.from("rent_buddy_profiles").select(`user_id, categories, ${OFFER_STATE_COLUMNS}`).in("user_id", ids)))
         .filter(isLiveOffer).map((r) => ({ id: r.user_id, author: r.user_id, item: recommendedBuddy(r) }));
     case "place":
-      return (await rowsOf(db.from("discovery_places").select("id, submitted_by, status, name, category, place_type").in("id", ids)))
+      return (await rowsOf(db.from("discovery_places").select("id, submitted_by, status, name, category, place_type, city").in("id", ids)))
         .filter((r) => r.status === "active")
-        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: { kind: "place", authorId: r.submitted_by, title: r.name, labels: [r.category, r.place_type] } }));
+        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: { kind: "place", authorId: r.submitted_by, title: r.name, labels: [r.category, r.place_type] }, place: { city: r.city } }));
     case "hidden_gem":
-      return (await rowsOf(db.from("hidden_gems").select("id, submitted_by, status, sensitivity_level, visibility, moderation_status, name, category, vibe_tags, price_range").in("id", ids)))
+      return (await rowsOf(db.from("hidden_gems").select("id, submitted_by, status, sensitivity_level, visibility, moderation_status, name, category, vibe_tags, price_range, country, city").in("id", ids)))
         .filter((r) => r.status === "active" && r.sensitivity_level === "public" && mayDiscloseGemIdentity(r as any, viewer))
-        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r) }));
+        .map((r) => ({ id: r.id, author: r.submitted_by ?? null, item: recommendedGem(r), place: { country: r.country, city: r.city } }));
   }
 }
 
@@ -108,7 +112,7 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
  */
 export async function cardsStillShown(db: SupabaseClient, viewer: CardViewer, cards: readonly AskedCard[]): Promise<string[] | null> {
   try {
-    const kinds = [...new Set(cards.map((card) => card.kind))].filter((kind) => !viewer.off.has(kind));
+    const kinds = [...new Set(cards.map((card) => card.kind))].filter((kind) => !viewer.off.has(kind) && !heldBackByOperator(viewer.flags, { type: kind }));
     const current = new Map(await Promise.all(kinds.map(async (kind) => {
       const rows = await currentRows(db, viewer.id, kind, cards.filter((card) => card.kind === kind).map((card) => card.rowId));
       return [kind, new Map(rows.map((row) => [row.id, row]))] as const;
@@ -116,6 +120,7 @@ export async function cardsStillShown(db: SupabaseClient, viewer: CardViewer, ca
     const offered = cards.flatMap((card) => {
       const row = current.get(card.kind)?.get(card.rowId);
       if (!row || viewer.hidden.has(card.itemId) || (row.author && viewer.excluded.has(row.author))) return [];
+      if (heldBackByOperator(viewer.flags, { type: card.kind, ...row.place })) return [];
       return [{ key: card.key, type: card.kind, personId: row.author, item: row.item }];
     });
     const here = await keepRecommendations(db, viewer.id, offered, (card) => card.item, { choices: viewer.choices, mustRead: true });

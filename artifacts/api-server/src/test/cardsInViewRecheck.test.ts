@@ -48,6 +48,7 @@ function database(): SupabaseClient {
         if (name === "maybeSingle" || name === "single") return async () => answer(true);
         if (name === "select") return (asked = "") => { columns = String(asked); return builder; };
         if (name === "eq" || name === "is") return (column: string, value: unknown) => { tests.push((row) => row[column] === value); return builder; };
+        if (name === "gte") return (column: string, value: string) => { tests.push((row) => row[column] >= value); return builder; };
         if (name === "in") return (column: string, values: unknown[]) => { tests.push((row) => values.includes(row[column])); return builder; };
         if (["insert", "upsert", "update", "delete"].includes(name)) return () => { writes.push(`${name} ${table}`); return builder; };
         return () => builder;
@@ -83,6 +84,9 @@ async function get(router: unknown, path: string, params: Row, query: Row): Prom
 }
 
 const compass = (check: string) => get(compassRouter, "/compass/feed/section/:section", { section: "for_you" }, { check });
+/** The list those cards came from, and the cards in it. */
+const compassList = () => get(compassRouter, "/compass/feed/section/:section", { section: "for_you" }, {});
+const cardsOf = (body: Row): string[] => body.sections.flatMap((one: Row) => one.items).map(({ item }: Row) => `${item.type}/${item.id}`);
 const community = (asked: string) => get(discoveryRouter, "/discovery/community", {}, { city: "Lisbon", ids: asked });
 
 beforeEach(() => {
@@ -98,13 +102,15 @@ beforeEach(() => {
       { flag: "COMPASS_ENABLED", enabled: true }, { flag: "COMPASS_FEED_ENABLED", enabled: true },
       { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false },
     ],
-    posts: [{ id: ids.post, author_id: author, status: "active", visibility: "public", post_status: "published", category: "music", content: "A quiet evening" }],
-    events: [{ id: ids.event, host_id: author, state: "open", visibility: "public", starts_at: soon(), title: "Morning walk", category: "sports", tags: [] }],
-    rent_buddy_profiles: [{ user_id: author, status: "active", admin_status: "active", risk_hold: false, categories: ["museums"] }],
+    posts: [{ id: ids.post, author_id: author, status: "active", visibility: "public", post_status: "published", category: "music", content: "A quiet evening",
+      location_city: "Lisbon", location_country: "Portugal", location_privacy_mode: "none" }],
+    events: [{ id: ids.event, host_id: author, state: "open", visibility: "public", starts_at: soon(), title: "Morning walk", category: "sports", tags: [], city: "Lisbon" }],
+    rent_buddy_profiles: [{ user_id: author, status: "active", admin_status: "active", risk_hold: false, categories: ["museums"], city: "Lisbon" }],
     discovery_places: [{ id: ids.place, city: "Lisbon", name: "Cafe", category: "food", place_type: "traveler_pick", tag: null, submitted_by: author, status: "active",
       canonical_location_id: null, osm_id: null, profiles: { id: author, account_status: "active", user_account_states: [] } }],
     hidden_gems: [{ id: ids.gem, submitted_by: author, status: "active", sensitivity_level: "public", visibility: "public", moderation_status: "approved",
-      name: "Hill", category: "nature", vibe_tags: [], price_range: null }],
+      name: "Hill", category: "nature", vibe_tags: [], price_range: null, city: "Lisbon", country: "Portugal", canonical_place_id: null }],
+    user_location_state: [{ user_id: viewer, city: "Lisbon", country: "Portugal", source: "gps", permission_status: "granted" }],
     places: [], external_place_references: [], rank_events: [], trust_profiles: [],
   };
   clearL1Cache(); clearCompassProfileCache(); invalidateFlagsCache();
@@ -172,7 +178,11 @@ describe("Compass cards in view", () => {
     assert.deepEqual(writes, [], "no receipt, impression or cache entry");
   });
 
-  const withdrawals: Array<[string, string, () => void]> = [
+  /** Switches that an operator set. */
+  const operator = (flags: Record<string, boolean>) => { tables.feature_flags!.push(...Object.entries(flags).map(([flag, enabled]) => ({ flag, enabled }))); };
+  const [post, event, , place, gem] = cards as [string, string, string, string, string];
+
+  const withdrawals: Array<[string, string | string[], () => void]> = [
     ["a deleted post", cards[0]!, () => { tables.posts = []; }],
     ["a post made private", cards[0]!, () => { tables.posts![0]!.visibility = "private"; }],
     ["a post of an account that became private", cards[0]!, () => { tables.profiles![1]!.is_private = true; }],
@@ -188,17 +198,44 @@ describe("Compass cards in view", () => {
     ["a post with a topic the viewer muted on another device", cards[0]!, () => {
       tables.posts![0]!.content = "Late #karaoke";
       tables.compass_user_preferences = [{ user_id: viewer, muted_hashtags: ["karaoke"] }]; }],
-    ["a post when an operator stopped posts for safety", cards[0]!, () => { tables.feature_flags!.push({ flag: "COMPASS_POST_SAFETY_BLOCK", enabled: true }); }],
-    ["an event when an operator switched events off", cards[1]!, () => { tables.feature_flags!.push({ flag: "COMPASS_EVENT_ENABLED", enabled: false }); }],
+    ["a post when an operator stopped posts for safety", cards[0]!, () => operator({ COMPASS_POST_SAFETY_BLOCK: true })],
+    ["an event when an operator switched events off", cards[1]!, () => operator({ COMPASS_EVENT_ENABLED: false })],
+    ["what names a country outside the launch control", [post, gem], () => operator({ COMPASS_LAUNCH_CONTROL_ENABLED: true, COMPASS_COUNTRY_SPAIN_ENABLED: true })],
+    ["what names a country that is switched off", [post, gem], () => operator({ COMPASS_COUNTRY_LAUNCH_REQUIRED: true, COMPASS_COUNTRY_PORTUGAL_ENABLED: false })],
+    ["what names a city that is switched off", [post, event, place, gem], () => operator({ COMPASS_CITY_LAUNCH_REQUIRED: true, COMPASS_CITY_LISBON_ENABLED: false })],
   ];
   for (const [name, card, withdraw] of withdrawals) {
-    it(`leaves out ${name}, and only that`, async () => {
+    it(`leaves out ${name}, and only that, and so does the list`, async () => {
+      assert.deepEqual(cardsOf((await compassList()).body).sort(), [...cards].sort());
       withdraw();
+      invalidateFlagsCache();
+      const rest = cards.filter((one) => ![card].flat().includes(one));
       const { status, body } = await compass(cards.join(","));
       assert.equal(status, 200);
-      assert.deepEqual(body.still, cards.filter((one) => one !== card));
+      assert.deepEqual(body.still, rest);
+      assert.deepEqual(cardsOf((await compassList()).body).sort(), [...rest].sort(), "a card that left must not come back with the next read of the list");
     });
   }
+
+  for (const [name, flags] of [
+    ["no launch rule is switched on", { COMPASS_COUNTRY_PORTUGAL_ENABLED: false, COMPASS_CITY_LISBON_ENABLED: false }],
+    ["the country and the city are launched", { COMPASS_LAUNCH_CONTROL_ENABLED: true, COMPASS_COUNTRY_LAUNCH_REQUIRED: true, COMPASS_CITY_LAUNCH_REQUIRED: true,
+      COMPASS_COUNTRY_PORTUGAL_ENABLED: true, COMPASS_CITY_LISBON_ENABLED: true }],
+    ["the country and the city have no switch, which only the launch control takes for off", { COMPASS_COUNTRY_LAUNCH_REQUIRED: true, COMPASS_CITY_LAUNCH_REQUIRED: true }],
+  ] as const) {
+    it(`keeps every card, as the list does, when ${name}`, async () => {
+      operator(flags);
+      assert.deepEqual((await compass(cards.join(","))).body.still, cards);
+      assert.deepEqual(cardsOf((await compassList()).body).sort(), [...cards].sort());
+    });
+  }
+
+  it("does not judge a post by a place that its author hides, as the list does not", async () => {
+    tables.posts![0]!.location_privacy_mode = "hidden";
+    operator({ COMPASS_LAUNCH_CONTROL_ENABLED: true, COMPASS_CITY_LAUNCH_REQUIRED: true, COMPASS_CITY_LISBON_ENABLED: false });
+    assert.deepEqual((await compass(post)).body.still, [post]);
+    assert.deepEqual(cardsOf((await compassList()).body).includes(post), true);
+  });
 
   it("leaves out everything of somebody who blocked the viewer", async () => {
     tables.blocks = [{ blocker_id: author, blocked_id: viewer }];

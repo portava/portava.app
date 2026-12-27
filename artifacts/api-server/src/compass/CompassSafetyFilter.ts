@@ -28,7 +28,7 @@
  * Blocked items are logged to compass_safety_filter_logs (fire-and-forget).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CompassItem, CompassProfile } from "./types.js";
+import type { CompassItem, CompassProfile } from "./types.js"; import { outsideLaunchControl } from "./CompassLaunchRegions.js";
 
 export interface FilterResult {
   allowed: boolean;
@@ -128,11 +128,11 @@ function checkItem(
 
   // 14. Launch-control: item country not in enabled launch region.
   // Only enforced when COMPASS_LAUNCH_CONTROL_ENABLED flag is true.
-  if (preloadedFlags["COMPASS_LAUNCH_CONTROL_ENABLED"] && item.country) {
-    const countryKey = `COMPASS_COUNTRY_${item.country.toUpperCase().replace(/\s+/g, "_")}_ENABLED`;
-    if (!preloadedFlags[countryKey]) {
-      return denied("country_not_in_launch_region");
-    }
+  // The rule itself is in CompassLaunchRegions.ts: a feed that was kept and
+  // the cards on a screen are asked the same, so that what this gate would
+  // refuse now does not stay in view.
+  if (outsideLaunchControl(preloadedFlags, item)) {
+    return denied("country_not_in_launch_region");
   }
 
   // 15. Type-level safety block flag (e.g. COMPASS_BUDDY_SAFETY_BLOCK disables buddy items)

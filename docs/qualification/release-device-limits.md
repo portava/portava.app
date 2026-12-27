@@ -158,6 +158,9 @@ Picks: every 3 s the phone asks for the cards in view whether they may stay
 - Withdraw something a person gave. Places of the catalogue and of the map data are not asked about, also
   not when a moderator withholds them. An event that filled up and a place outside a running layover
   window leave with the next read of the list only.
+- Do not measure a switch of an operator (a kind, a country or a city that Compass stops offering). The
+  cards leave by themselves too, but a server keeps the switches for up to 30 s
+  (`artifacts/api-server/src/compass/flags.ts`).
 - Do not touch the app and keep the page in front. The phone asks nothing while it is behind another
   page or in the background. After a failed answer it waits 6 s, then longer, up to 60 s, and it keeps
   the card until it gets an answer. So a server that fails gives a FAIL here.

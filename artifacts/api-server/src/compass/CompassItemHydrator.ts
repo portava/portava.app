@@ -468,13 +468,15 @@ import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithhel
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
  * Recheck only represented sources, once per table, before serving either
  * cache. A mismatch, partial result or unreadable source requires a rebuild.
  * So does a Buddy, a host or an author who switched the recommendation, or the
- * lift this page gave them, off since.
+ * lift this page gave them, off since, and an operator who switched off a kind,
+ * a country or a city (CompassLaunchRegions).
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
@@ -504,9 +506,10 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
-  const suggested: About[] = [], lifted: About[] = [];
+  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & { type: string }> = [];
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
+      ranked.push(item);
       suggested.push({ type: item.type, personId: item.authorId });
       if (item.activeVisibilityBoost > 0 || item.isFairExposureBoosted) lifted.push({ id: item.id, type: item.type, personId: item.authorId });
       const author = (id: unknown) => (id ?? null) === (item.authorId ?? null);
@@ -568,6 +571,10 @@ export async function currentCompassSources(
           break;
         default: return false;
       }
+    }
+    if (ranked.length > 0) {
+      const { flags, ok } = await fetchCompassFlags(db);
+      if (!ok || ranked.some((item) => heldBackByOperator(flags, item))) return false;
     }
     const valid = await Promise.all([...checks].map(async ([table, batch]) => {
       if (batch.size > 100) return false;

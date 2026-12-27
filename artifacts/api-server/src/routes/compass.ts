@@ -5398,10 +5398,10 @@ async function answerCardRecheck(
     id: userId,
     excluded: new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]),
     hidden: new Set([...ignored, ...suppressed]),
-    off: new Set([...(settings.show_buddy_recommendations === false ? ["buddy"] : []), ...kindsStoppedBy(flags)]),
-    choices: parseCompassChoices(preferences.data),
+    off: new Set(settings.show_buddy_recommendations === false ? ["buddy"] : []),
+    choices: parseCompassChoices(preferences.data), flags,
   }, cards);
   if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
   res.json({ section, still });
 }
-import { askedCards, cardsStillShown, kindsStoppedBy } from "../compass/CompassCardRecheck.js";
+import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js";

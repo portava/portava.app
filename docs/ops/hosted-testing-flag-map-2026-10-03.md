@@ -3491,9 +3491,9 @@ gate that nothing can currently turn on through the admin surface.
 | flag | read at | state |
 |---|---|---|
 | `COMPASS_TELEGRAPH` | `routes/compass.ts:4729` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
-| `COMPASS_LAUNCH_CONTROL_ENABLED` | `compass/CompassSafetyFilter.ts:131` — `if (preloadedFlags["COMPASS_LAUNCH_CONTROL_ENABLED"] && item.country)` | row absent ⇒ no launch containment applied |
-| `COMPASS_COUNTRY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:75` | row absent |
-| `COMPASS_CITY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:84` | row absent |
+| `COMPASS_LAUNCH_CONTROL_ENABLED` | `compass/CompassLaunchRegions.ts:18` — `!!flags["COMPASS_LAUNCH_CONTROL_ENABLED"] && !!country` | row absent ⇒ no launch containment applied |
+| `COMPASS_COUNTRY_LAUNCH_REQUIRED` | `compass/CompassLaunchRegions.ts:22` | row absent |
+| `COMPASS_CITY_LAUNCH_REQUIRED` | `compass/CompassLaunchRegions.ts:26` | row absent |
 | `COMPASS_<TYPE>_SAFETY_BLOCK` × 11 (`event`, `post`, `user`, `buddy`, `trip`, `stamp`, `notification`, `suggestion`, `place`, `hidden_gem`, `traveler`) | `compass/CompassSafetyFilter.ts` rule 15 via `preloadedFlags[typeBlockFlag]`; fail-safe map built at `compass/flags.ts:80-84` | **no row is seeded by any migration today** — stated as such at `compass/flags.ts:35-37`: *"It is a latent defect rather than a live one — no `_SAFETY_BLOCK` row is seeded by any migration today — but 'the switch works only while the database is healthy' is not a property to leave undocumented until the day it matters."* |
 
 **To make the `_SAFETY_BLOCK` stops usable: `MIGRATION`** — eleven rows, seeded
