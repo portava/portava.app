@@ -15,7 +15,7 @@ import compassRouter from "../routes/compass.js";
 import discoveryRouter from "../routes/discovery.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestServiceClient as setLibServiceClient } from "../lib/supabase.js";
-import compassHomeRouter, { _clearCompassHomeCache, buildCompassHomeProjection } from "../routes/compassHome.js";
+import compassHomeRouter, { _clearCompassHomeCache, _setTestHourUtc, buildCompassHomeProjection } from "../routes/compassHome.js";
 import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
@@ -544,6 +544,39 @@ describe("the events and Buddies that the app loads ahead, by whose they are", (
     assert.deepEqual(await shown(), { top_events: null, top_buddies: null }, "the choices");
   });
 
+  describe("while the person has an active Safe Return session", () => {
+    const start = () => { tables.safe_return_sessions = [{ id: randomUUID(), user_id: viewer, status: "active" }]; };
+
+    it("offers neither, as the list does not, and does not send a kept preview of them", async () => {
+      const kept = await previews();
+      assert.deepEqual(await shown(), both);
+      start();
+      for (const one of kept) assert.equal(await currentCompassSources(database(), viewer, null, [one]), false, `the kept ${one.type}`);
+      clearL1Cache();
+      assert.deepEqual(cardsOf((await compassList()).body), [cards[0]], "the list");
+      assert.deepEqual(await shown(), { top_events: [], top_buddies: [] });
+    });
+
+    it("keeps an event that is there for safety, by its category or its title, and its kept preview", async () => {
+      start();
+      for (const over of [{ category: "medical" }, { title: "Embassy visit" }]) {
+        tables.events![0] = { ...tables.events![0]!, category: "sports", title: "Morning walk", ...over };
+        clearL1Cache();
+        const now = await previews();
+        assert.deepEqual(await shown(), { top_events: [ids.event], top_buddies: [] });
+        assert.equal(await currentCompassSources(database(), viewer, null, now), true);
+      }
+    });
+
+    it("does not say that there is nothing, nor offer them, when the sessions cannot be read", async () => {
+      const kept = await previews();
+      faults.add("safe_return_sessions");
+      for (const one of kept) assert.equal(await currentCompassSources(database(), viewer, null, [one]), false, `the kept ${one.type}`);
+      clearL1Cache();
+      assert.deepEqual(await shown(), { top_events: null, top_buddies: null });
+    });
+  });
+
   it("does not keep a preview that lacks what could not be read", async () => {
     faultyBatches.add("profiles");
     assert.equal(await currentCompassSources(database(), viewer, null, await previews()), false);
@@ -603,6 +636,72 @@ describe("Compass Home, by whose its events and its next move are", () => {
     tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Evening walk" });
     assert.deepEqual(await page(), first);
     assert.equal(startingSoon(first).length, 1);
+  });
+});
+
+/** Started on another device by way of another server: the page and the profile that are kept here are not told. */
+describe("Compass Home while the person has an active Safe Return session", () => {
+  beforeEach(() => { _clearCompassHomeCache(); _setTestHourUtc(20); });
+  afterEach(() => _setTestHourUtc(null));
+  const start = () => { tables.safe_return_sessions = [{ id: randomUUID(), user_id: viewer, status: "active" }]; };
+  const page = async () => (await get(compassHomeRouter, "/compass/home", {}, { tzOffsetMinutes: "0" })).body;
+  const offers = (body: Row) => [body.bestNextMove?.type ?? null, body.startingSoon?.map((one: Row) => one.id) ?? null, body.tonightVibe?.events.map((one: Row) => one.id) ?? null];
+  const answered = ({ sources }: Row) => [sources.bestNextMove, sources.startingSoon, sources.tonightVibe];
+  const only = (...kept: string[]) => { for (const table of ["posts", "events", "rent_buddy_profiles", "discovery_places", "hidden_gems"]) if (!kept.includes(table)) tables[table] = []; };
+
+  for (const [table, type] of [["rent_buddy_profiles", "buddy"], ["discovery_places", "place"], ["hidden_gems", "hidden_gem"], ["events", "event"]] as const) {
+    it(`takes the next move off the kept page and off the one built in its place, which is then kept: ${type}`, async () => {
+      only(table);
+      assert.equal((await page()).bestNextMove?.type, type);
+      start();
+      const during = await page();
+      assert.deepEqual([during.bestNextMove, during.sources.bestNextMove], [null, "ok"]);
+      assert.equal(await page(), during, "the same page again, not refused and built at every request");
+    });
+  }
+
+  it("takes the events of the next hours and of tonight away as well, also when the next move may stay", async () => {
+    only("posts", "events");
+    tables.feature_flags!.push({ flag: "COMPASS_EVENT_ENABLED", enabled: false });
+    assert.deepEqual(offers(await page()), ["post", [ids.event], [ids.event]]);
+    start();
+    const during = await page();
+    assert.deepEqual([offers(during), answered(during)], [["post", null, null], ["ok", "ok", "ok"]]);
+    assert.equal(await page(), during);
+  });
+
+  it("keeps what is there for safety, and the page with it", async () => {
+    only("events");
+    tables.events![0]!.title = "Embassy visit";
+    start();
+    const during = await page();
+    assert.deepEqual(offers(during), ["event", [ids.event], [ids.event]]);
+    assert.equal(await page(), during);
+  });
+
+  it("offers them again when the session has ended", async () => {
+    only("events"); start();
+    const home = () => buildCompassHomeProjection(database(), viewer, { localHour: 20 });
+    assert.deepEqual(offers(await home()), [null, null, null]);
+    tables.safe_return_sessions = [];
+    assert.deepEqual(offers(await home()), ["event", [ids.event], [ids.event]]);
+  });
+
+  it("does not take a state that cannot be read for no session: it says what is missing and keeps no such page", async () => {
+    only("events");
+    await page();
+    faults.add("safe_return_sessions");
+    const unread = await page();
+    assert.deepEqual([offers(unread), answered(unread)], [[null, null, null], ["unavailable", "unavailable", "unavailable"]]);
+    faults.clear();
+    assert.deepEqual(offers(await page()), ["event", [ids.event], [ids.event]]);
+  });
+
+  it("but still gives what holds either way", async () => {
+    only("posts");
+    faults.add("safe_return_sessions");
+    const { bestNextMove, sources } = await page();
+    assert.deepEqual([bestNextMove?.type, sources.bestNextMove, sources.startingSoon, sources.tonightVibe], ["post", "ok", "ok", "ok"]);
   });
 });
 

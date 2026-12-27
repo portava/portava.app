@@ -476,7 +476,7 @@ import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithhel
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js"; import { inGoodStanding, type Standing } from "./CompassItemStanding.js";
-import { isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
+import { attendedEvent, isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
@@ -498,7 +498,7 @@ export async function currentCompassSources(
   type Check = (row: Row) => boolean;
   const tables = {
     posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
-    events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max"),
+    events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,category,city,show_exact_location,location_lat,location_lng,location_name,cover_url,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
     hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city,canonical_place_id"),
     rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,city"),
@@ -517,7 +517,8 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
-  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & Attended> = [], standing: Standing[] = [];
+  const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & Attended> = [], standing: Standing[] = [], ahead: Attended[] = []; let reading = safeReturn;
+  const mayStay = async (rows: Attended[]) => !rows.some(isGovernedBySafeReturn) || ((reading ??= await readSafetyAttention(db, viewer)).consulted && offeredDuring(reading, rows, (row) => row).length === rows.length);
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
       ranked.push(item);
@@ -568,14 +569,14 @@ export async function currentCompassSources(
           break;
         case "top_events":
           for (const e of rows) add("events",e.id,r => upcoming(r) && r.host_id !== null && !excluded.has(r.host_id) && r.title === e.title &&
-            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }) && !!standing.push({ type: "event", ownerId: r.host_id }));
+            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }) && !!standing.push({ type: "event", ownerId: r.host_id }) && !!ahead.push(attendedEvent(r)));
           break;
         case "saved_places":
           for (const p of rows) add("discovery_places",p.id,r => r.submitted_by === viewer &&
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), standing.push({ type: "buddy", ownerId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), standing.push({ type: "buddy", ownerId: b.user_id }), ahead.push({ type: "buddy" }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":
@@ -589,10 +590,7 @@ export async function currentCompassSources(
       const { flags, ok } = await fetchCompassFlags(db);
       if (!ok || ranked.some((item) => heldBackByOperator(flags, item))) return false;
     }
-    if (ranked.some(isGovernedBySafeReturn)) {
-      const now = safeReturn ?? await readSafetyAttention(db, viewer);
-      if (!now.consulted || offeredDuring(now, ranked, (item) => item).length !== ranked.length) return false;
-    }
+    if (!await mayStay(ranked)) return false;
     const valid = await Promise.all([...checks].map(async ([table, batch]) => {
       if (batch.size > 100) return false;
       const column = table === "buddy_profiles" || table === "rent_buddy_profiles" ? "user_id" : "id";
@@ -606,7 +604,7 @@ export async function currentCompassSources(
       }
       return true;
     }));
-    if (!valid.every(Boolean)) return false;
+    if (!valid.every(Boolean) || !await mayStay(ahead)) return false;
     const [kept, unlifted, offered] = await Promise.all([
       onlySuggestable(db, viewer, suggested, (one) => one), withoutLift(db, lifted), inGoodStanding(db, viewer, standing, (one) => one),
     ]);

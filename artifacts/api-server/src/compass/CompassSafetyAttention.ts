@@ -217,3 +217,15 @@ export const isGovernedBySafeReturn = (it: Attended): boolean => SUPPRESSIBLE_IT
 /** The rows that a list built under this reading would still offer. */
 export const offeredDuring = <T>(reading: SafetyAttentionReading, rows: readonly T[], of: (row: T) => Attended): T[] =>
   applySafetyAttention(rows, reading, (row) => attentionTermsOf(of(row)), { suppressible: (row) => isGovernedBySafeReturn(of(row)) }).kept;
+
+/**
+ * The same for a short list that can say of itself that it could not be read (Compass Home, what the app loads ahead).
+ * While the state is not known these are the rows that hold either way, and `whole` is false when others were left out.
+ */
+export function offeredNow<T>(reading: SafetyAttentionReading, rows: readonly T[], of: (row: T) => Attended): { rows: T[]; whole: boolean } {
+  const left = offeredDuring(reading.consulted ? reading : safetyAttentionFrom(true), rows, of);
+  return { rows: left, whole: reading.consulted || left.length === rows.length };
+}
+
+/** A row of `events`, read with category and title. */
+export const attendedEvent = (row: { category?: unknown; title?: unknown }): Attended => ({ type: "event", category: row.category, title: row.title });

@@ -230,7 +230,7 @@ async function fetchUpcomingEvents(
   profile: CompassProfile | null,
   fromIso: string,
   toIso: string,
-  limit: number,
+  limit: number, safeReturn: SafetyAttentionReading,
 ): Promise<Sourced<HomeEvent[]>> {
   try {
     let q: any = sc
@@ -254,7 +254,7 @@ async function fetchUpcomingEvents(
     if (error) return unusable([]);
     const hidden = hiddenUserIds(profile);
     const offered = await offersThatHold(sc, viewerId, "event", ((data ?? []) as any[]).filter((e) => !hidden.has(e.host_id as string)), (e) => e.host_id, recommendedEvent);
-    return !offered ? unusable([]) : sourced(offered
+    const now = offered && offeredNow(safeReturn, offered, attendedEvent); return !now?.whole ? unusable([]) : sourced(now.rows
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
@@ -435,7 +435,7 @@ export async function buildCompassHomeProjection(
 ): Promise<CompassHomeProjection> {
   const { localHour } = opts;
   {
-    const profile = await getCompassProfile(sc, userId);
+    const [kept, safeReturn] = await Promise.all([getCompassProfile(sc, userId), readSafetyAttention(sc, userId)]), profile = safeReturn.consulted ? { ...kept, safeReturnActive: safeReturn.suppressed } : kept; // a session that started or ended by way of another server
     const timeOfDay = timeOfDayForHour(localHour);
     const signals = { ...defaultSignals(profile), hourUtc: localHour };
     const context = buildCompassContext(profile, signals);
@@ -450,7 +450,7 @@ export async function buildCompassHomeProjection(
         // Best next move — top item from the Phase 7 pipeline (for_you section)
         (async () => {
           try {
-            const unread = new Set<string>(), items = await hydrateCompassItems(sc, profile, unread);
+            const unread = new Set<string>(), { rows: items, whole } = offeredNow(safeReturn, await hydrateCompassItems(sc, profile, unread), (item) => item); if (!whole) unread.add("safe_return");
             if (items.length === 0) return unread.size > 0 ? unusable(null) : sourced(null);
             const result = await buildSection("for_you", items, profile, context, sc, null, {}, unread);
             const top: any = result.section?.items?.[0] ?? null;
@@ -502,10 +502,10 @@ export async function buildCompassHomeProjection(
           }
         })(),
         // Starting soon — public events in the next 6 hours
-        fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in6h.toISOString(), 5),
+        fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in6h.toISOString(), 5, safeReturn),
         // Tonight — events within 12 hours, only assembled in evening/night hours
         isEveningOrNight
-          ? fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in12h.toISOString(), 8)
+          ? fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in12h.toISOString(), 8, safeReturn)
           : Promise.resolve(sourced([] as HomeEvent[])),
         fetchWeatherWindow(profile),
       ]);
@@ -544,12 +544,13 @@ export async function buildCompassHomeProjection(
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 import { inGoodStanding, offersThatHold } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { attendedEvent, offeredDuring, offeredNow, readSafetyAttention, type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
 
 export default router;
 
 /**
- * Whether a cached payload may still be sent. The hosts of its events still want to be suggested and their accounts are
- * still open. Its next move came from the Compass list, so it is asked what a card in view is asked (CompassCardRecheck).
+ * Whether a cached payload may still be sent. The hosts of its events still want to be suggested, their accounts are
+ * still open and no Safe Return session began that withholds one of them. Its next move came from the Compass list, so it is asked what a card in view is asked (CompassCardRecheck).
  * What cannot be read is no yes: the page is then built afresh and says itself what is missing.
  */
 async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection, choices: CompassChoices): Promise<boolean> {
@@ -561,9 +562,11 @@ async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProj
     const now = { id: viewerId, excluded: hiddenUserIds(profile), hidden: new Set(profile.ignoredItemIds), off: new Set<string>(), choices, flags: switches.flags };
     if (!switches.ok || !(await cardsStillShown(sc, now, [cardOfItem(best)]))?.length) return false;
   }
-  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])].map((e) => e.id));
+  const events = [...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])], eventIds = new Set(events.map((e) => e.id));
   const about: About[] = [];
   if (eventIds.size > 0) {
+    const safeReturn = await readSafetyAttention(sc, viewerId);
+    if (!safeReturn.consulted || offeredDuring(safeReturn, events, attendedEvent).length !== events.length) return false;
     const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
     if (error || data?.length !== eventIds.size || data.some((e: any) => !e.host_id)) return false; // without a host an event is offered to nobody new
     for (const e of data) about.push({ type: "event", personId: e.host_id });
