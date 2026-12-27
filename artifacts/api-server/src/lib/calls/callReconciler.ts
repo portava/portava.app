@@ -11,7 +11,7 @@
  * sweeps cannot corrupt state (addendum B). Storage is a port so this logic
  * is unit-testable without a database.
  */
-import { transition, ringExpired, maxDurationReached, type CallEvent } from './callStateMachine';
+import { isTerminal, transition, ringExpired, maxDurationReached, type CallEvent } from './callStateMachine';
 import { CALL_CONFIG, type CallSession, type CallParticipant } from './callTypes'; import { logger } from '../logger';
 
 export interface CallStore {
@@ -28,7 +28,7 @@ export interface CallStore {
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
   /** Which of these people are on the trip now, and not only in its record. Throws when that could not be read: unread is not "not on it". */
-  readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>; /** The same for the voice room of an event, by the rule that lets somebody join it. */ readEventPlaces?(eventId: string, userIds: string[]): Promise<Set<string>>;
+  readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>; /** The same for the voice room of an event, by the rule that lets somebody join it. */ readEventPlaces?(eventId: string, userIds: string[]): Promise<Set<string>>; /** Whether either of the two blocked the other, by the rule that refuses a join. Throws when that could not be read. */ readBlockBetween?(userA: string, userB: string): Promise<boolean>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
   writeCallHistoryMessage(session: CallSession & { roomName: string }): Promise<void>;
@@ -90,7 +90,7 @@ export async function reconcileWebhookEvent(
   store: CallStore, admin: RoomAdminPort,
   evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string>; permission?: { canPublish?: boolean } } },
   nowIso: string,
-): Promise<void> {
+): Promise<EndedAcrossBlock | void> {
   const roomName = evt.room?.name;
   if (!roomName) return;
   const session = await store.getSessionByRoom(roomName);
@@ -98,7 +98,7 @@ export async function reconcileWebhookEvent(
 
   switch (evt.event) {
     case 'participant_joined': {
-      const userId = evt.participant?.identity;
+      const userId = evt.participant?.identity; if (isTerminal(session.status)) return admin.endRoom(roomName); // a token outlives its call, and a join opens the room again
       // Group admission belongs to the authorized HTTP request. Media signals
       // can be duplicated or delayed well beyond a voluntary leave or a kick.
       if (session.callType === 'group_voice') {
@@ -112,6 +112,7 @@ export async function reconcileWebhookEvent(
         } else if (row?.role === 'listener' && evt.participant?.permission?.canPublish) await admin.revokeParticipantPublish?.(roomName, userId); // a speaker's token outlives the demotion
         return;
       }
+      let unread: unknown; const ended = await endAcrossBlock(store, admin, session, nowIso).catch((err) => { unread = err; return null; }); if (ended) return ended;
       if (userId) await store.markParticipantJoined(session.id, userId, nowIso);
       // A direct call only becomes `active` when someone OTHER than the caller
       // joins. The caller's client joins the room immediately after starting
@@ -120,8 +121,8 @@ export async function reconcileWebhookEvent(
       // mark the call missed, and the callee's DECLINE (invalid from `active`)
       // is stranded.
       const isDirect = session.callType === 'voice' || session.callType === 'video';
-      if (isDirect && (!userId || userId === session.startedBy)) return;
-      await applyEvent(store, admin, session, { type: 'CONNECTED' }, nowIso);
+      if (!isDirect || (userId && userId !== session.startedBy)) await applyEvent(store, admin, session, { type: 'CONNECTED' }, nowIso);
+      if (unread) throw unread; // the join stands, and the provider sends the signal again
       return;
     }
     case 'participant_left': {
@@ -316,4 +317,21 @@ async function reconcileListeners(
       logger.warn({ err, callId: session.id }, 'listener permission read failed; retrying next sweep');
     }
   }
+}
+
+/** A direct call that ended because one of its two people blocked the other, as it is after that. */
+export interface EndedAcrossBlock { session: CallSession & { roomName: string }; userIds: string[] }
+
+/**
+ * Ends an open direct call whose two people are blocked, by the rule that refuses them a join. Null when it was not ended here.
+ * Throws when the two or the block could not be read: an unread block ends nobody's call.
+ */
+export async function endAcrossBlock(
+  store: CallStore, admin: RoomAdminPort, session: CallSession & { roomName: string }, nowIso: string,
+): Promise<EndedAcrossBlock | null> {
+  if (session.callType === 'group_voice' || !store.getParticipants || !store.readBlockBetween) return null;
+  const userIds = [...new Set([session.startedBy, ...(await store.getParticipants(session.id)).map((p) => p.userId)])];
+  if (userIds.length !== 2 || !(await store.readBlockBetween(userIds[0]!, userIds[1]!))) return null;
+  if (!(await applyEvent(store, admin, session, { type: 'END' }, nowIso))) return null;
+  return { session: { ...session, status: session.status === 'ringing' ? 'canceled' : 'ended', endedAt: nowIso }, userIds };
 }

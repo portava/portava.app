@@ -14,7 +14,7 @@ import { CALL_CONFIG } from "./calls/callTypes";
 import { sweepOpenSessions, type RoomAdminPort } from "./calls/callReconciler";
 import { makeCallStore } from "./calls/callStoreAdapter";
 import { livekitEnvStatus, makeRoomAdmin, readLivekitEnv } from "./calls/livekitService";
-import { emitCallAnalytics } from "./calls/callSignaling";
+import { emitCallAnalytics, endCallsAcrossBlocks } from "./calls/callSignaling";
 
 let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; // which loop is current: a pass re-arms only if no stop() came after its own start(), so a stop()/start() mid-pass cannot leave two loops (schedulerRestartDuringPass.test.ts)
 
@@ -118,7 +118,7 @@ export async function runCallSweep(opts: {
   const nowMs = opts.nowMs ?? Date.now();
 
   // Track missed sessions for analytics before the sweep flips them.
-  const open = await store.listOpenSessions();
+  const open = await store.listOpenSessions(); await endCallsAcrossBlocks(store, admin, open, new Date(nowMs).toISOString());
   const result = await sweepOpenSessions(store, admin, nowMs);
   if (result.missed > 0 || result.capped > 0 || result.ghosted > 0) {
     logger.info(result, "call sweep applied transitions");

@@ -13,7 +13,7 @@ import {
   livekitEnvStatus, makeRoomAdmin, makeWebhookVerifier, readLivekitEnv,
 } from "../lib/calls/livekitService";
 import { reconcileWebhookEvent, type CallStore, type RoomAdminPort } from "../lib/calls/callReconciler";
-import { makeCallStore } from "../lib/calls/callStoreAdapter";
+import { makeCallStore } from "../lib/calls/callStoreAdapter"; import { announceEndAcrossBlock } from "../lib/calls/callSignaling";
 
 export interface WebhookDeps {
   verifier: { receive(rawBody: string, authHeader: string | undefined): Promise<any> };
@@ -54,7 +54,7 @@ export const callsWebhookHandler: RequestHandler = async (req, res) => {
   try {
     const store = deps.store();
     if (!store) return res.status(503).json({ error: "service_unavailable" });
-    await reconcileWebhookEvent(store, deps.admin(), evt, new Date().toISOString());
+    const ended = await reconcileWebhookEvent(store, deps.admin(), evt, new Date().toISOString()); if (ended) announceEndAcrossBlock(ended);
   } catch (err) {
     if (evt?.event === "participant_joined" || evt?.event === "participant_left") {
       // The sweep cannot confirm one participant's removal. Do not acknowledge

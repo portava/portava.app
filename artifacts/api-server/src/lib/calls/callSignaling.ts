@@ -16,7 +16,7 @@ import { nameVisibleFor, presentedName } from "../publicIdentity";
 import { retainedAccessOf } from "../tripRetainedRecordGuard";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
-import { applyEvent, type RoomAdminPort } from "./callReconciler";
+import { applyEvent, endAcrossBlock, type CallStore, type EndedAcrossBlock, type RoomAdminPort } from "./callReconciler";
 import type { CallSession } from "./callTypes";
 
 export type CallSignalType =
@@ -421,8 +421,8 @@ export function emitCallAnalytics(
  * failure — but it no longer fails QUIETLY.
  *
  * ── WHY THE LOG LEVEL CHANGED ───────────────────────────────────────────────
- * "non-critical" was wrong. This is the only thing that ends a call in progress
- * when one participant blocks the other; if it does not run, the blocker stays
+ * "non-critical" was wrong. This is what ends a call in progress when one
+ * participant blocks the other; if it fails, the blocker stays until the next sweep
  * on a live audio/video connection with the person they just blocked. Until
  * `findOpenDirectSessionsBetween` began observing its `.error`, the commonest
  * failure could not even reach this catch: supabase-js resolves on a database
@@ -448,16 +448,31 @@ export async function forceEndDirectCallsBetween(
     for (const session of sessions) {
       const applied = await applyEvent(store, admin, session, { type: "END" }, nowIso);
       if (!applied) continue;
-      const canceled = session.status === "ringing"; // both are told what a hang-up tells them, and no reason: a block is not told
-      const ended: StoredCallSession = { ...session, status: canceled ? "canceled" : "ended", endedAt: nowIso };
-      publishCallEvent(canceled ? "call.canceled" : "call.ended", [userA, userB], ended);
-      logger.info({ callId: session.id, reason: "blocked" }, "call ended by a block");
-      emitCallAnalytics("ended", ended); // use post-transition object so endedAt is populated
+      announceEndAcrossBlock({ session: { ...session, status: session.status === "ringing" ? "canceled" : "ended", endedAt: nowIso }, userIds: [userA, userB] });
     }
   } catch (err) {
     logger.error(
       { err, userA, userB },
       "block hook could not end calls between these users — a blocked call may still be live",
     );
+  }
+}
+
+/** Both are told what a hang-up tells them, and no reason: a block is not told. */
+export function announceEndAcrossBlock({ session, userIds }: EndedAcrossBlock): void {
+  publishCallEvent(session.status === "canceled" ? "call.canceled" : "call.ended", userIds, session);
+  logger.info({ callId: session.id, reason: "blocked" }, "call ended by a block");
+  emitCallAnalytics("ended", session); // the session after its end, so endedAt is populated
+}
+
+/** The sweep's half of the block hook: ends the open calls across a block that the hook did not end. Never throws. */
+export async function endCallsAcrossBlocks(store: CallStore, admin: RoomAdminPort, open: StoredCallSession[], nowIso: string): Promise<void> {
+  for (const session of open) {
+    try {
+      const ended = await endAcrossBlock(store, admin, session, nowIso);
+      if (ended) announceEndAcrossBlock(ended);
+    } catch (err) {
+      logger.warn({ err, callId: session.id }, "a call was not checked for a block, or not ended; the next sweep tries again");
+    }
   }
 }

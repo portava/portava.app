@@ -9,7 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isAcceptedMembership } from "../http.js"; import { retainedAccessOf } from "../tripRetainedRecordGuard.js";
-import type { CallStore } from "./callReconciler"; import { readEventPlaces } from "./callGatewayAdapter.js";
+import type { CallStore } from "./callReconciler"; import { makeCallGateway, readEventPlaces } from "./callGatewayAdapter.js";
 import { callHistoryLine, groupCallEndLine } from "./callStateMachine";
 import type { CallModerationAction, CallParticipant, CallSession, CallStatus } from "./callTypes";
 
@@ -410,7 +410,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         throw new Error("Hand update unconfirmed");
     },
 
-    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), readEventPlaces: (eventId, userIds) => readEventPlaces(sc, eventId, userIds), async logModerationAction(entry) {
+    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), readEventPlaces: (eventId, userIds) => readEventPlaces(sc, eventId, userIds), readBlockBetween: (userA, userB) => readBlockBetween(sc, userA, userB), async logModerationAction(entry) {
       const { error } = await sc.from("call_moderation_actions").insert({
         call_id: entry.callId,
         actor_id: entry.actorId,
@@ -472,4 +472,11 @@ async function readTripPlaces(sc: SupabaseClient, tripId: string, userIds: strin
   const owner = (trip.data as { owner_id?: string | null } | null)?.owner_id;
   if (owner && userIds.includes(owner) && !rows.some((r) => r.user_id === owner)) places.add(owner);
   return places;
+}
+
+/** The block rule of the join route. Throws when it could not be read. */
+async function readBlockBetween(sc: SupabaseClient, userA: string, userB: string): Promise<boolean> {
+  const blocked = await makeCallGateway(sc).isBlockedEither(userA, userB);
+  if (blocked === "unreadable") throw new RoomReadUnavailable();
+  return blocked;
 }
