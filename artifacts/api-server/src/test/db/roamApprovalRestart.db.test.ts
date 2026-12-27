@@ -52,6 +52,7 @@ describe("4430: approvals start again at the rollout", { skip: !HAVE_DB }, () =>
   const said: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("roam_restart"); r = await roamWorld(w); x = await pairWorld(w, r);
+    await paused(() => w.root.all(rollback(4434))); // the last file of the rollout comes off first
     await w.root.all(UNDO + "DROP TABLE public.roam_approval_restarts;" + rollback(4429));
     w.root.client.on("notice", (n) => { said.push(String(n.message)); });
   });

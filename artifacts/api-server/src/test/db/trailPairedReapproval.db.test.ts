@@ -47,7 +47,9 @@ it("4429 only adds to 4283's body, and its rollback is 4283's exact text", () =>
 
 describe("4429: a paired stop is dispatched again after a withdrawal and a new approval", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, x: PairWorld;
-  before(async () => { w = await bookingOwnerWorld("paired_reapproval"); r = await roamWorld(w); x = await pairWorld(w, r); await w.root.all(UNDO); });
+  before(async () => { w = await bookingOwnerWorld("paired_reapproval"); r = await roamWorld(w); x = await pairWorld(w, r); await paused(rollback(4434)); await w.root.all(UNDO); });
+  /** 4434 is on top of 4429: it comes off first and goes back after it. */
+  const paused = async (sql: string) => { await pause(w); try { await w.root.all(sql); } finally { await pause(w, false); } };
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -96,6 +98,7 @@ describe("4429: a paired stop is dispatched again after a withdrawal and a new a
     assert.deepEqual(next.slice(1), prior.slice(1));
     await refused(LAYER, /not the 4283 body/);
     assert.deepEqual(await w.root.one(CATALOG), next);
+    await paused(migration(4434));
   });
 
   for (const reach of ["queued", "claimed", "reserved"] as const)
@@ -221,6 +224,8 @@ describe("4429: a paired stop is dispatched again after a withdrawal and a new a
     const { p } = await dispatched(), next = await w.root.one<any>(CATALOG);
     await revoke(p); await consent(p);
     assert.equal((await x.enqueue(p, randomUUID())).registered, true);
+    await refused(UNDO, /Roll back 4434 before 4429/);
+    await paused(rollback(4434));
     await w.root.all(UNDO);
     assert.equal((await w.root.one<any>(CATALOG))[0], guardOf(LAYER));
     await refused(UNDO, /not the paired reapproval body/);
@@ -228,5 +233,6 @@ describe("4429: a paired stop is dispatched again after a withdrawal and a new a
     assert.equal((await x.approve(p)).outcome, "approved");
     await w.root.all(LAYER);
     assert.deepEqual(await w.root.one(CATALOG), next);
+    await paused(migration(4434));
   });
 });

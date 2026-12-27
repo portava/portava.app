@@ -126,7 +126,9 @@ it(
   },
 );
 
-const REAPPROVAL = bare(migration(4429)), BEFORE = bare(rollback(4429));
+// 4434 is on top of 4429, and its rollback asks for the pause.
+const REAPPROVAL = bare(migration(4429)), BEFORE = `INSERT INTO feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+  ON CONFLICT(flag) DO UPDATE SET enabled=false; ${bare(rollback(4434))} ${bare(rollback(4429))}`;
 it("4429 (D8-2): a replacement that was moved to a new review can still be retired, once everything earlier is fenced for good", { skip: !HAVE_DB }, () => {
   const RETIRED = { original: { original: true }, state: "no_effect", job: "fenced", history: next.id, active: false };
   const KEPT = { original: { original: true }, state: "held", job: "queued", history: null, active: true };

@@ -3,6 +3,10 @@ BEGIN;
 -- 4332, 4331 or 4330. Approvals and delegations that ended stay ended, and notices already sent stay sent.
 SET LOCAL lock_timeout='3s';
 LOCK TABLE public.roam_occurrences, public.roam_parties, public.roam_trip_links, public.blocks IN SHARE ROW EXCLUSIVE MODE;
+DO $order$ BEGIN
+ -- 4434 needs what this script takes away, and changed roam_host_invites after 4391.
+ IF to_regprocedure('public.roam_end_unsubmitted(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4434 before 4391'; END IF;
+END $order$;
 DO $guard$ BEGIN
  IF NOT EXISTS(SELECT FROM public.feature_flags WHERE flag='shared_moments_enabled' AND enabled IS FALSE FOR SHARE)
   THEN RAISE EXCEPTION 'Pause the Roam owner before rollback'; END IF;

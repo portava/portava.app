@@ -2,9 +2,13 @@
 -- and nothing else. A replacement that was moved cannot be retired until 4429 is installed again.
 -- Pairs that were already moved to a new operation stay valid: the 4283 body reads them as ordinary rows. A stop
 -- whose guest withdraws afterwards cannot be dispatched again under the same Trail version until 4429 is back.
--- Run before the rollbacks of 4391, 4369, 4363, 4348, 4333 and 4283.
+-- Run after the rollback of 4434 and before the rollbacks of 4391, 4369, 4363, 4348, 4333 and 4283.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+DO $order$ BEGIN
+  -- 4434 ends handovers, and only 4429 lets a paired stop go on after that.
+  IF to_regprocedure('public.roam_end_unsubmitted(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4434 before 4429'; END IF;
+END $order$;
 DO $guard$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)'))

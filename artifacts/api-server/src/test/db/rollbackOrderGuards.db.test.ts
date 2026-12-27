@@ -54,9 +54,11 @@ const ORDER: [number, string[], string[]][] = [
   [4363, ["4434", "4391", "4369"], ["roam_end_unsubmitted(uuid,text)", "roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
   [4370, ["4378", "4376"], ["erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)", "remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)"]],
   [4389, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
+  [4391, ["4434"], ["roam_end_unsubmitted(uuid,text)"]],
   [4402, ["4403", "4419"], ["account_deletion_checks_ready()", "account_booking_records_ready()"]],
   [4405, ["4421"], ["account_table_doors_ready()"]],
   [4406, ["4419"], ["account_booking_records_ready()"]],
+  [4429, ["4434"], ["roam_end_unsubmitted(uuid,text)"]],
   [4440, ["4441"], ["queue_trip_departure_notice()"]],
   [4451, ["4452"], ["safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)"]],
 ];
@@ -153,8 +155,8 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     it(`${n} refuses while ${laters.join(" or ")} is installed, and runs once that is undone`, () => undone(async () => {
       await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
         ON CONFLICT(flag) DO UPDATE SET enabled=false`);
-      // 4333 checks its other successors first.
-      if (n === 4333) for (const above of [4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334]) await w.script(statements(above));
+      // 4333 checks its other successors first, and 4434 is on top of all of these.
+      for (const above of n === 4333 ? [4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334] : [4434]) await w.script(statements(above));
       for (const later of [...laters].reverse()) {
         await w.root.all("SAVEPOINT s");
         await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
