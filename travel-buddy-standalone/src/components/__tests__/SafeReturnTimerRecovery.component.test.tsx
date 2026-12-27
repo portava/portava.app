@@ -4,7 +4,8 @@
  * Real SafeReturnSetupSheet / ActiveSafeReturnCard / service / owner observer.
  * `fetch` is an in-memory fixture of the Safe Return API that keeps one record
  * per traveler with the server's rules (one open timer; start is pending →
- * active and replays its receipt; cancel closes pending or active). Replies can be lost AFTER the record
+ * active and replays its receipt; cancel closes pending or active; from its exact end on a timer is
+ * neither started nor, while it runs, cancelled). Replies can be lost AFTER the record
  * changed. The same scenarios run against the real API, PostgreSQL and worker
  * restarts in SafeReturnTimerRecovery.lab.component.test.tsx.
  */
@@ -71,6 +72,12 @@ function newTimer(user: string, minutes = 30, endOffsetMs?: number): Row {
   return row;
 }
 
+/** How far the server's clock is ahead of the phone's. */
+let serverAhead = 0;
+/** A layover's certified deadline can lie in the past already when its timer is set up. */
+let newTimerEnds: number | undefined;
+const pastEnd = (row: Row) => row.timerEndAt !== null && Date.parse(row.timerEndAt) <= Date.now() + serverAhead;
+
 function serve(method: string, path: string, user: string): [number, unknown] {
   const id = path.split('/')[5] ?? '';
   const row = rows.find(r => r.id === id && r.user === user);
@@ -80,11 +87,11 @@ function serve(method: string, path: string, user: string): [number, unknown] {
   if (method === 'GET' && path.endsWith('/emergency-contacts')) return [200, { contacts: [] }];
   if (method === 'POST' && path.endsWith('/safe-return/sessions')) {
     if (rows.some(r => r.user === user && ['pending', 'active'].includes(r.status))) return [409, { error: 'conflict' }];
-    return [201, { ok: true, session: publicRow(newTimer(user)) }];
+    return [201, { ok: true, session: publicRow(newTimer(user, 30, newTimerEnds)) }];
   }
   if (method === 'POST' && path.endsWith('/start')) {
     if (row?.status === 'active') return [200, { ok: true, session: publicRow(row), replayed: true }];
-    if (row?.status !== 'pending') return [404, { error: 'not_found' }];
+    if (row?.status !== 'pending' || pastEnd(row)) return [404, { error: 'not_found' }];
     Object.assign(row, { status: 'active', timerStartAt: new Date().toISOString() }); row.events.push('session_started');
     return [200, { ok: true, session: publicRow(row) }];
   }
@@ -99,7 +106,7 @@ function serve(method: string, path: string, user: string): [number, unknown] {
     return [200, { ok: true, session: publicRow(row) }];
   }
   if (method === 'POST' && path.endsWith('/cancel')) {
-    if (!row || !['pending', 'active'].includes(row.status)) return [404, { error: 'not_found' }];
+    if (!row || !['pending', 'active'].includes(row.status) || (row.status === 'active' && pastEnd(row))) return [404, { error: 'not_found' }];
     row.status = 'cancelled'; row.events.push('session_cancelled');
     return [200, { ok: true, session: publicRow(row) }];
   }
@@ -112,7 +119,7 @@ function signIn(id: string) {
   seedObservedOwnerSession(id, 'session-' + id);
 }
 beforeEach(() => {
-  rows = []; seq = 0; offline = false; lose.length = held.length = requests.length = 0;
+  rows = []; seq = 0; offline = false; serverAhead = 0; newTimerEnds = undefined; lose.length = held.length = requests.length = 0;
   mockStored.clear();
   mockFreshToken = () => mockToken;
   signIn('traveler');
@@ -207,6 +214,22 @@ test('a pending timer past its end can be cancelled but not started', async () =
   await screen.findByText('Start Safe Return');
   expect(timer).toMatchObject({ status: 'cancelled', events: ['session_created', 'session_cancelled'] });
   expect(onStarted).not.toHaveBeenCalled();
+});
+
+test('a new timer whose end has passed already is not started: the sheet shows that and offers to cancel it', async () => {
+  newTimerEnds = -60_000;
+  const onStarted = jest.fn(), onClose = jest.fn();
+  await render(sheet(onStarted, onClose));
+  await fireEvent.press(await screen.findByText('Start Safe Return'));
+  await screen.findByText(/^End time passed: /);
+  await screen.findByText(/end time passed before monitoring started/);
+  expect(screen.queryByLabelText('Start monitoring')).toBeNull();
+  expect(screen.getByLabelText('Cancel this timer')).toBeTruthy();
+  expect(rows.map(r => [r.status, r.events])).toEqual([['pending', ['session_created']]]);
+  expect(onStarted).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(posts('/safe-return/sessions')).toBe(1);
+  expect(posts('/start')).toBe(1);
 });
 
 test('an end that passes while the review is open is never started', async () => {
@@ -667,6 +690,28 @@ describe("a running timer's own actions", () => {
     await choose("I'm Safe");
     await done('/confirm');
     expect(timer.status).toBe('safe');
+  });
+
+  test('a cancel after the end is refused before the miss is recorded, and says that the check-in time has passed', async () => {
+    const timer = await showRunning();
+    timer.timerEndAt = new Date(Date.now() - 1000).toISOString();
+    await choose('Cancel Safe Return');
+    await waitFor(() => expect(told()).toEqual(['Not cancelled']));
+    const words = (Alert.alert as jest.Mock).mock.calls.at(-1)![1] as string;
+    expect(words).toMatch(/check-in time has passed.*can no longer be cancelled.*Press "I'm Safe".*contacts may be alerted/);
+    expect(words).not.toMatch(/still running/);
+    expect(timer.status).toBe('active');
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  test('a cancel refused at the end, on a phone whose clock is behind, does not claim that the timer still runs', async () => {
+    const timer = await showRunning();
+    serverAhead = 60 * 60_000;
+    await choose('Cancel Safe Return');
+    await waitFor(() => expect(told()).toEqual(['Not cancelled']));
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)![1]).toBe('This timer could not be cancelled. Check it before you try again.');
+    expect(timer.status).toBe('active');
+    expect(onEnded).not.toHaveBeenCalled();
   });
 
   test('a refused cancel says how a missed timer is closed when the timer cannot be read either', async () => {

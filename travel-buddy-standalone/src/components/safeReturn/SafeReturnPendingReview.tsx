@@ -89,9 +89,9 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
   useEffect(() => { void check(); return () => { ++attempt.current; }; }, []);
 
   const endsAt = review.session.timerEndAt;
-  // A timer whose end passed before monitoring began is never started here: it
-  // would be marked missed at once and could alert contacts for a window nobody
-  // monitored. It can be cancelled. (Server policy for such a start is open.)
+  // A timer whose end passed before monitoring began is never started, here or
+  // on the server: it would be marked missed at once and could alert contacts
+  // for a window nobody monitored. It can be cancelled.
   const [expiredSeen, setExpiredSeen] = useState(false);
   const expired = expiredSeen || (endsAt !== null && Date.parse(endsAt) <= Date.now());
   const unavailable = review.session.trustedCircleEnabled && review.contacts?.some(c => !c.contactUserId);

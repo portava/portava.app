@@ -206,8 +206,10 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     if (now?.id === session.id) {
       if (live.current) onSessionUpdated?.(known);
       tellTimerAnswer(context.owner, { kind: 'open', session: known });
-      if (now.status === 'missed') showAlert('Not cancelled', `The check-in time has passed, so this timer can no longer be cancelled. Press "${answer}" to close it. Until then your contacts may be alerted.`);
-      else showAlert('Not cancelled', 'Your timer is still running. Check it and try again.');
+      // From its end time on a timer counts as missed, also in the minute before the server has recorded it.
+      if (now.status === 'missed' || (now.timerEndAt !== null && Date.parse(now.timerEndAt) <= Date.now())) showAlert('Not cancelled', `The check-in time has passed, so this timer can no longer be cancelled. Press "${answer}" to close it. Until then your contacts may be alerted.`);
+      // This phone's clock can be behind the server's, so it is not said that the timer still runs.
+      else showAlert('Not cancelled', 'This timer could not be cancelled. Check it before you try again.');
     } else if (unavailable) {
       showAlert('Not cancelled', `This timer can no longer be cancelled. If its check-in was missed, press "${answer}" to close it. Until then your contacts may be alerted.`);
     } else {
