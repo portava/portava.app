@@ -2,6 +2,13 @@ journey,cohort,cache_state,metric,baseline_commit,candidate_commit,baseline_valu
 cold_launch,TO_DEFINE,TO_DEFINE,useful_content_p95,,,,,ms,,,,,,,NOT_RUN
 warm_tab,TO_DEFINE,TO_DEFINE,useful_cached_content_p95,,,,,ms,,,,,,,NOT_RUN
 wall,TO_DEFINE,TO_DEFINE,first_page_p95,,,,,ms,,,,,,,NOT_RUN
+wall,STRUCTURAL: For You; 20 items; 150-post placed corpus,flags warm,first_page_serialized_depth,9db5b67b7f,bc23905dc2,47,31,rounds,2,0,0,exact,none agreed,rumazi-performance-kit/evidence/PERF-004/wall-structural.candidate.ledger.run1.json,MEASURED
+wall,STRUCTURAL: For You; 20 items; 150-post placed corpus,flags warm,first_page_database_calls,9db5b67b7f,bc23905dc2,272,76,calls,2,0,0,exact,none agreed,rumazi-performance-kit/evidence/PERF-004/wall-structural.candidate.ledger.run1.json,MEASURED
+wall,STRUCTURAL: For You; 20 items; 150-post placed corpus,flags warm,first_page_write_statements,9db5b67b7f,bc23905dc2,150,2,statements,2,0,0,exact,none agreed,rumazi-performance-kit/evidence/PERF-004/wall-structural.candidate.ledger.run1.json,MEASURED
+wall,LOCAL-DB: loopback; 1 user,warm,first_page_p50,9db5b67b7f,bc23905dc2,116.12,53.45,ms,160,0,0,"ratio 0.46 [0.42, 0.49]",none agreed,rumazi-performance-kit/evidence/LOCAL-DB/README.md,MEASURED
+wall,LOCAL-DB: loopback; 1 user,warm,first_page_p95,9db5b67b7f,bc23905dc2,187.12,63.31,ms,160,0,0,"ratio 0.34 [0.28, 0.45]",none agreed,rumazi-performance-kit/evidence/LOCAL-DB/README.md,MEASURED
+wall,LOCAL-DB: 10 ms added per DB answer (chosen); 1 user,warm,first_page_p50,9db5b67b7f,bc23905dc2,732.71,486.76,ms,160,0,0,"ratio 0.66 [0.61, 0.70]",none agreed,rumazi-performance-kit/evidence/LOCAL-DB/README.md,MEASURED
+wall,LOCAL-DB: 10 ms added per DB answer (chosen); 1 user,warm,first_page_p95,9db5b67b7f,bc23905dc2,818.61,524.97,ms,160,0,0,"ratio 0.64 [0.59, 0.68]",none agreed,rumazi-performance-kit/evidence/LOCAL-DB/README.md,MEASURED
 discovery,TO_DEFINE,TO_DEFINE,correct_results_p95,,,,,ms,,,,,,,NOT_RUN
 map,TO_DEFINE,TO_DEFINE,cold_entry_p95,,,,,ms,,,,,,,NOT_RUN
 map,TO_DEFINE,TO_DEFINE,slow_frame_rate,,,,,fraction,,,,,,,NOT_RUN

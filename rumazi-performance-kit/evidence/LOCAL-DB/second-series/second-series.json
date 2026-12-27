@@ -1,0 +1,253 @@
+{
+ "runs_not_16_of_16": [],
+ "arms": {
+  "delay10/baseline": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 732.71,
+   "p95": 818.61,
+   "requests": [
+    275
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/baseline": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 116.12,
+   "p95": 187.12,
+   "requests": [
+    275
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "delay10/perf002a": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 396.32,
+   "p95": 449.77,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/perf002a": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 46.98,
+   "p95": 57.35,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "delay10/perf004": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 486.76,
+   "p95": 524.97,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/perf004": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 53.45,
+   "p95": 63.31,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "delay10/perf005": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 476.69,
+   "p95": 515.92,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/perf005": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 52,
+   "p95": 60.28,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  }
+ },
+ "pairs": {
+  "loopback: perf004 -> perf005": {
+   "rounds": 8,
+   "faster_rounds": 6,
+   "p50": [
+    0.973,
+    0.927,
+    1.016
+   ],
+   "p95": [
+    0.952,
+    0.901,
+    1.005
+   ],
+   "p50_reduction_claimed": false
+  },
+  "loopback: perf005 -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.903,
+    0.873,
+    0.952
+   ],
+   "p95": [
+    0.951,
+    0.898,
+    1.073
+   ],
+   "p50_reduction_claimed": true
+  },
+  "loopback: perf004 -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 7,
+   "p50": [
+    0.879,
+    0.844,
+    0.931
+   ],
+   "p95": [
+    0.906,
+    0.823,
+    1.044
+   ],
+   "p50_reduction_claimed": true
+  },
+  "loopback: baseline -> perf004": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.46,
+    0.424,
+    0.487
+   ],
+   "p95": [
+    0.338,
+    0.283,
+    0.446
+   ],
+   "p50_reduction_claimed": true
+  },
+  "loopback: baseline -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.405,
+    0.38,
+    0.424
+   ],
+   "p95": [
+    0.306,
+    0.282,
+    0.394
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: perf004 -> perf005": {
+   "rounds": 8,
+   "faster_rounds": 6,
+   "p50": [
+    0.979,
+    0.915,
+    1.006
+   ],
+   "p95": [
+    0.983,
+    0.93,
+    1.012
+   ],
+   "p50_reduction_claimed": false
+  },
+  "delay10: perf005 -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.831,
+    0.808,
+    0.92
+   ],
+   "p95": [
+    0.872,
+    0.851,
+    0.878
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: perf004 -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.814,
+    0.785,
+    0.862
+   ],
+   "p95": [
+    0.857,
+    0.798,
+    0.887
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: baseline -> perf004": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.664,
+    0.611,
+    0.698
+   ],
+   "p95": [
+    0.641,
+    0.59,
+    0.683
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: baseline -> perf002a": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.541,
+    0.52,
+    0.581
+   ],
+   "p95": [
+    0.549,
+    0.505,
+    0.586
+   ],
+   "p50_reduction_claimed": true
+  }
+ }
+}
