@@ -15,12 +15,13 @@ import { resolveInteractionPermissions } from "../services/interactionPermission
 import { fetchRecipientCandidateIds } from "../lib/inputAssistance/socialIdentity.js";
 import { readCrewScope } from "../lib/inputAssistance/searchScope.js";
 import { readMeetingPoints } from "../lib/mapProducers/meetingPointProducer.js";
+import { sendAvailabilityNudges } from "../routes/availability.js";
 
 const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: person(4), invited: person(5), record: person(6), stranger: person(7) };
 type Who = keyof typeof PEOPLE;
 const ON_IT = ["cohost", "viewer", "member"] as const, NOT_ON_IT = ["invited", "record", "stranger"] as const;
 let doors: Doors;
-before(async () => { doors = await openDoors([]); });
+before(async () => { doors = await openDoors(["routes/availability"]); });
 after(() => doors.close());
 
 function world(over: Row = {}) {
@@ -78,5 +79,27 @@ describe("the meeting points on the map", () => {
     const r = await readMeetingPoints(client, PEOPLE[who], { bbox: { west: 135, south: 34, east: 136, north: 36 }, now: Date.now() });
     assert.ok(r.ok, JSON.stringify(r));
     return r.ok && r.points.length === 1;
+  });
+});
+
+describe("the days on which the people of a trip are free", () => {
+  const free = day(3);
+  const days = ({ w, trip }: World) => {
+    w.tables.trip_availability = Object.values(PEOPLE).filter((user_id) => user_id !== PEOPLE.host).map((user_id) => ({ trip_id: trip.id, user_id, open_days: { [free]: ["morning"] } }));
+    for (const t of ["user_availability", "quick_availability_status", "availability_nudges", "user_presence_settings"]) w.tables[t] ??= [];
+  };
+  it("are asked of everybody on it, and everybody's answer counts", async () => {
+    const at = world(); days(at);
+    for (const reader of ["host", ...ON_IT] as const) {
+      const { status, body, text } = await doors.ask(reader, `/trips/${at.trip.id}/availability`);
+      assert.equal(status, 200, text);
+      assert.deepEqual(body.members.map((m: Row) => m.userId).sort(), [PEOPLE.host, PEOPLE.cohost, PEOPLE.member, PEOPLE.viewer].sort(), reader);
+      assert.deepEqual(body.bestDays[0], { date: free, count: 3 }, reader);
+    }
+  });
+  it("a hint that somebody is free goes to everybody who has not answered", async () => {
+    const at = world(); days(at); at.w.tables.trip_availability = [];
+    await sendAvailabilityNudges(at.trip.id, PEOPLE.host, [free], { info() {}, warn() {}, error() {} });
+    assert.deepEqual(at.w.tables.availability_nudges!.map((n) => n.recipient_id).sort(), [PEOPLE.cohost, PEOPLE.member, PEOPLE.viewer].sort());
   });
 });

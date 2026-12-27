@@ -224,7 +224,7 @@ router.get("/trips/:tripId/availability", async (req, res) => {
     .from("trip_members")
     .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]).eq("status", "accepted"); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
 
   const memberIds = (members ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.user_id as string);
 
@@ -383,7 +383,7 @@ export async function sendAvailabilityNudges(
     .from("trip_members")
     .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]).eq("status", "accepted")
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
     .neq("user_id", senderId); if (memberErr) { log.warn({ err: memberErr, tripId }, "availability nudges: recipients unreadable — none sent"); return; }
 
   const crewIds = (memberRows ?? []).filter((r) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.user_id as string); const across = await identityWithheldAcrossBlocks(sc, senderId, crewIds); if (across.unreadable) log.warn({ tripId }, "availability nudges: blocks unreadable — none sent");
