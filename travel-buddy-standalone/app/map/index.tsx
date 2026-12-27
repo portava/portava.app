@@ -565,7 +565,7 @@ function WebPlaceholder() {
       <Text style={p.body}>
         Open the Rumazi app on your phone to explore the interactive map.
       </Text>
-      <Pressable style={p.backBtn} onPress={() => router.back()}>
+      <Pressable accessibilityRole="button" style={p.backBtn} onPress={() => router.back()}>
         <Text style={p.backBtnText}>Go back</Text>
       </Pressable>
     </View>

@@ -57,7 +57,7 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
         <View style={s.handle} />
         <View style={s.header}>
           <Text style={s.title}>Choose a style</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close style picker">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Close style picker">
             <X size={20} color={color.mute} />
           </Pressable>
         </View>

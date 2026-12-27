@@ -21,7 +21,7 @@ export default function FullScreenMapScreenWeb() {
       <Text style={s.body}>
         Open the Rumazi app on your phone to explore the interactive map.
       </Text>
-      <Pressable style={s.backBtn} onPress={() => router.back()}>
+      <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => router.back()}>
         <Text style={s.backBtnText}>Go back</Text>
       </Pressable>
     </View>

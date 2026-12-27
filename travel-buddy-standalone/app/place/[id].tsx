@@ -231,7 +231,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
 
         {/* Map thumbnail */}
         {place.lat != null && place.lng != null ? (
-          <Pressable style={fb.mapThumb} onPress={openMap}>
+          <Pressable accessibilityRole="link" style={fb.mapThumb} onPress={openMap}>
             <Navigation size={18} color={color.deep} />
             <View>
               <Text style={fb.mapThumbTitle}>View on map</Text>
@@ -272,7 +272,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
           <View style={fb.section}>
             <Text style={fb.sectionLabel}>Contact</Text>
             {place.website ? (
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={fb.linkBtn}
                 onPress={() => place.website && Linking.openURL(place.website).catch(() => {})}
               >
@@ -281,7 +281,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
               </Pressable>
             ) : null}
             {place.phone ? (
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={fb.linkBtn}
                 onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})}
               >
@@ -299,11 +299,11 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
 
       {/* Footer */}
       <View style={fb.footer}>
-        <Pressable style={fb.dirBtn} onPress={openDirections}>
+        <Pressable accessibilityRole="link" style={fb.dirBtn} onPress={openDirections}>
           <Navigation size={18} color={color.deep} />
           <Text style={fb.dirText}>Directions</Text>
         </Pressable>
-        <Pressable style={fb.wishlistBtn} onPress={() => setPickerVisible(true)}>
+        <Pressable accessibilityRole="button" style={fb.wishlistBtn} onPress={() => setPickerVisible(true)}>
           <ListPlus size={18} color={color.deep} />
           <Text style={fb.wishlistText}>Save to Trip</Text>
         </Pressable>
@@ -514,7 +514,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
               />
             </View>
 
-            <Pressable
+            <Pressable accessibilityRole="button"
               testID="place-detail-report-btn"
               style={ps.reportBtn}
               onPress={() => setReportOpen(true)}

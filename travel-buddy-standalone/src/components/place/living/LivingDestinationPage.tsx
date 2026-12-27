@@ -551,7 +551,7 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
 
   return (
     <View style={dr.wrap}>
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={({ pressed }) => [dr.btn, pressed && { opacity: 0.8 }]}
         onPress={handlePress}
       >
@@ -572,16 +572,16 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
           <Text style={dr.sheetTitle}>Open in Maps</Text>
 
           {Platform.OS === 'ios' && (
-            <Pressable style={dr.appRow} onPress={() => openWithApp('apple_maps')}>
+            <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('apple_maps')}>
               <MapPin size={20} color={color.deep} />
               <Text style={dr.appName}>Apple Maps</Text>
             </Pressable>
           )}
-          <Pressable style={dr.appRow} onPress={() => openWithApp('google_maps')}>
+          <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('google_maps')}>
             <Navigation size={20} color={color.deep} />
             <Text style={dr.appName}>Google Maps</Text>
           </Pressable>
-          <Pressable style={dr.appRow} onPress={() => openWithApp('waze')}>
+          <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('waze')}>
             <Wind size={20} color={color.deep} />
             <Text style={dr.appName}>Waze</Text>
           </Pressable>
@@ -671,7 +671,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
 
   return (
     <View style={oc.card}>
-      <Pressable style={oc.header} onPress={() => setExpanded((e) => !e)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={oc.header} onPress={() => setExpanded((e) => !e)}>
         <Text style={oc.title}>Official Info</Text>
         <View style={oc.openBadgeRow}>
           {info.isOpenNow != null && (
@@ -700,7 +700,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
             </View>
           ) : null}
           {info.phone ? (
-            <Pressable
+            <Pressable accessibilityRole="link"
               style={oc.row}
               onPress={() => Linking.openURL(`tel:${info.phone}`).catch(() => {})}
             >
@@ -709,7 +709,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
             </Pressable>
           ) : null}
           {info.website ? (
-            <Pressable
+            <Pressable accessibilityRole="link"
               style={oc.row}
               onPress={() => info.website && Linking.openURL(info.website).catch(() => {})}
             >
@@ -813,7 +813,7 @@ function PlaceAiSummaryCard({ summary }: PlaceAiSummaryCardProps) {
       >
         {summary}
       </Text>
-      <Pressable onPress={() => setExpanded((e) => !e)} style={ai.toggleBtn}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)} style={ai.toggleBtn}>
         <Text style={ai.toggleText}>{expanded ? 'Show less' : 'Read more'}</Text>
         {expanded ? <ChevronUp size={13} color={color.deep} /> : <ChevronDown size={13} color={color.deep} />}
       </Pressable>
@@ -910,7 +910,7 @@ function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
 
   return (
     <View style={pg.dedupCard}>
-      <Pressable onPress={() => setExpanded((e) => !e)} style={pg.dedupBtn}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)} style={pg.dedupBtn}>
         <View style={pg.dedupThumbPlaceholder}>
           <Users size={18} color={color.mute} />
         </View>
@@ -1057,7 +1057,7 @@ function PlaceBeFirstCard({ placeName, bucketLabel, onPress }: PlaceBeFirstCardP
       <Text style={bef.body}>
         No one has shared {bucketLabel.toLowerCase()} shots of {placeName} yet.
       </Text>
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={({ pressed }) => [bef.cta, pressed && { opacity: 0.75 }]}
         onPress={onPress}
       >
@@ -1730,7 +1730,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
           <PlaceDirectionsRow directionsUrl={living.directionsUrl} />
         ) : null}
         {placeDaysEnabled ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             testID="place-day-entry"
             style={ld.placeDayEntry}
             onPress={() => router.push({ pathname: '/place/[id]/day', params: { id: living.placeId } } as any)}
@@ -1760,7 +1760,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
             <Text style={ld.beFirstBody}>
               Help future travelers by sharing photos, tips, or a quick review.
             </Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [ld.beFirstBtn, pressed && { opacity: 0.75 }]}
               onPress={() =>
                 router.push({

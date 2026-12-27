@@ -66,7 +66,7 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
 
 function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts').PassportPostcard }) {
   const still = postcardStill(postcard); return (
-    <Pressable style={s.postcardRow} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
+    <Pressable accessibilityRole="button" style={s.postcardRow} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
       {still.isVideo ? <VideoThumbnail posterUri={still.uri} accessibilityLabel="Video" style={[{ borderRadius: 0 }, s.postcardThumb]} /> : postcard.mediaUrl ? (
         <CachedImage source={{ uri: postcard.mediaUrl }} style={s.postcardThumb} resizeMode="cover" fallbackLabel="" />
       ) : (
@@ -94,7 +94,7 @@ function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts
 
 function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow }) {
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={s.tripRow}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
     >
@@ -217,7 +217,7 @@ export default function DestinationDetailScreen() {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
         <ErrorState message="This destination could not be loaded." onRetry={retry} />
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backBtnText}>Go back</Text>
         </Pressable>
       </View>
@@ -228,7 +228,7 @@ export default function DestinationDetailScreen() {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
         <Text style={s.notFoundText}>Destination not found.</Text>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backBtnText}>Go back</Text>
         </Pressable>
       </View>

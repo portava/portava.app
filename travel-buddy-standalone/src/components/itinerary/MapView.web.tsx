@@ -58,7 +58,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
       <PlanMapLayoverLines own={own} open={(id) => router.push(layoverRoute(id) as never)} drawn={false} />{filtered.map((item) => {
         const pinColor = CAT_PIN[item.category] ?? '#888';
         return (
-          <Pressable key={item.id} style={s.card} onPress={() => onItemPress(item)}>
+          <Pressable accessibilityRole="button" key={item.id} style={s.card} onPress={() => onItemPress(item)}>
             <View style={[s.pinDot, { backgroundColor: pinColor }]}>
               <MapPin size={10} color="#fff" />
             </View>

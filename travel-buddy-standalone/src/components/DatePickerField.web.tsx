@@ -45,7 +45,7 @@ export function DatePickerField({ value, onChange, style, mode = 'date', disable
         aria-label={mode === 'time' ? 'Select time' : 'Select date'}
       />
       {value ? (
-        <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear">
+        <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear">
           <X size={14} color={color.mute} />
         </Pressable>
       ) : null}

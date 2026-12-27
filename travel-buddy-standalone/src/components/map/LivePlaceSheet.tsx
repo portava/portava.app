@@ -486,7 +486,7 @@ export function LivePlaceSheet({
         style={[s.scrim, { opacity: scrimOpacity }]}
         pointerEvents={snap === 'full' ? 'auto' : 'none'}
       >
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={StyleSheet.absoluteFill}
           onPress={() => animateTo('half')}
           accessibilityLabel="Collapse place details"
@@ -500,7 +500,7 @@ export function LivePlaceSheet({
           <View style={s.handle} />
         </View>
 
-        <Pressable style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+        <Pressable accessibilityRole="button" style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
           <X size={16} color={dark.textMute} />
         </Pressable><HideCardMenu card={fromMapObject(object)} label={`Hide or mute from ${vm.title}`} style={[s.closeBtn, s.hideBtn]} tint={dark.textMute} />
 

@@ -135,7 +135,7 @@ export function ImageReportSheet({
             </View>
 
             {/* Single reason option */}
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: submitting }}
               style={rs.option}
               onPress={handleSubmit}
               disabled={submitting || alreadyDone}
@@ -152,7 +152,7 @@ export function ImageReportSheet({
               <Text style={rs.errorText}>{error}</Text>
             ) : null}
 
-            <Pressable style={rs.cancelBtn} onPress={handleClose} testID="image-report-cancel">
+            <Pressable accessibilityRole="button" style={rs.cancelBtn} onPress={handleClose} testID="image-report-cancel">
               <Text style={rs.cancelText}>{IMAGE_LABEL_STRINGS.report_cancel}</Text>
             </Pressable>
           </>
@@ -164,7 +164,7 @@ export function ImageReportSheet({
               <Text style={rs.doneTitle}>{IMAGE_LABEL_STRINGS.report_confirm_title}</Text>
               <Text style={rs.doneBody}>{IMAGE_LABEL_STRINGS.report_confirm_body}</Text>
             </View>
-            <Pressable style={rs.doneBtn} onPress={handleClose} testID="image-report-done">
+            <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="image-report-done">
               <Text style={rs.doneBtnText}>Done</Text>
             </Pressable>
           </>

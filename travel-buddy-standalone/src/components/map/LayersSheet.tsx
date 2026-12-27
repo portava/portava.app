@@ -316,14 +316,14 @@ export function LayersSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close layers" />
+      <Pressable style={s.backdrop} onPress={onClose} accessible={false} />
 
       <View style={s.sheet}>
         <View style={s.handle} />
 
         <View style={s.header}>
           <Text style={s.title}>Layers &amp; Legend</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel="Close">
             <X size={18} color={dark.textMute} />
           </Pressable>
         </View>

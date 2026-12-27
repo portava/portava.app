@@ -720,7 +720,7 @@ function EmptyCard({ onFiltersPress }: { onFiltersPress?: () => void }) {
       <Text style={cs.emptyTitle}>No results nearby</Text>
       <Text style={cs.emptyBody}>Try adjusting your filters to see more entities on the map.</Text>
       {onFiltersPress && (
-        <Pressable style={cs.emptyBtn} onPress={onFiltersPress}>
+        <Pressable accessibilityRole="button" style={cs.emptyBtn} onPress={onFiltersPress}>
           <Text style={cs.emptyBtnText}>Adjust filters</Text>
         </Pressable>
       )}

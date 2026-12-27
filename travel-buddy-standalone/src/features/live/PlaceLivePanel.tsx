@@ -46,7 +46,7 @@ function Failed({ read, what, onRetry, testID }: { read: Extract<Read<unknown>, 
   return (
     <View testID={testID}>
       <Text style={s.error}>{failureLine(read.call, what)}</Text>
-      <Pressable onPress={onRetry} testID={`${testID}-retry`}><Text style={s.action}>Try again</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={onRetry} testID={`${testID}-retry`}><Text style={s.action}>Try again</Text></Pressable>
     </View>
   );
 }
@@ -124,7 +124,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r]}</Text>)}
                 {truthWords(decision.value.grounding) ? <Text style={s.meta} testID="place-decision-grounding">{`Based on: ${truthWords(decision.value.grounding)}`}</Text> : null}
                 {decision.value.confirmation?.required ? <Text style={s.meta}>Switching leaves where you are now — only you can decide that.</Text> : null}
-                <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
               </>
             )}
         </View>
@@ -199,7 +199,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 </Text>
                 <View style={s.chips}>
                   {SESSION_OUTCOMES.map((o) => (
-                    <Pressable key={o.key} style={s.chip} disabled={busy} onPress={() => void report(session.value!.sessionId, o.key)} testID={`place-session-outcome-${o.key}`}>
+                    <Pressable accessibilityRole="button" key={o.key} style={s.chip} disabled={busy} onPress={() => void report(session.value!.sessionId, o.key)} testID={`place-session-outcome-${o.key}`}>
                       <Text style={s.chipText}>{o.label}</Text>
                     </Pressable>
                   ))}
@@ -212,7 +212,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
               <View testID="place-opportunity">
                 <Text style={s.title}>{OPPORTUNITY_WORDS[opp.value.opportunity.kind] ?? opp.value.opportunity.kind}</Text>
                 {hhmm(opp.value.opportunity.validUntil) ? <Text style={s.meta}>While the reading holds — until {hhmm(opp.value.opportunity.validUntil)}</Text> : null}
-                <Pressable style={s.goBtn} disabled={busy} onPress={() => void going()} testID="place-going">
+                <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} onPress={() => void going()} testID="place-going">
                   <Text style={s.goText}>I'm going</Text>
                 </Pressable>
               </View>

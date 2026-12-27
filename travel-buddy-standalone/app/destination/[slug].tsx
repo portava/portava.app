@@ -137,7 +137,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={s.back} accessibilityLabel="Back">
+        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={8} style={s.back} accessibilityLabel="Back">
           <ChevronLeft size={24} color={color.ink} />
         </Pressable>
         <Text style={s.title} numberOfLines={1}>{cityName}</Text>

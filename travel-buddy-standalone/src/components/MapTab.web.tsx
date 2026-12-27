@@ -69,14 +69,14 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
 }
 
 interface CountryPinBadgeProps {
-  count: number;
+  country: string; count: number;
   selected: boolean;
   onPress: () => void;
 }
 
-function CountryPinBadge({ count, selected, onPress }: CountryPinBadgeProps) {
+function CountryPinBadge({ country, count, selected, onPress }: CountryPinBadgeProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={12}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${country}, ${count} ${count === 1 ? 'stamp' : 'stamps'}`} accessibilityState={{ selected }} onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <Text style={[pin.label, selected && pin.labelSelected]}>
           {count > 99 ? '99+' : String(count)}
@@ -209,7 +209,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
 
           <View style={mp.webPinWrap}>
             {countryPins.map((p) => (
-              <CountryPinBadge
+              <CountryPinBadge country={p.country}
                 key={p.country}
                 count={p.stampCount}
                 selected={selectedCountry === p.country}

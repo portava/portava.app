@@ -12,7 +12,7 @@ export function MapLocationPicker({ visible, onCancel }: MapLocationPickerProps)
     <Modal visible={visible} animationType="slide">
       <View style={s.root}>
         <Text style={s.msg}>Map location picker is only available on iOS and Android.</Text>
-        <TouchableOpacity style={s.btn} onPress={onCancel}>
+        <TouchableOpacity accessibilityRole="button" style={s.btn} onPress={onCancel}>
           <Text style={s.btnText}>Close</Text>
         </TouchableOpacity>
       </View>

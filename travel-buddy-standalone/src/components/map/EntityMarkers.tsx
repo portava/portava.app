@@ -118,7 +118,7 @@ function ClusterBubble({
 }) {
   const cfg = MAP_LAYER_CONFIG[type];
   const body = (
-    <Pressable onPress={onPress} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${count} ${cfg.label}`} accessibilityState={{ selected }} onPress={onPress} hitSlop={6}>
       <View style={[bubble.wrap, { backgroundColor: cfg.color }]}>
         <Text style={bubble.count}>{count}</Text>
       </View>

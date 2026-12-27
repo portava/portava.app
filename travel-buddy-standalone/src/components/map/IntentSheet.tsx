@@ -185,7 +185,7 @@ export function IntentSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close intent mode" />
+      <Pressable style={s.backdrop} onPress={onClose} accessible={false} />
 
       <View style={[s.sheet, { paddingBottom: Math.max(bottomInset, space.xl) }]} pointerEvents="box-none">
         <View style={s.handle} />

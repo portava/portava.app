@@ -153,7 +153,7 @@ export function ImageSourceBadge({
 
           {/* Report action — only when a place ID is provided */}
           {placeId && imageUrl ? (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={bs.reportBtn}
               onPress={() => {
                 setInfoOpen(false);
