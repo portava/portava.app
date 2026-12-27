@@ -222,6 +222,17 @@ describe('EngagementUserListSheet — separate Profile and Follow actions', () =
 });
 
 it.each([
+  ['shows no name', 'samrivera', '@samrivera'],
+  ['has deleted the account', `deleted_${'a'.repeat(32)}`, 'Traveler'],
+])('does not take the handle for a name when somebody %s', async (_who, handle, shown) => {
+  mockGetLikers.mockResolvedValueOnce({ users: [{ ...SAM, handle, displayName: handle, isPrivate: false }], nextCursor: null, hasMore: false });
+  await render(<EngagementUserListSheet visible targetType="post_like" targetId="item" onClose={() => {}} />);
+  expect(await screen.findByText(shown)).toBeTruthy();
+  expect(screen.queryByText(handle)).toBeNull();
+  expect(screen.getByRole('button', { name: `Follow ${shown} back` })).toBeTruthy();
+});
+
+it.each([
   ['outgoing_pending', 'Requested', 'Request sent to @samrivera'],
   ['friends', 'Friends', 'Friends with @samrivera'],
 ])('reflects the private-profile receipt %s without claiming a follow', async (status, text, label) => {

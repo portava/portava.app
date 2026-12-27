@@ -43,7 +43,7 @@ import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { getLikers, type LikeTargetType, type LikerUser } from '../services/engagementLikers.ts';
 import { followUser, unfollowUser } from '../services/follows.ts';
-import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
+import { primaryIdentityText, secondaryIdentityText, withoutHandleAsName } from '../lib/displayIdentity.ts';
 
 // ── Liker row ─────────────────────────────────────────────────────────────────
 
@@ -92,7 +92,7 @@ function LikerRow({ user, onClose }: LikerRowProps) {
     closeThenNavigate(onClose, `/u/${user.handle}`);
   }
 
-  const identity = { displayName: user.isPrivate ? null : user.displayName, handle: user.handle };
+  const identity = withoutHandleAsName({ displayName: user.isPrivate ? null : user.displayName, handle: user.handle });
   const name = primaryIdentityText(identity);
   const secondary = secondaryIdentityText(identity);
   const showsFollowsYou = user.followsYou && !isFollowing;
