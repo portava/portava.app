@@ -89,11 +89,16 @@ const TELEGRAPH_KEY_PREFIX = telegraphCacheKey('');
 const SCOPED_KEY_PREFIX = scopedTelegraphCacheKey('', '').slice(0, -1);
 export const TELEGRAPH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+const suggestionId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function isLiveIdEntry(raw: string | null): boolean {
   try {
     const entry = raw ? JSON.parse(raw) : null;
-    const age = Date.now() - entry?.savedAt;
-    return entry?.version === 2 && age >= 0 && age < TELEGRAPH_CACHE_TTL_MS;
+    // A valid version and timestamp alone can also describe a record containing chat text.
+    if (entry?.version !== 2 || Object.keys(entry).length !== 3 || !Number.isSafeInteger(entry.savedAt)) return false;
+    const age = Date.now() - entry.savedAt;
+    return age >= 0 && age < TELEGRAPH_CACHE_TTL_MS && Array.isArray(entry.ids)
+      && entry.ids.every((id: unknown) => typeof id === 'string' && suggestionId.test(id));
   } catch { return false; }
 }
 
