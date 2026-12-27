@@ -25,7 +25,7 @@ import { verifyPlaceImage } from "./realPlaceVerification.js";
 import { promptHash } from "./promptHash.js";
 import { coerceStyle, styleIsIllustrated } from "./styles.js";
 import { buildDerivatives, dataUrlToBuffer } from "./derivatives.js";
-import { emitVisualEvent } from "./analytics.js"; import { isAdmin } from "../requireAdmin.js";
+import { emitVisualEvent } from "./analytics.js"; import { isAdmin } from "../requireAdmin.js"; import { wherePlaceIs } from "../placeIdBridge.js";
 
 /**
  * Convert a provider image URL to a raw image Buffer.
@@ -366,12 +366,12 @@ export async function loadEntity(
     return data ?? null;
   }
   if (entityType === "place") {
-    const { data } = await sc
+    const { data } = await wherePlaceIs(sc
       .from("discovery_places")
       // discovery_places has no country/description/canonical_place_id/provider_place_id
       // columns — it exposes blurb and canonical_location_id instead.
-      .select("id, name, category, city, blurb, header_image_url, header_image_source, header_image_updated_at, canonical_location_id")
-      .eq("id", entityId)
+      .select("id, name, category, city, blurb, header_image_url, header_image_source, header_image_updated_at, canonical_location_id"),
+      entityId)
       .maybeSingle();
     return data ?? null;
   }
@@ -592,7 +592,7 @@ export async function placeVisual(sc: any, job: any, how: PlaceHow): Promise<Pla
       header_image_generated_id: job.id,
       header_image_attribution: how.source === "ai_generated" ? "AI-generated representation" : null,
       header_image_updated_at: now,
-    }).eq("id", job.entity_id), { header_image_url: item.emptyAs }).select("id"), how);
+    }).eq("id", item.id), { header_image_url: item.emptyAs }).select("id"), how); // the row's own id: the visual may name the place by another one
   } else if (job.entity_type === "trip") {
     // Trip Kernel path (SET_TRIP_COVER, system family — actor_role 'system',
     // no user; contract v2). coverOpenTo above is the authorization, and
@@ -654,18 +654,18 @@ async function coverOpenTo(
   sc: any,
   visual: any,
   how: PlaceHow,
-): Promise<{ editor?: string; emptyAs?: string | null; version: number | null } | Placement> {
+): Promise<{ id: string; editor?: string; emptyAs?: string | null; version: number | null } | Placement> {
   const id = visual.entity_id;
   const { data: row, error } =
     visual.entity_type === "event" ? await sc.from("events").select("host_id, cover_url, header_image_source, header_image_updated_at").eq("id", id).maybeSingle()
     : visual.entity_type === "trip" ? await sc.from("trips").select("owner_id, cover_url, version").eq("id", id).maybeSingle()
-    : visual.entity_type === "place" ? await sc.from("discovery_places").select("header_image_url, image_url, header_image_source, header_image_updated_at").eq("id", id).maybeSingle()
+    : visual.entity_type === "place" ? await wherePlaceIs(sc.from("discovery_places").select("id, header_image_url, image_url, header_image_source, header_image_updated_at"), id).maybeSingle()
     : { data: null, error: null };
-  if (error) return "unavailable";
-  if (!row) return "kept"; // there is nothing to put it on
+  if (error && error.code !== "22P02") return "unavailable";
+  if (!row) return "kept"; // there is nothing to put it on, now or on a retry. 22P02: the id is not a uuid, so it names nothing
   const own = !!how.actorId && (row.host_id ?? row.owner_id) === how.actorId;
   if (!own && !(how.actorId && (await isAdmin(sc, how.actorId)))) return "refused";
-  const held = { ...(own ? { editor: how.actorId! } : {}), version: (row.version ?? null) as number | null };
+  const held = { id: (row.id ?? id) as string, ...(own ? { editor: how.actorId! } : {}), version: (row.version ?? null) as number | null };
   if (how.chosenAt) return held;
   // A cover without a recorded source is still somebody's: most were saved
   // before one was recorded, and trips record none. A place shows image_url,

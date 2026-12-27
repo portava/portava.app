@@ -81,12 +81,14 @@ const flag = (name: string) => { (w.tables.feature_flags ??= []).push({ flag: na
 const item = (kind: Kind, over: Record<string, unknown> = {}) => {
   const row = kind === "event" ? { id: randomUUID(), host_id: HOST, title: "Picnic", state: "open", visibility: "invite_only", cover_url: null, cover_media_type: null, header_image_source: null, header_image_updated_at: null, ...over }
     : kind === "trip" ? { id: randomUUID(), owner_id: HOST, title: "Lisbon", cover_url: null, version: 7, ...over }
-    : { id: `node:${randomUUID()}`, name: "Old bridge", header_image_url: null, image_url: null, header_image_source: null, header_image_updated_at: null, ...over };
+    : { id: randomUUID(), osm_id: `node/${++nodes}`, name: "Old bridge", header_image_url: null, image_url: null, header_image_source: null, header_image_updated_at: null, ...over };
   (w.tables[TABLE[kind]] ??= []).push(row);
   return row as Record<string, any> & { id: string };
 };
-const visual = (kind: Kind, of: { id: string }, over: Record<string, unknown> = {}) => {
-  const row = { id: randomUUID(), entity_type: kind, entity_id: of.id, purpose: `${kind}_header`, owner_user_id: kind === "place" ? ADMIN : HOST, provider: "category_fallback",
+let nodes = 0;
+/** A place is named as Discovery sends it, by its map id; its row has a uuid. */
+const visual = (kind: Kind, of: { id: string; osm_id?: string }, over: Record<string, unknown> = {}) => {
+  const row = { id: randomUUID(), entity_type: kind, entity_id: of.osm_id ?? of.id, purpose: `${kind}_header`, owner_user_id: kind === "place" ? ADMIN : HOST, provider: "category_fallback",
     status: "generating", style: "portava_editorial", attempt_count: 0, input_snapshot: { entityType: kind }, final_prompt: "p", negative_prompt: "", aspect_ratio: "16:9", source_image_url: null, ...over };
   (w.tables.generated_visuals ??= []).push(row);
   return row as Record<string, any> & { id: string };
@@ -258,6 +260,18 @@ describe("accepting a generated header", () => {
     assert.equal(await opens(GUEST), false, "and closed once it is not");
     event.cover_url = v.source_image_url; v.status = "blocked";
     assert.equal(await opens(GUEST), false, "one an administrator disabled stays closed");
+  });
+
+  it("stays open as the header of a place that the visual names by its map id", async () => {
+    const place = item("place"), path = `generated-visuals/place/${place.osm_id}/1/hero.webp`;
+    const v = ready("place", place, { hero_path: path, source_image_url: `post-media/${path}` });
+    assert.equal((await call("POST", `/visuals/${v.id}/accept`, undefined, "admin")).status, 200);
+    assert.equal(place.header_image_url, v.source_image_url);
+    v.status = "replaced";
+    const opens = () => { _clearMediaAccessCache(); return authorizeMediaAccess(w.client, GUEST, "post-media", path); };
+    assert.equal(await opens(), true, "it is still the header");
+    place.header_image_url = OWN;
+    assert.equal(await opens(), false, "and closed once it is not");
   });
 });
 

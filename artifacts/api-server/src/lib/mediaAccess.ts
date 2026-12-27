@@ -1,7 +1,7 @@
 import { TELEGRAPH_MEDIA_RETENTION } from "./capability/registry.js";
 import { readRestoredMediaSource, recoveryPathStillUsable } from "./media/restoredMediaSource.js";
 import { probeSchemaReadiness } from "./capability/schemaCapability.js";
-import { filterCurrentPostAuthors } from './postAuthorAudience.js';
+import { filterCurrentPostAuthors } from './postAuthorAudience.js'; import { wherePlaceIs } from "./placeIdBridge.js";
 /**
  * mediaAccess — SERVER-side authorization for media BYTES (bucket privacy).
  *
@@ -1221,7 +1221,7 @@ async function tripCoverOpens(
  */
 async function isCurrentCover(sc: SupabaseClient, visual: { entity_type: string; entity_id: string }, urlForms: string[]): Promise<boolean> {
   const { data, error } = visual.entity_type === "trip" ? await sc.from("trips").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle()
-    : visual.entity_type === "event" ? await sc.from("events").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle() : visual.entity_type === "place" ? await sc.from("discovery_places").select("id").eq("id", visual.entity_id).in("header_image_url", urlForms).maybeSingle() : { data: null, error: null };
+    : visual.entity_type === "event" ? await sc.from("events").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle() : visual.entity_type === "place" ? await wherePlaceIs(sc.from("discovery_places").select("id").in("header_image_url", urlForms), visual.entity_id).maybeSingle() : { data: null, error: null };
   noteLookupFailure("3g current cover", error, { entityType: visual.entity_type, entityId: visual.entity_id });
   return !error && data !== null;
 }

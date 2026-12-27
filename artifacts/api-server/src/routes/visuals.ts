@@ -276,7 +276,10 @@ router.post(
       return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
     }
     // The receipt only records the acceptance; this puts the picture on the
-    // item. Until it is there the answer is not "ok", and accepting again is safe.
+    // item. While a retry can still put it there the answer is not "ok", and
+    // accepting again is safe. A visual without a picture, or of a place that
+    // has no row here, changes no cover on any retry: "ok" is the recorded
+    // acceptance, and the event says that nothing was applied.
     const placed = await placeVisual(sc, v, { url: v.source_image_url, source: sourceOfVisual(v), actorId: auth.user.id, chosenAt: now });
     if (placed === "refused") return sendError(res, "forbidden");
     if (placed === "unavailable") return sendError(res, "degraded_unavailable", "The image could not be applied right now. Please try again.");
@@ -286,7 +289,7 @@ router.post(
       purpose:     v.purpose,
       style:       v.style,
       status:      "ready",
-      visual_id:   req.params.id,
+      visual_id:   req.params.id, applied: placed === "placed",
     });
     return res.json({ ok: true });
   }),

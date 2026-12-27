@@ -9,6 +9,7 @@ import { Client } from 'pg';
 import router from '../../routes/visuals.js';
 import { _setTestClient } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
+import { loadEntity } from '../../lib/visuals/service.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, PRESSED_BACKEND } from './pressedLayoverDb.js';
 
 const signature = 'public.accept_generated_visual(uuid,uuid,text,text,timestamptz)';
@@ -101,6 +102,63 @@ describe('4379 generated header authority', { skip: PRESSED_SKIP_REASON }, () =>
       }
     });
   }
+
+  // The cases above use a visual without a picture. These have one, and an item that already shows a cover.
+  const PICTURE = 'https://files.example.test/generated.webp', OWN = 'https://files.example.test/own.jpg';
+  const COVER = {
+    event: `SELECT cover_url AS cover, header_image_source AS source, header_image_generated_id AS made FROM public.events WHERE id=`,
+    trip: `SELECT cover_url AS cover, NULL AS source, NULL AS made FROM public.trips WHERE id=`,
+    place: `SELECT header_image_url AS cover, header_image_source AS source, header_image_generated_id AS made FROM public.discovery_places WHERE id=`,
+  };
+  const cover = async (kind: keyof typeof COVER, row: string) => (await db.query<{cover: string; source: string; made: string}>(`${COVER[kind]}'${row}'`))[0]!;
+  async function placeRow(osmId: string | null) {
+    const row = randomUUID();
+    await db.exec(`INSERT INTO public.discovery_places(id,osm_id,name,city,place_type,category,header_image_url)
+      VALUES ('${row}',${osmId ? `'${osmId}'` : 'NULL'},'Park','Fixture','place','nature','${OWN}')`);
+    return row;
+  }
+
+  for (const kind of ['event', 'trip'] as const) {
+    it(kind + ' shows the picture once it is accepted, and keeps its cover when there is none', async () => {
+      const {id, entity} = await fixture(kind);
+      await db.exec(`UPDATE public.${kind}s SET cover_url='${OWN}' WHERE id='${entity}'`);
+      assert.equal(await accept(id, host.token), 200);
+      assert.equal((await cover(kind, entity)).cover, OWN);
+      await db.exec(`UPDATE public.generated_visuals SET source_image_url='${PICTURE}' WHERE id='${id}'`);
+      assert.equal(await accept(id, host.token), 200);
+      assert.deepEqual(await cover(kind, entity), {cover:PICTURE, ...(kind === 'event' ? {source:'category_fallback', made:id} : {source:null, made:null})});
+    });
+  }
+
+  it('a place shows it under every id that a client sends for it', async () => {
+    const number = () => String(Math.floor(Math.random() * 1e12));
+    const node = 'node/' + number(), way = 'way/' + number(), park = 'local:park:' + randomUUID();
+    const rows = [await placeRow(node), await placeRow(way), await placeRow(park), await placeRow(null), await placeRow(null)] as const;
+    const other = await placeRow('node/' + number());
+    for (const [row, sent] of [[rows[0], node], [rows[1], 'osm/' + way], [rows[2], park], [rows[3], rows[3]], [rows[4], 'db/' + rows[4]]] as const) {
+      const {id} = await fixture('place');
+      await db.exec(`UPDATE public.generated_visuals SET entity_id='${sent}', source_image_url='${PICTURE}' WHERE id='${id}'`);
+      assert.equal(await accept(id, admin.token), 200, sent);
+      assert.equal((await loadEntity(db.client, 'place', sent))?.id, row, 'and a generation finds it: ' + sent);
+      assert.deepEqual(await cover('place', row), {cover:PICTURE, source:'category_fallback', made:id}, sent);
+    }
+    assert.equal((await cover('place', other)).cover, OWN, 'no other place changes');
+  });
+
+  it('the acceptance for a place that has no row is recorded, and no retry is asked for', async () => {
+    for (const sent of ['node/0', 'db/' + randomUUID()]) {
+      const {id} = await fixture('place');
+      await db.exec(`UPDATE public.generated_visuals SET entity_id='${sent}', source_image_url='${PICTURE}' WHERE id='${id}'`);
+      assert.equal(await accept(id, admin.token), 200, sent);
+      assert.ok((await receipt(id)).accepted_at);
+    }
+  });
+
+  it('osm_id names at most one place', async () => {
+    const osmId = 'node/' + Math.floor(Math.random() * 1e12);
+    await placeRow(osmId);
+    await assert.rejects(placeRow(osmId), /osm_id/);
+  });
 
   it('a retired or retargeted visual cannot be confirmed for the reviewed entity', async () => {
     const {id, entity} = await fixture('event');

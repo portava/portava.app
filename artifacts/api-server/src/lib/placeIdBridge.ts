@@ -419,3 +419,17 @@ export async function resolveMemoryPlaceRef<Row = Record<string, unknown>>(
   }
   return { state: "none", named };
 }
+
+/**
+ * Limits a `discovery_places` query to the one row that a client's place id
+ * names: `db/<uuid>` and a bare uuid by `id`, every other id by `osm_id`, which
+ * is unique (0086). Asking `id` for `node/123` is a database error (22P02), not
+ * "no row". The `db/` id of a canonical place (`places.id`) names no row here:
+ * several rows can share its canonical location, so none of them is "the" one.
+ */
+export function wherePlaceIs(query: any, placeId: string): any {
+  const served = parseServedPlaceId(placeId);
+  if (served.kind === "db") return query.eq("id", served.uuid);
+  if (UUID_RE.test(placeId)) return query.eq("id", placeId);
+  return query.eq("osm_id", served.kind === "osm" ? served.osmKey : placeId);
+}
