@@ -106,4 +106,9 @@ test('the bar leaves room for the line that says how many places the map shows',
   const line = tagsOf(map, map.tree).find(n => attribute(n, 'testID')?.getText() === 'testID="discovery-map-status"')!;
   assert.match(attribute(line, 'style')!.getText(), /bottom: bottomInset \+ 20/);
   assert.equal(MAP_STATUS_ROOM >= 20 + 26, true);
+  // "Center map on my location" stands beside that line. A card on its upper edge took a part of the button.
+  const button = tagsOf(map, map.tree).find(n => attribute(n, 'testID')?.getText() === 'testID="discovery-map-recenter"')!;
+  assert.match(attribute(button, 'style')!.getText(), /s\.recenterBtn, \{ bottom: bottomInset \+ 14 \}/);
+  assert.match(map.tree.text, /recenterBtn: \{[^}]*height: avatar\.s44/);
+  assert.equal(MAP_STATUS_ROOM >= 14 + 44, true, 'the card and the bar begin above the button');
 });

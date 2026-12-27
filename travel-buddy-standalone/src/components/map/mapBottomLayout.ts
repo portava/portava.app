@@ -10,8 +10,8 @@ import type { PreviewDetent } from '../../stores/mapStore.tsx';
 
 /** The room between two parts. */
 const GAP = 8;
-/** At the very bottom the map says how many places it shows (DiscoveryMapView's status row: 26 high, 20 above the edge). */
-export const MAP_STATUS_ROOM = 48;
+/** At the very bottom the map has its line of numbers (26 high, 20 above the edge) and its "Center map on my location" button (44 high, 14 above the edge). */
+export const MAP_STATUS_ROOM = 60;
 /** The card's strip, and the cards below it (MapCarousel's PEEK_HEIGHT and CARD_AREA_HEIGHT). */
 export const CARD_STRIP_HEIGHT = 52;
 export const CARD_CARDS_HEIGHT = 200;
