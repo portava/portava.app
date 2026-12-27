@@ -4282,7 +4282,7 @@ is account-scoped and stops if the account changes mid-drain. Each part is an
 OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:164#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:197#export function installPostcardUploadResume`,
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:199#export function installPostcardUploadResume`,
 mounted at `travel-buddy-standalone/app/_layout.tsx:342#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
@@ -10176,7 +10176,7 @@ which the uploader passes for its own slot.
 
 **The sweep** is `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:353#export async function sweepStagedParts(`.
 It runs at launch and on every foreground, before the queue resumes
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:204#await sweepOrphanedStagedParts();`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:206#await sweepOrphanedStagedParts();`).
 Its rules:
 - A copy whose slot belongs to a job that can still RESUME, under ANY account on
   the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:313#export async function liveUploadOwners(`),
@@ -13199,10 +13199,10 @@ The first row passing on both sides is the proof that nothing else changed.
 - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:440#describe("B. eventPostsDiscovery`
   includes the shared-cache case (owner first, then non-owner, and the reverse)
   and the cap case
-  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:571#it("B7. the page a non-owner gets is the page as scored and capped`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:653#describe("C. GET /api/trips/:tripId/posts`
+  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:573#it("B7. the page a non-owner gets is the page as scored and capped`).
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:655#describe("C. GET /api/trips/:tripId/posts`
   uses the shared posts-route harness.
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:704#describe("D. postPlaceWithheld ≡ mapPublicPost`.
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:706#describe("D. postPlaceWithheld ≡ mapPublicPost`.
 
 For each reader, the suite checks:
 - a withholding mode reaches a non-owner without the venue;
@@ -16462,7 +16462,7 @@ Four readers are **deliberately left closed**, because their decision outlives t
 - Compass's hydrator, whose feed is cached per viewer for 5 minutes.
 
 Tests:
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:492#it("B1c.` (the cache case, on a
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:494#it("B1c.` (the cache case, on a
   mocked clock), plus A2b and B1b;
 - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1179#it("C10.` (the closed four
   are pinned), plus B9, C9 and D5.
@@ -16647,7 +16647,7 @@ that goes red without it. N1 and N5 are Passport's (census-passport §34; number
   Tests:
   - `artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:113#updatedAtForViewer (verifier N2)`, plus the F6 route cases, now with a realistic `updated_at`;
   - the trip feed and the single-post read, driven through the router (`artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:160#describe("F6 / N2. the trip feed and the single-post read"`);
-  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:749#describe("N2. GET /api/pulse`.
+  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:751#describe("N2. GET /api/pulse`.
 
   Test E in `mediaLocationDisclosureLifetime` is retitled: the release instant goes to the author alone,
   not "nobody is served it". §50.6 and §50.9 are corrected in place.
