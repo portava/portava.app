@@ -103,7 +103,7 @@ import type { MapMediaAsset } from '../../src/features/map/truth/contributionFlo
 import type { MediaKind } from '../../src/features/map/truth/liveTruth.ts';
 import { openInMaps } from '../../src/lib/openInMaps.ts';
 import { centroidOf } from '../../src/types/mapObjects.ts';
-import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts';
+import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts'; import { MapCityPicker } from '../../src/components/map/MapCityPicker.tsx';
 import { MeetHereSheet } from '../../src/components/map/MeetHereSheet.tsx';
 import { LocateFriendsPanel } from '../../src/components/map/LocateFriendsPanel.tsx';
 import {
@@ -912,7 +912,7 @@ function FullScreenMapScreenInner() {
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
   const cameraRef = useRef<CameraRef | null>(null);
   const { locationState, resolvedLocation } = useLocationContext();
-  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false);
+  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false); const [cityOpen, setCityOpen] = useState(false), [chosenCity, setChosenCity] = useState<string | null>(null);
   // A single axis from a link must never be combined with a private coordinate.
   const destinationPoint = mapPoint(parseCoord(params.lat), parseCoord(params.lng));
   const paramLat = destinationPoint?.lat ?? null;
@@ -2772,9 +2772,9 @@ function FullScreenMapScreenInner() {
       {/* ── §3 header: menu · city/area · search · layers ─────────────────── */}
       <MapHeader
         topInset={insets.top}
-        city={title}
+        city={chosenCity ?? title}
         onMenuPress={() => returnToPreviousScreen('/(tabs)/discovery')}
-        onCityPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
+        onCityPress={() => setCityOpen(true)}
         onSearchPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
         onLayersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'LAYERS' })}
       />
@@ -2834,7 +2834,7 @@ function FullScreenMapScreenInner() {
         compassResults={compassOverrideEntities !== null}
         activeIndex={activeIndex}
         onIndexChange={handleCarouselIndexChange}
-        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' }) : undefined}
+        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined}
         onBeforeNavigate={() => { pushedToDetailRef.current = true; }}
         passportLoading={mode === 'passport' ? passportLoading : undefined}
         passportError={mode === 'passport' ? passportError : undefined}
@@ -3478,7 +3478,7 @@ function FullScreenMapScreenInner() {
           }
         }}
       />
-
+      <MapCityPicker visible={cityOpen} onClose={() => setCityOpen(false)} onPick={(place, view) => { setChosenCity(place.city ?? place.name); dispatchMapEvent({ type: 'USER_PANNED' }); if (view) cameraRef.current?.easeTo(view); else void geocodeAndFly(place.displayName || place.name); }} />
       {/* ── §13 Intent Mode ─────────────────────────────────────────────────
           Temporary context with a TTL — never a preference rewrite. */}
       <IntentSheet

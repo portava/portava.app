@@ -326,7 +326,7 @@ jest.mock('../../../src/components/map/MapBottomActions', () => {
 type MapCallbacks = {
   onSelectEntity?: (e: unknown) => void;
   onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
-  onCameraUnsettled?: () => void; allowWorldView?: boolean;
+  onCameraUnsettled?: () => void; allowWorldView?: boolean; externalCameraRef?: { current: unknown };
 };
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
@@ -337,12 +337,17 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
     DiscoveryMapView: (props: MapCallbacks) => {
       holder.onSelectEntity = props.onSelectEntity;
       holder.onCameraChange = props.onCameraChange;
-      holder.onCameraUnsettled = props.onCameraUnsettled; holder.allowWorldView = props.allowWorldView;
+      holder.onCameraUnsettled = props.onCameraUnsettled; holder.allowWorldView = props.allowWorldView; holder.externalCameraRef = props.externalCameraRef;
       return <View testID="map-view" />;
     },
   };
 });
 
+// NOTE: intentional stub — the picker asks its providers; the page only opens it and is told the choice.
+jest.mock('../../../src/components/map/MapCityPicker', () => {
+  const holder = {};
+  return { __holder: holder, MapCityPicker: (props: object) => { Object.assign(holder, props); return null; } };
+});
 jest.mock('../../../src/components/map/MapCarousel', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -1007,6 +1012,20 @@ describe('a traveler without a place, who has not refused their location', () =>
     expect(card().onChooseCity).toBeDefined();
     await act(async () => { map().onCameraChange!({ zoom: 11, center: { lat: 13.75, lng: 100.5 } }); });
     expect(card().onChooseCity).toBeUndefined(); // now it says what it found there
+  });
+  it('goes to the city that is chosen, and says its name; the map search has no position for a city', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    const easeTo = jest.fn();
+    map().externalCameraRef!.current = { easeTo };
+    const picker = jest.requireMock('../../../src/components/map/MapCityPicker').__holder as { visible: boolean; onPick: (place: object, view: object | null) => void; onClose: () => void };
+    expect(picker.visible).toBe(false);
+    await fireEvent.press(screen.getByLabelText('Choose a city or area'));
+    expect(picker.visible).toBe(true);
+    await act(async () => { picker.onClose(); picker.onPick({ type: 'city', name: 'Bangkok', city: 'Bangkok', displayName: 'Bangkok, Thailand' }, { center: [100.5, 13.75], zoom: 11, duration: 700 }); });
+    expect(picker.visible).toBe(false);
+    expect(easeTo).toHaveBeenCalledWith({ center: [100.5, 13.75], zoom: 11, duration: 700 });
+    expect(screen.getByLabelText('Current area: Bangkok. Change city or area')).toBeTruthy();
   });
   it('gets nothing of this with a place', async () => {
     await render(<FullScreenMapScreen />);
