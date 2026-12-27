@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -14,7 +14,11 @@ import { createClient } from "@supabase/supabase-js";
 import express from "express";
 
 import { _setTestClient } from "../../lib/http.ts";
-import { effectiveDiscoveryVisibility } from "../../lib/mapTravelers.ts";
+import { saveCompassPreferences } from "../../compass/CompassPreferencesStore.ts";
+import { compassPreferencesPatchSchema } from "../../lib/compassChoices.ts";
+import { readCircleLocations } from "../../lib/circleLocationsRead.ts";
+import { peopleInActivity } from "../../lib/locationActivity.ts";
+import { _clearMapTravelersCache, effectiveDiscoveryVisibility, listMapTravelers } from "../../lib/mapTravelers.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import locationPreferences from "../../routes/locationPreferences.ts";
 import passportStamps from "../../routes/passportStamps.ts";
@@ -101,13 +105,75 @@ it("saving one location setting changes no other, and what is stored is a choice
       assert.equal((await settings(first))[key], "no_location");
       for (const word of CHOICES.slice(0, 4)) {
         const refused = await save(first, { [key]: word, hotelBlurEnabled: true });
-        assert.equal(refused.status, 503, `${key} ${word}`);
+        // It was 503 "retryable" before, and the page then said "Please try again": trying again never helps here.
+        assert.equal(refused.status, 409, `${key} ${word}`);
+        assert.deepEqual([refused.body.error, "retryable" in refused.body], ["choice_not_available_yet", false]);
         assert.match(refused.body.message, /can't be saved yet\. Nothing was changed/);
       }
       assert.deepEqual([(await settings(first))[key], (await settings(first)).hotelBlurEnabled], ["no_location", false]);
       assert.equal((await save(first, { [key]: null })).status, 200, key);
       assert.equal((await settings(first))[key], null);
     }
+
+    // The Compass page writes the same row, also as its first writer, and leaves the other settings as they were.
+    const compass = person("compass_writer");
+    const choose = async (who: string, location_privacy_mode: string) => {
+      const { error } = await saveCompassPreferences(db, who, compassPreferencesPatchSchema.parse({ location_privacy_mode }));
+      assert.equal(error, null, location_privacy_mode);
+    };
+    await choose(compass, "private");
+    assert.deepEqual(await settings(compass), { ...shown, sharingPaused: true });
+    await choose(compass, "full_sharing");
+    assert.deepEqual(await settings(compass), { ...shown, locationMode: "nearby" });
+    assert.equal((await save(compass, { locationMode: "trusted_circle_live", discoveryVisibility: "no_location" })).status, 200);
+    await choose(compass, "full_sharing");
+    assert.deepEqual(await settings(compass), { ...shown, locationMode: "trusted_circle_live", discoveryVisibility: "no_location" }, "it opens nothing that was chosen narrower");
+    await choose(compass, "city_only");
+    assert.deepEqual(await settings(compass), { ...shown, discoveryVisibility: "no_location" });
+
+    // What each mode shows on the traveler map to somebody else, and to the trusted circle.
+    const viewer = person("map_viewer"), host = person("map_host"), at = { lat: 38.7223, lng: -9.1393 };
+    exec(`INSERT INTO user_location_state(user_id, lat, lng, city, country, last_known_at) VALUES('${host}', ${at.lat}, ${at.lng}, 'Lisbon', 'Portugal', now())`);
+    exec(`INSERT INTO circle_memberships(user_id, other_id) VALUES('${viewer}','${host}'),('${host}','${viewer}')`);
+    exec(`INSERT INTO circle_invites(owner_id, recipient_id, status) VALUES('${viewer}','${host}','accepted')`);
+    const onMap = async () => {
+      _clearMapTravelersCache();
+      const seen = await listMapTravelers(db as never, { viewerId: viewer, ...at, radiusKm: 5, blockedSet: new Set() });
+      assert.ok(seen, "the map was read");
+      return seen.find((one) => one.id === host)?.precision ?? "hidden";
+    };
+    const inCircle = async () => { const read = await readCircleLocations(db as never, viewer, { blockedSet: new Set() }); assert.ok(read.ok, JSON.stringify(read)); return read.locations.some((one) => one.userId === host); };
+    for (const [locationMode, seen] of [["off", "hidden"], ["city_only", "city"], ["nearby", "area"], ["live_during_activity", "city"], ["trusted_circle_live", "hidden"]]) {
+      assert.equal((await save(host, { locationMode, trustedCircleShare: false })).status, 200);
+      assert.deepEqual([await onMap(), await inCircle()], [seen, false], locationMode);
+    }
+    assert.equal((await save(host, { trustedCircleShare: true })).status, 200);
+    assert.deepEqual([await onMap(), await inCircle()], ["hidden", true], "the circle sees them once the switch is on, and still nobody else");
+
+    // "Live during activity": the approximate place only while a trip, an event or a meetup of theirs is running.
+    assert.equal((await save(host, { locationMode: "live_during_activity" })).status, 200);
+    const quiet = async (why: string) => { assert.equal(await onMap(), "city", why); assert.equal((await peopleInActivity(db as never, [host, viewer])).size, 0, why); };
+    const busy = async (why: string) => { assert.equal(await onMap(), "area", why); assert.deepEqual([...await peopleInActivity(db as never, [host, viewer])], [host], why); };
+    const other = person("activity_owner"), ids = { trip: randomUUID(), event: randomUUID(), meetup: randomUUID() };
+    exec(`INSERT INTO trips(id, owner_id, title, destination_city, start_date, end_date, status) VALUES('${ids.trip}','${other}','Synthetic','Lisbon',current_date - 1,current_date + 1,'active')`);
+    exec(`INSERT INTO trip_members(trip_id, user_id, role, status) VALUES('${ids.trip}','${host}','member','accepted')`);
+    await busy("a running trip");
+    exec(`UPDATE trips SET start_date=current_date + 5, end_date=current_date + 6 WHERE id='${ids.trip}'`);
+    await quiet("the trip is yet to come");
+    exec(`INSERT INTO events(id, host_id, title, starts_at, ends_at, state) VALUES('${ids.event}','${other}','Synthetic',now() - interval '1 hour',now() + interval '1 hour','open')`);
+    exec(`INSERT INTO event_rsvps(event_id, user_id, status) VALUES('${ids.event}','${host}','going')`);
+    await quiet("an answer without a seat");
+    exec(`INSERT INTO event_attendees(event_id, user_id) VALUES('${ids.event}','${host}') ON CONFLICT DO NOTHING`);
+    await busy("a running event");
+    exec(`INSERT INTO blocks(blocker_id, blocked_id) VALUES('${other}','${host}')`);
+    await quiet("a block with the host of the event");
+    exec(`DELETE FROM blocks WHERE blocker_id='${other}'; UPDATE events SET ends_at=now() - interval '1 minute' WHERE id='${ids.event}'`);
+    await quiet("the event is over");
+    exec(`INSERT INTO meetups(id, creator_id, title, starts_at, ends_at, status) VALUES('${ids.meetup}','${other}','Synthetic',now() - interval '1 hour',NULL,'confirmed')`);
+    exec(`INSERT INTO meetup_invites(meetup_id, user_id, status) VALUES('${ids.meetup}','${host}','going')`);
+    await busy("a running meetup without an end");
+    exec(`UPDATE meetups SET starts_at=now() - interval '13 hours' WHERE id='${ids.meetup}'`);
+    await quiet("a meetup of yesterday");
 
     // With the proposed update every choice can be saved, and a row left to the defaults is what the person was shown.
     exec(proposal("location_preference_words.sql"));
@@ -117,6 +183,10 @@ it("saving one location setting changes no other, and what is stored is a choice
         assert.equal((await settings(first))[key], word);
       }
     }
+    // Then "City only" on the Compass page takes back what was opened wider, "Exact hidden" included.
+    assert.equal((await save(compass, { pulseVisibility: "exact_hidden", discoveryVisibility: "exact_hidden" })).status, 200);
+    await choose(compass, "city_only");
+    assert.deepEqual(await settings(compass), shown);
     const later = person("later_row");
     exec(`INSERT INTO location_preferences(user_id) VALUES('${later}')`);
     assert.deepEqual(await settings(later), shown);
@@ -127,7 +197,7 @@ it("saving one location setting changes no other, and what is stored is a choice
     assert.throws(() => exec(proposal("location_preference_words.rollback.sql")), /ROLLBACK REFUSED/);
     assert.equal((await save(later, { pulseVisibility: null })).status, 200);
     exec(proposal("location_preference_words.rollback.sql"));
-    assert.equal((await save(later, { pulseVisibility: "neighborhood" })).status, 503);
+    assert.equal((await save(later, { pulseVisibility: "neighborhood" })).status, 409);
     exec(proposal("location_preference_words.sql"));
     assert.equal((await save(later, { pulseVisibility: "neighborhood" })).status, 200);
 
