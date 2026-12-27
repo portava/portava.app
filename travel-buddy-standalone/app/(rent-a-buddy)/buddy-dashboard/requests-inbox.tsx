@@ -115,7 +115,7 @@ function OpenRequests() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} style={s.backBtn} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View>

@@ -137,7 +137,7 @@ export default function BuddyOffer() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Create Offer</Text>
@@ -250,7 +250,7 @@ export default function BuddyOffer() {
                 <Text style={custom.chipText}>{i}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${i}`}
                   onPress={() => setIncluded((prev) => prev.filter((x) => x !== i))}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  hitSlop={{ top: 12, bottom: 12, left: 20, right: 12 }}
                 >
                   <X size={12} color={color.mute} />
                 </Pressable>
@@ -331,7 +331,7 @@ const fl = StyleSheet.create({
 const custom = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.sm, marginBottom: space.sm },
   addBtn: {
-    width: 48, borderRadius: radius.md, backgroundColor: color.signal,
+    width: 48, minHeight: 44, borderRadius: radius.md, backgroundColor: color.signal,
     alignItems: 'center', justifyContent: 'center',
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.lg },

@@ -764,7 +764,7 @@ export default function AdminRolloutDashboard() {
     <View style={[s.page, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin/' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} hitSlop={6} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Shield size={18} color={color.signal} />

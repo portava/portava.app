@@ -119,7 +119,7 @@ export default function RentABuddyReview() {
     <KeyboardSafeScrollView style={styles.page}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back"
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={4}
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >

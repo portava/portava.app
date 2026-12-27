@@ -80,7 +80,7 @@ export default function BecomeABuddy() {
         <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
           style={s.back}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={12}
         >
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>

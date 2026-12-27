@@ -221,7 +221,7 @@ export default function BuddyProfileScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
+              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]} hitSlop={2}
               onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
             >
               <ArrowLeft size={18} color={color.onInk} />
@@ -238,7 +238,7 @@ export default function BuddyProfileScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={saved ? 'Remove saved Buddy' : 'Save Buddy'}
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
+              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]} hitSlop={2}
               onPress={toggleSave}
             >
               <Bookmark size={18} color={saved ? color.signal : color.onInk} fill={saved ? color.signal : 'none'} />

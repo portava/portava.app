@@ -631,7 +631,7 @@ function BookingForViewer() {
         <View style={styles.confirmBanner}>
           <CheckCircle size={16} color={color.success} />
           <Text style={styles.confirmBannerText}>Booking request sent.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setConfirmBannerVisible(false)} hitSlop={15}>
             <X size={14} color={color.success} />
           </Pressable>
         </View>

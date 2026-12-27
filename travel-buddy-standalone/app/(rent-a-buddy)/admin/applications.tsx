@@ -91,7 +91,7 @@ function ApplicationRow({
           <X size={14} color='#EF4444' />
           <Text style={[row.btnText, { color: '#EF4444' }]}>Reject</Text>
         </Pressable>
-        <Pressable style={[row.btn, { backgroundColor: color.haze }]} accessibilityRole="button" accessibilityLabel="View application"
+        <Pressable style={[row.btn, { backgroundColor: color.haze }]} accessibilityRole="button" accessibilityLabel="View application" hitSlop={{ top: 8, bottom: 12, left: 7, right: 7 }}
           onPress={() => onView(item)}>
           <Eye size={14} color={color.mute} />
         </Pressable>
@@ -257,7 +257,7 @@ export default function AdminApplicationsScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={({ pressed }) => pressed && { opacity: 0.6 }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          hitSlop={11}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View>

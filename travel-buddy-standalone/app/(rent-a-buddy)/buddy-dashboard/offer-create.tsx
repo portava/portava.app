@@ -127,7 +127,7 @@ export default function OfferCreate() {
   if (!request) return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Create Offer</Text>
@@ -140,7 +140,7 @@ export default function OfferCreate() {
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} style={s.backBtn} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Create Offer</Text>

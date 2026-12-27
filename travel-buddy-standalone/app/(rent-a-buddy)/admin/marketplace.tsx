@@ -77,7 +77,7 @@ export default function AdminMarketplace() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={s.backBtn} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Marketplace Analytics</Text>

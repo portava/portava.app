@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let mockParams: Record<string, string> = {};
@@ -98,6 +98,15 @@ it('the application, step 1: its hints, and a button below that says its word', 
   const button = boxAround('Continue', (s) => s.width === '100%');
   expect(button.flex).toBeUndefined();
   expect(tooPale()).toEqual([]);
+});
+it('the application, step 1: the button that removes a language names that language', async () => {
+  on('getMyApplication').mockResolvedValue({ ok: true, data: { application: null } });
+  on('getMyBuddyProfile').mockResolvedValue({ ok: true, data: { profile: null } });
+  on('getTrainingChecklist').mockResolvedValue({ ok: true, data: { items: [], allCompleted: true, allComplete: true } });
+  await show(Apply);
+  await fireEvent.press(screen.getByText('Add another language'));
+  await fireEvent.changeText(screen.getByLabelText('Language 1'), 'Thai');
+  expect(screen.getAllByLabelText(/^Remove /).map((button) => button.props.accessibilityLabel)).toEqual(['Remove Thai', 'Remove this language']);
 });
 it('the strip for a fixed appointment keeps the margin of the page', async () => {
   mockParams = {};

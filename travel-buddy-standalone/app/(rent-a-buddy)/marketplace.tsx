@@ -170,7 +170,7 @@ export default function Marketplace() {
               {city || 'City (e.g. Cebu)'}
             </Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={s.searchBtn} onPress={onSearch}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={s.searchBtn} hitSlop={{ top: 6, bottom: 7, left: 7, right: 7 }} onPress={onSearch}>
             <Search size={15} color={color.onInk} />
           </Pressable>
         </View>

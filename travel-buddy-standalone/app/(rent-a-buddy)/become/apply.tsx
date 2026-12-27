@@ -496,7 +496,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 12, bottom: 12, left: 16 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -597,7 +597,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 12, bottom: 12, left: 16 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -689,7 +689,7 @@ export default function ApplyToBeBuddy() {
         <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => step === 1 ? returnToPreviousScreen('/(rent-a-buddy)/become') : setStep((s) => s - 1)}
           style={hdr.back}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={{ top: 12, bottom: 12, left: 16 }}
         >
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
@@ -743,10 +743,10 @@ export default function ApplyToBeBuddy() {
                     placeholderTextColor={color.mute}
                   />
                   {languages.length > 1 && (
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${languages[i] || 'this language'}`}
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${l.lang.trim() || 'this language'}`}
                       onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      style={{ marginLeft: space.sm }}
+                      hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
+                      style={{ marginLeft: space.sm, padding: 4 }}
                     >
                       <X size={16} color={color.mute} />
                     </Pressable>
@@ -917,7 +917,7 @@ export default function ApplyToBeBuddy() {
                 {zones.length > 1 && (
                   <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${zones[i] || `zone ${i + 1}`}`}
                     onPress={() => setZones((prev) => prev.filter((_, j) => j !== i))}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{ padding: 4 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
                   >
                     <X size={16} color={color.mute} />
                   </Pressable>
@@ -1041,7 +1041,7 @@ const hdr = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: color.haze,
     backgroundColor: color.paper,
   },
-  back: {},
+  back: { width: 36 }, // as wide as the empty place at the other end, so the title stands in the middle and does not take the touch
 });
 
 const sh = StyleSheet.create({

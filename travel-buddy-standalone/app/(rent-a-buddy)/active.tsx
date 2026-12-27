@@ -447,7 +447,7 @@ export default function RentABuddyActive() {
     <View style={styles.page}>
       {/* Header — dark for immersive feel */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back"
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={4}
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >

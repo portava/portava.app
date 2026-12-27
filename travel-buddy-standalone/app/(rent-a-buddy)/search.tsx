@@ -306,7 +306,7 @@ export default function RentABuddySearch() {
             </Text>
           </Pressable>
           {city.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear city" style={{ padding: 5 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }} onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}

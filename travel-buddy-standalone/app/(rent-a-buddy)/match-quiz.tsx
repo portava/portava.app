@@ -178,7 +178,7 @@ export default function MatchQuiz() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => step > 0 ? setStep((prev) => prev - 1) : returnToPreviousScreen('/(rent-a-buddy)/marketplace')}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={4} style={s.backBtn} onPress={() => step > 0 ? setStep((prev) => prev - 1) : returnToPreviousScreen('/(rent-a-buddy)/marketplace')}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.stepLabel}>Step {step + 1} of {STEPS.length}</Text>

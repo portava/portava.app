@@ -95,7 +95,7 @@ export default function AdminAnalyticsScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={({ pressed }) => pressed && { opacity: 0.6 }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          hitSlop={11}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -103,7 +103,7 @@ export default function AdminAnalyticsScreen() {
           <Text style={styles.title}>Marketplace Stats</Text>
         </View>
         {!loading && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh" onPress={onRefresh} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh" onPress={onRefresh} hitSlop={13}>
             <RefreshCw size={18} color={color.mute} />
           </Pressable>
         )}

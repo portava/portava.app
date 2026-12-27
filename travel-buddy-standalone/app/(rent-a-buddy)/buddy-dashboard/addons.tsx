@@ -62,7 +62,7 @@ function EditSheet({
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>Add-on details</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -171,10 +171,10 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${addon.title}`} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${addon.title}`} onPress={onEdit} hitSlop={{ top: 14, bottom: 15, left: 23, right: 6 }}>
             <Edit2 size={15} color={color.deep} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${addon.title}`} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${addon.title}`} onPress={onDelete} hitSlop={{ top: 14, bottom: 15, left: 6, right: 23 }}>
             <Trash2 size={15} color={color.signal} />
           </Pressable>
         </View>
@@ -255,11 +255,11 @@ export default function BuddyAddons() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Add-ons</Text>
-        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add an add-on" style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add an add-on" style={s.addBtn} hitSlop={4} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
         </Pressable>}
       </View>

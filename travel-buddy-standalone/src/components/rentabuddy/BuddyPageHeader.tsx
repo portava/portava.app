@@ -11,7 +11,7 @@ export function BuddyPageHeader({ title, onBack, children }: React.PropsWithChil
   const insets = useSafeAreaInsets();
   return (
     <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back}
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={4} style={s.back}
         onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/(rent-a-buddy)/' as any))}>
         <ArrowLeft size={20} color={color.ink} />
       </Pressable>

@@ -89,7 +89,7 @@ function EditSheet({
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>Package details</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -123,11 +123,11 @@ function EditSheet({
             <View style={{ flex: 1 }}>
               <FieldLabel label="Duration (hours)" />
               <View style={num.row}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour less" style={num.btn} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour less" style={num.btn} hitSlop={4} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
                   <Minus size={14} color={color.ink} />
                 </Pressable>
                 <Text style={num.val}>{form.durationH}h</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour more" style={num.btn} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour more" style={num.btn} hitSlop={4} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
                   <Plus size={14} color={color.ink} />
                 </Pressable>
               </View>
@@ -147,11 +147,11 @@ function EditSheet({
           {/* Max group */}
           <FieldLabel label="Max group size" />
           <View style={[num.row, { marginBottom: space.lg, alignSelf: 'flex-start' }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={num.btn} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={num.btn} hitSlop={4} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
               <Minus size={14} color={color.ink} />
             </Pressable>
             <Text style={num.val}>{form.maxGroup}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={num.btn} onPress={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={num.btn} hitSlop={4} onPress={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })}>
               <Plus size={14} color={color.ink} />
             </Pressable>
           </View>
@@ -172,7 +172,7 @@ function EditSheet({
                 placeholderTextColor={color.mute}
               />
               {form.stops.length > 1 && (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${stop || `stop ${i + 1}`}`} onPress={() => update({ stops: form.stops.filter((_, j) => j !== i) })} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${stop || `stop ${i + 1}`}`} onPress={() => update({ stops: form.stops.filter((_, j) => j !== i) })} style={{ padding: 5 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               )}
@@ -240,10 +240,10 @@ function PackageCard({
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${pkg.title}`} style={pc.actionBtn} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${pkg.title}`} style={pc.actionBtn} onPress={onEdit} hitSlop={{ top: 10, bottom: 11, left: 15, right: 6 }}>
             <Edit2 size={15} color={color.deep} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${pkg.title}`} style={pc.actionBtn} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${pkg.title}`} style={pc.actionBtn} onPress={onDelete} hitSlop={{ top: 10, bottom: 11, left: 6, right: 15 }}>
             <Trash2 size={15} color={color.signal} />
           </Pressable>
         </View>
@@ -336,11 +336,11 @@ export default function BuddyPackages() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Packages</Text>
-        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add a package" style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add a package" style={s.addBtn} hitSlop={4} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
         </Pressable>}
       </View>

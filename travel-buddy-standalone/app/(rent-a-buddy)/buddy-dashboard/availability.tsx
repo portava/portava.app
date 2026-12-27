@@ -167,7 +167,7 @@ export default function BuddyAvailabilityScreen() {
 
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
       <Text style={s.headerTitle}>Availability</Text>
@@ -274,14 +274,14 @@ export default function BuddyAvailabilityScreen() {
         <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Max bookings per day</Text>
         <View style={stepper.wrap}>
           <Pressable accessibilityRole="button" accessibilityLabel="One booking less per day"
-            style={stepper.btn}
+            style={stepper.btn} hitSlop={2}
             onPress={() => setMaxPerDay((v) => Math.max(1, v - 1))}
           >
             <Minus size={16} color={color.ink} />
           </Pressable>
           <Text style={stepper.val}>{maxPerDay}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="One booking more per day"
-            style={stepper.btn}
+            style={stepper.btn} hitSlop={2}
             onPress={() => setMaxPerDay((v) => Math.min(10, v + 1))}
           >
             <Plus size={16} color={color.ink} />
