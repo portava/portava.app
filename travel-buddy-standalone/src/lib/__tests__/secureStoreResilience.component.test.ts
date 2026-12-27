@@ -28,6 +28,7 @@
  */
 
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // NOTE: exhaustive by design. expo-secure-store is a native module with no JS
 // implementation to requireActual — there is nothing real to spread. The
@@ -223,6 +224,53 @@ describe('removeItem when the keychain rejects', () => {
     mockNative.fail = ENTITLEMENT_ERROR;
     await SecureStoreAdapter.removeItem(KEY);
     expect(getSecureStorePersistenceHealth().failures.removeItem).toBe(1);
+  });
+});
+
+describe('a signed-out session that the keychain kept', () => {
+  /** The app after a start: only the keychain and the app's storage survive it. */
+  const restarted = () => {
+    let adapter = SecureStoreAdapter;
+    const storage = AsyncStorage;
+    jest.isolateModules(() => {
+      jest.doMock('@react-native-async-storage/async-storage', () => storage);
+      adapter = (require('../secureStore.ts') as typeof import('../secureStore.ts')).SecureStoreAdapter;
+    });
+    return adapter;
+  };
+  const silentlyKept = () => { mockNative.deleteItemAsync.mockImplementationOnce(async () => {}); };
+  const refused = () => { mockNative.fail = ENTITLEMENT_ERROR; };
+
+  it.each([['refuses to delete it', refused], ['keeps it without saying so', silentlyKept]])('is not read again after a start when the keychain %s', async (_how, fault) => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    fault();
+    await SecureStoreAdapter.removeItem(KEY);
+    expect(mockNative.store.get(KEY)).toBe(SESSION);
+    expect(getSecureStorePersistenceHealth().failures.removeItem).toBe(1);
+
+    mockNative.fail = null;
+    const next = restarted();
+    expect(await next.getItem(KEY)).toBeNull();
+    expect(mockNative.store.has(KEY)).toBe(false); // the deletion was tried again
+  });
+
+  it('does not end a newer session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    mockNative.fail = ENTITLEMENT_ERROR;
+    await SecureStoreAdapter.removeItem(KEY);
+    await SecureStoreAdapter.setItem(KEY, 'newer'); // not taken by the keychain either
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe('newer');
+    mockNative.fail = null;
+    await SecureStoreAdapter.setItem(KEY, 'newer');
+    expect(await restarted().getItem(KEY)).toBe('newer');
+  });
+
+  it('a note that cannot be read signs nobody out', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const next = restarted();
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValue(new Error('storage unavailable'));
+    expect(await next.getItem(KEY)).toBe(SESSION);
+    expect(mockNative.store.get(KEY)).toBe(SESSION);
   });
 });
 

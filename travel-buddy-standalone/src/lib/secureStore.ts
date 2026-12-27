@@ -262,11 +262,68 @@ function noteNativeFailure(op: NativeOp, key: string, err: unknown): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// A login that has ended but could not be deleted
+//
+// A deletion can fail (the phone is locked), and iOS does not even say so: its
+// module ignores the answer of the keychain. The next start would then sign the
+// account in again. So the app notes in its ordinary storage that the saved login
+// has ended BEFORE it deletes it, and takes the note back once the keychain says
+// that nothing is left. While the note stands, the saved value counts as gone and
+// every read tries the deletion again. The note holds no account and no secret.
+// ---------------------------------------------------------------------------
+const isLogin = (key: string) => key.endsWith('-auth-token');
+const endedNote = (key: string) => `@travel_buddy/ended_login:${key}`;
+/** What the note says, once it has been read in this run of the app. */
+const _ended = new Map<string, boolean>();
+
+function appStorage(): { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; removeItem(key: string): Promise<void> } {
+  const storage = require('@react-native-async-storage/async-storage');
+  return storage.default ?? storage;
+}
+
+async function hasEnded(key: string): Promise<boolean> {
+  if (!isLogin(key)) return false;
+  if (!_ended.has(key)) {
+    try {
+      const noted = (await appStorage().getItem(endedNote(key))) !== null;
+      if (!_ended.has(key)) _ended.set(key, noted);
+    } catch { return false; } // a note that cannot be read never signs anybody out
+  }
+  return _ended.get(key) === true;
+}
+
+async function noteEnded(key: string, ended: boolean): Promise<void> {
+  _ended.set(key, ended);
+  try {
+    if (ended) await appStorage().setItem(endedNote(key), '1');
+    else await appStorage().removeItem(endedNote(key));
+  } catch { /* it still counts until the app ends */ }
+}
+
+/** Deletes the saved value. True only when the phone then says that nothing is left. */
+async function erase(store: SecureStoreModule, key: string): Promise<boolean> {
+  try {
+    await store.deleteItemAsync(key);
+    if (!isLogin(key) || !(await store.getItemAsync(key))) return true;
+    throw new Error('the value is still there after its deletion');
+  } catch (err) {
+    // Security-relevant: a sign-out that fails to erase leaves a usable
+    // session behind. Record it.
+    noteNativeFailure('removeItem', key, err);
+    return false;
+  }
+}
+
 export const SecureStoreAdapter = {
   getItem: async (key: string): Promise<string | null> => {
     if (!isNative()) return webGet(key);
     const store = getStore();
     if (!store) return webGet(key);
+    if (await hasEnded(key)) {
+      if (await erase(store, key)) await noteEnded(key, false);
+      return webGet(key); // a newer login that the keychain did not take
+    }
     try {
       return await store.getItemAsync(key);
     } catch (err) {
@@ -285,6 +342,7 @@ export const SecureStoreAdapter = {
     if (!store) { webSet(key, value); return; }
     try {
       await store.setItemAsync(key, value);
+      if (await hasEnded(key)) await noteEnded(key, false); // the ended login is overwritten
     } catch (err) {
       noteNativeFailure('setItem', key, err);
       // In-process fallback only. This is NOT persistence and must never be
@@ -299,14 +357,9 @@ export const SecureStoreAdapter = {
     if (!isNative()) { webRemove(key); return; }
     const store = getStore();
     if (!store) { webRemove(key); return; }
-    try {
-      await store.deleteItemAsync(key);
-    } catch (err) {
-      // Security-relevant: a sign-out that fails to erase leaves a usable
-      // session behind. Always clear the in-process copy, and record it.
-      noteNativeFailure('removeItem', key, err);
-    } finally {
-      webRemove(key);
-    }
+    // Always clear the in-process copy, also when the keychain fails.
+    webRemove(key);
+    if (isLogin(key)) await noteEnded(key, true);
+    if (await erase(store, key) && isLogin(key)) await noteEnded(key, false);
   },
 };
