@@ -143,10 +143,10 @@ export async function getPulseData(opts: {
 }
 
 /**
- * Convert a PulsePost from the backend into a PulseFeedItem for rendering.
+ * Convert a PulsePost from the backend into a PulseFeedItem, with what its word allows this viewer to see of its place.
  */
-export function pulsePostToFeedItem(p: PulsePost): PulseFeedItem {
-  return {
+export function pulsePostToFeedItem(post: PulsePost, viewerId?: string | null): PulseFeedItem {
+  const p = placeAsItsWordSays(post, viewerId); return {
     id: p.id,
     type: 'post',
     city: p.locationCity ?? 'Traveler Post',
@@ -179,7 +179,23 @@ export function pulsePostToFeedItem(p: PulsePost): PulseFeedItem {
     spanHashtags: p.spanHashtags ?? [],
     savedByMe: p.savedByMe ?? false,
     featuredByPortava: (p as any).featuredByPortava ?? null,
+    locationVisibility: p.locationVisibility as PulseFeedItem['locationVisibility'],
   };
+}
+
+/**
+ * The server sends only what "Pulse posts" (location settings) lets this viewer
+ * see; an older one sent the word and the whole place beside it. A word that
+ * this app does not know shows no place. The author sees their own place.
+ */
+function placeAsItsWordSays(p: PulsePost, viewerId?: string | null): PulsePost {
+  if (viewerId && p.authorId === viewerId) return p;
+  switch (p.locationVisibility) {
+    case 'venue_tagged': return p;
+    case 'neighborhood': return { ...p, locationName: p.locationDistrict, venueName: null };
+    case 'city_only': return { ...p, locationName: null, locationDistrict: null, venueName: null };
+    default: return { ...p, locationName: null, locationDistrict: null, venueName: null, locationCity: null, locationCountry: null };
+  }
 }
 
 /**

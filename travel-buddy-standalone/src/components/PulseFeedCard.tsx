@@ -55,15 +55,15 @@ import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 /**
  * Map pulse_geo_tags.location_visibility to the LocationChip variant.
- * Falls back to city-level when no visibility info is available.
+ * Falls back to city-level when no visibility info is available. No names: no chip.
  */
 function resolveLocationChipVariant(
   visibility: PulseFeedItem['locationVisibility'],
-  neighborhood?: string,
+  neighborhood?: string, town?: string,
 ): LocationChipVariant {
-  switch (visibility) {
+  if (visibility !== 'exact_hidden' && !neighborhood && !town) return 'no_location'; switch (visibility) {
     case 'venue_tagged': return neighborhood ? 'neighborhood' : 'current_city';
-    case 'neighborhood': return 'neighborhood';
+    case 'neighborhood': return neighborhood ? 'neighborhood' : 'current_city';
     case 'city_only':    return 'current_city';
     case 'exact_hidden': return 'exact_private';
     case 'no_location':  return 'no_location';
@@ -229,10 +229,10 @@ function FitBadge() {
 
 /* ── Traveler Post ── */
 function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null; /** The feed picked this card to play its video (lib/media/feedAutoplay.ts). */ autoplayVideo?: boolean }) {
-  const { width } = useWindowDimensions();
-  const chipVariant = resolveLocationChipVariant(item.locationVisibility, item.neighborhood);
+  const { width } = useWindowDimensions(), { userId: viewerId } = useSession(), isOwn = !!viewerId && viewerId === item.author?.id, town = item.city === 'Traveler Post' ? undefined : item.city; // the feed's words for "no town"
+  const chipVariant = resolveLocationChipVariant(item.locationVisibility && isOwn ? 'venue_tagged' : item.locationVisibility, item.neighborhood, town);
   const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;
-  const chipSublabel = item.locationDistrict ?? (item.neighborhood ? item.city : undefined);
+  const chipSublabel = item.locationDistrict ?? (item.neighborhood ? town : undefined);
   const [dismissed, setDismissed] = useState(false);
   const [failedMediaUrl, setFailedMediaUrl] = useState<string | undefined>(); // the photo that is gone; another one gets its own chance
   const [wrongPlaceOpen, setWrongPlaceOpen] = useState(false);
@@ -264,7 +264,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const dismiss = () => setDismissed(true);
   const undismiss = () => setDismissed(false);
   const handleDeleted = () => { dismiss(); onDeleteSuccess?.(); };
-  const { userId: currentUserIdForPlace } = useSession();
+  const [chipMain, chipDetail] = chipVariant === 'neighborhood' && chipSublabel ? [chipSublabel, chipLabel] : [chipLabel, chipSublabel]; // the chip writes "detail, main": the venue, then its town
 
   // ── Stamp state, shared between the engagement bar's StampButton and the
   // card's double-tap gesture (single source of truth — see useStamp). ─────
@@ -353,12 +353,12 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             <View style={s.locationChipRow}>
               <LocationChip
                 variant={chipVariant}
-                label={chipLabel}
-                sublabel={chipSublabel}
+                label={chipMain}
+                sublabel={chipDetail}
                 size="sm"
                 muted
               />
-              {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
+              {viewerId && !isOwn && chipVariant !== 'exact_private' && (
                 <Pressable accessibilityRole="button"
                   style={s.wrongPlaceBtn}
                   onPress={() => setWrongPlaceOpen(true)}
@@ -471,7 +471,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           {/* Passport-stamp label — city name */}
           <View style={s.postcardLabel} testID="postcard-label">
             <MapPin size={9} color={color.onInk} />
-            <Text style={s.postcardLabelText}>{item.city?.toUpperCase() ?? 'POSTCARD'}</Text>
+            <Text style={s.postcardLabelText}>{town?.toUpperCase() ?? 'POSTCARD'}</Text>
           </View>
         </View>
         {/* Date mark top-right */}
@@ -503,13 +503,13 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           <View style={s.locationChipRow}>
             <LocationChip
               variant={chipVariant}
-              label={chipLabel}
-              sublabel={chipSublabel}
+              label={chipMain}
+              sublabel={chipDetail}
               size="sm"
               muted
             />
             {/* "Wrong place?" — only shown to non-authors when post has a location */}
-            {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
+            {viewerId && !isOwn && chipVariant !== 'exact_private' && (
               <Pressable accessibilityRole="button"
                 style={s.wrongPlaceBtn}
                 onPress={() => setWrongPlaceOpen(true)}
