@@ -83,7 +83,14 @@ export async function seedLegacyHistory(w: World, seed: () => Promise<void>) {
   await replay("../../../../../db/rollback/2026-12-16-4352-telegraph-direct-conversations-rollback.sql");
   await seed();
   await replay("../../migrations/4352_telegraph_direct_conversations.sql");
+  // The rollback also takes the receipt, and only the migration runner writes one:
+  // without it the server refuses the introduction as a missing migration.
+  await w.gw.insert("schema_migration_ledger", ...receipts("4352_"));
 }
+
+/** What the migration runner records for these files. */
+const receipts = (...prefixes: string[]) => migrationContracts
+  .filter(([file]) => prefixes.some((prefix) => file.startsWith(prefix))).map(([filename, checksum]) => ({ filename, checksum }));
 
 export async function makeWorld(open: (dir: string) => Store | Promise<Store> = defaultStore): Promise<World> {
   const dir = mkdtempSync(path.join(process.env["TMPDIR"] ?? tmpdir(), "accept-recovery-"));
@@ -100,7 +107,7 @@ export async function makeWorld(open: (dir: string) => Store | Promise<Store> = 
   await gw.insert("feature_flags", { flag: "trust_engine_enabled", enabled: true });
   // lib/capability/v2SchemaCapability.ts refuses a write naming a column whose
   // migration the ledger does not record. Leaving a conversation names 4329's.
-  await gw.insert("schema_migration_ledger", ...migrationContracts.filter(([file]) => file.startsWith("4329_") || file.startsWith("4352_")).map(([filename, checksum]) => ({ filename, checksum })));
+  await gw.insert("schema_migration_ledger", ...receipts("4329_", "4352_"));
   await gw.insert("message_requests", { id: REQUEST, sender_id: ANA, recipient_id: BEN, preview_text: PREVIEW, created_at: "2026-12-01T09:00:00.000Z" });
 
   return {
