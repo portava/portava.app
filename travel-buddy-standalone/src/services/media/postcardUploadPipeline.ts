@@ -94,7 +94,7 @@ export interface PostcardUploadJob {
   localDraftPending?: boolean;
   localAssetPending?: boolean;
   pendingOutcomes?: ComposerOutcomeEvent[];
-  result?: { stampOverlayApplied?: boolean; stampOverlayError?: string; /** 'pending_…': the server holds it. */ postStatus?: string };
+  result?: { stampOverlayApplied?: boolean; stampOverlayError?: string; /** 'pending_…': the server holds it. */ postStatus?: string; /** Why others do not see the exact place. */ exactPlaceHidden?: string };
 }
 
 /**
@@ -112,7 +112,7 @@ export interface PipelineDeps {
   cancel?(): void;
   dispose?(): void;
   /** `operationId` is the durable job id: replaying it returns the original shell, never a second post. */
-  createShell(input: PostcardUploadInput, operationId: string): Promise<ApiResult<{ id: string }>>;
+  createShell(input: PostcardUploadInput, operationId: string): Promise<ApiResult<{ id: string; exactPlaceHidden?: string }>>;
   reserveSlot(postId: string, params: { mimeType: string; fileSizeBytes: number }): Promise<ApiResult<{ mediaId: string; uploadUrl: string }>>;
   readFile(uri: string): Promise<FileLike>;
   resumable: { enabled: boolean; transport: ResumableTransport };
@@ -243,7 +243,7 @@ export async function runPostcardUpload(
     if (cancelled()) { await cancel(); return job; }
     const shell = await deps.createShell(job.input, job.id);
     if (!shell.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : shell.retryable ? pause(shell.message) : fail(shell.message)); return job; }
-    await save({ stage: 'shell', postId: shell.data.id });
+    await save({ stage: 'shell', postId: shell.data.id, ...(shell.data.exactPlaceHidden ? { result: { exactPlaceHidden: shell.data.exactPlaceHidden } } : {}) });
   }
 
   // ── slot ───────────────────────────────────────────────────────────────────
@@ -391,7 +391,7 @@ export async function runPostcardUpload(
       stampOverlay: asset.isVideo ? undefined : job.input.stampOverlay,
     });
     if (!done.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : done.retryable ? pause(done.message) : fail(done.message)); return job; }
-    await save({ stage: deps.publish ? 'verified' : 'done', result: done.data });
+    await save({ stage: deps.publish ? 'verified' : 'done', result: { ...job.result, ...done.data } });
     if (cancelled()) { await cancel(); return job; }
   }
   if (job.stage === 'verified') {

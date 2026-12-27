@@ -154,7 +154,7 @@ export function createComposerDismissHandlers(onClose: () => void): ComposerDism
 
 /** Shape returned by the `create()` service call in handleSubmit(). */
 export interface CreateResult {
-  ok: boolean; data?: { postStatus?: string | null; visibility?: PostVisibility; status?: string } | null; // the created post, when the server says how it was stored
+  ok: boolean; data?: { postStatus?: string | null; visibility?: PostVisibility; status?: string; exactPlaceHidden?: string | null } | null; // the created post, when the server says how it was stored
   errorKind?: string;
   message?: string;
 }
@@ -165,7 +165,7 @@ export interface CreateResult {
  */
 export interface SubmitResultHandlers {
   /** Called before onClose() when the post was created successfully. */
-  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void; /** The server answered with an earlier post that others cannot see, whoever it is for: 'deleted', 'hidden', or its post_status. */ onUnseen?: (state: string) => void;
+  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void; /** The server answered with an earlier post that others cannot see, whoever it is for: 'deleted', 'hidden', or its post_status. */ onUnseen?: (state: string) => void; /** The post is out, and others do not see its exact place although it was shared. */ onPlaceHidden?: (why: string) => void;
   /** Closes the composer sheet. Called on success AND on unauthenticated error. */
   onClose: () => void;
   /** Clears the session when the server returns unauthenticated. */
@@ -217,7 +217,7 @@ export async function handleSubmitResult(
 ): Promise<void> {
   if (result.ok) {
     handlers.onSuccess?.();
-    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor), unseen = unseenState(result.data); if (unseen) handlers.onUnseen?.(unseen); else if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier);
+    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor), unseen = unseenState(result.data); if (unseen) handlers.onUnseen?.(unseen); else if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier); else if (result.data?.exactPlaceHidden) handlers.onPlaceHidden?.(result.data.exactPlaceHidden);
     return;
   }
 

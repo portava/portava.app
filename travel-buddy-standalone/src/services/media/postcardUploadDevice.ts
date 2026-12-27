@@ -120,7 +120,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
     // The job id travels as the shell's operationId: a replay after a lost
     // reply returns the original private draft rather than a second post.
     createShell: (input, operationId) =>
-      call('POST', '/api/postcards', createShellBody(input, operationId), (b) => (typeof b.id === 'string' && b.id.trim() ? { id: b.id } : null), lifetime),
+      call('POST', '/api/postcards', createShellBody(input, operationId), (b) => (typeof b.id === 'string' && b.id.trim() ? { id: b.id, ...(typeof b.exactPlaceHidden === 'string' ? { exactPlaceHidden: b.exactPlaceHidden } : {}) } : null), lifetime),
     reserveSlot: (postId, params) =>
       call('POST', `/api/postcards/${encodeURIComponent(postId)}/media/upload-url`, params, (b) =>
         typeof b.mediaId === 'string' && typeof b.uploadUrl === 'string' ? { mediaId: b.mediaId, uploadUrl: b.uploadUrl } : null, lifetime,

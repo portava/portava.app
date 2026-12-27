@@ -40,3 +40,15 @@ export function notifyUnseenPost(postId: string, state: string): void {
     { text: 'OK', style: 'cancel' as const },
   ]);
 }
+
+/** POST /posts and /postcards say why others do not see the exact place of a new post ("Privacy blur near stays"). Null: they said nothing. */
+export function placeHiddenWords(why: unknown): string | null {
+  return why === 'near_stay' ? 'The exact place is not shown to others because it is near your stay.'
+    : why === 'near_stay_unknown' ? 'We could not check if this place is near your stay, so others do not see the exact place.'
+    : null;
+}
+
+/** The post is out, but without its exact place: its author still sees the place, so nothing on the post would tell them. */
+export function notifyPlaceHidden(words: string): void {
+  Alert.alert('Posted', words, [{ text: 'OK', style: 'cancel' }]);
+}

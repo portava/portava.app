@@ -13,6 +13,7 @@ import './composerDraftTestRuntime.ts';
  * choices, the copy and the request fields.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 
 const mockCreate = jest.fn(async (..._args: unknown[]): Promise<{ ok: boolean; data: Record<string, unknown> }> => ({ ok: true, data: { id: 'post-1' } }));
@@ -145,6 +146,21 @@ describe('the location choices say what the server does', () => {
     expect(view.queryAllByText(/^Location sharing is /).map((line) => line.props.children)).toEqual(words ? [words] : []);
     await act(async () => { fireEvent.press(view.getByText('Hidden')); });
     expect(view.queryByText(/^Location sharing is /)).toBeNull(); // hidden stays hidden, whatever is resumed
+  });
+
+  it.each([
+    ['near_stay', 'published', 'Posted', 'The exact place is not shown to others because it is near your stay.'],
+    ['near_stay_unknown', 'published', 'Posted', 'We could not check if this place is near your stay, so others do not see the exact place.'],
+    ['near_stay', 'pending_location_exit', 'Posted — not live yet', "To keep your live location private, it goes live once you've left this spot.\n\nThe exact place is not shown to others because it is near your stay."],
+  ])('says it when others will not see the exact place (%s, %s)', async (exactPlaceHidden, postStatus, title, words) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockCreate.mockResolvedValueOnce({ ok: true, data: { id: 'post-1', postStatus, exactPlaceHidden } });
+    const view = await openWithPlace();
+    await act(async () => { fireEvent.changeText(view.getByTestId('composer-text'), 'Great spot'); });
+    await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls[0]!.slice(0, 2)).toEqual([title, words]);
+    alert.mockRestore();
   });
 
   it('"Hidden" says that nothing of the place is shared, and that it earns no stamp', async () => {

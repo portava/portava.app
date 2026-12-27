@@ -199,6 +199,19 @@ describe('PostcardComposer — a postcard that the server holds', () => {
     expect(alert.mock.calls[0]![1]).toMatch(words);
   });
 
+  it.each([
+    ['published', 'Posted', /^The exact place is not shown to others because it is near your stay\.$/],
+    ['pending_delay', 'Posted — not live yet', /Pending posts shows when\.\n\nThe exact place is not shown/],
+  ])('near a stay (%s) it says that others do not see the exact place', async (postStatus, title, words) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    replyToPublish({ postStatus });
+    (jest.requireMock('../../services/postcards.ts') as Record<string, jest.Mock>).createPostcard.mockResolvedValueOnce({ ok: true, data: { id: 'post-1', exactPlaceHidden: 'near_stay' } });
+    const { onSuccess } = await pickAndPost('image');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls.map((call) => call[0])).toEqual([title]);
+    expect(alert.mock.calls[0]![1]).toMatch(words);
+  });
+
   it('one that is out closes without a word', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     replyToPublish({ postStatus: 'published' });

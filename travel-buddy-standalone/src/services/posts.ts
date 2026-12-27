@@ -63,7 +63,7 @@ export interface PostRow {
   locationCountry?: string | null;
   // Delayed geotag fields (public-safe — never exposes original_lat/lng)
   locationPrivacyMode?: LocationPrivacyMode | null;
-  postStatus?: DelayedPostStatus | null;
+  postStatus?: DelayedPostStatus | null; /** Only in the answer to a new post: why others do not see its exact place. */ exactPlaceHidden?: string | null;
   publicLat?: number | null;
   publicLng?: number | null;
   publicLocationLabel?: string | null;
@@ -155,7 +155,7 @@ function mapPost(r: any): PostRow {
     hashtagUsages: r.hashtagUsages ?? [],
     // Delayed geotag fields
     locationPrivacyMode: r.location_privacy_mode ?? null,
-    postStatus: r.post_status ?? null,
+    postStatus: r.post_status ?? null, ...(typeof r.exactPlaceHidden === 'string' ? { exactPlaceHidden: r.exactPlaceHidden } : {}),
     publicLat: r.public_lat ?? null,
     publicLng: r.public_lng ?? null,
     publicLocationLabel: r.public_location_label ?? null,
