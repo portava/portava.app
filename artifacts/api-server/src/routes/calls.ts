@@ -428,7 +428,7 @@ router.post("/calls", async (req, res) => {
     const grant = await grantFor(d, session, userId, input.callType === "video");
     return res.status(201).json(grant);
   } catch (err) {
-    logger.error({ err }, "POST /api/calls failed");
+    logger.error({ err }, "POST /api/calls failed"); if ((err as { code?: unknown } | null)?.code === "degraded_unavailable") return sendDeny(res, "degraded_unavailable");
     return res.status(500).json({ error: "internal_error", reason: "internal_error" });
   }
 });

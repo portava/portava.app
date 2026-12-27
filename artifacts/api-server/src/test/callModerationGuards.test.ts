@@ -99,6 +99,11 @@ describe("canUserModerateCall — a terminated room admits no moderation", () =>
     assert.deepEqual(checked(r), { allowed: false, reason: "room_terminated" });
   });
 
+  it("denies as unavailable, not as terminated, when that could not be read", async () => {
+    const r = await canUserModerateCall(gw({ isSessionTerminated: async () => "unreadable" }), moderateInput);
+    assert.deepEqual(checked(r), { allowed: false, reason: "degraded_unavailable" });
+  });
+
   it("checks the room state BEFORE the staff role, so a terminated room denies even a non-host", async () => {
     // Ordering matters: `room_terminated` must not be masked by
     // `not_room_moderator`, or the client cannot tell a dead room from a

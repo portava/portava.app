@@ -2245,6 +2245,38 @@ describe("a call that could not be read", () => {
       assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "degraded_unavailable", true], JSON.stringify(r.body));
     });
   }
+
+  for (const [action, token, status, seats] of [["accept", CALLEE_TOKEN, "ringing", DIRECT], ["join", CALLER_TOKEN, "active", GROUP]] as const) {
+    it(`${action}: whether the call is over could not be read: a 503 to try again, not "it is over", and nothing changes`, async () => {
+      for (const [failing, stands, answer] of [[[2], status, [503, "degraded_unavailable", true]], [[], "ended", [403, "room_terminated", undefined]]] as const) {
+        const w = stored(status, seats, [...failing]);
+        const real = makeCallGateway(w.sc);
+        wireDepsKeepStore({ isSessionTerminated: async (id) => { if (stands === "ended") w.tables.call_sessions![0]!.status = "ended"; return real.isSessionTerminated(id); } });
+        const r = await req("POST", `${PATH}/${action}`, {}, token);
+        assert.deepEqual([r.status, r.body.reason, r.body.retryable], answer, JSON.stringify(r.body));
+        assert.deepEqual([w.writes, w.tables.call_sessions![0]!.status], [[], stands]);
+      }
+    });
+  }
+
+  for (const [what, body, seats] of [
+    ["a direct call", { contextType: "telegraph_dm", callType: "voice", threadId: THREAD_ID, calleeId: CALLEE_ID }, DIRECT],
+    ["a crew call", { contextType: "trip_crew", callType: "group_voice", contextId: "x" }, GROUP],
+  ] as const) {
+    it(`start of ${what}: whether there is one already could not be read: a 503 to try again, and none is made`, async () => {
+      const w = stored("active", seats, [1]);
+      const r = await req("POST", "/api/calls", body);
+      assert.deepEqual([r.status, r.body.reason, r.body.retryable], [503, "degraded_unavailable", true], JSON.stringify(r.body));
+      assert.deepEqual([w.writes, w.tables.call_sessions!.length, mintedTokens], [[], 1, []]);
+    });
+  }
+
+  it("start of a direct call: a fault that is not a failed read is still a 500", async () => {
+    stored("ringing", DIRECT, []);
+    store.findOpenDirectSessionsBetween = async () => { throw new TypeError("a mistake"); };
+    const r = await req("POST", "/api/calls", { contextType: "telegraph_dm", callType: "voice", threadId: THREAD_ID, calleeId: CALLEE_ID });
+    assert.deepEqual([r.status, r.body.error], [500, "internal_error"]);
+  });
 });
 
 describe("event room control receipts", () => {

@@ -287,7 +287,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         .select("status")
         .eq("id", callId)
         .maybeSingle();
-      if (error || !data) return true; // unknown session admits no one
+      if (error) return "unreadable"; if (!data) return true; // neither admits anybody: a failed read may be tried again, an unknown session is over
       return isTerminal((data as any).status as CallStatus);
     },
 

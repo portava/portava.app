@@ -375,7 +375,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .select(SESSION_COLS)
         .in("status", ["ringing", "active"])
         .in("context_type", ["telegraph_dm", "rent_a_buddy"]);
-      if (sessionsErr) throw new Error(`findOpenDirectSessionsBetween sessions read failed: ${sessionsErr.message}`);
+      if (sessionsErr) throw new RoomReadUnavailable(`findOpenDirectSessionsBetween sessions read failed: ${sessionsErr.message}`);
       const open = (((sessions as any[]) ?? [])).map(mapSessionRow);
       if (open.length === 0) return [];
       const { data: parts, error: partsErr } = await sc
@@ -383,7 +383,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .select("call_id, user_id")
         .in("call_id", open.map((s) => s.id))
         .in("user_id", [userA, userB]);
-      if (partsErr) throw new Error(`findOpenDirectSessionsBetween participants read failed: ${partsErr.message}`);
+      if (partsErr) throw new RoomReadUnavailable(`findOpenDirectSessionsBetween participants read failed: ${partsErr.message}`);
       const byCall = new Map<string, Set<string>>();
       for (const p of (parts as any[]) ?? []) {
         if (!byCall.has(p.call_id)) byCall.set(p.call_id, new Set());
@@ -444,7 +444,7 @@ export type { CallStatus };
 class RoomReadUnavailable extends Error {
   readonly code = "degraded_unavailable";
   readonly status = 503;
-  constructor() { super("Call status is temporarily unavailable."); }
+  constructor(message = "Call status is temporarily unavailable.") { super(message); }
 }
 
 async function readModerationAction(sc: SupabaseClient, callId: string, targetId: string, action: CallModerationAction): Promise<boolean> {
