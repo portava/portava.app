@@ -2,6 +2,17 @@
 
 December 17, 2026 · app base `44190b478` · local candidate `ee8617503` · [commands and raw logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/COMMANDS.md) · [roadmap](codex-completion-roadmap.md#5-original-app--follow-corrections-from-source-to-screen)
 
+## Since December 27: one rule at the deadline
+
+The tables below record what the code of December 17 did. The owner has since decided that a timer is missed at its exact deadline everywhere, airport and Pulse timers included, and that an overdue timer is never started. In [SafeReturnService.ts](../../artifacts/api-server/src/services/safeReturn/SafeReturnService.ts):
+
+- The scheduled scan and the direct missed check both take a timer at the deadline, no longer one after it.
+- A start at or after the deadline is refused, with or without a review. The timer stays pending.
+- A running timer can no longer be canceled from its deadline on. One that never started always can.
+- "I'm safe" and the person's own extension still work after the deadline.
+
+The owner still has to confirm the last two rules.
+
 ## Evidence for the change
 
 The [existing timer replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-timer-recovery/README.md) verified a retried start can return its original time. The API first updates a pending session and then attempts to publish its event. [Two failures](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-start-receipts/timer-receipt-red.log) left the session active after retry with only its creation event. The first worker died immediately after the database update committed. The second received a resolved failure on event insertion.
@@ -12,7 +23,7 @@ In a [separate race](/Users/areyouok/build/rumazi-local-qualification-4082/pr832
 
 - The app keeps the existing form, API, reviewed setup payload, original receipts, single open session index, check-in, cancellation and Layover rules. The service remains the immediate writer. The same scheduler now also retries committed starts in batches of up to 50, independent of notifications and live-share expiry. A publication failure cannot block a check-in.
 - [4360](../../artifacts/api-server/src/migrations/4360_safe_return_start_receipts.sql) commits a receipt on the actual pending-to-active change. The private receipt contains the original time and deadline. An event is published only when the insert succeeds. Both the existing writer and recovery lock that receipt. No old active session is inferred to have started, and no contact is notified by recovery. A receipt follows its session's deletion lifecycle.
-- [4361](../../artifacts/api-server/src/migrations/4361_safe_return_reviewed_start.sql) keeps the application's permission checks and binds the server-checked plan and subgroup to the reviewed update. It locks the session and contacts, checks current membership through the existing 2337 helper, protects creator and audience, checks the flags and samples the deadline again. Stale starts stay pending and return 409. Missing RPC support returns an unavailable outcome. Unreviewed clients keep the existing start path.
+- [4361](../../artifacts/api-server/src/migrations/4361_safe_return_reviewed_start.sql) keeps the application's permission checks and binds the server-checked plan and subgroup to the reviewed update. It locks the session and contacts, checks current membership through the existing 2337 helper, protects creator and audience, checks the flags and samples the deadline again. Stale starts stay pending and return 409. Missing RPC support returns an unavailable outcome. Clients that send no review keep the existing start path, which now refuses an overdue timer too.
 
 ## Local checks
 
