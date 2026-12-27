@@ -198,7 +198,7 @@ export const WORLD_TRAVELER_MIN_COUNTRIES = 5;
 
 function WorldTravelerStamp() {
   return (
-    <View style={s.worldStamp} pointerEvents="none" accessibilityLabel="World Traveler stamp — 5 or more countries visited">
+    <View style={s.worldStamp} pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="World Traveler stamp — 5 or more countries visited">
       <Svg width={78} height={78} viewBox="0 0 80 80">
         <Circle cx={40} cy={40} r={37} stroke={GREEN_STAMP} strokeWidth={2.5} strokeDasharray="4 2" fill="none" />
         <Circle cx={40} cy={40} r={29.5} stroke={GREEN_STAMP} strokeWidth={1} fill="none" opacity={0.7} />

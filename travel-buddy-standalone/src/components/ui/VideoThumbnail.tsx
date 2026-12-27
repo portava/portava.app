@@ -19,6 +19,7 @@ import {
 import { Image } from 'expo-image';
 import { Play } from 'lucide-react-native';
 import { color, radius, avatar, icon } from '../../theme/tokens.ts';
+import { spokenValue } from '../../lib/spokenValue.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
@@ -66,9 +67,10 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
   // marker other components/tests use to identify a video thumbnail, whether
   // or not this particular usage is independently tappable.
   const Container = onPress ? Pressable : View;
+  const accessibilityValue = spokenValue(duration != null && duration > 0 && formatDuration(duration)); // drawn inside one element, where nobody reads it
   const containerProps = onPress
-    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel }
-    : { accessible: Platform.OS === 'ios', accessibilityLabel }; // iOS passes over a view that is not; on Android it would be a second stop in a card
+    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel, accessibilityValue }
+    : { accessible: Platform.OS === 'ios', accessibilityLabel, accessibilityValue }; // iOS passes over a view that is not; on Android it would be a second stop in a card
 
   return (
     <Container

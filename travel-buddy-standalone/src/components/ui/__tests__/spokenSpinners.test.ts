@@ -48,7 +48,10 @@ function unheard(sources: Map<string, string>): Array<{ key: string; what: strin
     const source = app.load(file);
     /** From a package: a component of the app with such a name is read where it is written. */
     const picture = (n: Tag) => { const from = app.look(source, tagName(n), n); return icons.has(tagName(n)) || typeof from === 'string' && PICTURE.test(from) || /^Animated\.Image$/.test(tagName(n)); };
-    const speaks = (n: ts.Node): boolean => ts.isJsxText(n) && !!n.text.trim() || ts.isIdentifier(n) && /^(children|body|content)$/.test(n.text) || isTag(n) && !BOX.test(lastName(n)) && !icons.has(lastName(n)) || !!ts.forEachChild(n, c => speaks(c) || undefined);
+    /** A shape of react-native-svg: letters in it are drawn, and no screen reader reads them. */
+    const drawing = new Set([...text.matchAll(/import\s*([^;]*?)\s*from\s*'react-native-svg'/g)].flatMap(m => m[1]!.replace(/[{}]/g, ',').split(',').map(name => name.trim().split(/\s+as\s+/).pop()!).filter(Boolean)));
+    const drawn = (n: ts.JsxElement) => drawing.has(tagName(n));
+    const speaks = (n: ts.Node): boolean => ts.isJsxElement(n) && drawn(n) ? false : ts.isJsxText(n) && !!n.text.trim() || ts.isIdentifier(n) && /^(children|body|content)$/.test(n.text) || isTag(n) && !BOX.test(lastName(n)) && !icons.has(lastName(n)) || !!ts.forEachChild(n, c => speaks(c) || undefined);
     (function visit(n: ts.Node) {
       const label = isTag(n) && (lastName(n) === 'View' || picture(n)) ? attribute(n, 'accessibilityLabel') : undefined;
       if (label && isTag(n) && !yes(n, 'accessible') && !upwards(n).slice(1).some(p => isTag(p) && oneElement(p)) && !(ts.isJsxElement(n) && !picture(n) && n.children.some(speaks)))
@@ -96,6 +99,7 @@ test('one that is spoken, one without a name and one inside a control are not', 
 test('a view with a name and nothing to read in it is found, and one with a text or a button in it is not', () => {
   const of = (jsx: string) => silentViews(new Map([['app/page.tsx', `import { Eye as Sight } from 'lucide-react-native'; export default () => ${jsx};`]])).length;
   assert.deepEqual([of('<View accessibilityLabel="Loading"><ActivityIndicator /></View>'), of('<View accessibilityLabel="Halfway"><View style={dot} /></View>'), of('<View accessibilityLabel="Seen"><Sight size={8} /></View>'), of('<View accessibilityLabel={name}>{bars.map(bar => <View key={bar} />)}</View>')], [1, 1, 1, 1]);
+  assert.equal(silentViews(new Map([['app/page.tsx', `import Svg, { Text as SvgText } from 'react-native-svg'; export default () => <View accessibilityLabel="Stamp"><Svg><SvgText>WORLD</SvgText></Svg></View>;`]])).length, 1); // letters that are drawn are not read
   assert.deepEqual([of('<View accessible accessibilityLabel="Loading"><ActivityIndicator /></View>'), of('<View accessibilityLabel="Stops"><Text>Two</Text></View>'), of('<View accessibilityLabel="Stops">{stops.map(stop => <Stop key={stop} />)}</View>'), of('<Pressable><View accessibilityLabel="Seen"><Sight /></View></Pressable>'), of('<View><Sight /></View>')], [0, 0, 0, 0, 0]);
 });
 
