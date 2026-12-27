@@ -19,8 +19,8 @@
  * can tell "nothing to offer" from "could not tell".
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { askOwners } from "../lib/contentOwnerAccounts.js";
-import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
+import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readCompassChoices } from "../lib/compassChoices.js"; import { askOwners } from "../lib/contentOwnerAccounts.js";
+import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js"; import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
 import { readCanonicalPlaceVisibility } from "../lib/places/placeGovernance.js";
 import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
 
@@ -59,4 +59,26 @@ export async function inGoodStanding<T>(
     rows: told.filter((one) => !out.has(one)).map((one) => one.row),
     unread: [...(owners.unreadable ? ["accounts" as const] : []), ...(held.readable && visible.ok ? [] : ["place_holds" as const])],
   };
+}
+
+/**
+ * For a short list of events or Buddies beside the Compass list (loaded ahead, on Compass Home, in a
+ * search of the assistant): the rows that may be offered, by the rules of that list. Whose account is
+ * still open, what the viewer chose, and what the hosts and the Buddies chose. Null when the rows (`rows`
+ * is null then) or one of these could not be read, because an empty list says that there is nothing.
+ */
+export async function offersThatHold<T>(
+  db: SupabaseClient, viewerId: string, type: "event" | "buddy", rows: readonly T[] | null | undefined,
+  owner: (row: T) => string | null | undefined, describe: (row: T) => Recommended,
+): Promise<T[] | null> {
+  if (!rows) return null;
+  if (rows.length === 0) return [];
+  const mine = await readCompassChoices(db, viewerId);
+  if (!mine.ok) return null;
+  let whole = true;
+  const notRead = () => { whole = false; };
+  const standing = await inGoodStanding(db, viewerId, rows, (row) => ({ type, ownerId: owner(row) }));
+  const kept = await keepRecommendations(db, viewerId, standing.rows, describe, { choices: mine.choices, notRead });
+  const offered = await onlySuggestable(db, viewerId, kept, (row) => ({ type, personId: owner(row) }), notRead);
+  return whole && standing.unread.length === 0 ? offered : null;
 }

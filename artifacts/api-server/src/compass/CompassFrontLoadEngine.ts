@@ -476,7 +476,7 @@ async function loadTier2(
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .limit(10);
-      topEvents = (await previewOf(db, userId, "event", error ? null : (await eventsStillOpenTo(db, (raw as any[]) ?? [], userId))
+      topEvents = (await offersThatHold(db, userId, "event", error ? null : (await eventsStillOpenTo(db, (raw as any[]) ?? [], userId))
         ?.filter((e: any) =>
           e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
@@ -500,7 +500,7 @@ async function loadTier2(
         .order("average_rating", { ascending: false })
         .limit(10);
       let whole = !error; const offers = await withoutStoppedOffers(db, (raw as any[]) ?? [], () => { whole = false; });
-      topBuddies = (await previewOf(db, userId, "buddy", whole ? offers.filter((b) => !excluded.has(b.user_id) && !hidden.has(b.user_id)) : null,
+      topBuddies = (await offersThatHold(db, userId, "buddy", whole ? offers.filter((b) => !excluded.has(b.user_id) && !hidden.has(b.user_id)) : null,
         (b) => b.user_id, (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))?.slice(0, 3).map(topBuddyItem) ?? null;
     } catch { topBuddies = null; /* non-fatal */ }
   }
@@ -796,24 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { inGoodStanding } from "./CompassItemStanding.js"; import { readCompassChoices } from "../lib/compassChoices.js";
-
-/**
- * The rows of a preview that may be offered, by the rules of the Compass list: whose account is still
- * open (CompassItemStanding), the person's choices, and those of the people who offer them. Null when
- * the rows or one of these could not be read, because an empty preview says that there is nothing.
- */
-async function previewOf(
-  db: SupabaseClient, userId: string, type: "event" | "buddy", rows: any[] | null | undefined,
-  owner: (row: any) => string, describe: (row: any) => Recommended,
-): Promise<any[] | null> {
-  if (!rows?.length) return rows ?? null;
-  const mine = await readCompassChoices(db, userId);
-  if (!mine.ok) return null;
-  let whole = true;
-  const notRead = () => { whole = false; };
-  const standing = await inGoodStanding(db, userId, rows, (row) => ({ type, ownerId: owner(row) }));
-  const kept = await keepRecommendations(db, userId, standing.rows, describe, { choices: mine.choices, notRead });
-  const offered = await onlySuggestable(db, userId, kept, (row) => ({ type, personId: owner(row) }), notRead);
-  return whole && standing.unread.length === 0 ? offered : null;
-}
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold } from "./CompassItemStanding.js";

@@ -253,8 +253,8 @@ async function fetchUpcomingEvents(
     // events; only one of them is a fact about the world.
     if (error) return unusable([]);
     const hidden = hiddenUserIds(profile);
-    return sourced((await onlySuggestable(sc, viewerId, (await keepRecommendations(sc, viewerId, (data ?? []) as any[], recommendedEvent))
-      .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id })))
+    const offered = await offersThatHold(sc, viewerId, "event", ((data ?? []) as any[]).filter((e) => !hidden.has(e.host_id as string)), (e) => e.host_id, recommendedEvent);
+    return !offered ? unusable([]) : sourced(offered
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
@@ -361,7 +361,7 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
 
   const choices = await choicesForRecommendations(sc, user.id), cacheKey = `${homeCacheKey(user.id, tzOffsetMinutes, localHour)}|${JSON.stringify(choices)}`; // the choices too: they may have been changed on another server
   const cached = getCachedHome(cacheKey);
-  if (cached !== null && await stillSuggestable(sc, user.id, cached as CompassHomeProjection)) {
+  if (cached !== null && await stillSuggestable(sc, user.id, cached as CompassHomeProjection, choices)) {
     res.json(cached);
     return;
   }
@@ -542,20 +542,32 @@ export async function buildCompassHomeProjection(
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { choicesForRecommendations, keepRecommendations, recommendedEvent } from "../lib/recommendationChoices.js";
-import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
+import { inGoodStanding, offersThatHold } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 
 export default router;
 
-/** Whether everybody a cached payload suggests still wants to be: the Buddy, and the hosts of its events. */
-async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection): Promise<boolean> {
+/**
+ * Whether a cached payload may still be sent. The hosts of its events still want to be suggested and their accounts are
+ * still open. Its next move came from the Compass list, so it is asked what a card in view is asked (CompassCardRecheck).
+ * What cannot be read is no yes: the page is then built afresh and says itself what is missing.
+ */
+async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection, choices: CompassChoices): Promise<boolean> {
   const best = home.bestNextMove;
-  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? []), ...(best?.type === "event" ? [best] : [])].map((e) => e.id));
-  const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
+  if (best) {
+    const read = await Promise.all([getCompassProfile(sc, viewerId), fetchCompassFlags(sc)]).catch(() => null);
+    if (!read) return false;
+    const [profile, switches] = read;
+    const now = { id: viewerId, excluded: hiddenUserIds(profile), hidden: new Set(profile.ignoredItemIds), off: new Set<string>(), choices, flags: switches.flags };
+    if (!switches.ok || !(await cardsStillShown(sc, now, [cardOfItem(best)]))?.length) return false;
+  }
+  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])].map((e) => e.id));
+  const about: About[] = [];
   if (eventIds.size > 0) {
     const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
     if (error || data?.length !== eventIds.size || data.some((e: any) => !e.host_id)) return false; // without a host an event is offered to nobody new
     for (const e of data) about.push({ type: "event", personId: e.host_id });
   }
-  return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
+  const open = await inGoodStanding(sc, viewerId, about, (one) => ({ type: one.type, ownerId: one.personId }));
+  return open.rows.length === about.length && (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
 }

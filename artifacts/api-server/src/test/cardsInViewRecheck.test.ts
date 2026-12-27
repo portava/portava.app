@@ -15,7 +15,7 @@ import compassRouter from "../routes/compass.js";
 import discoveryRouter from "../routes/discovery.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestServiceClient as setLibServiceClient } from "../lib/supabase.js";
-import { buildCompassHomeProjection } from "../routes/compassHome.js";
+import compassHomeRouter, { _clearCompassHomeCache, buildCompassHomeProjection } from "../routes/compassHome.js";
 import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
@@ -84,6 +84,7 @@ async function get(router: unknown, path: string, params: Row, query: Row): Prom
     json(value: Row) { body = value; return res; },
   } as unknown as Response;
   await route.stack.at(-1)!.handle(req, res, (error?: unknown) => { throw error ?? new Error("unexpected next()"); });
+  for (let turn = 0; !body && turn < 1_000; turn++) await new Promise((done) => setImmediate(done)); // asyncHandler hands back no promise to wait for
   assert.ok(body, "an answer");
   return { status, body };
 }
@@ -550,6 +551,57 @@ describe("the events and Buddies that the app loads ahead, by whose they are", (
   it("says that there is nothing when that is so", async () => {
     tables.events = []; tables.buddy_profiles = [];
     assert.deepEqual(await shown(), { top_events: [], top_buddies: [] });
+  });
+});
+
+describe("Compass Home, by whose its events and its next move are", () => {
+  beforeEach(() => _clearCompassHomeCache());
+  const home = async () => (await buildCompassHomeProjection(database(), viewer, { localHour: 20 }));
+  const page = async () => (await get(compassHomeRouter, "/compass/home", {}, { tzOffsetMinutes: "0" })).body;
+  const startingSoon = (body: Row) => ((body.startingSoon ?? []) as Row[]).map((one) => one.id);
+
+  for (const [what, over] of [["deactivated", { account_status: "deactivated" }], ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }]] as const) {
+    it(`leaves out the events of somebody whose account is ${what}, tonight as well`, async () => {
+      const before = await home();
+      assert.deepEqual([startingSoon(before), before.tonightVibe?.events.map((one) => one.id)], [[ids.event], [ids.event]]);
+      Object.assign(tables.profiles![1]!, over);
+      const after = await home();
+      assert.deepEqual([after.startingSoon, after.tonightVibe, after.sources.startingSoon, after.sources.tonightVibe], [null, null, "ok", "ok"]);
+    });
+  }
+
+  it("says that the events could not be read when the accounts or the choices could not, and keeps no such answer", async () => {
+    faultyBatches.add("profiles");
+    const { startingSoon: events, tonightVibe, sources } = await home();
+    assert.deepEqual([events, tonightVibe, sources.startingSoon, sources.tonightVibe], [null, null, "unavailable", "unavailable"], "the accounts");
+    faultyBatches = new Set(["compass_user_preferences"]);
+    assert.equal((await home()).sources.startingSoon, "unavailable", "what the hosts chose");
+    faultyBatches.clear(); faults.add("compass_user_preferences");
+    assert.equal((await home()).sources.startingSoon, "unavailable", "what the person chose");
+  });
+
+  it("does not send a kept page with the event of somebody whose account was closed since", async () => {
+    tables.posts = []; tables.discovery_places = []; tables.hidden_gems = []; tables.rent_buddy_profiles = [];
+    assert.deepEqual(startingSoon(await page()), [ids.event]);
+    tables.profiles![1]!.account_status = "deactivated";
+    assert.deepEqual(startingSoon(await page()), []);
+  });
+
+  /** One source at a time, so that its row is the next move. */
+  for (const [table, type] of [["posts", "post"], ["rent_buddy_profiles", "buddy"], ["discovery_places", "place"], ["hidden_gems", "hidden_gem"], ["events", "event"]] as const) {
+    it(`does not send a kept page with a next move that was withdrawn since: ${type}`, async () => {
+      for (const other of ["posts", "events", "rent_buddy_profiles", "discovery_places", "hidden_gems"]) if (other !== table) tables[other] = [];
+      assert.equal((await page()).bestNextMove?.type, type);
+      tables.profiles![1]!.account_status = "deactivated";
+      assert.equal((await page()).bestNextMove, null);
+    });
+  }
+
+  it("sends the kept page while nothing changed", async () => {
+    const first = await page();
+    tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Evening walk" });
+    assert.deepEqual(await page(), first);
+    assert.equal(startingSoon(first).length, 1);
   });
 });
 

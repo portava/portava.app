@@ -37,6 +37,10 @@ type Kind = "post" | "event" | "buddy" | "place" | "hidden_gem";
 interface AskedCard { key: string; kind: Kind; itemId: string; rowId: string }
 type Row = Record<string, any>;
 
+/** The question for an item that the server kept itself. */
+export const cardOfItem = (item: { type: string; id: string }): AskedCard =>
+  ({ key: `${item.type}/${item.id}`, kind: item.type as Kind, itemId: item.id, rowId: item.id.replace(/^(?:place|gem):/, "") });
+
 const CARD = /^(?:(post|event|buddy)\/|(place)\/place:|(hidden_gem)\/gem:)([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/;
 
 /** `type/id` of each card, as the feed served them. Null: not such a list. */
