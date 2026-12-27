@@ -23,8 +23,8 @@ import {
   type MapPositionsResult,
   type MediaMapCluster,
   type MediaMapLayer,
-  type MediaMapState,
-} from '../state/mediaMapStore.ts';
+  type MediaMapState, type MediaMapAction,
+} from '../state/mediaMapStore.ts'; import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 
 /** City scale: the viewport the Media Map positions clusters inside. */
 export const MEDIA_MAP_RADIUS_KM = 10;
@@ -49,7 +49,7 @@ export interface UseMediaMapResult {
 }
 
 export function useMediaMap({ loadClusters, center, includeGems = false, deps = [] }: UseMediaMapOptions): UseMediaMapResult {
-  const [state, dispatch] = useReducer(mediaMapReducer, INITIAL_MEDIA_MAP_STATE);
+  const epoch = useInputAccountEpoch(); const [scoped, dispatch] = useReducer(scopedReducer, { epoch, state: INITIAL_MEDIA_MAP_STATE }); // after a block or an account change this is a different map
   const abortRef = useRef<AbortController | null>(null);
   const loadRef = useRef(loadClusters);
   loadRef.current = loadClusters;
@@ -61,7 +61,7 @@ export function useMediaMap({ loadClusters, center, includeGems = false, deps = 
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    dispatch({ type: 'load_start' });
+    dispatch({ type: 'load_start', epoch });
 
     const kinds: MapObjectKind[] = includeGems ? ['place', 'hidden_gem'] : ['place'];
     const positionsPromise: Promise<MapPositionsResult> =
@@ -83,9 +83,9 @@ export function useMediaMap({ loadClusters, center, includeGems = false, deps = 
       positionsPromise.catch((): MapPositionsResult => ({ ok: false, reason: 'map_failed' })),
     ]).then(([clusters, positions]) => {
       if (controller.signal.aborted) return;
-      dispatch({ type: 'load_result', clusters, positions, expectGems: includeGems });
+      dispatch({ type: 'load_result', clusters, positions, expectGems: includeGems, epoch });
     });
-  }, [lat, lng, includeGems]);
+  }, [lat, lng, includeGems, epoch]);
 
   useEffect(() => {
     load();
@@ -96,5 +96,11 @@ export function useMediaMap({ loadClusters, center, includeGems = false, deps = 
   const selectCluster = useCallback((placeId: string | null) => dispatch({ type: 'select_cluster', placeId }), []);
   const toggleLayer = useCallback((layer: MediaMapLayer) => dispatch({ type: 'toggle_layer', layer }), []);
 
-  return { state, reload: load, selectCluster, toggleLayer };
+  return { state: scoped.epoch === epoch ? scoped.state : INITIAL_MEDIA_MAP_STATE, reload: load, selectCluster, toggleLayer };
+}
+
+/** A load begins on an empty map when the one before was drawn for another account, or before a block. */
+function scopedReducer(current: { epoch: number; state: MediaMapState }, action: MediaMapAction & { epoch?: number }): { epoch: number; state: MediaMapState } {
+  const epoch = action.epoch ?? current.epoch;
+  return { epoch, state: mediaMapReducer(epoch === current.epoch ? current.state : INITIAL_MEDIA_MAP_STATE, action) };
 }
