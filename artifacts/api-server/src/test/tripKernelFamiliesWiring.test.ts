@@ -21,6 +21,7 @@ import { recordDerivedEvents, freeWindowKey, commitmentAtRiskKey } from "../doma
 import { persistTripDecision, readTripDecisionFrom, explainTripDecisionFrom, recordTripDecision, _resetTripDecisionLedger } from "../domain/trips/services/TripDecisionLedger.js";
 import { invalidateTripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 import { _setTestClient } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import tripReservationsRouter from "../routes/tripReservations.js";
 
@@ -180,6 +181,24 @@ describe("§21.2 decisions persist to trip_decisions (2781)", () => {
     const r = await persistTripDecision(f.client, decision());
     assert.equal(r.persisted, false);
     assert.ok(r.reason);
+  });
+  it("a refused decision is logged with its type and the database's code, and with nothing about the trip or a person; a closed gate is not logged", async (t) => {
+    const lines: unknown[][] = [];
+    t.mock.method(logger, "warn", (...line: unknown[]) => { lines.push(line); });
+    const ledgerLines = () => lines.filter((l) => String(l[1]).startsWith("trip decision "));
+    invalidateTripOperationalProjectionsGate();
+    await persistTripDecision(fake(tables(false)).client, decision());
+    assert.deepEqual(ledgerLines(), []);
+    invalidateTripOperationalProjectionsGate();
+    const f = fake(tables(true));
+    const from = f.client.from;
+    f.client.from = (table: string) => {
+      const chain = from(table);
+      if (table === "trip_decisions") chain.insert = async () => ({ data: null, error: { code: "23514", message: `refused ${TRIP_ID}`, details: `Failing row contains (${OWNER_ID})` } });
+      return chain;
+    };
+    assert.equal((await persistTripDecision(f.client, { ...decision(), type: "route_chain" })).persisted, false);
+    assert.deepEqual(ledgerLines(), [[{ decisionType: "route_chain", code: "23514" }, "trip decision was not kept"]]);
   });
 });
 
