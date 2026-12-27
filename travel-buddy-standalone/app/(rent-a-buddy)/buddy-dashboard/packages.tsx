@@ -99,11 +99,11 @@ function EditSheet({
         >
           {/* Title */}
           <FieldLabel label="Package title" />
-          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.mute} />
+          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} accessibilityLabel="Package title" placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.mute} />
 
           {/* Description */}
           <FieldLabel label="Description" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} placeholder="What's special about this package?" placeholderTextColor={color.mute} multiline />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} accessibilityLabel="Description" placeholder="What's special about this package?" placeholderTextColor={color.mute} multiline />
 
           {/* Category */}
           <FieldLabel label="Category" />
@@ -138,7 +138,7 @@ function EditSheet({
                 style={fi.input}
                 usd={form.priceUsd}
                 onChange={(priceUsd) => update({ priceUsd })}
-                placeholder="e.g. 60"
+                placeholder="e.g. 60" accessibilityLabel="Price (USD)"
                 placeholderTextColor={color.mute}
               />
             </View>
@@ -168,7 +168,7 @@ function EditSheet({
                   next[i] = v;
                   update({ stops: next });
                 }}
-                placeholder={`Stop ${i + 1}`}
+                placeholder={`Stop ${i + 1}`} accessibilityLabel={`Stop ${i + 1}`}
                 placeholderTextColor={color.mute}
               />
               {form.stops.length > 1 && (
@@ -185,7 +185,7 @@ function EditSheet({
 
           {/* Meetup rules */}
           <FieldLabel label="Meetup rules" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.mute} multiline />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} accessibilityLabel="Meetup rules" placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.mute} multiline />
 
           {/* Active */}
           <View style={sh.toggleRow}>

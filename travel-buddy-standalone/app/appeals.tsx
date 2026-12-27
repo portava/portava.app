@@ -203,7 +203,7 @@ function AppealHistory({ linked }: { linked: Target | null }) {
             multiline
             numberOfLines={6}
             maxLength={3000}
-            placeholder="Explain why you believe this decision was incorrect. Include any relevant context or details."
+            accessibilityLabel="Explanation" placeholder="Explain why you believe this decision was incorrect. Include any relevant context or details."
             placeholderTextColor="#9CA3AF"
             textAlignVertical="top"
           />
@@ -214,7 +214,7 @@ function AppealHistory({ linked }: { linked: Target | null }) {
             style={s.input}
             value={evidenceUrl}
             onChangeText={setEvidenceUrl}
-            placeholder="https://…"
+            placeholder="https://…" accessibilityLabel="Evidence URL (optional)"
             placeholderTextColor="#9CA3AF"
             autoCapitalize="none"
             keyboardType="url"

@@ -113,7 +113,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               <TextInput
                 value={detail}
                 onChangeText={setDetail}
-                placeholder="Anything else we should know? (optional)"
+                placeholder="Anything else we should know? (optional)" accessibilityLabel="Anything else we should know? (optional)"
                 placeholderTextColor={palette.faint}
                 multiline
                 maxLength={160}

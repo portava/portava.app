@@ -274,7 +274,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             <Plane size={16} color={color.faint} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Airport, city or IATA code (TPE, Tokyo…)"
+              placeholder="Airport, city or IATA code (TPE, Tokyo…)" accessibilityLabel="Airport, city or IATA code"
               placeholderTextColor={color.faint}
               value={query}
               onChangeText={(v) => { setQuery(v); if (airport) setAirport(null); }}

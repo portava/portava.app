@@ -387,7 +387,7 @@ function PlaceImageReviewSheet({
                     style={sc.input}
                     value={rejectReason}
                     onChangeText={setRejectReason}
-                    placeholder="Reason for rejection (required)"
+                    placeholder="Reason for rejection (required)" accessibilityLabel="Reason for rejection (required)"
                     placeholderTextColor={color.mute}
                     multiline
                     numberOfLines={3}
@@ -423,7 +423,7 @@ function PlaceImageReviewSheet({
                     style={sc.input}
                     value={replaceUrl}
                     onChangeText={setReplaceUrl}
-                    placeholder="New image URL (https://...)"
+                    placeholder="New image URL (https://...)" accessibilityLabel="New image URL"
                     placeholderTextColor={color.mute}
                     autoCapitalize="none"
                     keyboardType="url"
@@ -432,7 +432,7 @@ function PlaceImageReviewSheet({
                     style={sc.input}
                     value={replaceType}
                     onChangeText={setReplaceType}
-                    placeholder="Source type (e.g. official)"
+                    placeholder="Source type (e.g. official)" accessibilityLabel="Source type"
                     placeholderTextColor={color.mute}
                     autoCapitalize="none"
                   />

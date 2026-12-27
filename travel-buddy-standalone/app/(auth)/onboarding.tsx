@@ -255,7 +255,7 @@ function SignedInOnboarding() {
                   style={styles.input}
                   value={displayName}
                   onChangeText={(text) => setDisplayName(text.slice(0, DISPLAY_NAME_MAX))}
-                  placeholder="e.g. Drae Torres"
+                  placeholder="e.g. Drae Torres" accessibilityLabel="Display name"
                   placeholderTextColor={color.faint}
                   autoCapitalize="words"
                   autoFocus
@@ -271,7 +271,7 @@ function SignedInOnboarding() {
                   style={styles.input}
                   value={handle}
                   onChangeText={(v) => setHandle(sanitizeUsername(v))}
-                  placeholder="@yourhandle"
+                  placeholder="@yourhandle" accessibilityLabel="Username"
                   placeholderTextColor={color.faint}
                   autoCapitalize="none"
                   autoCorrect={false}

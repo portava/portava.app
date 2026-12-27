@@ -196,7 +196,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
           style={s.textarea}
           multiline
           numberOfLines={6}
-          placeholder="Write your curated travel content here…"
+          placeholder="Write your curated travel content here…" accessibilityLabel="Post body"
           placeholderTextColor="#9CA3AF"
           value={content}
           onChangeText={setContent}
@@ -225,7 +225,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <View style={s.row}>
           <TextInput
             style={[s.input, s.flex]}
-            placeholder="City"
+            placeholder="City" accessibilityLabel="City (optional)"
             placeholderTextColor="#9CA3AF"
             value={locationCity}
             onChangeText={setCity}
@@ -233,7 +233,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
           />
           <TextInput
             style={[s.input, s.flex]}
-            placeholder="Country"
+            placeholder="Country" accessibilityLabel="Country (optional)"
             placeholderTextColor="#9CA3AF"
             value={locationCountry}
             onChangeText={setCountry}
@@ -253,7 +253,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Text style={s.label}>External media links (optional, comma-separated)</Text>
         <TextInput
           style={s.input}
-          placeholder="https://… , https://…"
+          placeholder="https://… , https://…" accessibilityLabel="External media links (optional, comma-separated)"
           placeholderTextColor="#9CA3AF"
           value={mediaRaw}
           onChangeText={setMediaRaw}
@@ -277,7 +277,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
             <Text style={s.helperText}>Enter date and time (your local time zone)</Text>
             <TextInput
               style={s.input}
-              placeholder="YYYY-MM-DDTHH:MM"
+              placeholder="YYYY-MM-DDTHH:MM" accessibilityLabel="Date and time (your local time zone)"
               placeholderTextColor="#9CA3AF"
               value={scheduledAt}
               onChangeText={setScheduledAt}

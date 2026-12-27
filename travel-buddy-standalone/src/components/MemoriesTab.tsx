@@ -285,7 +285,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             style={cm.input}
             value={title}
             onChangeText={setTitle}
-            placeholder="A memorable moment…"
+            placeholder="A memorable moment…" accessibilityLabel="Title"
             placeholderTextColor={color.faint}
             maxLength={200}
             editable={!isBusy}
@@ -296,7 +296,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             style={[cm.input, cm.multiline]}
             value={description}
             onChangeText={setDescription}
-            placeholder="Tell the story…"
+            placeholder="Tell the story…" accessibilityLabel="Description"
             placeholderTextColor={color.faint}
             multiline
             maxLength={1000}
@@ -313,7 +313,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                 style={cm.input}
                 value={city}
                 onChangeText={setCity}
-                placeholder="City"
+                placeholder="City" accessibilityLabel="City"
                 placeholderTextColor={color.faint}
                 maxLength={100}
                 editable={!isBusy}
@@ -326,7 +326,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                 style={cm.input}
                 value={country}
                 onChangeText={setCountry}
-                placeholder="Country"
+                placeholder="Country" accessibilityLabel="Country"
                 placeholderTextColor={color.faint}
                 maxLength={100}
                 editable={!isBusy}
@@ -673,22 +673,22 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
         </View>
         <View style={cm.body}>
           <Text style={cm.label}>Title *</Text>
-          <TextInput style={cm.input} value={title} onChangeText={setTitle} placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
+          <TextInput style={cm.input} value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
 
           <Text style={cm.label}>Description</Text>
-          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
+          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} accessibilityLabel="Description" placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
 
           <PickPlaceRow testID="memory-create-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>City</Text>
-              <TextInput style={cm.input} value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <TextInput style={cm.input} accessibilityLabel="City" value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>Country</Text>
-              <TextInput style={cm.input} value={country} onChangeText={setCountry} placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <TextInput style={cm.input} value={country} onChangeText={setCountry} accessibilityLabel="Country" placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
           </View>
 

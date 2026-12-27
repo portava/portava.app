@@ -103,7 +103,7 @@ export function ReportPostSheet({
                 {reason === 'other' && (
                   <TextInput
                     style={rps.detailInput}
-                    placeholder="Tell us more (optional)"
+                    placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
                     placeholderTextColor={color.mute}
                     value={detail}
                     onChangeText={setDetail}

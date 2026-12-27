@@ -367,7 +367,7 @@ export default function NewTrip() {
           <Text style={styles.label}>Describe your trip (optional)</Text>
           <TextInput
             style={[styles.input, styles.nlInput]}
-            placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…"
+            placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…" accessibilityLabel="Describe your trip (optional)"
             placeholderTextColor={color.faint}
             value={nlText}
             onChangeText={setNlText}
@@ -509,7 +509,7 @@ export default function NewTrip() {
           <Text style={styles.label}>Notes (optional)</Text>
           <TextInput
             style={[styles.input, styles.notesInput]}
-            placeholder="Add notes, reminders, or a description…"
+            placeholder="Add notes, reminders, or a description…" accessibilityLabel="Notes (optional)"
             placeholderTextColor={color.faint}
             value={tripNotes}
             onChangeText={setTripNotes}
@@ -587,7 +587,7 @@ function Field({
       <Text style={styles.label}>{label}</Text>
       <TextInput
         style={styles.input}
-        placeholder={placeholder}
+        placeholder={placeholder} accessibilityLabel={label}
         placeholderTextColor={color.faint}
         value={value}
         onChangeText={onChange}

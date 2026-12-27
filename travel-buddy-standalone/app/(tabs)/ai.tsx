@@ -544,7 +544,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         </Pressable>
         <TextInput
           style={styles.input}
-          placeholder="Ask about a place or a plan…"
+          placeholder="Ask about a place or a plan…" accessibilityLabel="Ask about a place or a plan"
           placeholderTextColor={color.faint}
           value={input}
           onChangeText={setInput}

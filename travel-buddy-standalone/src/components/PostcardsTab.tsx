@@ -129,7 +129,7 @@ function CardMenu({
               style={mn.noteInput}
               value={noteText}
               onChangeText={setNoteText}
-              placeholder="Add a note to this postcard…"
+              placeholder="Add a note to this postcard…" accessibilityLabel="Note"
               placeholderTextColor={color.faint}
               multiline
               maxLength={500}

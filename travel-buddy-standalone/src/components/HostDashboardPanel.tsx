@@ -485,7 +485,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               <>
                 <TextInput
                   style={s.updateInput}
-                  placeholder="Search by name or @handle…"
+                  placeholder="Search by name or @handle…" accessibilityLabel="Search by name or @handle"
                   placeholderTextColor={color.faint}
                   value={inviteQuery}
                   onChangeText={handleInviteSearch}
@@ -607,7 +607,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Post update</Text>
                 <TextInput
                   style={s.updateInput}
-                  placeholder="Announce a change, reminder, or note…"
+                  placeholder="Announce a change, reminder, or note…" accessibilityLabel="Update"
                   placeholderTextColor={color.faint}
                   value={updateBody}
                   onChangeText={setUpdateBody}

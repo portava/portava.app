@@ -187,7 +187,7 @@ function LongPressActionSheet({
               style={las.detailInput}
               value={reportDetail}
               onChangeText={setReportDetail}
-              placeholder="Tell us more (optional)"
+              placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
               placeholderTextColor={palette.mute}
               multiline
               maxLength={500}

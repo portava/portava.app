@@ -688,7 +688,7 @@ export function HighlightViewer({
             <View style={s.replyRow}>
               <TextInput
                 style={s.replyInput}
-                placeholder="Send a reply…"
+                placeholder="Send a reply…" accessibilityLabel="Reply"
                 placeholderTextColor="rgba(255,255,255,0.5)"
                 value={replyText}
                 onChangeText={setReplyText}

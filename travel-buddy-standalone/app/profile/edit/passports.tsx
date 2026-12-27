@@ -198,7 +198,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
         <View style={cs.searchRow}>
           <TextInput
             style={cs.searchInput}
-            placeholder="Country name or ISO code…"
+            placeholder="Country name or ISO code…" accessibilityLabel="Country name or ISO code"
             placeholderTextColor={PP.inkMuted + '99'}
             value={query}
             onChangeText={setQuery}

@@ -143,10 +143,10 @@ function OpenRequestForm() {
         </View>
 
         <Text style={s.label}>Language needed (optional)</Text>
-        <TextInput style={s.input} placeholder="e.g. English, Spanish…" placeholderTextColor={color.mute} value={language} onChangeText={setLanguage} />
+        <TextInput style={s.input} accessibilityLabel="Language needed (optional)" placeholder="e.g. English, Spanish…" placeholderTextColor={color.mute} value={language} onChangeText={setLanguage} />
 
         <Text style={s.label}>Additional notes</Text>
-        <TextInput style={[s.input, s.textarea]} placeholder="Describe what you're looking for…" placeholderTextColor={color.mute} value={notes} onChangeText={setNotes} multiline numberOfLines={4} textAlignVertical="top" />
+        <TextInput style={[s.input, s.textarea]} accessibilityLabel="Additional notes" placeholder="Describe what you're looking for…" placeholderTextColor={color.mute} value={notes} onChangeText={setNotes} multiline numberOfLines={4} textAlignVertical="top" />
 
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>

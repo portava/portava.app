@@ -315,7 +315,7 @@ export default function StampCatalogDetail() {
               style={styles.modalInput}
               value={rejectReason}
               onChangeText={setRejectReason}
-              placeholder="Reason"
+              placeholder="Reason" accessibilityLabel="Reason for rejection"
               placeholderTextColor={color.faint}
               multiline
               autoFocus

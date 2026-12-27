@@ -109,7 +109,7 @@ export default function NewTelegraphScreen() {
           <Search size={16} color={color.faint} style={styles.searchIcon} />
           <TextInput
             style={styles.input}
-            placeholder="Search people to message"
+            placeholder="Search people to message" accessibilityLabel="Search people to message"
             placeholderTextColor={color.faint}
             value={query}
             onChangeText={setQuery}

@@ -220,7 +220,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
           <TextInput
             ref={inputRef}
             style={styles.input}
-            placeholder="Search by name or @username"
+            placeholder="Search by name or @username" accessibilityLabel="Search by name or @username"
             placeholderTextColor={color.faint}
             value={query}
             onChangeText={setQuery}

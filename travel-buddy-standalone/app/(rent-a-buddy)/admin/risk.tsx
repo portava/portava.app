@@ -118,7 +118,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
               style={m.input}
               value={note}
               onChangeText={setNote}
-              placeholder="Note for the admin log (required)"
+              placeholder="Note for the admin log (required)" accessibilityLabel="Note for the admin log (required)"
               placeholderTextColor={color.mute}
               multiline
               testID="risk-note"

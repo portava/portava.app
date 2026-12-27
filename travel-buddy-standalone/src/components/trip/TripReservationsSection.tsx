@@ -418,7 +418,7 @@ export function ImportSheet({
                 value={text}
                 onChangeText={setText}
                 multiline
-                placeholder="Paste confirmation text here…"
+                placeholder="Paste confirmation text here…" accessibilityLabel="Confirmation text"
                 placeholderTextColor={color.faint}
                 textAlignVertical="top"
                 testID="confirmation-text-input"

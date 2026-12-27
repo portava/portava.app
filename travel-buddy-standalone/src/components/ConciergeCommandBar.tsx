@@ -183,7 +183,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false, o
             style={s.input}
             value={text}
             onChangeText={setText}
-            placeholder="Plan tonight, find food, fill free time…"
+            placeholder="Plan tonight, find food, fill free time…" accessibilityLabel="Ask Telegraph"
             placeholderTextColor={color.faint}
             onSubmitEditing={() => submit(text)}
             returnKeyType="send"

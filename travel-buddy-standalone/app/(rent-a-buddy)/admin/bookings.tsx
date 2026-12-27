@@ -160,7 +160,7 @@ export default function AdminBookingsScreen() {
       <View style={styles.cityRow}>
         <TextInput
           style={[styles.cityInput, { flex: 1 }]}
-          placeholder="City…"
+          placeholder="City…" accessibilityLabel="City"
           placeholderTextColor={color.faint}
           value={cityFilter}
           onChangeText={setCityFilter}
@@ -168,7 +168,7 @@ export default function AdminBookingsScreen() {
         />
         <TextInput
           style={[styles.cityInput, { flex: 1 }]}
-          placeholder="Category…"
+          placeholder="Category…" accessibilityLabel="Category"
           placeholderTextColor={color.faint}
           value={categoryFilter}
           onChangeText={setCategoryFilter}
@@ -178,7 +178,7 @@ export default function AdminBookingsScreen() {
       <View style={styles.cityRow}>
         <TextInput
           style={[styles.cityInput, { flex: 1 }]}
-          placeholder="Payment (cash/online)…"
+          placeholder="Payment (cash/online)…" accessibilityLabel="Payment, cash or online"
           placeholderTextColor={color.faint}
           value={paymentFilter}
           onChangeText={setPaymentFilter}

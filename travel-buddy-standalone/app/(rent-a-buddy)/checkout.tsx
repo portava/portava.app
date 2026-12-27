@@ -662,7 +662,7 @@ export default function RentABuddyCheckout() {
             style={styles.input}
             value={customZone}
             onChangeText={v => { setCustomZone(v); setZoneIndex(null); }} maxLength={LONGEST_PLACE}
-            placeholder="e.g. Louvre main entrance, near the pyramid"
+            placeholder="e.g. Louvre main entrance, near the pyramid" accessibilityLabel="Describe a specific spot"
             placeholderTextColor={color.mute}
           />
         </Section>
@@ -698,7 +698,7 @@ export default function RentABuddyCheckout() {
             style={[styles.input, styles.notesInput]}
             value={notes}
             onChangeText={setNotes}
-            placeholder="Tell your Buddy what you're hoping to experience…"
+            placeholder="Tell your Buddy what you're hoping to experience…" accessibilityLabel="Notes (optional)"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

@@ -101,7 +101,7 @@ function EditSheet({
             style={[fi.input, { marginBottom: space.lg }]}
             value={form.title}
             onChangeText={(v) => update({ title: v })}
-            placeholder="e.g. VIP Club Access"
+            placeholder="e.g. VIP Club Access" accessibilityLabel="Title"
             placeholderTextColor={color.mute}
           />
 
@@ -111,7 +111,7 @@ function EditSheet({
             style={[fi.input, fi.multi, { marginBottom: space.lg }]}
             value={form.description}
             onChangeText={(v) => update({ description: v })}
-            placeholder="What does this add-on include?"
+            placeholder="What does this add-on include?" accessibilityLabel="Description (optional)"
             placeholderTextColor={color.mute}
             multiline
           />
@@ -122,7 +122,7 @@ function EditSheet({
             style={[fi.input, { marginBottom: space.lg }]}
             usd={form.priceUsd}
             onChange={(priceUsd) => update({ priceUsd })}
-            placeholder="e.g. 20"
+            placeholder="e.g. 20" accessibilityLabel="Price (USD)"
             placeholderTextColor={color.mute}
           />
 

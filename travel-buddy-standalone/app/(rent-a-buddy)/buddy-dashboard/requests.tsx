@@ -73,7 +73,7 @@ function DeclineSheet({
               style={modal.input}
               value={custom}
               onChangeText={setCustom}
-              placeholder="Tell us more (optional)…"
+              placeholder="Tell us more (optional)…" accessibilityLabel="Tell us more (optional)"
               placeholderTextColor={color.mute}
               multiline
             />
@@ -196,7 +196,7 @@ function SuggestSheet({
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
-                placeholder="e.g. 3"
+                placeholder="e.g. 3" accessibilityLabel="Duration (hours)"
                 placeholderTextColor={color.mute}
                 keyboardType="numeric"
               />
@@ -223,7 +223,7 @@ function SuggestSheet({
             style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
             value={message}
             onChangeText={setMessage}
-            placeholder="Explain the suggested change…"
+            placeholder="Explain the suggested change…" accessibilityLabel="Message to traveller"
             placeholderTextColor={color.mute}
             multiline
           />

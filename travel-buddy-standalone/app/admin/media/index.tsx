@@ -158,7 +158,7 @@ function ModerateSheet({
             style={sc.input}
             value={reason}
             onChangeText={setReason}
-            placeholder="Enter moderation reason…"
+            placeholder="Enter moderation reason…" accessibilityLabel="Moderation reason"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

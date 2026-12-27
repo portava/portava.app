@@ -70,6 +70,14 @@ const start = async (el: Parameters<typeof fireEvent.press>[0]) => { await act(a
 
 beforeEach(() => { mockSubmit.mockReset(); });
 
+it('each text field keeps its name once it is filled: a placeholder is gone by then', async () => {
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={jest.fn()} />);
+  for (const name of ['Name', 'Neighborhood', 'Description', 'Personal tip', 'Tag']) {
+    await fireEvent.changeText(screen.getByLabelText(name), `my ${name}`);
+    expect(screen.getByLabelText(name).props.value).toBe(`my ${name}`);
+  }
+});
+
 it('each value is named and stateful; pressing the chosen value clears the optional rating', async () => {
   await render(<SubmitPlaceSheet visible city="Paris" onClose={jest.fn()} />);
   // The group is labelled but not one element (that would hide the stars from VoiceOver).

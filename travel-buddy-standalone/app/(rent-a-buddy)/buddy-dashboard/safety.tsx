@@ -117,7 +117,7 @@ function ReasonSheet({
             style={modal.input}
             value={detail}
             onChangeText={setDetail}
-            placeholder="Add any additional details (optional)…"
+            placeholder="Add any additional details (optional)…" accessibilityLabel="Additional details (optional)"
             placeholderTextColor={color.mute}
             multiline
           />}

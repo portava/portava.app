@@ -229,7 +229,7 @@ export default function AdminGeocodeCacheScreen() {
               onChangeText={(v) =>
                 setCorrecting((p) => p ? { ...p, countryCode: v.toUpperCase() } : p)
               }
-              placeholder="Country code (e.g. FR)"
+              placeholder="Country code (e.g. FR)" accessibilityLabel="Country code"
               autoCapitalize="characters"
               maxLength={2}
               testID="correct-country-code-input"
@@ -240,7 +240,7 @@ export default function AdminGeocodeCacheScreen() {
               onChangeText={(v) =>
                 setCorrecting((p) => p ? { ...p, country: v } : p)
               }
-              placeholder="Country name (e.g. France)"
+              placeholder="Country name (e.g. France)" accessibilityLabel="Country name"
               testID="correct-country-input"
             />
             <View style={s.modalBtns}>
@@ -279,7 +279,7 @@ export default function AdminGeocodeCacheScreen() {
         <Search size={16} color={color.mute} />
         <TextInput
           style={s.searchInput}
-          placeholder="Search city key…"
+          placeholder="Search city key…" accessibilityLabel="Search city key"
           placeholderTextColor={color.mute}
           value={search}
           onChangeText={setSearch}

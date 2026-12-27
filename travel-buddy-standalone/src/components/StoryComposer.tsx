@@ -559,7 +559,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           {/* Caption */}
           <TextInput
             style={s.captionInput}
-            placeholder="Add a caption... (optional)"
+            placeholder="Add a caption... (optional)" accessibilityLabel="Caption (optional)"
             placeholderTextColor={color.faint}
             value={caption}
             editable={!locked}

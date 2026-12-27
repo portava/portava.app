@@ -818,7 +818,7 @@ function PostDraft({
                     </Text>
                     <TextInput
                       style={uc.input}
-                      placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'}
+                      placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'} accessibilityLabel={selectedType === 'share_food_spot' ? 'Name of spot' : 'Place name'}
                       placeholderTextColor={color.faint}
                       value={placeName}
                       onChangeText={setPlaceName}

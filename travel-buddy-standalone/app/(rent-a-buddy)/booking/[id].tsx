@@ -341,7 +341,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             style={modal.input}
             value={reason}
             onChangeText={setReason}
-            placeholder="Reason for cancellation (optional)"
+            placeholder="Reason for cancellation (optional)" accessibilityLabel="Reason for cancellation (optional)"
             placeholderTextColor={color.mute}
             multiline
           />

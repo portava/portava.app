@@ -607,7 +607,7 @@ export default function MeetupScreen() {
                 style={s.editInput}
                 value={editTitle}
                 onChangeText={setEditTitle}
-                placeholder="Meetup title"
+                placeholder="Meetup title" accessibilityLabel="Title"
                 placeholderTextColor={color.faint}
                 maxLength={200}
                 autoFocus={editFocusField === 'title'}
@@ -618,7 +618,7 @@ export default function MeetupScreen() {
                 style={s.editInput}
                 value={editLocation}
                 onChangeText={setEditLocation}
-                placeholder="Where?"
+                placeholder="Where?" accessibilityLabel="Location (optional)"
                 placeholderTextColor={color.faint}
                 maxLength={300}
               />
@@ -671,7 +671,7 @@ export default function MeetupScreen() {
                 style={[s.editInput, s.editInputMulti]}
                 value={editDesc}
                 onChangeText={setEditDesc}
-                placeholder="Add details…"
+                placeholder="Add details…" accessibilityLabel="Description (optional)"
                 placeholderTextColor={color.faint}
                 maxLength={1000}
                 multiline
@@ -695,7 +695,7 @@ export default function MeetupScreen() {
                       value={editMinAge}
                       onChangeText={setEditMinAge}
                       keyboardType="number-pad"
-                      placeholder="e.g. 18"
+                      placeholder="e.g. 18" accessibilityLabel="Min age"
                       placeholderTextColor={color.faint}
                       maxLength={3}
                     />
@@ -707,7 +707,7 @@ export default function MeetupScreen() {
                       value={editMaxAge}
                       onChangeText={setEditMaxAge}
                       keyboardType="number-pad"
-                      placeholder="no limit"
+                      placeholder="no limit" accessibilityLabel="Max age (optional)"
                       placeholderTextColor={color.faint}
                       maxLength={3}
                     />

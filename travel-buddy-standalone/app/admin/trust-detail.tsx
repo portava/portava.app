@@ -156,7 +156,7 @@ function RestrictModal({onClose,onApply}:{
             onChangeText={setReason}
             multiline
             numberOfLines={4}
-            placeholder="Explain why this restriction is being applied…"
+            placeholder="Explain why this restriction is being applied…" accessibilityLabel="Reason (required)"
             placeholderTextColor="#9CA3AF"
           />
 

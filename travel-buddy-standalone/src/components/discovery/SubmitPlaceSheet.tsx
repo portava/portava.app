@@ -243,7 +243,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 style={styles.input}
                 value={name}
                 onChangeText={setName}
-                placeholder="e.g. Secret rooftop bar"
+                placeholder="e.g. Secret rooftop bar" accessibilityLabel="Name"
                 placeholderTextColor={color.faint}
                 maxLength={120}
               />
@@ -281,7 +281,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 style={styles.input}
                 value={neighborhood}
                 onChangeText={setNeighborhood}
-                placeholder="e.g. Montmartre"
+                placeholder="e.g. Montmartre" accessibilityLabel="Neighborhood"
                 placeholderTextColor={color.faint}
                 maxLength={80}
               />
@@ -292,7 +292,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 style={[styles.input, styles.multiline]}
                 value={blurb}
                 onChangeText={setBlurb}
-                placeholder="What makes this place special?"
+                placeholder="What makes this place special?" accessibilityLabel="Description"
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={3}
@@ -305,7 +305,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 style={[styles.input, styles.multiline]}
                 value={note}
                 onChangeText={setNote}
-                placeholder="Any insider advice? (e.g. Go at sunset)"
+                placeholder="Any insider advice? (e.g. Go at sunset)" accessibilityLabel="Personal tip"
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={2}
@@ -318,7 +318,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 style={styles.input}
                 value={tag}
                 onChangeText={setTag}
-                placeholder="e.g. romantic, budget-friendly"
+                placeholder="e.g. romantic, budget-friendly" accessibilityLabel="Tag"
                 placeholderTextColor={color.faint}
                 maxLength={40}
               />

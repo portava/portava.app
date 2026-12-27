@@ -228,7 +228,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
           <Search size={14} color={color.mute} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search by name or handle"
+            placeholder="Search by name or handle" accessibilityLabel="Search by name or handle"
             placeholderTextColor={color.faint}
             value={search}
             onChangeText={setSearch}

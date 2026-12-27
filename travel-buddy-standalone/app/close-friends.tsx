@@ -110,7 +110,7 @@ export default function CloseFriendsScreen() {
         <Search size={16} color={color.mute} />
         <TextInput
           style={s.addInput}
-          placeholder="Add by @username"
+          placeholder="Add by @username" accessibilityLabel="Add by @username"
           placeholderTextColor={color.faint}
           value={addInput}
           onChangeText={setAddInput}

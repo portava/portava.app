@@ -90,7 +90,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
               style={sp.searchInput}
               value={query}
               onChangeText={setQuery}
-              placeholder="Search stamps"
+              placeholder="Search stamps" accessibilityLabel="Search stamps"
               placeholderTextColor={color.faint}
               autoCapitalize="none"
               autoCorrect={false}

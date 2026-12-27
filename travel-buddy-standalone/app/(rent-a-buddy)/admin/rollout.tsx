@@ -219,7 +219,7 @@ function CityBoard() {
       <View style={bStyles.addRow}>
         <TextInput
           style={bStyles.addInput}
-          placeholder="Add city…"
+          placeholder="Add city…" accessibilityLabel="City to add"
           placeholderTextColor={color.mute}
           value={newCity}
           onChangeText={setNewCity}
@@ -235,7 +235,7 @@ function CityBoard() {
           <Text style={bStyles.overrideTitle}>QA Override Reason (required)</Text>
           <TextInput
             style={bStyles.overrideInput}
-            placeholder="Enter override justification…"
+            placeholder="Enter override justification…" accessibilityLabel="QA Override Reason (required)"
             placeholderTextColor={color.mute}
             value={overrideReason}
             onChangeText={setOverrideReason}
@@ -437,8 +437,8 @@ function BetaManager() {
     <View>
       <View style={betaStyles.form}>
         <Text style={betaStyles.formTitle}>Grant Beta Access</Text>
-        <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.mute} value={userId} onChangeText={setUserId} />
-        <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.mute} value={city} onChangeText={setCity} />
+        <TextInput style={betaStyles.input} accessibilityLabel="User ID" placeholder="User ID" placeholderTextColor={color.mute} value={userId} onChangeText={setUserId} />
+        <TextInput style={betaStyles.input} accessibilityLabel="City" placeholder="City" placeholderTextColor={color.mute} value={city} onChangeText={setCity} />
         <Pressable accessibilityRole="button" style={[betaStyles.grantBtn, (!userId.trim() || !city.trim()) && { opacity: 0.4 }]} onPress={grant} disabled={granting || !userId.trim() || !city.trim()}>
           <Text style={betaStyles.grantBtnText}>{granting ? 'Granting…' : 'Grant Access'}</Text>
         </Pressable>

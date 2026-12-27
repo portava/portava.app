@@ -36,6 +36,7 @@ it('names Send during a request and sends one request at a time', async () => {
   expectSeparateAction(send());
   expect(send().props.accessibilityState.disabled).toBe(true);
   await fireEvent.changeText(view.getByPlaceholderText('Plan tonight, find food, fill free time…'), 'Lunch');
+  expect(view.getByLabelText('Ask Telegraph').props.value).toBe('Lunch');
   await fireEvent.press(send());
   expect(send().props.accessibilityState).toMatchObject({ busy: true, disabled: true });
   await fireEvent.press(send());

@@ -479,7 +479,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             <Search size={16} color={palette.faint} style={s.searchIcon} />
             <TextInput
               style={s.searchInput}
-              placeholder="Search Telegraph…"
+              placeholder="Search Telegraph…" accessibilityLabel="Search Telegraph"
               placeholderTextColor={palette.faint}
               value={search}
               onChangeText={setSearch}
@@ -918,7 +918,7 @@ function RequestCard({
               style={rc.reportDetailInput}
               value={reportNote}
               onChangeText={setReportNote}
-              placeholder="Tell us more (optional)"
+              placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
               placeholderTextColor={palette.mute}
               multiline
               maxLength={500}

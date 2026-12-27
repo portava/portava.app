@@ -621,7 +621,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 style={styles.citySwitcherInput}
                 value={citySwitcherInput}
                 onChangeText={setCitySwitcherInput}
-                placeholder="Enter a city name…"
+                placeholder="Enter a city name…" accessibilityLabel="City"
                 placeholderTextColor={color.faint}
                 autoFocus
                 autoCapitalize="words"

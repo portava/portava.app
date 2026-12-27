@@ -177,7 +177,7 @@ export default function BuddyOffer() {
           style={[fi.input, { marginBottom: space.lg }, errors.price ? fi.inputError : undefined]}
           value={price}
           onChangeText={(v) => { setPrice(v); setErrors((e) => ({ ...e, price: '' })); }}
-          placeholder="e.g. 75"
+          placeholder="e.g. 75" accessibilityLabel="Proposed price (USD)"
           placeholderTextColor={color.mute}
           keyboardType="numeric"
         />
@@ -212,7 +212,7 @@ export default function BuddyOffer() {
           style={[fi.input, { marginBottom: space.lg }]}
           value={location}
           onChangeText={setLocation}
-          placeholder="e.g. Suvarnabhumi Airport arrivals, Gate 3"
+          placeholder="e.g. Suvarnabhumi Airport arrivals, Gate 3" accessibilityLabel="Meetup location"
           placeholderTextColor={color.mute}
         />
 
@@ -235,7 +235,7 @@ export default function BuddyOffer() {
             style={[fi.input, { flex: 1 }]}
             value={customIncluded}
             onChangeText={setCustomIncluded}
-            placeholder="Add custom item…"
+            placeholder="Add custom item…" accessibilityLabel="Custom item"
             placeholderTextColor={color.mute}
             onSubmitEditing={addCustom}
           />
@@ -265,7 +265,7 @@ export default function BuddyOffer() {
           style={[fi.input, fi.multiline, { marginBottom: space.lg }]}
           value={message}
           onChangeText={setMessage}
-          placeholder="Add a personal note about this offer…"
+          placeholder="Add a personal note about this offer…" accessibilityLabel="Message to traveller"
           placeholderTextColor={color.mute}
           multiline
         />

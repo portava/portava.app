@@ -194,7 +194,7 @@ export default function AdminBuddiesScreen() {
         <Search size={16} color={color.faint} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Filter by city…"
+          placeholder="Filter by city…" accessibilityLabel="Filter by city"
           placeholderTextColor={color.faint}
           value={search}
           onChangeText={setSearch}
@@ -204,7 +204,7 @@ export default function AdminBuddiesScreen() {
       <View style={[styles.searchWrap, { borderTopWidth: 0 }]}>
         <TextInput
           style={styles.searchInput}
-          placeholder="Filter by category…"
+          placeholder="Filter by category…" accessibilityLabel="Filter by category"
           placeholderTextColor={color.faint}
           value={categoryFilter}
           onChangeText={setCategoryFilter}

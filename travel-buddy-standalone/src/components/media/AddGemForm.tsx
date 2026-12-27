@@ -573,7 +573,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={[styles.input, errors.placeName && styles.inputError]}
             value={placeName}
             onChangeText={setPlaceName}
-            placeholder="e.g. Warung Nasi Campur Bu Oka"
+            placeholder="e.g. Warung Nasi Campur Bu Oka" accessibilityLabel="Place name"
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -618,7 +618,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={[styles.input, errors.cityArea && styles.inputError]}
             value={cityArea}
             onChangeText={setCityArea}
-            placeholder="e.g. Ubud, Bali"
+            placeholder="e.g. Ubud, Bali" accessibilityLabel="City or area"
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -636,7 +636,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={[styles.input, styles.multiline, errors.caption && styles.inputError]}
             value={caption}
             onChangeText={setCaption}
-            placeholder="Describe what makes this place special…"
+            placeholder="Describe what makes this place special…" accessibilityLabel="Caption"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={4}
@@ -713,7 +713,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={styles.input}
             value={bestTimeToVisit}
             onChangeText={setBestTimeToVisit}
-            placeholder="e.g. Early morning on weekdays"
+            placeholder="e.g. Early morning on weekdays" accessibilityLabel="Best time to visit"
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -770,7 +770,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={styles.input}
             value={accessibility}
             onChangeText={setAccessibility}
-            placeholder="e.g. Wheelchair accessible, stairs required…"
+            placeholder="e.g. Wheelchair accessible, stairs required…" accessibilityLabel="Accessibility notes"
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -783,7 +783,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             style={[styles.input, styles.multiline]}
             value={tips}
             onChangeText={setTips}
-            placeholder="Share what you wish you knew before going…"
+            placeholder="Share what you wish you knew before going…" accessibilityLabel="Insider tips"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

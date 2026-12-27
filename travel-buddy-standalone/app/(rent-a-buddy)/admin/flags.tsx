@@ -294,7 +294,7 @@ export default function AdminFlagsScreen() {
             ) : null}
             <TextInput
               style={modal.input}
-              placeholder="Admin notes (optional)"
+              placeholder="Admin notes (optional)" accessibilityLabel="Admin notes (optional)"
               placeholderTextColor={color.faint}
               value={notes}
               onChangeText={setNotes}

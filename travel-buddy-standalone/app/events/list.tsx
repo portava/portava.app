@@ -156,7 +156,7 @@ export default function EventsScreen() {
           <Search size={14} color={color.mute} />
           <TextInput
             style={styles.searchInput}
-            placeholder="City…"
+            placeholder="City…" accessibilityLabel="City"
             placeholderTextColor={color.faint}
             value={cityInput}
             onChangeText={setCityInput}

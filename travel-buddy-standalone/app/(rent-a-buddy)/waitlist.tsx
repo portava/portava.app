@@ -240,7 +240,7 @@ export default function RentABuddyWaitlist() {
             style={styles.textArea}
             value={notes}
             onChangeText={setNotes}
-            placeholder="Any specific needs or details for your Buddy search…"
+            placeholder="Any specific needs or details for your Buddy search…" accessibilityLabel="Additional notes (optional)"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

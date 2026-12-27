@@ -240,7 +240,7 @@ export default function AdminHashtagsScreen() {
         <Search size={16} color={color.mute} />
         <TextInput
           style={s.searchInput}
-          placeholder="Search hashtags…"
+          placeholder="Search hashtags…" accessibilityLabel="Search hashtags"
           placeholderTextColor={color.mute}
           value={search}
           onChangeText={setSearch}
@@ -294,7 +294,7 @@ export default function AdminHashtagsScreen() {
             <Text style={s.modalTitle}>Rename #{renameTarget?.slug}</Text>
             <TextInput
               style={s.modalInput}
-              placeholder="New display name…"
+              placeholder="New display name…" accessibilityLabel="New display name"
               placeholderTextColor={color.mute}
               value={renameName}
               onChangeText={setRenameName}
@@ -329,7 +329,7 @@ export default function AdminHashtagsScreen() {
             </Text>
             <TextInput
               style={s.modalInput}
-              placeholder="Target hashtag slug (e.g. travel)"
+              placeholder="Target hashtag slug (e.g. travel)" accessibilityLabel="Target hashtag slug"
               placeholderTextColor={color.mute}
               value={mergeTarget}
               onChangeText={setMergeTarget}

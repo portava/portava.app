@@ -287,7 +287,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
           style={s.searchInput}
           value={query}
           onChangeText={(value) => { setQuery(value); resetTarget(); }}
-          placeholder="Email or @handle"
+          placeholder="Email or @handle" accessibilityLabel="Email or @handle"
           placeholderTextColor="#9CA3AF"
           autoCapitalize="none"
           autoCorrect={false}

@@ -125,7 +125,7 @@ export default function EditPostScreen() {
             onChangeText={setContent}
             multiline
             maxLength={CONTENT_MAX}
-            placeholder="Share your travel moment…"
+            placeholder="Share your travel moment…" accessibilityLabel="Caption"
             placeholderTextColor={color.faint}
             textAlignVertical="top"
             autoFocus

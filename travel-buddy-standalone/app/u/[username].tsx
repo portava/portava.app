@@ -245,7 +245,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
               </View>
               <TextInput
                 style={st.composerInput}
-                placeholder="Introduce yourself… (optional)"
+                placeholder="Introduce yourself… (optional)" accessibilityLabel="Message request (optional)"
                 placeholderTextColor={color.faint}
                 value={previewText}
                 onChangeText={setPreviewText}

@@ -59,7 +59,7 @@ function UpdateSheet({ report, unanswered, onClose, onSave }: {
               style={m.input}
               value={notes}
               onChangeText={setNotes}
-              placeholder="Admin notes (only admins see these)"
+              placeholder="Admin notes (only admins see these)" accessibilityLabel="Admin notes (only admins see these)"
               placeholderTextColor={color.mute}
               multiline
               testID="support-notes"

@@ -357,7 +357,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <Text style={styles.label}>Trip name</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Visayas, June"
+            placeholder="e.g. Visayas, June" accessibilityLabel="Trip name"
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={setTitle}
@@ -479,7 +479,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <Text style={styles.label}>Trip notes (optional)</Text>
           <TextInput
             style={[styles.input, styles.notesInput]}
-            placeholder="Add notes, reminders, or a description…"
+            placeholder="Add notes, reminders, or a description…" accessibilityLabel="Trip notes (optional)"
             placeholderTextColor={color.faint}
             value={tripNotes}
             onChangeText={setTripNotes}

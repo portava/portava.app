@@ -244,7 +244,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                   <Search size={14} color={color.mute} />
                   <TextInput
                     style={s.searchInput}
-                    placeholder="Search friends"
+                    placeholder="Search friends" accessibilityLabel="Search friends"
                     placeholderTextColor={color.faint}
                     value={search}
                     onChangeText={setSearch}

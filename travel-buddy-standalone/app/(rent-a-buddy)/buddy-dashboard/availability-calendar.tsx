@@ -161,7 +161,7 @@ export default function AvailabilityCalendar() {
             keyboardType="number-pad"
             value={settings.minNoticeHours != null ? String(settings.minNoticeHours) : ''}
             onChangeText={(v) => patch('minNoticeHours', v ? Number(v) : undefined)}
-            placeholder="e.g. 2"
+            placeholder="e.g. 2" accessibilityLabel="Minimum notice (hours)"
             placeholderTextColor={color.mute}
           />
           <Text style={s.label}>Buffer between bookings (minutes)</Text>
@@ -170,7 +170,7 @@ export default function AvailabilityCalendar() {
             keyboardType="number-pad"
             value={settings.bufferMinutes != null ? String(settings.bufferMinutes) : ''}
             onChangeText={(v) => patch('bufferMinutes', v ? Number(v) : undefined)}
-            placeholder="e.g. 30"
+            placeholder="e.g. 30" accessibilityLabel="Buffer between bookings (minutes)"
             placeholderTextColor={color.mute}
           />
           <Text style={s.label}>Max bookings per day</Text>
@@ -179,7 +179,7 @@ export default function AvailabilityCalendar() {
             keyboardType="number-pad"
             value={settings.maxBookingsPerDay != null ? String(settings.maxBookingsPerDay) : ''}
             onChangeText={(v) => patch('maxBookingsPerDay', v ? Number(v) : undefined)}
-            placeholder="e.g. 3"
+            placeholder="e.g. 3" accessibilityLabel="Max bookings per day"
             placeholderTextColor={color.mute}
           />
         </View>

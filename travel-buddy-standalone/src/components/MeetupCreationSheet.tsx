@@ -431,7 +431,7 @@ export function MeetupCreationSheet({
             <Text style={s.label}>Title *</Text>
             <TextInput
               style={s.input}
-              placeholder="e.g. Sunset drinks at a rooftop bar"
+              placeholder="e.g. Sunset drinks at a rooftop bar" accessibilityLabel="Title"
               placeholderTextColor={color.faint}
               value={title}
               onChangeText={setTitle}
@@ -471,7 +471,7 @@ export function MeetupCreationSheet({
             <Text style={s.label}>Description (optional)</Text>
             <TextInput
               style={[s.input, { minHeight: 60, textAlignVertical: 'top' }]}
-              placeholder="What's the plan?"
+              placeholder="What's the plan?" accessibilityLabel="Description (optional)"
               placeholderTextColor={color.faint}
               value={description}
               onChangeText={setDescription}
@@ -566,7 +566,7 @@ export function MeetupCreationSheet({
                       <Search size={14} color={color.mute} />
                       <TextInput
                         style={s.searchInput}
-                        placeholder="Search…"
+                        placeholder="Search…" accessibilityLabel="Search people"
                         placeholderTextColor={color.faint}
                         value={friendSearch}
                         onChangeText={setFriendSearch}
@@ -679,7 +679,7 @@ export function MeetupCreationSheet({
                         style={s.ageInput}
                         value={minAgeStr}
                         onChangeText={setMinAgeStr}
-                        placeholder="e.g. 18"
+                        placeholder="e.g. 18" accessibilityLabel="Min age"
                         placeholderTextColor={color.faint}
                         keyboardType="number-pad"
                         maxLength={3}
@@ -692,7 +692,7 @@ export function MeetupCreationSheet({
                         style={s.ageInput}
                         value={maxAgeStr}
                         onChangeText={setMaxAgeStr}
-                        placeholder="e.g. 35"
+                        placeholder="e.g. 35" accessibilityLabel="Max age"
                         placeholderTextColor={color.faint}
                         keyboardType="number-pad"
                         maxLength={3}

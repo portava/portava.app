@@ -67,6 +67,11 @@ function makeComposer(
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
+it('the field of the description keeps its name once it is filled', async () => {
+  const view = await render(<MediaAttachmentTray composer={makeComposer([makeItem('a', { altText: 'A red door' })])} />);
+  expect(view.getByLabelText('Alt text').props.value).toBe('A red door');
+});
+
 describe('MediaAttachmentTray — rendering', () => {
   it('renders nothing when items is empty', async () => {
     const { toJSON } = await render(

@@ -136,7 +136,7 @@ export default function StampQueueScreen() {
         <Search size={16} color={color.mute} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search by name…"
+          placeholder="Search by name…" accessibilityLabel="Search by name"
           placeholderTextColor={color.faint}
           value={search}
           onChangeText={setSearch}

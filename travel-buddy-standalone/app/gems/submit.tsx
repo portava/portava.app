@@ -220,7 +220,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
           style={styles.input}
           value={form.city}
           onChangeText={(v) => update('city', v)}
-          placeholder="e.g. Tokyo"
+          placeholder="e.g. Tokyo" accessibilityLabel="City"
           placeholderTextColor="#8A9BB5"
         />
       </Field>
@@ -230,7 +230,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
           style={styles.input}
           value={form.country}
           onChangeText={(v) => update('country', v)}
-          placeholder="e.g. Japan"
+          placeholder="e.g. Japan" accessibilityLabel="Country"
           placeholderTextColor="#8A9BB5"
         />
       </Field>
@@ -316,7 +316,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           style={styles.input}
           value={form.name}
           onChangeText={(v) => update('name', v)}
-          placeholder="What locals call it"
+          placeholder="What locals call it" accessibilityLabel="Name"
           placeholderTextColor="#8A9BB5"
           maxLength={200}
         />
@@ -352,7 +352,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           style={[styles.input, styles.textArea]}
           value={form.description}
           onChangeText={(v) => update('description', v)}
-          placeholder="What makes this place special?"
+          placeholder="What makes this place special?" accessibilityLabel="Description"
           placeholderTextColor="#8A9BB5"
           multiline
           maxLength={2000}
@@ -364,7 +364,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           style={styles.input}
           value={form.bestTimeToGo}
           onChangeText={(v) => update('bestTimeToGo', v)}
-          placeholder="e.g. Sunday mornings, sunset"
+          placeholder="e.g. Sunday mornings, sunset" accessibilityLabel="Best Time to Go"
           placeholderTextColor="#8A9BB5"
           maxLength={300}
         />
@@ -375,7 +375,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           style={[styles.input, styles.textArea]}
           value={form.safetyNotes}
           onChangeText={(v) => update('safetyNotes', v)}
-          placeholder="Any safety tips, warnings, or local advice?"
+          placeholder="Any safety tips, warnings, or local advice?" accessibilityLabel="Safety Notes"
           placeholderTextColor="#8A9BB5"
           multiline
           maxLength={1000}
@@ -387,7 +387,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           style={styles.input}
           value={form.vibeTags}
           onChangeText={(v) => update('vibeTags', v)}
-          placeholder="e.g. chill, instagram, hidden, locals-only"
+          placeholder="e.g. chill, instagram, hidden, locals-only" accessibilityLabel="Vibe Tags (comma-separated)"
           placeholderTextColor="#8A9BB5"
         />
       </Field>
@@ -417,7 +417,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
                 style={[styles.input, { marginTop: 8 }]}
                 value={form.minimumLayoverMinutes}
                 onChangeText={(v) => update('minimumLayoverMinutes', v)}
-                placeholder="Min layover time (minutes)"
+                placeholder="Min layover time (minutes)" accessibilityLabel="Min layover time (minutes)"
                 placeholderTextColor="#8A9BB5"
                 keyboardType="numeric"
               />

@@ -199,7 +199,7 @@ function MediaCardContent({
       {showAltText && (
         <TextInput
           style={s.altTextInput}
-          placeholder="Alt text…"
+          placeholder="Alt text…" accessibilityLabel="Alt text"
           placeholderTextColor={color.faint}
           value={item.altText}
           onChangeText={onAltTextChange}

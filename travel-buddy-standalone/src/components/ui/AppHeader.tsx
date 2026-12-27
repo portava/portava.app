@@ -253,7 +253,7 @@ export function AppHeader({
             style={s.searchInput}
             value={searchProps?.value ?? ''}
             onChangeText={searchProps?.onChangeText}
-            placeholder={searchProps?.placeholder ?? 'Search…'}
+            placeholder={searchProps?.placeholder ?? 'Search…'} accessibilityLabel={searchProps?.placeholder?.replace(/(…|\.{3})$/, '') ?? 'Search'}
             placeholderTextColor={color.faint}
             returnKeyType="search"
             autoCorrect={false}

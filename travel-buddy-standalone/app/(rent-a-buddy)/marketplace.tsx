@@ -238,7 +238,7 @@ export default function Marketplace() {
             <Text style={s.filterLabel}>Language needed</Text>
             <TextInput
               style={s.filterInput}
-              placeholder="e.g. English, Spanish…"
+              placeholder="e.g. English, Spanish…" accessibilityLabel="Language needed"
               placeholderTextColor={color.mute}
               value={language}
               onChangeText={setLanguage}

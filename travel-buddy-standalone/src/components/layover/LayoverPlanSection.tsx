@@ -230,7 +230,7 @@ function LayoverPlanEditor({
           </View>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Ramen at the old market"
+            placeholder="e.g. Ramen at the old market" accessibilityLabel="New stop"
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={(value) => updateDraft(() => setTitle(value))}

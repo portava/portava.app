@@ -96,7 +96,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={text} onChangeText={setText} placeholder="Write a note for the crew…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-note-input" />
+        <TextInput value={text} onChangeText={setText} accessibilityLabel="Note for the crew" placeholder="Write a note for the crew…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-note-input" />
         <View style={s.formRow}>
           <Lock size={12} color={color.mute} />
           <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
@@ -152,8 +152,8 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} placeholder="Title (e.g. Flight TP 123)" placeholderTextColor={color.mute} style={s.input} testID="shared-doc-title" />
-        <TextInput value={content} onChangeText={setContent} placeholder="Booking reference, seat, times…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-doc-content" />
+        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="Title (e.g. Flight TP 123)" placeholderTextColor={color.mute} style={s.input} testID="shared-doc-title" />
+        <TextInput value={content} onChangeText={setContent} accessibilityLabel="Booking reference, seat, times" placeholder="Booking reference, seat, times…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-doc-content" />
         <View style={s.chips}>
           {api.DOCUMENT_TYPES.map((d) => (
             <Pressable key={d} onPress={() => setType(d)} style={[s.chip, type === d && s.chipOn]} testID={`shared-doc-type-${d}`} accessibilityRole="button" accessibilityState={{ selected: type === d }}>
@@ -227,7 +227,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
   return (
     <View>
       <View style={[s.form, s.formRow]}>
-        <TextInput value={newList} onChangeText={setNewList} placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
+        <TextInput value={newList} onChangeText={setNewList} accessibilityLabel="Name of the new checklist" placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
         <Pressable accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
       </View>
       <WriteError w={err} />
@@ -246,7 +246,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
               </Pressable>
             ))}
             <View style={s.formRow}>
-              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
+              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} accessibilityLabel={`New item for ${c.title}`} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
               <Pressable accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
             </View>
           </View>
@@ -287,7 +287,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
+        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Remind me to" placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
         <WhenInput label="When" value={when} set={setWhen} testID="shared-reminder-when" />
         <View style={s.formRow}>
           <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>Add</Text></Pressable>

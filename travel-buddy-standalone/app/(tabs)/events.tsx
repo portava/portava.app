@@ -639,7 +639,7 @@ function EventsTabScreen() {
             <MapPin size={14} color={color.mute} />
             <TextInput
               style={styles.cityInput}
-              placeholder="Filter by city (e.g. Paris)"
+              placeholder="Filter by city (e.g. Paris)" accessibilityLabel="Filter by city"
               placeholderTextColor={color.faint}
               value={cityInput}
               onChangeText={setCityInput}

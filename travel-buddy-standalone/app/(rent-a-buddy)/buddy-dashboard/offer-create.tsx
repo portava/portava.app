@@ -181,7 +181,7 @@ export default function OfferCreate() {
           <Text style={s.currencySign}>$</Text>
           <TextInput
             style={[s.input, s.inputFlex]}
-            placeholder="e.g. 80"
+            placeholder="e.g. 80" accessibilityLabel="Your price (total), dollars"
             placeholderTextColor={color.mute}
             keyboardType="decimal-pad"
             value={proposedPriceUsd}
@@ -208,7 +208,7 @@ export default function OfferCreate() {
               <Text style={s.currencySign}>$</Text>
               <TextInput
                 style={[s.input, s.inputFlex]}
-                placeholder="e.g. 20"
+                placeholder="e.g. 20" accessibilityLabel="Deposit amount, dollars"
                 placeholderTextColor={color.mute}
                 keyboardType="decimal-pad"
                 value={depositAmountUsd}
@@ -224,7 +224,7 @@ export default function OfferCreate() {
         <Text style={s.label}>Meetup location</Text>
         <TextInput
           style={s.input}
-          placeholder="Suggest a public meeting point…"
+          placeholder="Suggest a public meeting point…" accessibilityLabel="Meetup location"
           placeholderTextColor={color.mute}
           value={meetupLocation}
           onChangeText={setMeetupLocation}
@@ -233,7 +233,7 @@ export default function OfferCreate() {
         <Text style={s.label}>Message to traveler</Text>
         <TextInput
           style={[s.input, s.textarea]}
-          placeholder="Introduce yourself, describe your plan…"
+          placeholder="Introduce yourself, describe your plan…" accessibilityLabel="Message to traveler"
           placeholderTextColor={color.mute}
           value={message}
           onChangeText={setMessage}
@@ -245,7 +245,7 @@ export default function OfferCreate() {
         <Text style={s.label}>Included services (comma-separated)</Text>
         <TextInput
           style={s.input}
-          placeholder="e.g. City tour, translation, dinner recs"
+          placeholder="e.g. City tour, translation, dinner recs" accessibilityLabel="Included services (comma-separated)"
           placeholderTextColor={color.mute}
           value={includedServices}
           onChangeText={setIncludedServices}

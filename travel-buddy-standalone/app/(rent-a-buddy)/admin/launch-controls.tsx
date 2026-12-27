@@ -72,9 +72,9 @@ function NewControlSheet({ visible, unanswered, onClose, onCreate }: {
           <View style={m.sheet}>
             <Text style={m.title}>New launch control</Text>
             <Text style={m.sub}>A control applies to the country, city and category you give; leave one blank to mean "any".</Text>
-            <TextInput style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
-            <TextInput style={m.input} value={city} onChangeText={setCity} placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
-            <TextInput style={m.input} value={category} onChangeText={setCategory} placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
+            <TextInput style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} accessibilityLabel="Country code" placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
+            <TextInput style={m.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
+            <TextInput style={m.input} value={category} onChangeText={setCategory} accessibilityLabel="Category" placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
             <View style={m.switchRow}><Text style={m.label}>Bookings open</Text><Switch accessibilityLabel="Bookings open" value={enabled} onValueChange={setEnabled} testID="lc-new-enabled" /></View>
             <View style={m.switchRow}><Text style={m.label}>Require verified ID</Text><Switch accessibilityLabel="Require verified ID" value={requireId} onValueChange={setRequireId} /></View>
             <View style={m.switchRow}><Text style={m.label}>Require verified phone</Text><Switch accessibilityLabel="Require verified phone" value={requirePhone} onValueChange={setRequirePhone} /></View>

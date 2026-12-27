@@ -189,7 +189,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             style={styles.searchInput}
             value={city}
             onChangeText={setCity}
-            placeholder="Filter by city…"
+            placeholder="Filter by city…" accessibilityLabel="Filter by city"
             placeholderTextColor="#8A9BB5"
             returnKeyType="search"
             onSubmitEditing={applySearch}

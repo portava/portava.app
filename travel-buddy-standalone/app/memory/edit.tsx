@@ -387,7 +387,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
           <Text style={s.sectionLabel}>Title</Text>
           <TextInput
             style={s.input}
-            placeholder="Give this memory a name…"
+            placeholder="Give this memory a name…" accessibilityLabel="Title"
             placeholderTextColor={color.faint}
             value={title}
             editable={!saving}
@@ -402,7 +402,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
           <Text style={s.sectionLabel}>Caption</Text>
           <TextInput
             style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
+            placeholder="What made this moment special?" accessibilityLabel="Caption"
             placeholderTextColor={color.faint}
             value={caption}
             editable={!saving}

@@ -206,7 +206,7 @@ export default function PortavaPostEditScreen() {
           style={s.textarea}
           multiline
           numberOfLines={6}
-          placeholder="Write your curated travel content here…"
+          placeholder="Write your curated travel content here…" accessibilityLabel="Post body"
           placeholderTextColor="#9CA3AF"
           value={content}
           onChangeText={setContent}
@@ -248,7 +248,7 @@ export default function PortavaPostEditScreen() {
                 <Text style={s.helperText}>Enter date and time (UTC)</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="YYYY-MM-DDTHH:MM"
+                  placeholder="YYYY-MM-DDTHH:MM" accessibilityLabel="Date and time (UTC)"
                   placeholderTextColor="#9CA3AF"
                   value={scheduledAt}
                   onChangeText={setScheduledAt}

@@ -634,7 +634,7 @@ export function GlobalPlacePicker({
               style={s.input}
               value={query}
               onChangeText={setQuery}
-              placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}
+              accessibilityLabel={cityMode ? 'Search cities' : 'Search places'} placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}
               placeholderTextColor={color.mute}
               autoCapitalize="words"
               returnKeyType="search"

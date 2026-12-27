@@ -385,7 +385,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {/* Caption */}
         <TextInput
           style={s.captionInput}
-          placeholder="Add a note (optional)…"
+          placeholder="Add a note (optional)…" accessibilityLabel="Note (optional)"
           placeholderTextColor={color.faint}
           value={caption}
           onChangeText={setCaption}
@@ -401,7 +401,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search chats or find someone…"
+            placeholder="Search chats or find someone…" accessibilityLabel="Search chats or find someone"
             placeholderTextColor={color.faint}
             value={threadSearch}
             onChangeText={handleSearchChange}

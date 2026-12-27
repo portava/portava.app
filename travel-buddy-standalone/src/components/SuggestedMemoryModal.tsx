@@ -141,7 +141,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
               style={s.input}
               value={title}
               onChangeText={setTitle}
-              placeholder="What would you call this moment?"
+              placeholder="What would you call this moment?" accessibilityLabel="Memory title"
               placeholderTextColor={color.faint}
               maxLength={200}
               autoFocus

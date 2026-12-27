@@ -254,6 +254,13 @@ describe('HighlightViewer — named controls', () => {
     expect(screen.queryByRole('button', { name: 'Reply to this highlight' })).toBeNull();
   });
 
+  it('the reply field keeps its name once something is typed', async () => {
+    await mount();
+    await fireEvent.press(button('Reply to this highlight'));
+    await fireEvent.changeText(screen.getByLabelText('Reply'), 'So green!');
+    expect(screen.getByLabelText('Reply').props.value).toBe('So green!');
+  });
+
   it('names the two tap areas and moves one highlight each way', async () => {
     const onHighlightChange = jest.fn(); const onClose = jest.fn();
     await mount({ startIndex: 1, onHighlightChange, onClose });

@@ -173,7 +173,7 @@ export default function RentABuddyReview() {
             style={styles.textArea}
             value={publicBody}
             onChangeText={setPublicBody}
-            placeholder="What was your meetup like? What made your Buddy stand out?"
+            placeholder="What was your meetup like? What made your Buddy stand out?" accessibilityLabel="Public review"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={4}
@@ -205,7 +205,7 @@ export default function RentABuddyReview() {
             style={[styles.textArea, { borderColor: color.deep, borderWidth: 1.5 }]}
             value={privateNote}
             onChangeText={setPrivateNote}
-            placeholder="Any concerns or feedback for the Rumazi team only…"
+            placeholder="Any concerns or feedback for the Rumazi team only…" accessibilityLabel="Private note"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

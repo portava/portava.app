@@ -394,7 +394,7 @@ export default function ReviewComposerScreen() {
           multiline
           numberOfLines={5}
           maxLength={2000}
-          placeholder="Share what made this experience memorable…"
+          placeholder="Share what made this experience memorable…" accessibilityLabel="Your Review (optional)"
           placeholderTextColor="#9CA3AF"
           textAlignVertical="top"
         />

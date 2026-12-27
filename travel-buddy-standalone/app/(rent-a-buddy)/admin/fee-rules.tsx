@@ -95,7 +95,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
             <TextInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={percentText}
+              value={percentText} accessibilityLabel="Platform fee, percent"
               onChangeText={(v) => {
                 setPercentText(v);
                 const n = typedNumber(v);
@@ -117,7 +117,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
             <TextInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={feeText}
+              value={feeText} accessibilityLabel="Traveler fee, dollars"
               onChangeText={(v) => {
                 setFeeText(v);
                 const usd = typedNumber(v); // as beside it: what is no amount leaves the stored fee alone

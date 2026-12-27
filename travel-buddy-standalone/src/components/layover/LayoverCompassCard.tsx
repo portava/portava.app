@@ -159,7 +159,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
             <TextInput
               testID="compass-input"
               style={styles.input}
-              placeholder="Can I make it to the old town and back?"
+              placeholder="Can I make it to the old town and back?" accessibilityLabel="Your question for Compass"
               placeholderTextColor={color.faint}
               value={question}
               onChangeText={setQuestion}

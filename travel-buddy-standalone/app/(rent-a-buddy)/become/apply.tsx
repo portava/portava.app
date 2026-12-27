@@ -98,7 +98,7 @@ function Field({
         style={[fi.input, multiline && fi.multiline]}
         value={value}
         onChangeText={onChangeText}
-        placeholder={placeholder ?? ''}
+        placeholder={placeholder ?? ''} accessibilityLabel={label}
         placeholderTextColor={color.mute}
         multiline={multiline}
         keyboardType={keyboardType}
@@ -739,7 +739,7 @@ export default function ApplyToBeBuddy() {
                       next[i] = { ...next[i], lang: v };
                       setLanguages(next);
                     }}
-                    placeholder="Language"
+                    placeholder="Language" accessibilityLabel={`Language ${i + 1}`}
                     placeholderTextColor={color.mute}
                   />
                   {languages.length > 1 && (
@@ -811,7 +811,7 @@ export default function ApplyToBeBuddy() {
               style={[fi.input, fi.multiline, { marginBottom: space.lg }]}
               value={bio}
               onChangeText={setBio}
-              placeholder="I've lived in Bangkok for 10 years and love showing travellers the hidden side of the city — street food, temples off the tourist trail, and local markets most guides miss..."
+              accessibilityLabel="Bio" placeholder="I've lived in Bangkok for 10 years and love showing travellers the hidden side of the city — street food, temples off the tourist trail, and local markets most guides miss..."
               placeholderTextColor={color.mute}
               multiline
               maxLength={600}
@@ -911,7 +911,7 @@ export default function ApplyToBeBuddy() {
                     next[i] = v;
                     setZones(next);
                   }}
-                  placeholder={`Zone ${i + 1}`}
+                  placeholder={`Zone ${i + 1}`} accessibilityLabel={`Zone ${i + 1}`}
                   placeholderTextColor={color.mute}
                 />
                 {zones.length > 1 && (

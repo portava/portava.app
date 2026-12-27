@@ -839,7 +839,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Event title *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Sunset hike at Mount Batang"
+                placeholder="e.g. Sunset hike at Mount Batang" accessibilityLabel="Event title"
                 placeholderTextColor={color.faint}
                 value={title}
                 onChangeText={(v) => { setTitle(v); scheduleSave(); }}
@@ -907,7 +907,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Description</Text>
               <TextInput
                 style={[styles.input, styles.textarea]}
-                placeholder="Tell people what to expect, what to bring, what's included…"
+                placeholder="Tell people what to expect, what to bring, what's included…" accessibilityLabel="Description"
                 placeholderTextColor={color.faint}
                 value={description}
                 onChangeText={(v) => { setDescription(v); scheduleSave(); }}
@@ -921,7 +921,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Category</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Hiking, Food, Nightlife, Music…"
+                placeholder="e.g. Hiking, Food, Nightlife, Music…" accessibilityLabel="Category"
                 placeholderTextColor={color.faint}
                 value={category}
                 onChangeText={(v) => { setCategory(v); scheduleSave(); }}
@@ -1151,7 +1151,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>City (optional — auto-filled from location)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Cebu City"
+                placeholder="e.g. Cebu City" accessibilityLabel="City (optional)"
                 placeholderTextColor={color.faint}
                 value={city}
                 onChangeText={(v) => { setCity(v); scheduleSave(); }}
@@ -1160,7 +1160,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Country (optional)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Philippines"
+                placeholder="e.g. Philippines" accessibilityLabel="Country (optional)"
                 placeholderTextColor={color.faint}
                 value={country}
                 onChangeText={(v) => { setCountry(v); scheduleSave(); }}
@@ -1175,7 +1175,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Max attendees (optional)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Leave blank for unlimited"
+                placeholder="Leave blank for unlimited" accessibilityLabel="Max attendees (optional)"
                 placeholderTextColor={color.faint}
                 value={maxAttendees}
                 onChangeText={(v) => { setMaxAttendees(v); scheduleSave(); }}
@@ -1243,7 +1243,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Min age"
+                  placeholder="Min age" accessibilityLabel="Min age (optional)"
                   placeholderTextColor={color.faint}
                   value={ageMin}
                   onChangeText={(v) => { setAgeMin(v); scheduleSave(); }}
@@ -1253,7 +1253,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <Text style={styles.rangeSep}>–</Text>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Max age"
+                  placeholder="Max age" accessibilityLabel="Max age (optional)"
                   placeholderTextColor={color.faint}
                   value={ageMax}
                   onChangeText={(v) => { setAgeMax(v); scheduleSave(); }}
@@ -1273,7 +1273,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Minimum trust score (0–100, optional)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 60 — users below this score cannot join"
+                placeholder="e.g. 60 — users below this score cannot join" accessibilityLabel="Minimum trust score (0–100, optional)"
                 placeholderTextColor={color.faint}
                 value={trustScoreMin}
                 onChangeText={(v) => { setTrustScoreMin(v); scheduleSave(); }}
@@ -1292,7 +1292,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.label}>Safety notes (optional)</Text>
               <TextInput
                 style={[styles.input, styles.textarea]}
-                placeholder="Rules, safety expectations, what to bring, emergency contact…"
+                placeholder="Rules, safety expectations, what to bring, emergency contact…" accessibilityLabel="Safety notes (optional)"
                 placeholderTextColor={color.faint}
                 value={safetyNotes}
                 onChangeText={(v) => { setSafetyNotes(v); scheduleSave(); }}
@@ -1449,7 +1449,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <Text style={styles.label}>Ticket / booking link</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="https://tickets.example.com/…"
+                    placeholder="https://tickets.example.com/…" accessibilityLabel="Ticket / booking link"
                     placeholderTextColor={color.faint}
                     value={priceUrl}
                     onChangeText={(v) => { setPriceUrl(v); scheduleSave(); }}
@@ -1479,7 +1479,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <Text style={styles.hint}>Search by name or handle. Invites go out when you publish, and you can invite more from the event afterwards.</Text>
               <TextInput
                 style={[styles.input, { marginTop: space.sm }]}
-                placeholder="Search travellers…"
+                placeholder="Search travellers…" accessibilityLabel="Search travellers"
                 placeholderTextColor={color.faint}
                 value={inviteQuery}
                 onChangeText={handleInviteQueryChange}

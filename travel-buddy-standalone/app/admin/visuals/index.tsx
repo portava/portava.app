@@ -797,7 +797,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
                 setEntityId(v.trim());
               }, 400);
             }}
-            placeholder="Filter by entity ID"
+            placeholder="Filter by entity ID" accessibilityLabel="Filter by entity ID"
             placeholderTextColor={color.mute ?? '#6B7280'}
             autoCapitalize="none"
             autoCorrect={false}

@@ -289,7 +289,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
               style={styles.nameInput}
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g. Saturday Night Out"
+              placeholder="e.g. Saturday Night Out" accessibilityLabel="Route name (optional)"
               placeholderTextColor={color.mute}
               maxLength={80}
             />

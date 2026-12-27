@@ -256,7 +256,7 @@ export function AskCompassBar({
             style={s.input}
             value={query}
             onChangeText={setQuery}
-            placeholder="Ask Compass…"
+            placeholder="Ask Compass…" accessibilityLabel="Your question for Compass"
             placeholderTextColor="rgba(255,255,255,0.5)"
             onSubmitEditing={() => submit(query)} onFocus={() => onAsking?.(true)} onBlur={() => onAsking?.(false)}
             returnKeyType="search"

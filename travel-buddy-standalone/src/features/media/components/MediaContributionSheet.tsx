@@ -119,7 +119,7 @@ export function MediaContributionSheet({
         style={styles.note}
         value={draft.note}
         onChangeText={(note) => dispatch({ type: 'set_note', note })}
-        placeholder="What's it like right now? (optional)"
+        placeholder="What's it like right now? (optional)" accessibilityLabel="What's it like right now? (optional)"
         placeholderTextColor={color.faint}
         multiline
         maxLength={280}

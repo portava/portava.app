@@ -349,7 +349,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           style={styles.input}
           value={title}
           onChangeText={setTitle}
-          placeholder="What's this reminder for?"
+          placeholder="What's this reminder for?" accessibilityLabel="Title"
           placeholderTextColor={color.faint}
         />
 
@@ -359,7 +359,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           style={[styles.input, styles.noteInput]}
           value={note}
           onChangeText={setNote}
-          placeholder="Any extra detail"
+          placeholder="Any extra detail" accessibilityLabel="Note (optional)"
           placeholderTextColor={color.faint}
           multiline
         />

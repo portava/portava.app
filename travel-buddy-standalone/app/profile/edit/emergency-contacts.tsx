@@ -186,7 +186,7 @@ function EditModal({
               style={styles.input}
               value={form.name}
               onChangeText={(v) => field('name', v)}
-              placeholder="Full name"
+              placeholder="Full name" accessibilityLabel="Name"
               placeholderTextColor={color.faint}
               maxLength={200}
               autoCapitalize="words"
@@ -199,7 +199,7 @@ function EditModal({
               style={styles.input}
               value={form.label}
               onChangeText={(v) => field('label', v)}
-              placeholder="e.g. Partner, Mum, Best friend"
+              placeholder="e.g. Partner, Mum, Best friend" accessibilityLabel="Label (optional)"
               placeholderTextColor={color.faint}
               maxLength={100}
             />
@@ -211,7 +211,7 @@ function EditModal({
               style={styles.input}
               value={form.phone}
               onChangeText={(v) => field('phone', v)}
-              placeholder="+1 555 000 0000"
+              placeholder="+1 555 000 0000" accessibilityLabel="Phone (optional)"
               placeholderTextColor={color.faint}
               keyboardType="phone-pad"
               maxLength={30}
@@ -224,7 +224,7 @@ function EditModal({
               style={styles.input}
               value={form.email}
               onChangeText={(v) => field('email', v)}
-              placeholder="contact@example.com"
+              placeholder="contact@example.com" accessibilityLabel="Email (optional)"
               placeholderTextColor={color.faint}
               keyboardType="email-address"
               autoCapitalize="none"

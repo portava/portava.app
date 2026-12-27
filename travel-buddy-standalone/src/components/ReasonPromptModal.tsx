@@ -87,7 +87,7 @@ export function ReasonPromptModal({
             style={styles.input}
             value={value}
             onChangeText={setValue}
-            placeholder={placeholder}
+            placeholder={placeholder} accessibilityLabel={placeholder}
             placeholderTextColor="#9CA3AF"
             multiline maxLength={maxLength}
             autoFocus

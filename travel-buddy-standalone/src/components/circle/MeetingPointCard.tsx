@@ -254,7 +254,7 @@ export function MeetingPointCard({
                 style={m.input}
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
-                placeholder="e.g. Makati CBD, near the fountain"
+                placeholder="e.g. Makati CBD, near the fountain" accessibilityLabel="Area or landmark (optional)"
                 placeholderTextColor={color.faint}
               />
             </View>
@@ -264,7 +264,7 @@ export function MeetingPointCard({
                 style={[m.input, m.textarea]}
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}
-                placeholder="Extra directions or context…"
+                placeholder="Extra directions or context…" accessibilityLabel="Notes (optional)"
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={3}

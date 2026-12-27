@@ -371,7 +371,7 @@ function CreateCollectionModal({
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
+          placeholder="Collection name" accessibilityLabel="Collection name"
           placeholderTextColor={color.faint}
           autoFocus
           maxLength={120}
@@ -461,7 +461,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
+          placeholder="Collection name" accessibilityLabel="Collection name"
           placeholderTextColor={color.faint}
           autoFocus
           maxLength={120}

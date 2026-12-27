@@ -233,7 +233,7 @@ export function GeofenceSettingsSheet({
                     style={s.input}
                     value={locationName}
                     onChangeText={setLocationName}
-                    placeholder="e.g. Le Labo Rooftop"
+                    placeholder="e.g. Le Labo Rooftop" accessibilityLabel="Name (shown to accepted members)"
                     placeholderTextColor={color.faint}
                   />
                 </View>
@@ -245,11 +245,11 @@ export function GeofenceSettingsSheet({
                     <Text style={s.sectionTitle}>What others see before they are accepted</Text>
                   </View>
                   <Text style={s.fieldLabel}>City</Text>
-                  <TextInput style={s.input} value={city} onChangeText={setCity} placeholder="e.g. Paris" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.faint} />
                   <Text style={s.fieldLabel}>Neighborhood <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} placeholder="e.g. Le Marais" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.faint} />
                   <Text style={s.fieldLabel}>Venue name <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={venueName} onChangeText={setVenueName} placeholder="e.g. Rooftop bar" placeholderTextColor={color.faint} />
+                  <TextInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.faint} />
 
                   <Text style={[s.fieldLabel, { marginTop: space.md }]}>How much they see</Text>
                   {PREVIEW_OPTIONS.map((opt) => (

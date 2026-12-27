@@ -577,7 +577,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
             <TextInput
               style={s.captionInput}
-              placeholder="Add a note (optional)…"
+              accessibilityLabel="Note (optional)" placeholder="Add a note (optional)…"
               placeholderTextColor={color.mute}
               value={caption}
               onChangeText={setCaption}
@@ -602,7 +602,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
               <TextInput
                 style={s.searchInput}
-                placeholder="Search chats or find someone…"
+                accessibilityLabel="Search chats or find someone" placeholder="Search chats or find someone…"
                 placeholderTextColor={color.mute}
                 value={threadSearch}
                 onChangeText={handleSearchChange}

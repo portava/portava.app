@@ -233,7 +233,7 @@ export default function AdminApplicationsScreen() {
 
           <TextInput
             style={modal.input}
-            placeholder="Review notes (optional)"
+            placeholder="Review notes (optional)" accessibilityLabel="Review notes (optional)"
             placeholderTextColor={color.faint}
             value={notes}
             onChangeText={setNotes}

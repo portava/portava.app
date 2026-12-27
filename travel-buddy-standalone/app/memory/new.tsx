@@ -217,7 +217,7 @@ export default function NewMemoryScreen() {
           <TextInput
             testID="memory-create-title"
             style={s.input}
-            placeholder="Give this memory a name…"
+            placeholder="Give this memory a name…" accessibilityLabel="Title"
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={(v) => { setTitle(v); if (error) setError(''); }}
@@ -269,7 +269,7 @@ export default function NewMemoryScreen() {
           <Text style={s.sectionLabel}>Caption</Text>
           <TextInput
             style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
+            placeholder="What made this moment special?" accessibilityLabel="Caption"
             placeholderTextColor={color.faint}
             value={caption}
             onChangeText={setCaption}
