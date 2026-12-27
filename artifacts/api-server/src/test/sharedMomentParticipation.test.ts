@@ -383,8 +383,8 @@ describe("GET /shared-moments/suggestions/mine — a Moment behind a block is no
     ]) assert.deepEqual(ids((await suggested(state(change))).body), []);
   });
 
-  it("blocks or Moments that cannot be read are a 503, not a list", async () => {
-    for (const table of ["blocks", "shared_moments"]) {
+  it("suggestions, blocks or Moments that cannot be read are a 503, not a list", async () => {
+    for (const table of ["shared_moment_suggestions", "blocks", "shared_moments"]) {
       const { status, body } = await suggested(state(), table);
       assert.deepEqual([status, body.error], [503, "degraded_unavailable"], table);
     }

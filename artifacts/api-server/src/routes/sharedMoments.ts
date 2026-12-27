@@ -95,7 +95,7 @@ router.get("/shared-moments/suggestions/mine", asyncHandler(async (req, res) => 
     isLivePlacesCapabilityEnabled(ctx.sc, "shared_moments_clustering_enabled"),
   ]);
   if (!compass && !clustering) { res.json({ suggestions: [], labeled: true }); return; }
-  const { data } = await ctx.sc.from("shared_moment_suggestions").select("id, moment_id, kind, reason, created_at").eq("recipient_id", ctx.userId).eq("status", "offered").order("created_at", { ascending: false }).limit(20); const open = await openMomentsFor(ctx.sc, ctx.userId, (data ?? []).map((s: any) => s.moment_id)); if (!open) { sendError(res, "degraded_unavailable", "We could not load your suggestions. Please try again."); return; }
+  const { data, error } = await ctx.sc.from("shared_moment_suggestions").select("id, moment_id, kind, reason, created_at").eq("recipient_id", ctx.userId).eq("status", "offered").order("created_at", { ascending: false }).limit(20); const open = error ? null : await openMomentsFor(ctx.sc, ctx.userId, (data ?? []).map((s: any) => s.moment_id)); if (!open) { sendError(res, "degraded_unavailable", "We could not load your suggestions. Please try again."); return; }
   res.json({ suggestions: (data ?? []).filter((s: any) => (s.kind === "compass" ? compass : clustering) && open.has(s.moment_id)).map((s: any) => ({ id: s.id, momentId: s.moment_id, kind: s.kind, reason: s.reason, label: "Suggestion — no one is joined or added automatically.", createdAt: s.created_at })), labeled: true });
 }));
 
