@@ -206,6 +206,27 @@ describe('thread visibility after a change in authority', () => {
     await event();
     expect(result.current.messages.map(m => m.body)).toEqual(['allowed']);
   });
+  it('asks a refused thread every half minute, not every three seconds, and is quick again once let back in', async () => {
+    jest.useFakeTimers();
+    try {
+      const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+      const { result } = await renderHook(() => useThreadMessages('t-1'));
+      await wait(0);
+      expect(result.current.messages).toHaveLength(1);
+      mockGetThreadMessages.mockResolvedValue({ ok: false, errorKind: 'forbidden' });
+      await wait(3_000);
+      expect(result.current.messages).toEqual([]);
+      mockGetThreadMessages.mockClear();
+      await wait(29_000);
+      expect(mockGetThreadMessages).not.toHaveBeenCalled();
+      mockGetThreadMessages.mockResolvedValue(page(M('new', 'allowed')));
+      await wait(1_000);
+      expect(mockGetThreadMessages).toHaveBeenCalledTimes(1);
+      expect(result.current.messages.map(m => m.body)).toEqual(['allowed']);
+      await wait(3_000);
+      expect(mockGetThreadMessages).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
   it('discards partial reconnect pages if membership is withdrawn mid-resume', async () => {
     const { result } = await renderHook(() => useThreadMessages('t-1'));
     mockResume.mockResolvedValueOnce({ ok: true, data: { messages: [M('new', 'secret')], resume: { nextSequence: 2, hasMore: true } } })

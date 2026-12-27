@@ -51,7 +51,7 @@ import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
 // these intervals carry the full load.
-const THREAD_POLL_MS = 3_000;
+const THREAD_POLL_MS = 3_000; const REFUSED_THREAD_POLL_MS = 30_000; // refused: only to notice that the viewer was let in again, which the stream also tells
 const INBOX_POLL_MS = 7_000;
 const UNREAD_POLL_MS = 15_000;
 
@@ -522,12 +522,12 @@ export function useThreadMessages(threadId: string | null) {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       const was = appStateRef.current; appStateRef.current = next; if (was !== 'active' && next === 'active') void resumeThenPoll(); // WP-08 TEL-F10: catch up on return, not on the next tick; T233: from the sequence cursor first
     });
-    const timer = setInterval(silentPoll, THREAD_POLL_MS);
+    const timer = setInterval(silentPoll, accessLost ? REFUSED_THREAD_POLL_MS : THREAD_POLL_MS);
     return () => {
       sub.remove();
       clearInterval(timer);
     };
-  }, [silentPoll, resumeThenPoll]);
+  }, [silentPoll, resumeThenPoll, accessLost]);
 
   // Realtime: react to events scoped to this thread.
   useEffect(() => {
