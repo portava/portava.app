@@ -150,7 +150,7 @@ const CHANGED: readonly Changed[] = [
       'app/memory/edit.tsx', 'app/memory/new.tsx', 'app/trip/edit.tsx', 'app/trip/new.tsx', 'src/components/EventComposerSheet.tsx', 'src/components/HighlightComposer.tsx',
       'src/components/ManualCityPicker.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/MemoriesTab.tsx', 'src/components/PostcardComposer.tsx',
       'src/components/PulseCreate.tsx', 'src/components/RouteBuilderSheet.tsx', 'src/components/circle/MeetingPointCard.tsx', 'src/components/discovery/DestinationBar.tsx',
-      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx', 'src/components/trip/NeighborhoodMatchSheet.tsx',
+      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/map/MapCityPicker.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx', 'src/components/trip/NeighborhoodMatchSheet.tsx',
     ],
   },
   {
@@ -337,7 +337,7 @@ test('the counts: consumers, pairs, improved, unchanged, worse', () => {
   };
   assert.equal(counts.improved + counts.unchanged + counts.worse, counts.pairs);
   // Recorded in census-media §33. A change to any of these is a change to what §33 claims.
-  assert.deepEqual(counts, { changedComponents: 16, consumers: 76, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-24: the media viewer and the Watch feed open the ShareSheet, which paints its own ground; pairs do not move. 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
+  assert.deepEqual(counts, { changedComponents: 16, consumers: 77, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-27: the full map's city field (MapCityPicker) opens GlobalPlacePicker, which paints its own ground; pairs do not move, and its own test at the tail measures what it shows.2026-12-24: the media viewer and the Watch feed open the ShareSheet, which paints its own ground; pairs do not move. 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
 });
 
 test('print the before/after table when SHEET_CONTRAST_TABLE=1', () => {
@@ -929,3 +929,16 @@ function flightWarningAdopter(): TokenAdopter {
     { id: 'flightWarning.below', fg: color.onInk, on: 'sheetSignalStrong', kind: 'text', component: f, consumer: 'intrinsic', at: [...at, [f, '<Text style={[styles.below, text]}>{below}</Text>']] },
   ] };
 }
+
+test('the city field of the full map: every pair it shows is the sheet\'s own, and clears WCAG AA', () => {
+  const picker = 'src/components/map/MapCityPicker.tsx', sheet = source(SF.placePicker);
+  // It opens over a dark map, but hands the sheet no colour, style or row of its own, so nothing is drawn on another ground.
+  assert.doesNotMatch(source(picker), /\bcolor\.|\bstyle\w*=|#[0-9a-f]{3,8}\b|rgba?\(/i);
+  assert.match(source(picker), /allowGPS=\{false\}/);
+  const shown = MEASURED.filter((m) => m.pair.component === SF.placePicker && !m.pair.id.startsWith('placePicker.gps.'));
+  assert.ok(shown.length >= 20, `${shown.length} pairs`);
+  assert.deepEqual([...new Set(shown.map((m) => m.pair.consumer))], ['intrinsic']);
+  assert.deepEqual(shown.filter((m) => m.threshold !== null && m.after < m.threshold).map((m) => `${m.pair.id}: ${m.after.toFixed(2)}`), []);
+  // The clock of an earlier city is drawn like the pin of the other rows, which is measured above (placePicker.row.icon).
+  assert.ok(sheet.includes("{icon === 'clock' && <Clock size={15} color={color.mute} />}") && sheet.includes("{icon === 'pin' && <MapPin size={15} color={color.mute} />}"));
+});
