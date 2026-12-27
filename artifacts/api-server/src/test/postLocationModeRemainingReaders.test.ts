@@ -926,7 +926,10 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
     // (isPublicPlaceRailPost now reads the mode).
     assert.deepEqual(before.json.bestOf.experiences.map((e: any) => e.postId), ["n1", "w", "n2", "u", "n3"]);
     assert.deepEqual(res.json.bestOf.experiences.map((e: any) => e.postId), ["n1", "n2", "n3"]);
-    assert.deepStrictEqual(livingMinus(res.json, []), livingMinus(before.json, ["w", "u"]), "everything else is exactly what it was");
+    // The rating used to be compared as "unchanged" here. It counted the two withheld posts, so the page told of a post at
+    // this place that its author does not show there. It now counts the three that are listed.
+    assert.deepEqual([before.json.rating.voteCount, res.json.rating.voteCount], [5, 3]);
+    assert.deepStrictEqual(livingMinus(res.json, []), { ...livingMinus(before.json, ["w", "u"]), rating: res.json.rating }, "everything else is exactly what it was");
     const wire = JSON.stringify(res.json);
     for (const k of INTERNAL_KEYS) assert.ok(!wire.includes(k), `${k} never reaches a response`);
     for (const s of ["caption w", "caption u"]) assert.ok(!wire.includes(s));
@@ -939,6 +942,16 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
     const summary = log.writes.find((w) => w.table === "place_ai_summaries")!.row;
     assert.deepEqual(summary.post_ids_used, ["n1", "n2", "n3"]);
     assert.match(log.selects.find((s) => s.table === "posts" && s.cols.includes("post_buckets"))!.cols, /\blocation_privacy_mode\b/);
+  });
+
+  it("C1r. the rating counts only posts that show the place: by their own mode, and by their author's location settings", async () => {
+    const posts = [lpost("n1", "a1", "none", 1, { like_count: 2 }), lpost("w", "aw", "hidden", 2, { like_count: 40 }), lpost("p", "ap", "none", 3, { like_count: 40 }), lpost("c", "ac", "none", 4, { like_count: 40 })];
+    const own = (user_id: string, over: object) => ({ user_id, location_mode: "nearby", sharing_paused: false, pulse_visibility: "everyone", ...over });
+    const settings = [own("ap", { sharing_paused: true }), own("ac", { pulse_visibility: "city_only" })];
+    use(livingWorld(posts, { location_preferences: settings }));
+    assert.deepEqual((await h.request("GET", `/api/places/${LPLACE}/living`, null)).json.rating, { score: 2, voteCount: 1, rawLikes: 2 });
+    use(livingWorld(posts.slice(1), { location_preferences: settings }));
+    assert.equal((await h.request("GET", `/api/places/${LPLACE}/living`, null)).json.rating, null, "no post left: no rating");
   });
 
   it("C1n. [both ways] the living page's none-mode entries are WHOLE", async () => {

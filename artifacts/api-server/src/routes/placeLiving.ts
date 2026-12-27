@@ -212,14 +212,14 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
     safe(async () => {
       const { data, error } = await sc
         .from("posts")
-        .select("like_count")
+        .select("id, author_id, like_count, location_privacy_mode, post_status")
         .eq("canonical_place_id", survivorId)
         .eq("status", "active").eq("post_status", "published")
         // Aggregate only over posts this anonymous surface may actually count.
         // Private and trip_only engagement must not move a public rating.
         .eq("visibility", "public");
-      if (error) return null;
-      return (data as any[]) ?? [];
+      if (error) return null; // and only over posts that show this place: a count tells of the others too
+      return (await withPlaceWords<any>(sc, (data as any[]) ?? [], null, { orThrow: true })).filter((p: any) => !postPlaceWithheld(p));
     }),
   ]);
 
