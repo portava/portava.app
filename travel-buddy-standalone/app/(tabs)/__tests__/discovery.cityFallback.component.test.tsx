@@ -539,3 +539,62 @@ describe('a For You card handed to the trip picker', () => {
     expect(mockOpenPlan).toHaveBeenCalledWith(expect.objectContaining({ rankSurface: 'discovery', rankRecommendationId: 'served-exposure' }));
   });
 });
+
+describe('DiscoveryHub — a withdrawn position is gone at once', () => {
+  const lisbon = { place: { city: 'Lisbon', country: 'Portugal' }, coords: { lat: 38.7167, lng: -9.1333 } };
+  const counts = () => (require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock).mock;
+
+  /** Withdraws it, and answers with every centre that was handed down or asked with from then on. */
+  async function withdraw(view: Awaited<ReturnType<typeof renderHub>>, place = lisbon.place) {
+    const seen = tabProps.length, asked = counts().calls.length;
+    mockLocationState = { place, coords: null };
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => { await new Promise((done) => setTimeout(done, 600)); }); // longer than the pause before the counts
+    return [...tabProps.slice(seen).map((p) => p.lat), ...counts().calls.slice(asked).map((call: unknown[]) => call[6])];
+  }
+
+  it('from the lists and the counts, in the very first drawing after it', async () => {
+    mockLocationState = lisbon;
+    const view = await renderHub();
+    expect(lastTriple().lat).toBe(38.7167);
+    const after = await withdraw(view);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter((lat) => lat != null)).toEqual([]);
+    expect(shownCity()).toBe('Lisbon');
+  });
+
+  it('also when the places were sorted by the nearest', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default ?? require('@react-native-async-storage/async-storage');
+    saveSortForCategory(AsyncStorage, 'nightlife', 'nearest');
+    mockCategory = 'food';
+    mockLocationState = lisbon;
+    const view = await renderHub();
+    mockCategory = 'nightlife';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts().calls.at(-1)).toMatchObject({ 1: { sortBy: 'nearest' }, 6: 38.7167 });
+    const asked = counts().calls.length;
+    const after = await withdraw(view);
+    saveSortForCategory(AsyncStorage, 'nightlife', null);
+    expect(counts().calls.length).toBeGreaterThan(asked); // the sort goes as well, so the counts are asked anew
+    expect(after.filter((lat) => lat != null)).toEqual([]);
+  });
+
+  it('also when a later position had no name and the first one was kept', async () => {
+    mockLocationState = lisbon;
+    const view = await renderHub();
+    mockLocationState = { place: { city: null, country: 'Portugal' }, coords: { lat: 38.8, lng: -9.3 } };
+    await view.rerender(<DiscoveryHub />);
+    expect(lastTriple().lat).toBe(38.7167);
+    expect((await withdraw(view, { city: null, country: 'Portugal' } as never)).filter((lat) => lat != null)).toEqual([]);
+  });
+
+  it('but the centre of a place that was not the phone\'s stays', async () => {
+    mockRecents = [place('Porto', 'Porto', 41.1579, -8.6291)];
+    mockLocationState = { place: { city: null, country: 'Portugal' }, coords: { lat: 38.8, lng: -9.3 } };
+    const view = await renderHub();
+    expect(lastTriple()).toEqual({ destination: 'Porto', lat: 41.1579, lng: -8.6291 });
+    await withdraw(view, { city: null, country: 'Portugal' } as never);
+    expect(lastTriple()).toEqual({ destination: 'Porto', lat: 41.1579, lng: -8.6291 });
+  });
+});

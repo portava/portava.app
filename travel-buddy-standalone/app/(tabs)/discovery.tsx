@@ -173,6 +173,15 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const [debouncedDestLng, setDebouncedDestLng] = useState<number | null>(
     () => linkedCity ? null : finiteOrNull(locationState.coords?.lng)
   );
+  // The phone's position as this page last took it for its centre. Once the phone's position is withdrawn, the page's own
+  // copies go in the same render: an effect would let the lists, the counts and the map ask with them once more.
+  const [centreOfPhone, setCentreOfPhone] = useState(() => ({ lat: destinationLat, lng: destinationLng }));
+  if (!locationState.coords && centreOfPhone.lat != null) {
+    const { lat, lng } = centreOfPhone;
+    setCentreOfPhone({ lat: null, lng: null });
+    if (destinationLat === lat && destinationLng === lng) { setDestinationLat(null); setDestinationLng(null); }
+    if (debouncedDestLat === lat && debouncedDestLng === lng) { setDebouncedDestLat(null); setDebouncedDestLng(null); }
+  }
   const currentCity = destination || null;
 
   const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtag[]>([]);
@@ -569,6 +578,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       setDestination(locationState.place.city);
       setDestinationLat(finiteOrNull(locationState.coords?.lat));
       setDestinationLng(finiteOrNull(locationState.coords?.lng));
+      setCentreOfPhone({ lat: finiteOrNull(locationState.coords?.lat), lng: finiteOrNull(locationState.coords?.lng) });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationState.place.city, locationState.coords?.lat, locationState.coords?.lng]);
