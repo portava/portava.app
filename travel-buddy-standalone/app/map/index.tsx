@@ -2721,7 +2721,7 @@ function FullScreenMapScreenInner() {
   // The lines below the controls: how many stand there before the one about what was not read, which is only away while another hour is chosen.
   const placesAreFew = legacyPlacesActive && placesPartial && places.length > 0;
   const noticesAbove = mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(placesAreFew);
-  const mapUnread = !!entitiesError || !!unreadLayers?.length || layoverPins.unread;
+  const mapUnread = !!entitiesError || !!unreadLayers?.length || layoverPins.unread; const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
     noticesBottom: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread)),
@@ -2834,7 +2834,7 @@ function FullScreenMapScreenInner() {
         compassResults={compassOverrideEntities !== null}
         activeIndex={activeIndex}
         onIndexChange={handleCarouselIndexChange}
-        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined}
+        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined} onMapRetry={mapUnread && !mode && !atTemporalOffset && compassOverrideEntities === null ? readMapAgain : undefined}
         onBeforeNavigate={() => { pushedToDetailRef.current = true; }}
         passportLoading={mode === 'passport' ? passportLoading : undefined}
         passportError={mode === 'passport' ? passportError : undefined}
@@ -3100,7 +3100,7 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={() => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); }} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * noticesAbove} />}
+      ) : null}{atTemporalOffset || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * noticesAbove} />}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they

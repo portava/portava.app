@@ -261,6 +261,7 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({
 }));
 
 let mockNowhere = false; // no city and no position
+let mockMapError: string | null = null; const mockRefresh = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn() } : ({
@@ -364,7 +365,7 @@ jest.mock('../../../src/components/map/MapCarousel', () => {
 jest.mock('../../../src/hooks/useMapEntities', () => ({
   useMapEntities: () => ({
     entities: mockEntities, objects: mockObjects, liveEnrichment: null,
-    loading: false, error: null, refresh: () => {}, source: 'gateway',
+    loading: false, error: mockMapError, refresh: mockRefresh, source: 'gateway',
   }),
 }));
 
@@ -1001,10 +1002,10 @@ describe('Protected places on the map', () => {
 });
 
 describe('a traveler without a place, who has not refused their location', () => {
-  type Card = { onChooseCity?: () => void };
+  type Card = { onChooseCity?: () => void; onMapRetry?: () => void };
   const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
   const card = () => jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as Card;
-  afterEach(() => { mockNowhere = false; });
+  afterEach(() => { mockNowhere = false; mockMapError = null; });
   it('gets the world map, because a city that is chosen needs a map to show it, and the card asks for a city', async () => {
     mockNowhere = true;
     await render(<FullScreenMapScreen />);
@@ -1026,6 +1027,15 @@ describe('a traveler without a place, who has not refused their location', () =>
     expect(picker.visible).toBe(false);
     expect(easeTo).toHaveBeenCalledWith({ center: [100.5, 13.75], zoom: 11, duration: 700 });
     expect(screen.getByLabelText('Current area: Bangkok. Change city or area')).toBeTruthy();
+  });
+  it('hears from the card, too, that the map was not read, and can ask again there', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    expect(card().onMapRetry).toBeUndefined();
+    mockMapError = 'unreadable';
+    await view.rerender(<FullScreenMapScreen />);
+    mockRefresh.mockClear();
+    await act(async () => { card().onMapRetry!(); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
   it('gets nothing of this with a place', async () => {
     await render(<FullScreenMapScreen />);

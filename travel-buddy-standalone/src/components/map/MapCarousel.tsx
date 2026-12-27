@@ -785,22 +785,22 @@ function PlacesLoadingCard() {
 
 // ── Places error card ─────────────────────────────────────────────────────────
 
-function PlacesErrorCard({ onRetry }: { onRetry?: () => void }) {
+function PlacesErrorCard({ onRetry, what = 'places' }: { onRetry?: () => void; /** 'the map': more than the places could not be read. */ what?: 'places' | 'the map' }) {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       <View style={cs.errorIconCircle}>
         <AlertTriangle size={20} color="#B45309" />
       </View>
-      <Text style={cs.emptyTitle}>Couldn't load places</Text>
+      <Text style={cs.emptyTitle}>Couldn't load {what}</Text>
       <Text style={cs.emptyBody}>
-        There was a problem fetching nearby places. Check your connection and try again.
+        There was a problem fetching {what === 'places' ? 'nearby places' : 'what is nearby'}. Check your connection and try again.
       </Text>
       {onRetry && (
         <Pressable
           style={cs.retryBtn}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading places"
+          accessibilityLabel={`Retry loading ${what}`}
         >
           <RefreshCw size={13} color="#fff" />
           <Text style={cs.emptyBtnText}>Tap to retry</Text>
@@ -1062,7 +1062,7 @@ interface MapCarouselProps {
   entities: MapEntity[];
   activeIndex: number;
   onIndexChange: (index: number) => void;
-  onFiltersPress?: () => void; /** Given while no place is known: the empty card then asks for one. */ onChooseCity?: () => void;
+  onFiltersPress?: () => void; /** Given while no place is known: the empty card then asks for one. */ onChooseCity?: () => void; /** Given while something on the map could not be read: an empty list is then no answer. */ onMapRetry?: () => void;
   /** Passport mode: true while the getPassportMap fetch is in-flight. */
   passportLoading?: boolean;
   /** Passport mode: non-null when getPassportMap returned ok:false. */
@@ -1104,7 +1104,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
       entities,
       activeIndex,
       onIndexChange,
-      onFiltersPress, onChooseCity,
+      onFiltersPress, onChooseCity, onMapRetry,
       passportLoading,
       passportError,
       onPassportRetry,
@@ -1302,7 +1302,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         if (placesLoading)   return <PlacesLoadingCard />;
         if (placesError)     return <PlacesErrorCard onRetry={onPlacesRetry} />;
         if (placesEmpty)     return <PlacesEmptyCard onRetry={onPlacesRetry} />;
-        return <EmptyCard onFiltersPress={onFiltersPress} onChooseCity={onChooseCity} />;
+        if (onMapRetry && !onChooseCity) return <PlacesErrorCard what="the map" onRetry={onMapRetry} />; return <EmptyCard onFiltersPress={onFiltersPress} onChooseCity={onChooseCity} />;
       }
       return (
         <AnimatedFlatList testID="map-card-strip" keyboardShouldPersistTaps="handled"

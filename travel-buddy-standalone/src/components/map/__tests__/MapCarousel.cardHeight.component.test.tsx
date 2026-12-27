@@ -300,4 +300,16 @@ describe('the card without results', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
     expect(onFilters).toHaveBeenCalledTimes(1);
   });
+  it('does not call it empty while the map could not be read', async () => {
+    const onRetry = jest.fn();
+    await render(
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={jest.fn()} onMapRetry={onRetry} />
+      </MapStoreProvider>,
+    );
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    expect(screen.getByText("Couldn't load the map")).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading the map' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });
