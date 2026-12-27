@@ -124,6 +124,18 @@ describe("flag rows — simultaneous misses", () => {
     assert.equal(reads.length, 2);
     reads[1]!.answer(row(false));
     assert.equal(await waiter, false);
+    assert.equal(await isFlagEnabled(sc, "f"), false);
+    assert.equal(reads.length, 2, "the waiter's own read, begun after the write, was not remembered");
+  });
+
+  it("several waiters behind one hung read all read at the bound: they do not queue behind each other", async () => {
+    const { sc, reads } = heldFlags();
+    void isFlagEnabled(sc, "f");
+    const waiters = Array.from({ length: 4 }, () => isFlagEnabled(sc, "f"));
+    await later(SHARED_MISS_WAIT_MS + 150); // under two bounds
+    assert.equal(reads.length, 5, "a waiter that had waited once is waiting again");
+    reads.slice(1).forEach((x) => x.answer(row(true)));
+    assert.deepEqual(await Promise.all(waiters), [true, true, true, true]);
   });
 
   it("a read that hangs costs a waiter the bound, and nobody after it waits for that read", async () => {
@@ -217,6 +229,30 @@ describe("the promoted-scope list — simultaneous misses", () => {
     });
   }
 
+  it("a caller the memory can answer does not wait for somebody else's read", async () => {
+    const { sc, reads } = heldScopes();
+    const first = ask(sc);
+    await tick(); reads[0]!.answer(GOOD); await first;
+    void ask(sc, new Date(NOW.getTime() + 60_000)); // lapsed at this caller's clock: a read, held
+    await tick();
+    assert.equal(reads.length, 2);
+    let served = 0;
+    void ask(sc).then((c) => { served = c.length; });
+    await later(20);
+    assert.ok(served > 0, "a remembered answer waited for a read it did not need");
+    assert.equal(reads.length, 2);
+  });
+
+  it("clearing the memory also lets go of the read in flight", async () => {
+    const { sc, reads } = heldScopes();
+    void ask(sc);
+    await tick();
+    _clearPromotedScopeCache();
+    void ask(sc);
+    await tick();
+    assert.equal(reads.length, 2, "a caller after the clear waits for a read begun before it");
+  });
+
   it("a read that hangs costs a waiter the bound", async () => {
     const { sc, reads } = heldScopes();
     void ask(sc);
@@ -254,5 +290,26 @@ describe("SharedMisses — what it holds", () => {
     assert.equal(m.size, 1);
     endNew(); await fresh;
     assert.equal(m.size, 0);
+  });
+
+  it("a wait that runs out on an older read does not remove the newer one", async () => {
+    const m = new SharedMisses();
+    void m.lead("a", () => new Promise<void>(() => {}));
+    const wait = m.wait("a")!;
+    void m.lead("a", () => new Promise<void>(() => {}));
+    await wait;
+    assert.equal(m.size, 1, "the newer read can no longer be waited for");
+  });
+
+  it("a wait that ends early leaves no timer behind", async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((x) => x === "Timeout").length;
+    const m = new SharedMisses();
+    let end!: () => void;
+    const read = m.lead("a", () => new Promise<void>((r) => { end = r; }));
+    const before = timers();
+    const wait = m.wait("a")!;
+    assert.equal(timers(), before + 1);
+    end(); await read; await wait;
+    assert.equal(timers(), before);
   });
 });

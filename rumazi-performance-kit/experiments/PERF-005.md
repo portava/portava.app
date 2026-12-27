@@ -1,6 +1,6 @@
 # PERF-005 — callers that miss together wait for one read
 
-Status: PLANNED (this section is committed before any product code for it changes)
+Status: HELD — one clause of the frozen rule is not met; everything else is. The owner decides (see Result). The plan below is unchanged since it was committed before any product code.
 
 ## Why now
 
@@ -52,3 +52,31 @@ Latency: no claim unless measured on LOCAL-DB, interleaved, with the 95% interva
 ## Scope and rollback
 
 `lib/sharedMiss.ts` (new), the two readers, tests, one ratchet. No schema, flag, response or client change. One commit; `git revert` restores a read per caller.
+
+## Result (2026-12-26)
+
+| Frozen clause | Result | Met |
+|---|---|---|
+| Eight cold pages together: 160 flag reads → 30 or fewer | **24** (expected 27) | yes |
+| N simultaneous promoted-scope callers: N reads → 1 | 10 → 1 | yes |
+| One page alone, warm: identical to PERF-004 | identical | yes |
+| One page alone, cold: **reads** identical | 20 → **17** flag reads; 94 → 91 reads | **no** |
+| One page alone, cold: writes, depth, page hash, envelope, analytics rows identical | identical | yes |
+| Every failure case passes | 22 of 22 | yes |
+
+**The miss is in the favourable direction and is still a miss.** The plan assumed that one page never asks for the same row twice at once. It does: a second concurrent `readLiveClaims` in `LiveForYouService`'s `Promise.all` asked for `intel_live_label_crowd`, `intel_claim_projection_crowd` and `intel_capture_quick_signal` while an identical read was in flight. The reviewer traced those three. They are true duplicates, and the page is byte-identical without them.
+
+The rule is not reworded. PERF-002 A was turned down on one extra read under the same kind of clause, so this is not waved through on fewer. The change is kept on its own branch, not integrated, until the owner accepts the deviation or asks for a new card.
+
+## Independent review
+
+No blocker, and the safety claims could not be refuted: no failed read is shared, every simulated failure still engaged its kill switch, no deadlock, no unhandled rejection. What it found:
+
+1. **Major, a cost this card understated: the 250 ms is per read, not per request.** "At most 250 ms late" above holds for one flag. A request that asks for several flags in turn can pay it for each, when the database is failing or slower than 250 ms. In the reviewer's simulation (fake timers, not a benchmark) 60 staggered callers asking five kill switches in turn, each read failing after 600 ms, went from a median 3,004 to 4,256 ms, with no reads saved. Fifty simultaneous callers of one switch with 200 ms errors went from 201 to 402 ms. **Not fixed; part of what the owner is asked to accept.** A follow-up could stop waiting on a key for a short time after a failure or timeout.
+2. The missed clause above.
+3. The benchmark comment said 27 where the ledger says 24 (16 rows read once, 8 uncached ranking queries). Corrected, and the ratchet tightened from 30 to 24. The frozen rule stays 30.
+4. "Only clients that are remembered today take part" is true of flag rows and **false of the promoted-scope list**. That memory was never keyed by client; simultaneous callers of any client now share the read as later callers already shared its result.
+5. A caller that asks after a flag write has committed elsewhere, but before this instance is told, can be answered from a read already in flight. Its own read would have seen the write. This is inside the documented 15 s window.
+6. Six of its mutants survived. Six tests or assertions were added; all six now fail (`evidence/PERF-005/mutants.txt`).
+
+Not covered by the reviewer, run here in the real worktree: `authHotPathCache` (admin PATCH invalidation included), live-claim and context suites, 129 of 129; 231 related suites, 5,488 tests, no failure. Not run: the full API suite.
