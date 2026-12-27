@@ -2927,7 +2927,7 @@ do. Read against the whole path, three links:
 
 **Executed on this tree, not quoted from the build.** The canvas suite and the
 marker suite: 2 suites, 17 tests, all passing — including the row's own case,
-`travel-buddy-standalone/src/components/map/__tests__/DiscoveryMapView.userPosition.component.test.tsx:141#it('draws the viewer with no entities and no places on the map at all'`.
+`travel-buddy-standalone/src/components/map/__tests__/DiscoveryMapView.userPosition.component.test.tsx:148#it('draws the viewer with no entities and no places on the map at all'`.
 The new wiring suite: 4 of 4.
 
 **Mutations, each seen red, every file restored byte-identical:**
