@@ -586,7 +586,8 @@ export function planPostconditionAmendments(args: {
       const asWritten: PlannedBlock = { file, line: b.firstLine, text: b.text, dropped: [] };
       if (entries.length === 0) {
         const committed = historicalOwnerCheck(file, sql, b, args.applied, args.sqlOf)
-          ?? committedOwnerCheck(file, sql, b, args.applied);
+          ?? committedOwnerCheck(file, sql, b, args.applied)
+          ?? installedGuardCheck(file, sql, b, args.applied, args.sqlOf);
         if (committed !== undefined && isAssertionOnlyDoBlock(committed)) {
           blocks.push({ ...asWritten, text: committed });
           reasserted.push({ file: file + ":" + b.firstLine + " committed owner", for: file + ":" + b.firstLine });
@@ -795,7 +796,7 @@ const laterDefinitions: Record<string, readonly (readonly [file: string, digest:
 // Select only a reviewed block from an exact file. Every replacement raises
 // on drift and must pass the same read-only gate as a regular postcondition.
 export function needsOwnerHistory(file: string): boolean {
-  return Object.hasOwn(laterOwners, file) || Object.hasOwn(historicalChecks, file)
+  return Object.hasOwn(laterOwners, file) || Object.hasOwn(historicalChecks, file) || Object.hasOwn(installedGuards, file)
     || (committedChecks[file]?.owners.some(([signature]) => Object.hasOwn(laterDefinitions, signature)) ?? false);
 }
 
@@ -874,6 +875,112 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
       THEN RAISE EXCEPTION 'The hold length is not a number of seconds up to a day'; END IF;`);
   }
   return `DO $committed$ BEGIN\n${assertions.join("\n")}\nEND $committed$;`;
+}
+
+// These files open with a guard that is true before their own apply and false after it ("already installed",
+// "is not the 4358 body"), under a tag other than $pre$. The files are checksum-locked, so the tag cannot change.
+// Leaving the guard out would drop its other conditions. Each is asked the other way round instead: what it
+// refused to find has to be there. The text comes from the pinned file, and every replacement has to match once.
+type Turned = readonly [refused: string, required: string];
+const installedGuards: Record<string, { sha256: string; line: number; turn: readonly Turned[];
+  /** What a later migration changed in the object, once it is recorded. */ later?: { file: string; sha256: string; turn: readonly Turned[] } }> = {
+  "4405_rab_booking_chat.sql": {
+    sha256: "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", line: 39,
+    turn: [
+      ["(type_now = old_type AND context_now = old_context) IS NOT TRUE\n     AND (type_now = new_type", "(type_now = new_type"],
+      ["4405 expects the two checks exactly as 3660 left them", "4405: the two checks of a chat are not the ones it leaves"],
+    ],
+    // 4421 lets a circle chat stay when its owner deleted the account, and changes nothing else in the rule.
+    later: {
+      file: "4421_account_table_doors.sql", sha256: "3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b",
+      turn: [["context_now = new_context)", `context_now = replace(new_context,
+       $o$((thread_type = 'circle'::text) AND (circle_owner_id IS NOT NULL) AND (trip_id IS NULL))$o$,
+       $o$((thread_type = 'circle'::text) AND ((circle_owner_id IS NOT NULL) OR person_left) AND (trip_id IS NULL))$o$))`]],
+    },
+  },
+  "4407_retire_trial_commission_writer.sql": {
+    sha256: "24b29dbfca3b8e9bf06bd8e70f4636029b053a9c33d7e6731af4e137d236a0bc", line: 9,
+    turn: [
+      [`IF NOT EXISTS (SELECT FROM pg_catalog.pg_proc
+    WHERE oid=to_regprocedure('public.record_verified_booking_commission(jsonb)')
+      AND prosecdef AND prorettype='void'::regtype AND prolang=(SELECT oid FROM pg_catalog.pg_language WHERE lanname='plpgsql')
+      AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')='d60697a880e0d70489827274cc982741d4e0be763fe6d58aa4c73ae0643f2bd3') THEN`,
+        "IF to_regprocedure('public.record_verified_booking_commission(jsonb)') IS NOT NULL THEN"],
+      ["4407 requires the original 4079 trial writer", "4407: the retired trial commission writer is back"],
+    ],
+  },
+  "4418_event_manager_erasure.sql": {
+    sha256: "50b689f0f2bce53ad61bd2bfe28aec4b578e4c119dd70eaf2f63ff4e1019f4cf", line: 11,
+    turn: [["6f165914c15cba38e33e16634c9bf638", "01b7ac750857772f38086e761593e9b7"], ["is not the 4358 body", "is not the 4418 body"]],
+  },
+  "4427_trip_record_invited_again.sql": {
+    sha256: "3426726b1251cfc1558f64a1812a7d72c55cf4e47c93bf39f4eec908c19b1a4e", line: 21,
+    turn: [
+      ["IF to_regprocedure('public.trip_return_unanswered_records()') IS NOT NULL THEN", "IF to_regprocedure('public.trip_return_unanswered_records()') IS NULL THEN"],
+      ["a record again is already installed", "a record again is not installed"],
+      // The one trigger of 0115 is two now: one before an insert, one before a change of the status.
+      ["t.tgname='trip_members_max_members_guard' AND t.tgtype=23", "t.tgname='trip_members_max_members_guard_update' AND t.tgtype=19 AND t.tgenabled IN ('O','A')"],
+      ["AND t.tgqual IS NULL", `AND pg_get_triggerdef(t.oid) LIKE '%WHEN (((old.status IS DISTINCT FROM ''invited''::text) OR ((new.permissions ->> ''access''::text) IS DISTINCT FROM ''retained_record_only''::text))) EXECUTE %'`],
+      [`RAISE EXCEPTION 'the member limit is not checked by the 0115 trigger';
+  END IF;`, `RAISE EXCEPTION 'the member limit is not checked when a status changes';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid='public.trip_members'::regclass AND t.tgname='trip_members_max_members_guard'
+      AND t.tgtype=7 AND t.tgqual IS NULL AND t.tgenabled IN ('O','A') AND t.tgfoid='public.enforce_trip_max_members()'::regprocedure) THEN
+    RAISE EXCEPTION 'the member limit is not checked when a member is added';
+  END IF;`],
+    ],
+  },
+  "4450_safe_return_share_end_time.sql": {
+    sha256: "19dfa98f00552f60d0f6b5fbe9c87b24ed04c49f65f9100c633f6a3659105bbc", line: 21,
+    turn: [
+      ["IF EXISTS (SELECT FROM pg_constraint", "IF NOT EXISTS (SELECT FROM pg_constraint"],
+      ["AND conname='safe_return_live_shares_active_has_end')", `AND conname='safe_return_live_shares_active_has_end' AND convalidated
+      AND pg_get_constraintdef(oid) = $c$CHECK (((status <> 'active'::text) OR (expires_at IS NOT NULL)))$c$)`],
+      ["the end time of a location share is already required", "the end time of a location share is not required"],
+    ],
+  },
+  "4451_safe_return_one_share_per_contact.sql": {
+    sha256: "7e722bc8b69c1b74314e2f606839111a5373284a94ead965b64671004eb738db", line: 17,
+    turn: [
+      ["IF to_regprocedure('public.start_safe_return_share()') IS NOT NULL THEN", `IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.safe_return_live_shares'::regclass
+      AND tgname='start_safe_return_share' AND tgfoid=to_regprocedure('public.start_safe_return_share()') AND tgenabled IN ('O','A')) THEN`],
+      ["start_safe_return_share is already installed", "start_safe_return_share is not installed"],
+    ],
+  },
+  "4455_release_interrupted_account_deletion.sql": {
+    sha256: "5b0b8dae7555306ec43b157143daadb39be108c8b8a54c56d87641d73c85e44a", line: 13,
+    turn: [
+      ["IF to_regprocedure('public.release_interrupted_account_deletion(uuid,uuid,uuid,text)') IS NOT NULL THEN", "IF to_regprocedure('public.release_interrupted_account_deletion(uuid,uuid,uuid,text)') IS NULL THEN"],
+      ["release_interrupted_account_deletion is already installed", "release_interrupted_account_deletion is not installed"],
+    ],
+  },
+  "4462_layover_server_return_reminders.sql": {
+    sha256: "812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c", line: 17,
+    turn: [
+      ["IF EXISTS (SELECT FROM public.feature_flags", "IF NOT EXISTS (SELECT FROM public.feature_flags"],
+      ["reminders is there already", "reminders is missing"],
+    ],
+  },
+};
+
+/** The guard of an installed file, turned round, or undefined when a pinned text differs: then it runs as written. */
+function installedGuardCheck(file: string, sql: string, block: PostconditionBlock, applied: ReadonlySet<string>,
+  sqlOf: (name: string) => string | null): string | undefined {
+  const spec = installedGuards[file];
+  if (!spec || block.firstLine !== spec.line || !applied.has(file)) return;
+  const digest = (source: string) => createHash("sha256").update(source).digest("hex");
+  if (digest(sql) !== spec.sha256) return;
+  const turn = [...spec.turn];
+  if (spec.later && applied.has(spec.later.file)) {
+    if (digest(sqlOf(spec.later.file) ?? "") !== spec.later.sha256) return;
+    turn.push(...spec.later.turn);
+  }
+  let text = block.text;
+  for (const [refused, required] of turn) {
+    if (text.split(refused).length !== 2) return;
+    text = text.replace(refused, () => required);
+  }
+  return text;
 }
 
 // Earlier checks describe the database at apply time. A successor can change

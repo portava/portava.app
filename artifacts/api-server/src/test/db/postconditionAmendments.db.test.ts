@@ -276,6 +276,71 @@ describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
   }
 });
 
+describe("guards that refuse a second apply, asked the other way round once their file is installed", { skip: !HAVE_DB }, () => {
+  const files = installedRepoFiles;
+  const expected = pr827Root ? ["4405", "4407", "4418", "4427", "4450", "4451", "4455", "4462"] : ["4405"];
+  const planned = (names: readonly string[], applied: ReadonlySet<string> = new Set(files)) =>
+    planPostconditionAmendments({ files: names, applied, amendments: POSTCONDITION_AMENDMENTS, sqlOf });
+  const turned = /^(4405|4407|4418|4427|4450|4451|4455|4462)_/;
+  const guards = planned(files.filter((f) => turned.test(f))).blocks.filter((b) => !sqlOf(b.file).includes(b.text));
+
+  it("every check of the files from 4200 on passes at the end of the chain, as certification sends it after an apply", () => {
+    const plan = planned(files.filter((f) => f >= "4200"));
+    assert.deepEqual(plan.refused, []);
+    assert.ok(plan.blocks.length >= (pr827Root ? 88 : 30), `only ${plan.blocks.length} checks`);
+    const failed = plan.blocks.map((b) => ({ b, r: run(b.text) })).filter(({ r }) => r.status !== 0);
+    assert.deepEqual(failed.map(({ b, r }) => `${b.file}:${b.line} ${r.stderr.trim().slice(0, 200)}`), []);
+  });
+  it("one guard of each file is turned round, and only while the file is recorded", () => {
+    assert.deepEqual(guards.map((b) => b.file.slice(0, 4)), expected);
+    for (const { file } of guards) {
+      const without = planned([file], new Set(files.filter((f) => f !== file)));
+      assert.ok(without.blocks.every((b) => sqlOf(b.file).includes(b.text)), file);
+    }
+  });
+  for (const [prefix, change, reason] of [
+    ["4405", "ALTER TABLE public.message_threads DROP CONSTRAINT message_threads_thread_type_check;", "4405: the two checks of a chat"],
+    ["4405", `ALTER TABLE public.message_threads DROP CONSTRAINT chk_thread_context, ADD CONSTRAINT chk_thread_context CHECK (thread_type IS NOT NULL);`, "4405: the two checks of a chat"],
+    ["4407", "CREATE FUNCTION public.record_verified_booking_commission(jsonb) RETURNS void LANGUAGE sql AS 'SELECT';", "commission writer is back"],
+    ["4407", "UPDATE public.feature_flags SET enabled=true WHERE flag='rab_verified_booking_commission';", "explicitly disabled trial"],
+    ["4418", "CREATE OR REPLACE FUNCTION public.event_guard_manager_decision() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';", "is not the 4418 body"],
+    ["4427", "DROP FUNCTION public.trip_return_unanswered_records();", "a record again is not installed"],
+    ["4427", "ALTER TABLE public.trip_members DISABLE TRIGGER trip_members_max_members_guard_update;", "when a status changes"],
+    ["4427", "ALTER TABLE public.trip_members DISABLE TRIGGER trip_members_max_members_guard;", "when a member is added"],
+    ["4450", "ALTER TABLE public.safe_return_live_shares DROP CONSTRAINT safe_return_live_shares_active_has_end;", "is not required"],
+    ["4450", `ALTER TABLE public.safe_return_live_shares DROP CONSTRAINT safe_return_live_shares_active_has_end,
+      ADD CONSTRAINT safe_return_live_shares_active_has_end CHECK (status IS NOT NULL);`, "is not required"],
+    ["4451", "ALTER TABLE public.safe_return_live_shares DISABLE TRIGGER start_safe_return_share;", "start_safe_return_share is not installed"],
+    ["4455", "DROP FUNCTION public.release_interrupted_account_deletion(uuid,uuid,uuid,text);", "release_interrupted_account_deletion is not installed"],
+    ["4462", "DELETE FROM public.feature_flags WHERE flag='layover_server_return_reminders_enabled';", "reminders is missing"],
+  ] as const) {
+    if (!expected.includes(prefix)) continue;
+    it(prefix + " rejects drift and accepts the installed state: " + change.slice(0, 90), () => {
+      const [guard] = guards.filter((b) => b.file.startsWith(prefix));
+      const bad = run(change + "\n" + guard!.text);
+      assert.notEqual(bad.status, 0);
+      assert.ok(bad.stderr.includes(reason), bad.stderr);
+      assert.equal(run(guard!.text).status, 0);
+    });
+  }
+});
+
+describe("the number of trip commands with and without 4440", { skip: !HAVE_DB || !pr827Root }, () => {
+  const { reassert } = POSTCONDITION_AMENDMENTS.find((a) => a.file.startsWith("2764_"))!;
+  const noFunction = "DROP FUNCTION public.trip_apply_departure(uuid,uuid,timestamptz);";
+  // The same function to the database, with one branch fewer for the count.
+  const noBranch = `DO $t$ BEGIN EXECUTE regexp_replace(pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure), '\\n( *)WHEN ''LEAVE_TRIP''', E'\\n\\\\1when ''LEAVE_TRIP'''); END $t$;`;
+  // Without PR 827's files the order ends at 4406, before 4440, and the check asked for its command there too.
+  it("asks for 4440's command where 4440 is installed, and for one fewer where it is not", () => {
+    const answer = (before: string) => run(before + "\n" + reassert);
+    assert.equal(answer("").status, 0, answer("").stderr);
+    assert.match(answer(noBranch).stderr, /expected 75 command branches, found 74/);
+    assert.match(answer(noFunction).stderr, /expected 75 command branches, found 76/);
+    const without = answer(noBranch + noFunction);
+    assert.equal(without.status, 0, without.stderr);
+  });
+});
+
 describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () => {
   const files = installedRepoFiles;
   const plan = planPostconditionAmendments({
