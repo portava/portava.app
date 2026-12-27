@@ -796,7 +796,7 @@ router.get("/users/:username/profile", async (req, res) => {
 
   const { data: profile, error: profileErr } = await sc
     .from("profiles")
-    .select("id, username, display_name, name, avatar_url, cover_photo_url, passport_visibility, bio, is_private, featured_count, is_official, show_profile_picture_publicly")
+    .select("id, username, display_name, name, avatar_url, cover_photo_url, passport_visibility, bio, is_private, account_status, featured_count, is_official, show_profile_picture_publicly")
     .eq("handle", username)
     .maybeSingle();
 
@@ -1252,7 +1252,7 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
   try {
     const { data: profile } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, passport_visibility, is_private")
+      .select("id, username, display_name, name, passport_visibility, is_private, account_status")
       .eq("handle", username)
       .maybeSingle();
     if (!profile) { res.status(404).json({ error: "not_found" }); return; }
@@ -1325,7 +1325,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
   try {
     const { data: profile, error: profileErr } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, show_profile_picture_publicly")
+      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, account_status, show_profile_picture_publicly")
       .eq("handle", username)
       .maybeSingle();
 

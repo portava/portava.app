@@ -21,6 +21,7 @@ const BOB   = "cc000000-0000-4000-a000-000000000003"; // private
 const CARL  = "dd000000-0000-4000-a000-000000000004"; // deactivated
 const FRED  = "ee000000-0000-4000-a000-000000000005"; // public, show_profile_picture_publicly=false
 const GINA  = "ff000000-0000-4000-a000-000000000006"; // public, show_profile_picture_publicly=true
+const HANA  = "ab000000-0000-4000-a000-000000000007"; // asked for deletion: only profiles.account_status says so
 
 const TRUSTED_SUPABASE_URL = "https://sb.example.test";
 const TRUSTED_AVATAR_URL = `${TRUSTED_SUPABASE_URL}/storage/v1/object/public/profile-media/avatars/x.jpg`;
@@ -159,17 +160,19 @@ const baseState: FakeState = {
       is_private: false, passport_visibility: "public", account_status: "active",
       show_profile_picture_publicly: true,
     },
+    {
+      id: HANA, handle: "hana_leaving", username: "hana_leaving",
+      display_name: "Hana Leaving", name: "Hana",
+      avatar_url: TRUSTED_AVATAR_URL,
+      is_private: false, passport_visibility: "public", account_status: "deactivated",
+      show_profile_picture_publicly: true,
+    },
   ],
   blocks: [],
   user_follows: [],
-  // og-image.png's own profiles SELECT does not include account_status (only
-  // "id, username, display_name, name, avatar_url, passport_visibility,
-  // is_private, show_profile_picture_publicly") — resolveProfileVisibility
-  // falls through to this table for account-state checks on that route.
-  // (Previously this test passed only because the mock ignored SELECT
-  // strings entirely and always returned the full fixture row, including a
-  // carl_gone.account_status the route never actually fetches — fixed by
-  // making CARL's deactivation reachable through the real fallback path.)
+  // CARL's state stands in both places. HANA's stands on her profile alone,
+  // which is all that a request for deletion writes: the route has to select
+  // account_status, and the mock returns only the columns that were asked for.
   user_account_states: [{ user_id: CARL, state: "deactivated" }],
   profile_privacy_settings: [],
   user_friendships: [],
@@ -197,11 +200,21 @@ const baseState: FakeState = {
       visibility: "private", is_revoked: false,
       stamp_definitions: { name: "Hidden", stamp_type: "city", universal_artwork_url: null },
     },
+    {
+      id: "aa000000-0000-4000-a000-000000003003",
+      user_id: HANA,
+      city: "Lisbon", country: "Portugal",
+      earned_at: "2026-05-03T00:00:00Z",
+      title_override: "Lisbon Explorer",
+      visibility: "public", is_revoked: false,
+      stamp_definitions: { name: "Lisbon", stamp_type: "city", universal_artwork_url: null },
+    },
   ],
 };
 
 const PUBLIC_STAMP_ID = baseState.user_stamps[0].id;
 const PRIVATE_STAMP_ID = baseState.user_stamps[1].id;
+const HANA_STAMP_ID = baseState.user_stamps[2].id;
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -288,6 +301,16 @@ describe("GET /users/:username/og-image.png visibility enforcement", () => {
       r.body.equals(genericPng),
       "unavailable account image must be identical to the generic card",
     );
+  });
+
+  it("somebody who asked for deletion → byte-identical generic PNG, and no avatar is fetched (roadmap 291)", async () => {
+    for (const path of ["/users/hana_leaving/og-image.png", `/users/hana_leaving/og-image.png?stamp=${HANA_STAMP_ID}`]) {
+      const r = await getRaw(server, path);
+      assert.equal(r.status, 200);
+      assert.equal(r.cacheControl, GENERIC_CACHE, path);
+      assert.ok(r.body.equals(genericPng), `${path} must be the generic card`);
+    }
+    assert.deepEqual(fetchCallUrls, []);
   });
 
   it("@-prefixed private handle → still generic", async () => {

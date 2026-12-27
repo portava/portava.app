@@ -482,6 +482,23 @@ describe("GET /users/:username/profile", () => {
     assert.equal(r.body.avatarUrl, "https://cdn.example.com/eve.jpg");
   });
 
+  it("somebody who asked for deletion is unavailable: only profiles.account_status says so (roadmap 291)", async () => {
+    const client = (accountStatus: string) => {
+      const state = JSON.parse(JSON.stringify(baseState));
+      state.profiles.find((p: any) => p.id === EVE).account_status = accountStatus;
+      const c = makeClient(state) as any;
+      _setTestClient(c, true); _setTestServiceClient(c);
+    };
+    try {
+      client("deactivated");
+      for (const [door, answer] of [["profile", { unavailable: true }], ["passport", { unavailable: true, reason: "account_unavailable" }]] as const) {
+        const r = await req(server, "GET", `/users/eve_shown/${door}`);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body, answer, door);
+      }
+    } finally { client("active"); }
+  });
+
   it("the owner always sees their own avatarUrl, even with the flag off", async () => {
     const r = await req(server, "GET", "/users/me_user/profile", { token: ME_TOK });
     assert.equal(r.status, 200);

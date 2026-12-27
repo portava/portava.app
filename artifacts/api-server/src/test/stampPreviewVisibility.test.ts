@@ -31,7 +31,8 @@ const STAMP_PRIVATE      = "33333333-3333-4333-a333-333333333333"; // Alice, pri
 const STAMP_REVOKED      = "44444444-4444-4444-a444-444444444444"; // Alice, public but revoked
 const STAMP_OF_DANA      = "55555555-5555-4555-a555-555555555555"; // Dana's public stamp
 const STAMP_OF_BOB       = "66666666-6666-4666-a666-666666666666"; // Bob's public stamp (private profile)
-const STAMP_MISSING      = "77777777-7777-4777-a777-777777777777"; // does not exist
+const STAMP_OF_CARL      = "88888888-8888-4888-a888-888888888888"; // Carl's public stamp (he asked for deletion)
+const STAMP_MISSING     = "77777777-7777-4777-a777-777777777777"; // does not exist
 
 // ── Request helpers ───────────────────────────────────────────────────────────
 
@@ -81,12 +82,19 @@ function makeClient(state: FakeState) {
       let _head = false;
       let _count: string | null = null;
 
+      // "profiles" answers only the columns that were asked for, as the database does.
+      let profileCols: string[] | null = null;
+
       function rows() {
-        return (state[table] ?? []).filter((row) => filters.every((f) => f(row)));
+        const r = (state[table] ?? []).filter((row) => filters.every((f) => f(row)));
+        return table === "profiles" && profileCols
+          ? r.map((row) => Object.fromEntries(profileCols!.filter((c) => c in row).map((c) => [c, row[c]])))
+          : r;
       }
 
       const builder: any = {
-        select(_col?: string, opts?: any) {
+        select(cols?: string, opts?: any) {
+          if (table === "profiles" && typeof cols === "string" && cols !== "*") profileCols = cols.split(",").map((c) => c.trim());
           if (opts?.count) _count = opts.count;
           if (opts?.head) _head = true;
           return builder;
@@ -187,6 +195,11 @@ const baseState: FakeState = {
       earned_at: "2026-05-06T00:00:00Z", title_override: null,
       visibility: "public", is_revoked: false, stamp_definitions: stampDef,
     },
+    {
+      id: STAMP_OF_CARL, user_id: CARL, city: "Quito", country: "Ecuador",
+      earned_at: "2026-05-07T00:00:00Z", title_override: null,
+      visibility: "public", is_revoked: false, stamp_definitions: stampDef,
+    },
   ],
 };
 
@@ -271,9 +284,12 @@ describe("GET /users/:username/stamps/:stampId/preview", () => {
     assert.equal(r.status, 404);
   });
 
-  it("unavailable (deactivated) account → 404", async () => {
-    const r = await getJson(server, `/users/carl_gone/stamps/${STAMP_PUBLIC}/preview`);
-    assert.equal(r.status, 404);
+  it("unavailable (deactivated) account → 404, for another person's stamp and for their own (roadmap 291)", async () => {
+    // The state stands on the profile alone, as after a request for deletion.
+    for (const stamp of [STAMP_PUBLIC, STAMP_OF_CARL]) {
+      const r = await getJson(server, `/users/carl_gone/stamps/${stamp}/preview`);
+      assert.equal(r.status, 404, JSON.stringify(r.json));
+    }
   });
 
   it("unknown user → 404", async () => {
