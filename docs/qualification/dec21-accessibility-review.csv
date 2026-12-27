@@ -1,115 +1,166 @@
-classification,file,line,component,review,native check
-device-only,app/hashtag/[slug].tsx,74,PostRow,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,629,MeetupCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,879,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,887,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,897,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,919,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,933,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,942,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,951,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,982,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/messages/[id].tsx,1043,MessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/passport/[username].tsx,457,PassportDocumentScreenInner,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/passport/[username].tsx,649,PassportDocumentScreenInner,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/pending-posts.tsx,74,PendingPostCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/post/[id].tsx,466,PostDetailContent,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/profile/edit/location.tsx,157,OptionSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/profile/edit/notifications.tsx,79,QuietTimePicker,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,app/stamps.tsx,204,StampList,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/AvailabilityGrid.tsx,118,DaySummaryModal,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/AvailabilityGrid.tsx,264,AvailabilityGrid,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-device-only,src/components/CommentsSheet.tsx,545,CommentItem,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/CommentsSheet.tsx,864,CommentsSectionContent,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/CommentsSheet.tsx,1341,CommentsSheetContent,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/CommentsSheet.tsx,1351,CommentsSheetContent,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/CompassTelegraphTray.tsx,210,CardRow,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/ConciergeCommandBar.tsx,309,ConfirmationSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/DatePickerField.tsx,85,DatePickerField,native-picker-name,"Open the system picker, hear the field name and value, cancel and confirm focus returns."
-device-only,src/components/DatePickerField.tsx,105,DatePickerField,native-picker-name,"Open the system picker, hear the field name and value, cancel and confirm focus returns."
-device-only,src/components/DateTimePickerField.tsx,94,DatePickerField,native-picker-name,"Open the system picker, hear the field name and value, cancel and confirm focus returns."
-device-only,src/components/EngagementUserListSheet.tsx,108,LikerRow,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/EventDiscoveryCard.tsx,127,EventDiscoveryCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/FollowingHighlightsStrip.tsx,136,FollowingHighlightsStrip,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-device-only,src/components/GroupChatScreen.tsx,371,GroupMessageBubble,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/HighlightComposer.tsx,261,HighlightDraft,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/HighlightComposer.tsx,349,HighlightDraft,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/components/HighlightRing.tsx,108,HighlightRing,swallowed-by-wrapper | wrapper-not-focusable | swallowed by src/components/FollowingHighlightsStrip.tsx:136 | swallowed by src/components/telegraph/TelegraphPrimitives.tsx:95 | swallowed by src/components/MapTab.tsx:57 | swallowed by src/components/TripPage.tsx:635 | swallowed by src/components/StoriesStrip.tsx:65 | swallowed by src/components/StoriesStrip.tsx:93,Verify the child action or equivalent parent action is reachable without duplicate activation.
-device-only,src/components/HighlightViewer.tsx,629,HighlightViewer,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-device-only,src/components/HighlightViewer.tsx,688,HighlightViewer,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-device-only,src/components/HighlightViewersSheet.tsx,53,HighlightViewersSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/LivePulseCard.tsx,380,LivePulseCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-unresolved,src/components/LivePulseCard.tsx,446,LivePulseCard,accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-device-only,src/components/LocationPermissionPrompt.tsx,34,LocationPermissionPrompt,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/MemoriesTab.tsx,523,MemoryCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-unresolved,src/components/MentionInput.tsx,279,MentionInput,input-placeholder-only | role arrives through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-potential,src/components/PlaceQuickActions.tsx,79,PlaceQuickActions,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/components/PlaceQuickActions.tsx,93,PlaceQuickActions,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/components/PlaceQuickActions.tsx,111,PlaceQuickActions,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/components/PostcardComposer.tsx,644,PostcardComposerContent,gesture-without-equivalent,Select a photo and stamp. Move the stamp in four directions using its name. Confirm the percentages and bounds.
-device-only,src/components/ProfilePreviewCard.tsx,55,Preview,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/PulseCreate.tsx,1002,PostDraft,native-picker-name,"Open the system picker, hear the field name and value, cancel and confirm focus returns."
-device-only,src/components/PulseFits.tsx,79,FitsCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/ReviewsSection.tsx,67,ReviewCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/RichText.tsx,186,RichText,disabled-not-exposed | long-press-not-announced,Compare linked and plain text. Verify link and preview actions with navigation enabled and disabled.
-potential,src/components/RichText.tsx,204,RichText,disabled-not-exposed | long-press-not-announced,Compare linked and plain text. Verify link and preview actions with navigation enabled and disabled.
-device-only,src/components/StoryViewer.tsx,493,StorySession,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/StoryViewer.tsx,606,StorySession,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/TelegraphFeedbackMenu.tsx,66,TelegraphFeedbackMenu,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-unresolved,src/components/TelegraphRecommendationCard.tsx,150,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/TelegraphRecommendationCard.tsx,202,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/TelegraphRecommendationCard.tsx,212,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/TelegraphRecommendationCard.tsx,222,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/TelegraphRecommendationCard.tsx,232,TelegraphRecommendationCard,small-target | role arrives through a spread | accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-device-only,src/components/ThreadPickerSheet.tsx,54,ThreadPickerSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/TripAvailabilitySection.tsx,89,CellEditSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-unresolved,src/components/TripPage.tsx,1024,TripPostsSection,missing-role | too deep,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-potential,src/components/TripsTab.tsx,210,TripsTab,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-device-only,src/components/calls/EventRoomScreen.tsx,123,EventRoomScreen,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-device-only,src/components/cards/EventCard.tsx,104,EventCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/cards/EventCard.tsx,112,EventCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/cards/MediaCard.tsx,63,MediaCard,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-potential,src/components/cards/NotificationCard.tsx,71,NotificationCard,sometimes-unnamed,Exercise optional content with and without a label. Confirm the action has a name whenever present.
-device-only,src/components/compass/CompassFeedbackMenu.tsx,252,CompassFeedbackMenu,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/compass/CompassPicksSection.tsx,322,CompassPickCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/compass/CompassTravelerRow.tsx,247,TravelerCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/compass/CompassWhySheet.tsx,46,CompassWhySheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/create/CreateHubSheet.tsx,245,EntryRow,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-unresolved,src/components/discovery/DiscoveryMapView.tsx,584,DiscoveryMapView,<Map> could not be traced to a component,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-device-only,src/components/discovery/DiscoveryMapView.tsx,628,DiscoveryMapView,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-device-only,src/components/discovery/DiscoveryMapView.tsx,726,DiscoveryMapView,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-device-only,src/components/discovery/PlaceCard.tsx,270,PlaceCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/discovery/PlaceDetailSheet.tsx,266,PlaceDetailSheet,gesture-without-equivalent,The touch listener records interaction. Verify each separate sheet action can be focused and activated.
-device-only,src/components/interaction/BlockUserConfirmSheet.tsx,17,BlockUserConfirmSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/interaction/MuteUserSheet.tsx,18,MuteUserSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/interaction/ReportUserSheet.tsx,35,ReportForm,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/interaction/RestrictUserSheet.tsx,18,RestrictUserSheet,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/interaction/UserOverflowMenu.tsx,128,UserMenuForTarget,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-unresolved,src/components/itinerary/TimelineView.tsx,139,PlanItemCard,the gesture handlers arrive through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-potential,src/components/itinerary/TimelineView.tsx,144,PlanItemCard,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-device-only,src/components/itinerary/TimelineView.tsx,209,PlanItemCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/media/MediaQuickCreateSheet.tsx,207,EntryRow,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/components/media/WatchFeedList.tsx,391,CellWrapper,gesture-without-equivalent,"Check play, pause, video actions and ten-second seeks on the active video. Swipe away and check that focus follows."
-potential,src/components/media/WatchFeedList.tsx,422,CellWrapper,gesture-without-equivalent,"Check play, pause, video actions and ten-second seeks on the active video. Swipe away and check that focus follows."
-device-only,src/components/media/WatchItemOverlay.tsx,124,ActionBtn,long-press-not-announced,Find and invoke the long-press action using the screen reader action menu.
-unresolved,src/components/passport/PassportIdentityCard.tsx,223,StatTicket,missing-role | Icon is taken to be an icon | value arrives through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/passport/PassportSectionControls.tsx,58,PassportSectionControls,the gesture handlers arrive through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-potential,src/components/primitives.tsx,129,TravelEmptyState,sometimes-unnamed,Exercise optional content with and without a label. Confirm the action has a name whenever present.
-device-only,src/components/search/SearchResultCard.tsx,360,SearchResultCard,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-device-only,src/components/selectors/GlobalCalendarPicker.tsx,232,GlobalCalendarPicker,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/selectors/GlobalPlacePicker.tsx,808,GlobalPlacePicker,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-device-only,src/components/selectors/GlobalTimePicker.tsx,201,GlobalTimePicker,native-picker-name,"Open the system picker, hear the field name and value, cancel and confirm focus returns."
-unresolved,src/components/settings/SettingsUI.tsx,209,SettingsRow,accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-unresolved,src/components/settings/SettingsUI.tsx,362,TextField,input-placeholder-only | role arrives through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-device-only,src/components/stamps/StampDetailModal.tsx,108,StampDetailModal,wrapper-not-focusable,Traverse the wrapper in both directions. Verify every child action is reachable and activates only once.
-potential,src/components/ui/DisplayMediaImage.tsx,336,ScopedMediaImage,swallowed-by-wrapper | swallowed by src/components/FollowingHighlightsStrip.tsx:136 | swallowed by src/features/memories/social/ProfileMemoryAlbums.tsx:102 | swallowed by src/components/passport/PassportHighlightsStrip.tsx:56 | swallowed by app/memory/location.tsx:39 | swallowed by src/features/memories/TripMemorySection.tsx:106 | swallowed by src/components/MemoriesStrip.tsx:56 | swallowed by src/components/PostReferenceCard.tsx:97 | swallowed by src/components/discovery/DiscoveryEventPostCard.tsx:58 | swallowed by src/components/media/GridTile.tsx:107 | swallowed by src/features/telegraph/sharing/SharedMessageMedia.tsx:65 | swallowed by src/features/telegraph/sharing/PortavaObjectMessage.tsx:87 | swallowed by src/components/search/SearchSuggestionsPanel.tsx:148 | swallowed by src/components/TripPage.tsx:1024,Verify the child action or equivalent parent action is reachable without duplicate activation.
-potential,src/components/ui/FullscreenPhoto.tsx,79,PhotoForViewer,swallowed-by-wrapper | swallowed by src/components/MemoriesTab.tsx:469 | swallowed by src/features/wall/components/objects/VideoWallItem.tsx:114 | swallowed by src/features/wall/components/objects/PostcardWallItem.tsx:33,"Open the photo from the card. Zoom in, pan via the reset control, then change photos and verify zoom resets."
-potential,src/components/ui/MediaAttachmentTray.tsx,405,DraggableMediaCard,gesture-without-equivalent,"Reorder attachments without dragging. Verify order, announced position and first and last limits."
-potential,src/components/ui/VideoThumbnail.tsx,70,VideoThumbnail,swallowed-by-wrapper | conditional spread | role arrives through a spread | swallowed by src/components/MemoriesTab.tsx:460 | swallowed by src/components/TripsTab.tsx:210,Verify the child action or equivalent parent action is reachable without duplicate activation.
-potential,src/features/media/components/HiddenGemCard.tsx,48,HiddenGemCard,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-unresolved,src/features/media/components/MediaActionRail.tsx,414,ActiveMediaActionRail,accessibilityState could not be read,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
-potential,src/features/placeRecaps/PlaceRecapsSection.tsx,61,PlaceRecapsSection,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/features/telegraph/coordination/CoordinationPanel.tsx,492,CoordinationPanel,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-potential,src/features/telegraph/messageActions/MessageReportSheet.tsx,83,MessageReportSheet,sometimes-unnamed,Exercise optional content with and without a label. Confirm the action has a name whenever present.
-potential,src/features/telegraph/safety/SafetyModeBar.tsx,216,Chip,state-visual-only,Change the displayed state. Check that meaningful changes are spoken and decorative styling is ignored.
-unresolved,src/platform/input-assistance/components/SmartInput.tsx,452,SmartInput,role arrives through a spread,"Inspect the rendered native control after prop spreads. Check name, role, state and activation."
+classification,file,line,component,review,native check,result
+device-only,app/hashtag/[slug].tsx,74,PostRow,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/meetup/[id].tsx,1023,MeetupScreen,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/messages/[id].tsx,483 491 501 523 537 546 555 586 647,MessageBubble,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/messages/[id].tsx,565,MessageBubble,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,app/messages/[id].tsx,832,AddToPlanSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/passport/[username].tsx,458 650,PassportDocumentScreenInner,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/pending-posts.tsx,96,PendingPostCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/post/[id].tsx,466,PostDetailContent,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/profile/edit/location.tsx,158,OptionSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/profile/edit/notifications.tsx,83,QuietTimePicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/saved.tsx,415,BesideTheBox,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,app/stamps.tsx,166,StampList,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/AddToEventSheet.tsx,186,AddToEventSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/AddToPlanSheet.tsx,105,AddToPlanSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/AvailabilityGrid.tsx,118,DaySummaryModal,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/CommentsSheet.tsx,546,CommentItem,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/CommentsSheet.tsx,865,CommentsSectionContent,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/CommentsSheet.tsx,1341 1351,CommentsSheetContent,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/CompassTelegraphTray.tsx,121,CompassTelegraphTray,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/CompassTelegraphTray.tsx,210,CardRow,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/DatePickerField.tsx,87 108,DatePickerField,native-picker-name,Hear name and value; focus returns after cancel,needs a person with a screen reader
+device-only,src/components/DatePickerField.tsx,98,DatePickerField,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/DateTimePickerField.tsx,116,DatePickerField,native-picker-name,Hear name and value; focus returns after cancel,needs a person with a screen reader
+device-only,src/components/DiscoveryShareSheet.tsx,354,DiscoveryShareSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/EngagementUserListSheet.tsx,111,LikerRow,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/EngagementUserListSheet.tsx,267,EngagementUserListSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/EventDiscoveryCard.tsx,123,EventDiscoveryCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/GroupChatScreen.tsx,373,GroupMessageBubble,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/GroupChatScreen.tsx,975,GroupChatScreen,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/HighlightComposer.tsx,268,HighlightDraft,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/HighlightViewer.tsx,714,HighlightViewer,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,src/components/HighlightViewersSheet.tsx,53,HighlightViewersSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/LivePulseCard.tsx,384,LivePulseCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/LocationPermissionPrompt.tsx,34,LocationPermissionPrompt,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/MeetupCardMessage.tsx,298,MeetupCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/MemoriesTab.tsx,528,MemoryCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PlaceReportSheet.tsx,107,PlaceReportSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PlanPickerController.tsx,316,PlanPickerControllerProvider,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PostSaversSheet.tsx,39,PostSaversSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PostWrongPlaceSheet.tsx,94,PostWrongPlaceSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PostcardsTab.tsx,123,CardMenu,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ProfilePreviewCard.tsx,55,Preview,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ProfileViewersSheet.tsx,38,ProfileViewersSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/PulseFits.tsx,81,FitsCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ReportSheet.tsx,186,ReportSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ReviewsSection.tsx,67,ReviewCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/SaveToCollectionSheet.tsx,219,SaveToCollectionSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/StampPickerSheet.tsx,78,StampPickerSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/StoryViewer.tsx,533 646,StorySession,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TagPreviewSheet.tsx,406,TagPreviewSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TelegraphFeedbackMenu.tsx,77,TelegraphFeedbackMenu,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TelegraphInboxScreen.tsx,912,RequestCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ThreadPickerSheet.tsx,55,ThreadPickerSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ThreadSafetySheet.tsx,154,ThreadSafetySheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TranslationSettingsSheet.tsx,48,TranslationSettingsSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TripAvailabilitySection.tsx,89,CellEditSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TripInviteSheet.tsx,208,TripInviteSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/TripMembersSheet.tsx,178,Members,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/calls/EventRoomScreen.tsx,125,EventRoomScreen,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,src/components/cards/EventCard.tsx,113 121,EventCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/cards/MediaCard.tsx,63,MediaCard,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,src/components/compass/CompassFeedbackMenu.tsx,347,CompassFeedbackMenu,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/compass/CompassPicksSection.tsx,354,CompassPickCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/compass/CompassTravelerRow.tsx,247,TravelerCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/compass/CompassWhySheet.tsx,52,CompassWhySheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/compass/HideCardMenu.tsx,41,Menu,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/create/CreateHubSheet.tsx,188 214,CreateHubSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/discovery/DiscoveryMapView.tsx,726,DiscoveryMapView,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,src/components/discovery/PlaceCard.tsx,270,PlaceCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/discovery/PlaceDetailSheet.tsx,264,PlaceDetailSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/discovery/TripWishlistPicker.tsx,248,TripWishlistPicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/gems/GemTripPlanPicker.tsx,96,GemTripPlanPicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/interaction/BlockUserConfirmSheet.tsx,21,BlockUserConfirmSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/interaction/MuteUserSheet.tsx,22,MuteUserSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/interaction/ReportUserSheet.tsx,43,ReportForm,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/interaction/RestrictUserSheet.tsx,22,RestrictUserSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/interaction/UserOverflowMenu.tsx,234,UserMenuForTarget,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/itinerary/GeofenceSettingsSheet.tsx,177,GeofenceSettingsSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/itinerary/PlanItemSheet.tsx,340,PlanItemSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/itinerary/TimelineView.tsx,204,PlanItemCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/media/MediaMoreMenu.tsx,328,MediaMoreMenu,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/media/MediaQuickCreateSheet.tsx,138,MediaQuickCreateSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/media/RouteItPlaceSheet.tsx,67,RouteItPlaceSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/media/WatchItemOverlay.tsx,124,ActionBtn,long-press-not-announced,Find the long press in the action menu,needs a person with a screen reader
+device-only,src/components/media/WhyThisSheet.tsx,51,WhyThisSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/passport/PassportOwnerMenuSheet.tsx,552,PassportOwnerMenuSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/passport/TrustScoreInfoSheet.tsx,135,TrustScoreInfoSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/search/SearchResultCard.tsx,362,SearchResultCard,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/selectors/GlobalCalendarPicker.tsx,232,GlobalCalendarPicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/selectors/GlobalPlacePicker.tsx,620,GlobalPlacePicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/selectors/GlobalTimePicker.tsx,122,GlobalTimePicker,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/selectors/GlobalTimePicker.tsx,201,GlobalTimePicker,native-picker-name,Hear name and value; focus returns after cancel,needs a person with a screen reader
+device-only,src/components/stamps/StampAdmirersSheet.tsx,74,StampAdmirersSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/stamps/StampDetailModal.tsx,95,StampDetailModal,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/stamps/StampShowcaseCurationSheet.tsx,161,StampShowcaseCurationSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ui/AppHeader.tsx,126,AppHeader,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/ui/MediaSourceSheet.tsx,262,MediaSourceSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/visuals/AiRepresentationLabel.tsx,46,AiRepresentationLabel,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/visuals/ImageReportSheet.tsx,123,ImageReportSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/visuals/ImageSourceBadge.tsx,135,ImageSourceBadge,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/components/visuals/StylePickerSheet.tsx,55,StylePickerSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/highlights/HighlightPrivacySheet.tsx,297,HighlightPrivacySheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/media/components/MediaActionRail.tsx,348,ActiveMediaActionRail,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/media/components/MediaContextSheet.tsx,69,MediaContextSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/telegraph/ask/AskConversationSheet.tsx,91,AskConversationSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/telegraph/messageActions/EditHistorySheet.tsx,75,EditHistorySheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/telegraph/messageActions/EditMessageSheet.tsx,61,EditMessageSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/telegraph/messageActions/MessageReportSheet.tsx,73,MessageReportSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/trips/crew/LiveShareSheet.tsx,77,LiveShareSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/trips/planning/TripPlanSettingsSheet.tsx,128,TripPlanSettingsSheet,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+device-only,src/features/wall/components/objects/PostcardWallItem.tsx,36,PostcardWallItem,wrapper-not-focusable,Reach every child action once,needs a person with a screen reader
+potential,app/gems/index.tsx,58,GemCard,state-visual-only,Check name role state and activation,fine because the verification badge is a word of the label
+potential,src/components/AvailabilityGrid.tsx,264,AvailabilityGrid,state-visual-only,Check name role state and activation,fine because the value says Today
+potential,src/components/HighlightComposer.tsx,356,HighlightDraft,state-visual-only,Check name role state and activation,fine because the label is Change location with the place or Add a location
+potential,src/components/HighlightRing.tsx,110,HighlightRing,missing-role | swallowed-by-wrapper,Check name role state and activation,fine because the outer layer is no stop and the ring has a named action and value; order needs a person with a screen reader
+potential,src/components/HighlightViewer.tsx,499,HighlightViewer,gesture-without-equivalent,Check name role state and activation,fine because the touch is only noted and pausing is a named action
+potential,src/components/PlaceQuickActions.tsx,79,PlaceQuickActions,state-visual-only,Check name role state and activation,fine because only the colour variant changes
+potential,src/components/PlaceQuickActions.tsx,93,PlaceQuickActions,state-visual-only,Check name role state and activation,fine because only the colour variant changes
+potential,src/components/PlaceQuickActions.tsx,111,PlaceQuickActions,state-visual-only,Check name role state and activation,fine because only the colour variant changes
+potential,src/components/PostcardComposer.tsx,646,PostcardComposerContent,gesture-without-equivalent,Check name role state and activation,fine because the stamp position has move actions in four directions; use needs a person with a screen reader
+potential,src/components/RichText.tsx,209,RichText,disabled-not-exposed,Check name role state and activation,fine because without navigation it is plain text
+potential,src/components/RichText.tsx,231,RichText,disabled-not-exposed,Check name role state and activation,fine because without navigation it is plain text
+potential,src/components/TripMembersSheet.tsx,62,MemberRow,state-visual-only,Check name role state and activation,fine because the badge is a word and is read
+potential,src/components/TripsTab.tsx,210,TripsTab,state-visual-only,Check name role state and activation,fine because Ongoing and Upcoming are in the label
+potential,src/components/WebAlertHost.tsx,64,Question,state-visual-only,Check name role state and activation,fine because only the colour changes and the word is read
+potential,src/components/WorthItVoteRow.tsx,104,WorthItVoteRow,state-visual-only,Check name role state and activation,fine because only the dark colours change
+potential,src/components/cards/NotificationCard.tsx,71,NotificationCard,sometimes-unnamed,Check name role state and activation,fine because it is drawn only with its words
+potential,src/components/create/CreateHubSheet.tsx,245,EntryRow,state-visual-only,Check name role state and activation,fine because the value says Soon and it is disabled
+potential,src/components/discovery/PlaceDetailSheet.tsx,266,PlaceDetailSheet,gesture-without-equivalent,Check name role state and activation,fine because the touch only notes that the sheet is read
+potential,src/components/itinerary/TimelineView.tsx,138,PlanItemCard,state-visual-only,Check name role state and activation,fine because the status word is read
+potential,src/components/media/MediaQuickCreateSheet.tsx,207,EntryRow,state-visual-only,Check name role state and activation,fine because the value says Soon and it is disabled
+potential,src/components/media/WatchFeedList.tsx,388,CellWrapper,gesture-without-equivalent,Check name role state and activation,fine because the video has named actions for play and options; use needs a person with a screen reader
+potential,src/components/media/WatchFeedList.tsx,419,CellWrapper,gesture-without-equivalent,Check name role state and activation,fine because the position goes up and down by its own actions; use needs a person with a screen reader
+potential,src/components/primitives.tsx,130,TravelEmptyState,sometimes-unnamed,Check name role state and activation,fine because it is drawn only with its words
+potential,src/components/selectors/GlobalPlacePicker.tsx,808,GlobalPlacePicker,state-visual-only,Check name role state and activation,fine because only the icon changes; name value and busy are given
+potential,src/components/ui/FullscreenPhoto.tsx,86,PhotoForViewer,swallowed-by-wrapper,Check name role state and activation,fine because it is named and stands alone where it is drawn; zoom needs a person with a screen reader
+potential,src/components/ui/ImagePressable.tsx,25,ImagePressable,unnamed,Check name role state and activation,fine because the five callers have words or a named picture inside
+potential,src/components/ui/MediaAttachmentTray.tsx,410,DraggableMediaCard,gesture-without-equivalent,Check name role state and activation,fine because Move earlier and Move later stand beside each card; use needs a person with a screen reader
+potential,src/components/ui/VideoThumbnail.tsx,76,VideoThumbnail,swallowed-by-wrapper,Check name role state and activation,fine because without a press it is a picture inside a named card
+potential,src/features/media/components/HiddenGemCard.tsx,48,HiddenGemCard,state-visual-only,Check name role state and activation,fine because the state is in the label
+potential,src/features/placeRecaps/PlaceRecapsSection.tsx,61,PlaceRecapsSection,state-visual-only,Check name role state and activation,fine because the status word is read
+potential,src/features/telegraph/coordination/CoordinationPanel.tsx,368,PlanCoordination,state-visual-only,Check name role state and activation,fine because only the colour of asking for help changes; label and busy are given
+potential,src/features/telegraph/messageActions/MessageReportSheet.tsx,83,MessageReportSheet,sometimes-unnamed,Check name role state and activation,fine because it is drawn only with its words
+potential,src/features/telegraph/safety/SafetyModeBar.tsx,366,Chip,state-visual-only,Check name role state and activation,fine because only the attention colour changes
+potential,src/features/wall/components/objects/wallItemShared.tsx,644,NotInterestedControl,state-visual-only,Check name role state and activation,fine because only place and colour change; the name is Not interested
+unresolved,src/components/LivePulseCard.tsx,450,LivePulseCard,accessibilityState could not be read,Check name role state and activation,fine because label with selected and busy are given
+unresolved,src/components/MentionInput.tsx,288,MentionInput,role arrives through a spread,Check name role state and activation,fine because the label is the placeholder or the words of the caller
+unresolved,src/components/TelegraphRecommendationCard.tsx,150,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,Check name role state and activation,fine because the spread gives role busy and disabled and the label holds the title or the words; size needs a person with a screen reader
+unresolved,src/components/TelegraphRecommendationCard.tsx,202,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,Check name role state and activation,fine because the spread gives role busy and disabled and the label holds the title or the words; size needs a person with a screen reader
+unresolved,src/components/TelegraphRecommendationCard.tsx,212,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,Check name role state and activation,fine because the spread gives role busy and disabled and the label holds the title or the words; size needs a person with a screen reader
+unresolved,src/components/TelegraphRecommendationCard.tsx,222,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,Check name role state and activation,fine because the spread gives role busy and disabled and the label holds the title or the words; size needs a person with a screen reader
+unresolved,src/components/TelegraphRecommendationCard.tsx,232,TelegraphRecommendationCard,role arrives through a spread | accessibilityState could not be read,Check name role state and activation,fine because the spread gives role busy and disabled and the label holds the title or the words; size needs a person with a screen reader
+unresolved,src/components/compass/CompassPicksSection.tsx,432,CompassPickCard,accessibilityState could not be read,Check name role state and activation,fine because the spread holds press handlers only and an activation without a touch acts at once
+unresolved,src/components/compass/CompassPicksSection.tsx,478,CompassPickCard,accessibilityState could not be read,Check name role state and activation,fine because the spread holds press handlers only; label and hint are given
+unresolved,src/components/discovery/DiscoveryMapView.tsx,584,DiscoveryMapView,<Map> could not be traced to a component,Check name role state and activation,place pins have a named action for the long press; an empty spot of the map needs a person with a screen reader
+unresolved,src/components/itinerary/TimelineView.tsx,133,PlanItemCard,the gesture handlers arrive through a spread,Check name role state and activation,fine because Options has Move earlier and Move later; use needs a person with a screen reader
+unresolved,src/components/passport/PassportSectionControls.tsx,58,PassportSectionControls,the gesture handlers arrive through a spread,Check name role state and activation,fine because Move up and Move down stand beside the grip; use needs a person with a screen reader
+unresolved,src/components/settings/SettingsUI.tsx,210,SettingsRow,accessibilityState could not be read,Check name role state and activation,fine because the title is the label and callers hand over the state
+unresolved,src/components/settings/SettingsUI.tsx,364,TextField,role arrives through a spread,Check name role state and activation,fine because all six callers give a label
+unresolved,src/components/ui/ImagePressable.tsx,61,ImageRetryButton,accessibilityState could not be read,Check name role state and activation,fine because its type asks for the label
+unresolved,src/components/ui/SavingSwitch.tsx,10,SavingSwitch,role arrives through a spread,Check name role state and activation,fine because its type asks for the name and all six callers give words
+unresolved,src/components/ui/SmallButton.tsx,10,SmallButton,accessibilityState could not be read,Check name role state and activation,fine because its text is the label; disabled and selected are given
+unresolved,src/components/ui/TextBox.tsx,11,TextBox,role arrives through a spread,Check name role state and activation,fine because callers give the label and namedFields.test.ts asks for it
+unresolved,src/features/media/components/MediaActionRail.tsx,414,ActiveMediaActionRail,accessibilityState could not be read,Check name role state and activation,fine because disabled busy and selected are given
+unresolved,src/platform/input-assistance/components/SmartInput.tsx,452,SmartInput,role arrives through a spread,Check name role state and activation,fine because the label falls back to the placeholder and then to the field

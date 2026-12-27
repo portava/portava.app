@@ -224,7 +224,7 @@ The mobile changes cover modal dismissal before navigation, separate actions on 
 
 Six photo and postcard suites passed 55 tests covering zoom, directional movement, stamp bounds and existing publishing flows. Text identity rows now expose profile links, avatar-only links have names and rows with independent controls retain separate focus. One Jest worker crashed during the related test run. The affected Discovery suite passed in isolation. The full rerun with a 512 MB worker idle limit passed all 1,282 tests across 164 suites.
 
-The offline scan classified 3,807 controls. The [review queue](dec21-accessibility-review.csv) contains 29 potential findings, 16 unresolved controls and 69 device checks. Confirm focus order, names, gesture alternatives and state announcements on both mobile platforms. The scan separately classified 1,048 minor items. Four original finding groups were marked fixed and 13 changed enough to require fresh review. This scan cannot establish native accessibility sign-off.
+The offline scan classified 3,807 controls. The [review queue](dec21-accessibility-review.csv), since brought up to `3648531f1`, then contained 29 potential findings, 16 unresolved controls and 69 device checks. Confirm focus order, names, gesture alternatives and state announcements on both mobile platforms. The scan separately classified 1,048 minor items. Four original finding groups were marked fixed and 13 changed enough to require fresh review. This scan cannot establish native accessibility sign-off.
 
 ## Work remaining at this checkpoint
 
