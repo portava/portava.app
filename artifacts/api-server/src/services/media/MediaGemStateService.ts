@@ -76,7 +76,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger as rootLogger } from "../../lib/logger.js";
-import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { blockedAmong } from "../memory/memoryReadPolicy.js";
+import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { blockedAmong } from "../memory/memoryReadPolicy.js"; import { gemsOfOpenSubmitters } from "../hiddenGems/gemDoor.js"; import { keepRecommendations, recommendedGem } from "../../lib/recommendationChoices.js";
 import {
   deriveHiddenGemState,
   deriveGemConfidence,
@@ -104,7 +104,7 @@ export const MAX_GEM_LENS_ROWS = 60;
 export const MEDIA_GEM_LENS_COLUMNS =
   "id, name, category, city, country, neighborhood, vibe_tags, " +
   "sensitivity_level, visibility, moderation_status, verification_level, status, submitted_by, " +
-  "save_count, visit_count, crowd_level, canonical_place_id, image_url, updated_at";
+  "save_count, visit_count, crowd_level, canonical_place_id, image_url, price_range, updated_at";
 
 export interface MediaGemStateItem {
   gemId: string;
@@ -343,7 +343,7 @@ export async function buildGemStateProjection(
   // read about them, so a protected gem does not even appear in the aggregate
   // query's `in(...)` list.
   const blocks = await blockedAmong(sc, viewer.viewerId, rows.map((g) => g?.submitted_by)); if (!blocks.ok) return emptyProjection(nowMs, city, false, ["gems"]);
-  const disclosable = rows.filter((g) => g?.id && mayDiscloseGemIdentity(g as any, viewer.viewerId) && !blocks.blocked.has(g.submitted_by)); if (disclosable.length === 0) return emptyProjection(nowMs, city, true, []);
+  const named = rows.filter((g) => g?.id && mayDiscloseGemIdentity(g as any, viewer.viewerId) && !blocks.blocked.has(g.submitted_by)); const disclosable = await asInTheGemsList(sc, viewer.viewerId, named); if (!disclosable) return emptyProjection(nowMs, city, false, ["gems"]); if (disclosable.length === 0) return emptyProjection(nowMs, city, true, []);
 
   const { aggregates, determined: stateDetermined } = await loadGemAggregates(
     sc,
@@ -429,4 +429,14 @@ export async function buildGemStateProjection(
 export interface MediaGemStateItem {
   /** The gem's own image URL (`hidden_gems.image_url`), or null. Never a coordinate. */
   imageUrl: string | null;
+}
+
+/**
+ * The two rules that the Gems list has beyond disclosure and blocks: nothing of somebody
+ * whose account is closed or banned, and the person's Compass choices. One's own stay.
+ * Null: the accounts could not be read, and the lens must not say that there is nothing.
+ */
+async function asInTheGemsList(sc: SupabaseClient, viewerId: string, gems: any[]): Promise<any[] | null> {
+  const open = await gemsOfOpenSubmitters(sc, viewerId, gems.map((gem) => ({ gem })), "media gems lens");
+  return open && keepRecommendations(sc, viewerId, open.map(({ gem }) => gem), recommendedGem);
 }

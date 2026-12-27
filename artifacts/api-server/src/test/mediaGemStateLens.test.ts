@@ -36,7 +36,7 @@ import assert from "node:assert/strict";
 
 import { isLocationSafe, findPreciseLocation } from "../lib/media/mediaLocationSafety.js";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
-import { buildGemStateProjection } from "../services/media/MediaGemStateService.js";
+import { buildGemStateProjection, MEDIA_GEM_LENS_COLUMNS } from "../services/media/MediaGemStateService.js";
 import type { ViewerResolved } from "../services/media/MediaProjectionService.js";
 
 const VIEWER = "11111111-1111-1111-1111-111111111111";
@@ -305,5 +305,79 @@ describe("MD360 — GET /media/gems serves a §16 gem-STATE projection", () => {
       "an undisclosable gem's image must not leak through the lens",
     );
     assert.equal(isLocationSafe(out), true, "an image URL is not a coordinate, and none rides with it");
+  });
+});
+
+/** As the Gems list: ofOpenSubmitters and keepRecommendations in routes/hiddenGems.ts. */
+describe("who shared the gem, and what the person chose", () => {
+  const VERIFIED = "33333333-3333-3333-3333-333333333333";
+  const gemOf = (id: string, over: Record<string, unknown> = {}) => ({ ...makeGem({ id }), ...over });
+  const account = (id: string, status = "active", states: unknown[] = [], over: Record<string, unknown> = {}) =>
+    ({ id, account_status: status, user_account_states: states, ...over });
+  const shown = async (sc: any) => (await buildGemStateProjection(sc, viewer(), { city: "Da Nang" }, NOW)).gems.map((g) => g.gemId).sort();
+  const lens = (sc: any) => buildGemStateProjection(sc, viewer(), { city: "Da Nang" }, NOW);
+
+  for (const [what, row] of [
+    ["banned", account(STRANGER, "active", [{ state: "banned", expires_at: null }])],
+    ["suspended", account(STRANGER, "active", [{ state: "suspended", expires_at: "2999-01-01T00:00:00.000Z" }])],
+    ["deactivated", account(STRANGER, "deactivated")],
+    ["on the way out", account(STRANGER, "pending_deletion")],
+  ] as const) {
+    it(`leaves out a gem of somebody whose account is ${what}`, async () => {
+      const gems = [gemOf("theirs"), gemOf("other", { submitted_by: VERIFIED }), gemOf("nobody", { submitted_by: null }), gemOf("mine", { submitted_by: VIEWER })];
+      const out = await lens(clientWith(gems, { profiles: [row, account(VERIFIED), account(VIEWER, "deactivated")] }));
+      assert.deepEqual(out.gems.map((g) => g.gemId).sort(), ["mine", "nobody", "other"]);
+      assert.equal(JSON.stringify(out).includes("theirs"), false);
+      assert.equal(out.determined, true);
+    });
+  }
+
+  it("shows it again when a ban has ended", async () => {
+    const ended = account(STRANGER, "active", [{ state: "banned", expires_at: "2020-01-01T00:00:00.000Z" }]);
+    assert.deepEqual(await shown(clientWith([gemOf("back")], { profiles: [ended] })), ["back"]);
+  });
+
+  it("does not say 'no gems here' when the accounts could not be read", async () => {
+    const out = await lens(makeFailClosedClient({
+      rows: { hidden_gems: [gemOf("theirs")] },
+      failOn: (ctx) => (ctx.table === "profiles" ? { message: "boom", code: "57P01" } : null),
+    }));
+    assert.deepEqual([out.gems, out.determined, out.undetermined], [[], false, ["gems"]]);
+  });
+
+  for (const [what, choice, over] of [
+    ["a hidden category", { hidden_categories: ["viewpoint"] }, {}],
+    ["a muted topic", { muted_topics: ["quiet"] }, {}],
+    ["a price that is left out", { exclude_budget_styles: ["luxury"] }, { price_range: "$$$$" }],
+    ["alcohol", { exclude_budget_styles: ["alcohol"] }, { category: "bar" }],
+  ] as const) {
+    it(`applies the person's choices: ${what}`, async () => {
+      const plain = { category: "food", vibe_tags: ["local"], price_range: "$" };
+      const gems = [gemOf("refused", over), gemOf("kept", plain), gemOf("mine", { ...over, submitted_by: VIEWER })];
+      const tables = { profiles: [account(STRANGER)], compass_user_preferences: [{ user_id: VIEWER, ...choice }] };
+      assert.deepEqual(await shown(clientWith(gems, tables)), ["kept", "mine"]);
+      assert.deepEqual(await shown(clientWith(gems, { profiles: [account(STRANGER)] })), ["kept", "mine", "refused"], "without the choice it is shown");
+    });
+  }
+
+  it("asks for the price, without which a price that is left out would come through", () => {
+    assert.match(MEDIA_GEM_LENS_COLUMNS, /\bprice_range\b/);
+  });
+
+  it("only of verified people, when the person asked for that", async () => {
+    const tables = {
+      profiles: [account(STRANGER), account(VERIFIED, "active", [], { verified: true })],
+      compass_user_preferences: [{ user_id: VIEWER, min_trust_level: "verified" }],
+    };
+    assert.deepEqual(await shown(clientWith([gemOf("unverified"), gemOf("verified", { submitted_by: VERIFIED })], tables)), ["verified"]);
+  });
+
+  it("the observations of a refused gem are not read", async () => {
+    const asked: unknown[] = [];
+    await lens(makeFailClosedClient({
+      rows: { hidden_gems: [gemOf("theirs"), gemOf("other", { submitted_by: VERIFIED })], profiles: [account(STRANGER, "deactivated"), account(VERIFIED)] },
+      failOn: (ctx) => { if (ctx.table.startsWith("hidden_gem_")) asked.push(...ctx.filters.filter((f) => f.col === "gem_id").map((f) => f.val)); return null; },
+    }));
+    assert.deepEqual(asked, [["other"], ["other"], ["other"]]);
   });
 });
