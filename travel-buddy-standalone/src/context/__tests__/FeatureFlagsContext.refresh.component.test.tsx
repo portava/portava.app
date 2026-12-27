@@ -14,12 +14,12 @@ const reply = (value: boolean) => ({
   ok: true,
   json: async () => ({ flags: { map_contributions_enabled: value } }),
 }) as Response;
-let foreground: () => void;
+let foreground: () => void; let background: () => void;
 const refresh = () => act(async () => { foreground(); });
 
 beforeEach(() => {
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
-    foreground = () => listener('active');
+    foreground = () => listener('active'); background = () => listener('background');
     return { remove: jest.fn() };
   });
 });
@@ -93,4 +93,40 @@ it('does not finish loading on behalf of a newer request', async () => {
   expect(state()).toBe('loading');
   await act(async () => { fail(new Error('Offline')); });
   expect(state()).toBe('off');
+});
+
+describe('an app that was started without a server', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  it('asks again by itself, more and more slowly, until the settings are there', async () => {
+    const asked = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Offline'));
+    await mount();
+    expect(state()).toBe('off');
+    await wait(2_000); expect(asked).toHaveBeenCalledTimes(2);
+    await wait(3_999); expect(asked).toHaveBeenCalledTimes(2);
+    await wait(1); expect(asked).toHaveBeenCalledTimes(3);
+    await wait(120_000);
+    const before = asked.mock.calls.length; expect(before).toBeLessThanOrEqual(9);
+    asked.mockResolvedValue(reply(true));
+    await wait(30_000);
+    expect(state()).toBe('on');
+    const settled = asked.mock.calls.length;
+    await wait(300_000);
+    expect(asked).toHaveBeenCalledTimes(settled);
+  });
+
+  it('is quiet in the background and after it is gone', async () => {
+    const asked = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Offline'));
+    await mount();
+    await act(async () => { background(); });
+    await wait(300_000);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await refresh();
+    expect(asked).toHaveBeenCalledTimes(2);
+    await cleanup();
+    await wait(300_000);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
 });
