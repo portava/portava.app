@@ -4,7 +4,8 @@
  * back when it can, and else to the page that this one belongs to.
  *
  * Every `router.back` of the app is looked at, not only those on a button: a button often calls a function. One counts
- * as asked when the function it stands in also asks `router.canGoBack`. Not looked at: whether the page it then opens
+ * as asked when the function it stands in also asks `router.canGoBack`. One that is handed over without a call
+ * (`onBack={router.back}`) stands in no function that could ask, so it never counts as asked. Not looked at: whether the page it then opens
  * instead is a sensible one (coldStart.waysBack.component.test.tsx presses the buttons).
  */
 import test from 'node:test';
@@ -28,7 +29,7 @@ export function backWithoutAsking(sources: Map<string, string>): string[] {
     const source = app.load(file);
     (function visit(n: ts.Node) {
       if (ts.isPropertyAccessExpression(n) && n.name.text === 'back' && /^(router|navigation|nav)$|^useRouter\(\)$/.test(n.expression.getText())
-        && !/\bcanGoBack\b/.test((functionAround(n) ?? source.tree).getText())) found.push(place(source, n));
+        && !(ts.isCallExpression(n.parent) && n.parent.expression === n && /\bcanGoBack\b/.test((functionAround(n) ?? source.tree).getText()))) found.push(place(source, n));
       ts.forEachChild(n, visit);
     })(source.tree);
   }
@@ -44,7 +45,8 @@ test('a Back button that needs a page below it is found, however it is written',
     of('export default function Page() { const leave = () => router.back(); return <Pressable onPress={leave} />; }'),
     of('export function Header({ onBack = () => router.back() }) { return <Pressable onPress={onBack} />; }'),
     of('export default function Page() { const known = router.canGoBack(); return <Pressable onPress={() => router.back()} />; }'),
-  ], [1, 1, 1, 1, 1]);
+    of('export default function Page() { const leave = () => (router.canGoBack() ? router.back() : router.replace("/")); return <><Pressable onPress={leave} /><AppHeader onBack={router.back} /></>; }'),
+  ], [1, 1, 1, 1, 1, 1]);
 });
 
 test('one that asks first is not', () => {
