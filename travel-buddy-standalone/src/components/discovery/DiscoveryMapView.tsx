@@ -453,11 +453,11 @@ export function DiscoveryMapView({
   // dependency list alone would re-fire it and clobber a live zoom with the
   // mount-time one.
   const reportedInitialCamera = useRef(false);
-  useEffect(() => {
+  useEffect(() => { if (!vp && allowWorldView) reportedInitialCamera.current = true; // it opened on the world: a place known only later is not where the camera is
     if (reportedInitialCamera.current || !vp || !onCameraChange) return;
     reportedInitialCamera.current = true;
     onCameraChange({ zoom: vp.zoom, center: { lat: vp.center[1], lng: vp.center[0] } });
-  }, [vp, onCameraChange]);
+  }, [vp, onCameraChange, allowWorldView]);
 
   // Throttled camera tracking (250ms): zoom feeds cluster bucketing, centre
   // feeds the travelers fetch so panning to a new city loads its travelers, and

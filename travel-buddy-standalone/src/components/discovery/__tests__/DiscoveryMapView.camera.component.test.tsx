@@ -241,3 +241,13 @@ it('draws the world only when requested and keeps the neutral camera out of data
   expect(report).toHaveBeenCalledWith({ zoom: 11, center: { lat: 14.25, lng: 120.5 } });
   expect(mockTravelers).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 14.25, lng: 120.5, enabled: true }));
 });
+
+it.each([true, false])('does not report a place that comes to be known later as the camera of the world map (moved by hand: %s)', async (moved) => {
+  const seen: Camera[] = [];
+  const report = (camera: Camera) => { seen.push(camera); };
+  const view = await render(<DiscoveryMapView places={[]} onSelectPlace={noop} allowWorldView onCameraChange={report} />);
+  advancePastThrottle();
+  if (moved) await regionDidChange(11, 100.5, 13.75);
+  await view.rerender(<DiscoveryMapView places={[]} onSelectPlace={noop} fallbackLat={AT[0]} fallbackLng={AT[1]} fallbackZoom={12} onCameraChange={report} />);
+  expect(seen).toEqual(moved ? [{ zoom: 11, center: { lat: 13.75, lng: 100.5 } }] : []);
+});
