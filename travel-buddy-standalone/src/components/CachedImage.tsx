@@ -124,7 +124,7 @@ export function CachedImage({
   );
 
   // `uri` is the address, or the poster of a video file: an image never gets the video.
-  const { uri, resolved: hydrated, sources, recover, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
+  const { uri, resolved: hydrated, sources, waiting, recover, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
   const [failed, setFailed] = useState(false);
 
   // Latest onError, held in a ref so the hydration effect below can call it
@@ -166,7 +166,10 @@ export function CachedImage({
   //
   //   • null resolve — the sign endpoint was asked about a real URL and
   //     rejected it. Something the caller believed existed does not. That is
-  //     final and unrecoverable, so the parent IS notified (below).
+  //     final and unrecoverable, so the parent IS notified (below). A signer
+  //     that gave no answer rejected nothing (`waiting`): the parent hears
+  //     nothing, because many unmount this component for good, and the
+  //     fallback stays until the next move of the scope asks again.
   //   • absent uri — the caller simply has no image to show. Nothing failed,
   //     so nobody is notified; the fallback renders and that is the whole
   //     story. (An address that names a video without a poster is the first
@@ -194,10 +197,10 @@ export function CachedImage({
       // (see recover) — this IS final, so the parent is told here rather than from the transient onError path above.
       setResolvedSource(null);
       setFailed(true);
-      onErrorRef.current?.();
+      if (!waiting) onErrorRef.current?.();
     }
     // undefined = still resolving; keep the plain URI.
-  }, [address, uri, hydrated, sources, recover]);
+  }, [address, uri, hydrated, sources, waiting, recover]);
 
   const privateSource = !!uri && isPrivateMediaRefOf(uri);
   if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {

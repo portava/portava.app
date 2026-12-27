@@ -254,3 +254,78 @@ describe.each([
     expect({ requests, loads: mockLoads }).toEqual({ requests: [], loads: [] });
   });
 });
+
+const move = async () => { await act(async () => { invalidateDiscoveryCaches(); }); await settle(); };
+const refresh = async () => { await act(async () => { notifyMediaCredentialsChanged(); }); await settle(); };
+
+describe.each(cards)('%s, when the signer is away', (_name, _width, card) => {
+  it.each(['no connection', 429, 503, 401] as const)('comes back with the next chance after: %s', async failure => {
+    await render(card(REF));
+    await settle();
+    expect(shown()).toHaveLength(1);
+    down = failure;
+    await move();
+    expect(shown()).toEqual([]);
+    down = null;
+    await move();
+    expect(shown()).toHaveLength(1);
+  });
+
+  it('comes back with a credential refresh, also when it was never shown', async () => {
+    down = 503;
+    await render(card(REF));
+    await settle();
+    expect(shown()).toEqual([]);
+    down = null;
+    await refresh();
+    expect(shown()).toHaveLength(1);
+  });
+
+  it('stays a placeholder when the signer refuses the picture itself', async () => {
+    await render(card(REF));
+    await settle();
+    refused = () => true;
+    await move();
+    expect(shown()).toEqual([]);
+    await move();
+    await refresh();
+    expect(shown()).toEqual([]);
+  });
+
+  it('does not come back after the account signed out', async () => {
+    await render(card(REF));
+    await settle();
+    const before = mockLoads.length;
+    down = 503;
+    await move();
+    await viewer(null);
+    await settle();
+    down = null;
+    await move();
+    await refresh();
+    expect(shown()).toEqual([]);
+    expect(mockLoads).toHaveLength(before);
+  });
+});
+
+it.each(cards.filter(([name]) => !name.startsWith('the video cover')))('%s stays gone when its address does not load', async (_name, _width, card) => {
+  await render(card(REF));
+  await settle();
+  for (let i = 0; i < 2; i++) { await act(async () => { mockFail.load?.(); }); await settle(); }
+  const loads = mockLoads.length;
+  await move();
+  await refresh();
+  expect(shown()).toEqual([]);
+  expect(mockLoads).toHaveLength(loads);
+});
+
+it.each(cards.filter(([name]) => !name.startsWith('the video cover')))('%s shows another picture after one that is gone', async (_name, width, card) => {
+  refused = () => true;
+  const view = await render(card(REF));
+  await settle();
+  expect(shown()).toEqual([]);
+  refused = () => false;
+  await view.rerender(card(POSTER));
+  await settle();
+  expect(shown()).toEqual([expect.stringContaining(`${POSTER}?w=${width}`)]);
+});

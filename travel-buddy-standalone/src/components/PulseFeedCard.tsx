@@ -234,7 +234,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;
   const chipSublabel = item.locationDistrict ?? (item.neighborhood ? item.city : undefined);
   const [dismissed, setDismissed] = useState(false);
-  const [mediaFailed, setMediaFailed] = useState(false);
+  const [failedMediaUrl, setFailedMediaUrl] = useState<string | undefined>(); // the photo that is gone; another one gets its own chance
   const [wrongPlaceOpen, setWrongPlaceOpen] = useState(false);
   const share = postShareTarget(item.postReferenceId, item.caption);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -310,7 +310,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   // fall back to the plain text layout, rather than showing a full-height
   // placeholder block for a post that was never really about an image.
   const hasMedia = Boolean(item.media?.[0]?.thumbnail_url ?? item.media?.[0]?.url ?? item.mediaUrl);
-  const showMediaFrame = hasMedia && !mediaFailed;
+  const mediaFailed = !!rawMediaUrl && failedMediaUrl === rawMediaUrl; const showMediaFrame = hasMedia && !mediaFailed;
 
   // 4:5 portrait media frame; capped at 600 for tablet/web
   const effectiveWidth = Math.min(width, 600);
@@ -448,7 +448,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             thumbnailWidth={400}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
-            onError={() => setMediaFailed(true)}
+            onError={() => setFailedMediaUrl(rawMediaUrl)}
           />
         )}
         <Pressable style={{ position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 2 }} accessibilityRole="button" accessibilityLabel={showsVideo ? 'View video full screen' : 'View photo full screen'} onPress={event => { event.stopPropagation?.(); if (showsVideo) void openVideo(); else setPhotoOpen(true); }}><Maximize2 size={22} color="#fff" /></Pressable>

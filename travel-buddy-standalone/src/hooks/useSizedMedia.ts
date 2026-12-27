@@ -25,6 +25,8 @@ function stillOf(source: string | null | undefined): string | null {
  * signature or a failed load: a new signature, for the original. It returns
  * false when none is left (no size, a public picture, a video's poster, or
  * already used). A poster that does not load was never made.
+ * `waiting` says that the picture has no address only for the moment. It is asked
+ * for again when the scope or the credentials of the viewer move.
  * `requestKey` moves whenever another address is needed: a new reference,
  * viewer or size.
  */
@@ -34,12 +36,12 @@ export function useSizedMedia(source: string | null | undefined, width?: number)
   const owner = JSON.stringify([source ?? null, scopeKey]);
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const size = uri && width && originalFor !== owner && isPrivateMediaRefOf(uri) ? width : undefined;
-  const { resolved, sources } = useHydratedMedia(uri ? [uri] : [], size ? { width: size, quality: 80 } : undefined);
+  const { resolved, sources, waiting } = useHydratedMedia(uri ? [uri] : [], size ? { width: size, quality: 80 } : undefined);
   const recover = useCallback(() => {
     if (!uri || !size || uri !== source) return false;
     _evictBatchSignEntry(mediaSigningReference(uri));
     setOriginalFor(owner);
     return true;
   }, [uri, source, size, owner]);
-  return { uri, resolved, sources, recover, requestKey: JSON.stringify([owner, size ?? null]) };
+  return { uri, resolved, sources, waiting: !!uri && waiting?.[uri] === true, recover, requestKey: JSON.stringify([owner, size ?? null]) };
 }

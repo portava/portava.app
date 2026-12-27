@@ -69,7 +69,7 @@ export function EventCard({
   category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
   onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedCover, setFailedCover] = useState<string | null>(null);
   const stateColor = (state && STATE_COLOR[state]) ?? color.signal;
   const stateWord = state ? STATE_WORD[state] : undefined;
   const isOpen = state === 'open' || state === 'started';
@@ -82,6 +82,8 @@ export function EventCard({
     entityType: 'event',
     category: category ?? undefined,
   });
+
+  const imgFailed = failedCover === resolvedImageUrl; // this cover is gone; another one gets its own chance
 
   // Provenance metadata — drives ImageSourceBadge and disclaimer display.
   const coverPlaceImage = usePlaceImage({
@@ -103,7 +105,7 @@ export function EventCard({
             thumbnailWidth={600}
             style={styles.thumb}
             resizeMode="cover"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedCover(resolvedImageUrl)}
           />
           <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onPress} />
           <ImageSourceBadge

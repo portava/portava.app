@@ -89,7 +89,8 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   const stateColor = STATE_COLOR[displayState] ?? color.mute;
   const stateLabel = STATE_LABEL[displayState] ?? displayState;
   const catColor = event.category ? (CATEGORY_COLORS[event.category] ?? color.signal) : color.signal;
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedCover, setFailedCover] = useState<string | null>(null);
+  const imgFailed = failedCover === event.coverUrl; // this cover is gone; another one gets its own chance
 
   // QA round 2, minor D: an ended event must not still offer RSVP. `displayState`
   // (line 94) is `effectiveEventState(...)`, which returns 'completed' once endsAt
@@ -131,7 +132,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           style={{ position: 'relative' }}
           accessibilityLabel={coverPlaceImage.accessibilityLabel ?? undefined}
         >
-          <CachedImage source={{ uri: event.coverUrl }} thumbnailWidth={600} style={styles.thumb} resizeMode="cover" onError={() => setImgFailed(true)} />
+          <CachedImage source={{ uri: event.coverUrl }} thumbnailWidth={600} style={styles.thumb} resizeMode="cover" onError={() => setFailedCover(event.coverUrl)} />
           <ImageSourceBadge
             sourceLabel={coverPlaceImage.sourceLabel}
             disclaimerRequired={coverPlaceImage.disclaimerRequired}
