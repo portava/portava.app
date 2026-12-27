@@ -95,7 +95,9 @@ export function observeRecovery(requestPresentation: () => void) {
     publish('waiting');
     try {
       // Waits for the SDK's own start, in which it reads, refreshes or gives up the stored login.
-      pending.before = identity((await supabase.auth.getSession()).data.session);
+      let before: Identity | null = null;
+      await matchesCurrentSession((session) => { before = identity(session); return true; });
+      pending.before = before;
       if (!observing) return;
       const result = action.kind === 'pkce'
         ? await supabase.auth.exchangeCodeForSession(action.code)

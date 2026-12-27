@@ -1,6 +1,6 @@
 import React from 'react';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import UpdatePassword from '../update-password';
@@ -122,10 +122,11 @@ it('waits for the recovery code acknowledgement and ignores a duplicate while ex
   const url = 'travelbuddy://update-password?code=synthetic';
   const waiting = recovery.handleLink(url);
   await recovery.handleLink(url);
-  expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1));
   expect(openForm).not.toHaveBeenCalled();
   finish();
   await waiting;
+  expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
   expect(openForm).toHaveBeenCalledTimes(1);
   expect(recoverySnapshot().phase).toBe('ready');
 });
