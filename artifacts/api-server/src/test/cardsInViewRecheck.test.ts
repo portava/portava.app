@@ -29,13 +29,16 @@ const cards = [`post/${ids.post}`, `event/${ids.event}`, `buddy/${author}`, `pla
 
 let tables: Record<string, Row[]>;
 let faults: Set<string>;
+/** Only a read that names this column fails. */
+let unreadableColumn: string | null;
 let writes: string[];
 
 function database(): SupabaseClient {
   const from = (table: string) => {
     const tests: Array<(row: Row) => boolean> = [];
+    let columns = "";
     const answer = (single: boolean) => {
-      if (faults.has(table)) return { data: null, error: { message: "not readable" }, count: 0 };
+      if (faults.has(table) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
       const rows = structuredClone((tables[table] ?? []).filter((row) => tests.every((test) => test(row))));
       return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
     };
@@ -43,6 +46,7 @@ function database(): SupabaseClient {
       get(_target, name: string) {
         if (name === "then") return (done: any, failed: any) => Promise.resolve(answer(false)).then(done, failed);
         if (name === "maybeSingle" || name === "single") return async () => answer(true);
+        if (name === "select") return (asked = "") => { columns = String(asked); return builder; };
         if (name === "eq" || name === "is") return (column: string, value: unknown) => { tests.push((row) => row[column] === value); return builder; };
         if (name === "in") return (column: string, values: unknown[]) => { tests.push((row) => values.includes(row[column])); return builder; };
         if (["insert", "upsert", "update", "delete"].includes(name)) return () => { writes.push(`${name} ${table}`); return builder; };
@@ -83,6 +87,7 @@ const community = (asked: string) => get(discoveryRouter, "/discovery/community"
 
 beforeEach(() => {
   faults = new Set();
+  unreadableColumn = null;
   writes = [];
   tables = {
     profiles: [
@@ -93,12 +98,14 @@ beforeEach(() => {
       { flag: "COMPASS_ENABLED", enabled: true }, { flag: "COMPASS_FEED_ENABLED", enabled: true },
       { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false },
     ],
-    posts: [{ id: ids.post, author_id: author, status: "active", visibility: "public", post_status: "published" }],
-    events: [{ id: ids.event, host_id: author, state: "open", visibility: "public", starts_at: soon() }],
-    rent_buddy_profiles: [{ user_id: author, status: "active", admin_status: "active", risk_hold: false }],
-    discovery_places: [{ id: ids.place, name: "Cafe", category: "food", place_type: "cafe", tag: null, submitted_by: author, status: "active",
-      profiles: { account_status: "active", user_account_states: [] } }],
-    hidden_gems: [{ id: ids.gem, submitted_by: author, status: "active", sensitivity_level: "public", visibility: "public", moderation_status: "approved" }],
+    posts: [{ id: ids.post, author_id: author, status: "active", visibility: "public", post_status: "published", category: "music", content: "A quiet evening" }],
+    events: [{ id: ids.event, host_id: author, state: "open", visibility: "public", starts_at: soon(), title: "Morning walk", category: "sports", tags: [] }],
+    rent_buddy_profiles: [{ user_id: author, status: "active", admin_status: "active", risk_hold: false, categories: ["museums"] }],
+    discovery_places: [{ id: ids.place, city: "Lisbon", name: "Cafe", category: "food", place_type: "traveler_pick", tag: null, submitted_by: author, status: "active",
+      canonical_location_id: null, osm_id: null, profiles: { id: author, account_status: "active", user_account_states: [] } }],
+    hidden_gems: [{ id: ids.gem, submitted_by: author, status: "active", sensitivity_level: "public", visibility: "public", moderation_status: "approved",
+      name: "Hill", category: "nature", vibe_tags: [], price_range: null }],
+    places: [], external_place_references: [], rank_events: [], trust_profiles: [],
   };
   clearL1Cache(); clearCompassProfileCache(); invalidateFlagsCache();
   const db = database();
@@ -112,6 +119,50 @@ afterEach(() => {
   _clearTestClient(); _setTestServiceClient(null); setLibServiceClient(null);
   clearL1Cache(); clearCompassProfileCache(); invalidateFlagsCache();
 });
+
+/** The place of these tests belongs to a canonical place in this state. */
+function canonicalPlace(state: "visible" | "withheld"): void {
+  const canonical = randomUUID();
+  tables.discovery_places![0]!.canonical_location_id = canonical;
+  tables.places = [{ id: canonical, moderation_status: state, merged_into_place_id: null }];
+}
+
+/** "Verified people only" and the stricter safety level read the authors: "refused" and "not readable" are two answers. */
+function authorRules(all: string[], ask: () => Promise<{ status: number; body: Row }>): void {
+  const verifiedOnly = () => { tables.compass_user_preferences = [{ user_id: viewer, min_trust_level: "verified" }]; };
+
+  it("keeps what verified people gave for somebody who wants verified people only", async () => {
+    verifiedOnly();
+    tables.profiles![1]!.verified = true;
+    const { status, body } = await ask();
+    assert.equal(status, 200);
+    assert.deepEqual(body.still, all);
+  });
+
+  it("leaves it out when they are not verified any more", async () => {
+    verifiedOnly();
+    const { status, body } = await ask();
+    assert.equal(status, 200);
+    assert.deepEqual(body.still, []);
+  });
+
+  it("cannot tell when the verification of the authors is not readable", async () => {
+    verifiedOnly();
+    tables.profiles![1]!.verified = true;
+    unreadableColumn = "id_verified_at";
+    const { status, body } = await ask();
+    assert.equal(status, 503);
+    assert.equal(body.still, undefined);
+  });
+
+  it("cannot tell when the trust scores of the authors are not readable", async () => {
+    tables.compass_user_preferences = [{ user_id: viewer, safety_preference: "cautious" }];
+    faults.add("trust_profiles");
+    const { status, body } = await ask();
+    assert.equal(status, 503);
+    assert.equal(body.still, undefined);
+  });
+}
 
 describe("Compass cards in view", () => {
   it("keeps every current card, in the order asked, and leaves nothing behind", async () => {
@@ -132,6 +183,13 @@ describe("Compass cards in view", () => {
     ["a gem that became sensitive", cards[4]!, () => { tables.hidden_gems![0]!.sensitivity_level = "protected"; }],
     ["a card the viewer hid on another device", cards[3]!, () => {
       tables.compass_user_preferences = [{ user_id: viewer, ignored_item_ids: [`place:${ids.place}`] }]; }],
+    ["a place of a category the viewer hid on another device", cards[3]!, () => {
+      tables.compass_user_preferences = [{ user_id: viewer, hidden_categories: ["food"] }]; }],
+    ["a post with a topic the viewer muted on another device", cards[0]!, () => {
+      tables.posts![0]!.content = "Late #karaoke";
+      tables.compass_user_preferences = [{ user_id: viewer, muted_hashtags: ["karaoke"] }]; }],
+    ["a post when an operator stopped posts for safety", cards[0]!, () => { tables.feature_flags!.push({ flag: "COMPASS_POST_SAFETY_BLOCK", enabled: true }); }],
+    ["an event when an operator switched events off", cards[1]!, () => { tables.feature_flags!.push({ flag: "COMPASS_EVENT_ENABLED", enabled: false }); }],
   ];
   for (const [name, card, withdraw] of withdrawals) {
     it(`leaves out ${name}, and only that`, async () => {
@@ -147,14 +205,32 @@ describe("Compass cards in view", () => {
     assert.deepEqual((await compass(cards.join(","))).body.still, []);
   });
 
-  for (const table of ["posts", "events", "rent_buddy_profiles", "discovery_places", "hidden_gems", "blocks", "compass_user_preferences"]) {
+  for (const table of ["posts", "events", "rent_buddy_profiles", "discovery_places", "hidden_gems", "blocks", "user_mutes", "compass_settings",
+    "compass_recent_context", "compass_user_preferences", "feature_flags"]) {
     it(`says that it cannot tell when ${table} is not readable`, async () => {
       faults.add(table);
       const { status, body } = await compass(cards.join(","));
       assert.equal(status, 503);
       assert.equal(body.still, undefined);
+      assert.equal(body.compassEnabled, undefined, "the phone takes that as switched off and reads its whole list again");
     });
   }
+
+  it("says that Compass is off when that was read", async () => {
+    tables.feature_flags = [];
+    const { status, body } = await compass(cards.join(","));
+    assert.equal(status, 200);
+    assert.equal(body.compassEnabled, false);
+  });
+
+  it("changes nothing for a list while the switches cannot be read", async () => {
+    faults.add("feature_flags");
+    const { status, body } = await get(compassRouter, "/compass/feed/section/:section", { section: "for_you" }, {});
+    assert.equal(status, 200);
+    assert.equal(body.compassEnabled, false);
+  });
+
+  authorRules(cards, () => compass(cards.join(",")));
 
   it("refuses what is not a short list of cards", async () => {
     for (const asked of ["", "post/not-an-id", `place/${ids.place}`, `trip/${ids.post}`,
@@ -178,17 +254,42 @@ describe("community cards in view on Discovery", () => {
     ["a removed place", () => { tables.discovery_places![0]!.status = "hidden"; }],
     ["a place of somebody the viewer blocked", () => { tables.blocks = [{ blocker_id: viewer, blocked_id: author }]; }],
     ["a place of a closed account", () => { tables.discovery_places![0]!.profiles.account_status = "deleted"; }],
+    ["a place whose canonical place a moderator withheld", () => { canonicalPlace("withheld"); }],
+    ["a place the viewer dismissed on another device", () => {
+      tables.rank_events = [{ user_id: viewer, surface: "discovery", outcome: "dismiss", item_id: `db/${ids.place}` }]; }],
   ];
+  const list = () => get(discoveryRouter, "/discovery/community", {}, { city: "Lisbon" });
   for (const [name, withdraw] of withdrawals) {
-    it(`leaves out ${name}`, async () => {
+    it(`leaves out ${name}, and so does the list`, async () => {
+      assert.deepEqual((await list()).body.items.map((item: Row) => item.id), [ids.place]);
       withdraw();
       const { status, body } = await community(ids.place);
       assert.equal(status, 200);
       assert.deepEqual(body.still, []);
+      assert.deepEqual((await list()).body.items, [], "a card that left must not come back with the next read of the list");
     });
   }
 
-  for (const table of ["discovery_places", "blocks", "compass_user_preferences"]) {
+  it("keeps a place whose canonical place is visible, and one that somebody else dismissed", async () => {
+    canonicalPlace("visible");
+    tables.rank_events = [{ user_id: author, surface: "discovery", outcome: "dismiss", item_id: `db/${ids.place}` }];
+    assert.deepEqual((await community(ids.place)).body.still, [ids.place]);
+    assert.equal((await list()).body.total, 1);
+  });
+
+  authorRules([ids.place], () => community(ids.place));
+
+  it("cannot tell when it is not known who asks", async () => {
+    const unknown = database();
+    unknown.auth.getUser = (async () => ({ data: { user: null }, error: { message: "sign-in service unavailable", status: 503 } })) as any;
+    _setTestClient(unknown, true);
+    setLibServiceClient(unknown as any);
+    const { status, body } = await community(ids.place);
+    assert.equal(status, 503);
+    assert.equal(body.still, undefined);
+  });
+
+  for (const table of ["discovery_places", "blocks", "user_mutes", "compass_user_preferences", "places", "rank_events"]) {
     it(`says that it cannot tell when ${table} is not readable`, async () => {
       faults.add(table);
       const { status, body } = await community(ids.place);
@@ -196,6 +297,13 @@ describe("community cards in view on Discovery", () => {
       assert.equal(body.still, undefined);
     });
   }
+
+  it("refuses the list, and never calls it empty, while a moderator's decision cannot be read", async () => {
+    faults.add("places");
+    const { body } = await list();
+    assert.deepEqual(body.items, []);
+    assert.equal(body.refusal?.coverage, "nothing");
+  });
 
   it("refuses what is not a short list of ids", async () => {
     for (const asked of ["", "osm-1", Array.from({ length: 41 }, () => randomUUID()).join(",")]) {

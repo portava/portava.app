@@ -3038,11 +3038,11 @@ router.get("/discovery/community", async (req, res) => {
     // the viewer actually received. Skipped entirely when the query came back
     // empty, so a request that would not have resolved a viewer still doesn't.
     const rawRows = (data ?? []) as any[];
-    let rows = rawRows;
+    let rows = rawRows, dismissalsRead = true;
     if (rawRows.length > 0) {
       const viewerId = await resolveCommunityViewer();
       const blocked  = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : new Set<string>(); const inactive = inactiveSubmittersFromEmbed(rawRows);  // census-discovery §47: mutes join blocks (fail-closed), and a submitter whose account is not `active`, or is suspended or banned, loses both the pick and the byline — the standing is read from the byline embed above, no second round trip.
-      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive)); rows = await keepRecommendations(sc, viewerId, rows, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }));
+      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive)); rows = await keepRecommendations(sc, viewerId, rows, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] })); const shown = await withoutHeldOrDismissed(viewerId, rows); if (!shown.holdsRead) { sendDiscoveryRefusal(res, { items: [], city, total: 0 }, discoveryRefusal("transient_db", "community_place_holds_unreadable", "GET /discovery/community", "nothing", ["canonical_place_governance"])); return; } ({ rows, dismissalsRead } = shown);  // as on the place page (dismissGatedPlaces): a held place is never served; a dismissal that could not be read is said on the answer below
     }
 
     // Universal display-name rule: submitter names show @handle unless opted in.
@@ -3161,7 +3161,7 @@ router.get("/discovery/community", async (req, res) => {
         callerDobMissing:  ageFilterComm === "open_to_me" ? commCallerDobMissing : false,
         callerAgeState:    ageFilterComm === "open_to_me" ? describeCallerAgeState(commCallerAgeState) : null,
         bounds:            communityAgeBounds(),
-      }, ...(layoverGate?.summary ? { layover: layoverGate.summary } : {}),
+      }, ...(layoverGate?.summary ? { layover: layoverGate.summary } : {}), ...(dismissalsRead ? {} : { refusal: discoveryRefusal("transient_db", "community_dismissals_unreadable", "GET /discovery/community", "partial", [DISCOVERY_DISMISSED_SOURCE]) }),
     });
 
     // Serve point 10 — ruling D4=C: the baseline must describe everything users
@@ -4719,14 +4719,16 @@ const recheckedIds = z.string().max(2_000).transform((ids) => [...new Set(ids.sp
 
 /**
  * `?ids=` on GET /discovery/community: which of the community cards on the screen may stay. The phone asks this every few
- * seconds, so it answers ids only and records no exposure. The rules are those of the list itself. A rule that cannot be
- * read is a failure here and never "withdrawn".
+ * seconds, so it answers ids only and records no exposure. The rules are those of the list itself, without the layover
+ * window: it narrows by the minute, and each look at it is charged for routing. A rule that cannot be read is a failure
+ * here and never "withdrawn"; so is a sign-in that could not be checked, because then nobody's rules were asked.
  */
 async function answerCommunityRecheck(
   req: import("express").Request, res: import("express").Response, city: string, viewerId: string | null,
 ): Promise<void> {
   const asked = recheckedIds.safeParse(req.query.ids);
   if (!asked.success) { sendError(res, "invalid_payload", "ids must be up to 40 place ids"); return; }
+  if (!viewerId && req.headers.authorization?.startsWith("Bearer ")) { sendError(res, "degraded_unavailable"); return; }
   const sc = getServiceClient()!;
   try {
     const { data, error } = await sc.from("discovery_places")
@@ -4737,11 +4739,30 @@ async function answerCommunityRecheck(
     if (error || !Array.isArray(data) || !excluded || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
     const inactive = inactiveSubmittersFromEmbed(data as any[]);
     const open = (data as any[]).filter((row) => submitterIsVisible(row.submitted_by, excluded) && submitterInGoodStanding(row.submitted_by, inactive));
-    const kept = await keepRecommendations(sc, viewerId, open, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }), { choices: choices.choices });
-    res.json({ city, still: kept.map((row) => row.id as string) });
+    const kept = await keepRecommendations(sc, viewerId, open, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }), { choices: choices.choices, mustRead: true });
+    const shown = await withoutHeldOrDismissed(viewerId, kept);
+    if (!shown.holdsRead || !shown.dismissalsRead) { sendError(res, "degraded_unavailable"); return; }
+    res.json({ city, still: shown.rows.map((row) => row.id as string) });
   } catch (err) {
     req.log.warn({ err }, "discovery/community: the cards on the screen could not be checked");
     sendError(res, "degraded_unavailable");
   }
 }
 import { DEFAULT_CHOICES, readCompassChoices } from "../lib/compassChoices.js";
+
+/**
+ * Community rows without the places that a moderator withheld and those the person marked "Not interested": the rules of
+ * dismissGatedPlaces for rows that carry the bare id. The place page names the same place "db/<id>", so a dismissal
+ * there counts here too. Rows whose hold could not be read are left out (`holdsRead` is false then).
+ */
+async function withoutHeldOrDismissed<T extends { id: string }>(
+  viewerId: string | null, rows: T[],
+): Promise<{ rows: T[]; holdsRead: boolean; dismissalsRead: boolean }> {
+  if (rows.length === 0) return { rows, holdsRead: true, dismissalsRead: true };
+  const sc = getServiceClient();
+  const [governed, dismissed] = await Promise.all([governDiscoveryPlaces(sc, rows, (row) => row.id), loadDismissedPlaceIds(sc, viewerId)]);
+  return {
+    rows: governed.rows.filter((row) => !dismissed.ids.has(row.id) && !dismissed.ids.has(`db/${row.id}`)),
+    holdsRead: governed.readable, dismissalsRead: !dismissed.degraded,
+  };
+}

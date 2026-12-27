@@ -162,12 +162,15 @@ export async function fetchCompassFlags(db: SupabaseClient | null): Promise<Comp
  * request into an unhealthy half-minute.
  */
 export async function getFlags(db: SupabaseClient): Promise<Record<string, boolean>> {
-  if (_cache && Date.now() - _cache.cachedAt < CACHE_TTL_MS) {
-    return _cache.flags;
-  }
+  return (await getFlagLoad(db)).flags;
+}
+
+/** The same for a caller that has to tell "switched off" from "could not be read". */
+export async function getFlagLoad(db: SupabaseClient): Promise<CompassFlagLoad> {
+  if (_cache && Date.now() - _cache.cachedAt < CACHE_TTL_MS) return { flags: _cache.flags, ok: true };
   const load = await fetchCompassFlags(db);
   if (load.ok) _cache = { flags: load.flags, cachedAt: Date.now() };
-  return load.flags;
+  return load;
 }
 
 /** Check whether a specific Compass feature flag is enabled. */

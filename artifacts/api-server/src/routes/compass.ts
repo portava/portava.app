@@ -45,7 +45,7 @@ import {
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
-import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
+import { isCompassEnabled, isEnabled, fetchCompassFlags, getFlagLoad } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -722,7 +722,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     return;
   }
 
-  const enabled = await isCompassEnabled(sc);
+  const { flags, ok: flagsRead } = await getFlagLoad(sc); const enabled = flags.COMPASS_ENABLED ?? false; if (!flagsRead && req.query.check !== undefined) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; } // switches that cannot be read are not "off" for a card in view
   if (!enabled) {
     res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false });
     return;
@@ -767,7 +767,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
       return;
     }
-    const sectionSettings = privacy.settings; if (req.query.check !== undefined) { await answerCardRecheck(sc, user.id, privacy, sectionParam, req.query.check, res); return; }
+    const sectionSettings = privacy.settings; if (req.query.check !== undefined) { await answerCardRecheck(sc, user.id, privacy, flags, sectionParam, req.query.check, res); return; }
     const cacheKey = feedCacheKey(`section:${sectionParam}`, cursor, sectionTzOffset, sectionLocalHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
@@ -5388,17 +5388,20 @@ async function travellersAsTold(sc: any, readerId: string, people: any[]): Promi
  * `?check=` on a section: which of the cards on the screen may stay. The phone asks this every few seconds, so it writes
  * no receipt and touches no cache (compass/CompassCardRecheck.ts).
  */
-async function answerCardRecheck(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy, section: string, asked: unknown, res: Response) {
+async function answerCardRecheck(
+  sc: SupabaseClient, userId: string, privacy: CurrentPrivacy, flags: Record<string, boolean>, section: string, asked: unknown, res: Response,
+) {
   const cards = askedCards(asked);
   if (!cards) { sendError(res, "invalid_payload", "Unknown cards"); return; }
-  const { settings, audience: { blocks, mutes }, ignored, suppressed } = privacy;
+  const { settings, audience: { blocks, mutes, preferences }, ignored, suppressed } = privacy;
   const still = await cardsStillShown(sc, {
     id: userId,
     excluded: new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]),
     hidden: new Set([...ignored, ...suppressed]),
-    off: new Set(settings.show_buddy_recommendations === false ? ["buddy"] : []),
+    off: new Set([...(settings.show_buddy_recommendations === false ? ["buddy"] : []), ...kindsStoppedBy(flags)]),
+    choices: parseCompassChoices(preferences.data),
   }, cards);
   if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
   res.json({ section, still });
 }
-import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js";
+import { askedCards, cardsStillShown, kindsStoppedBy } from "../compass/CompassCardRecheck.js";

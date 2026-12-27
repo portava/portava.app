@@ -155,7 +155,9 @@ Picks: every 3 s the phone asks for the cards in view whether they may stay
 (`travel-buddy-standalone/src/hooks/useCardRecheck.ts`). Before a run on these:
 
 - Use a server that knows the question. An older one answers with its whole list, and the card stays.
-- Withdraw something a person gave. Places of the catalogue and of the map data are not asked about.
+- Withdraw something a person gave. Places of the catalogue and of the map data are not asked about, also
+  not when a moderator withholds them. An event that filled up and a place outside a running layover
+  window leave with the next read of the list only.
 - Do not touch the app and keep the page in front. The phone asks nothing while it is behind another
   page or in the background. After a failed answer it waits 6 s, then longer, up to 60 s, and it keeps
   the card until it gets an answer. So a server that fails gives a FAIL here.

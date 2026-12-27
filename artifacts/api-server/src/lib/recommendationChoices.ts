@@ -164,7 +164,7 @@ export async function placeSubmitters<T extends { id: unknown }>(db: SupabaseCli
 
 export type AuthorRefusal = (authorId: string) => boolean;
 
-/** Who of these may be recommended. A read that failed answers "nobody". Null when no choice asks for it. */
+/** Who of these may be recommended. A read that failed answers "nobody" (NOT_READ). Null when no choice asks for it. */
 async function authorRule(db: SupabaseClient, ids: string[], choices: CompassChoices): Promise<AuthorRefusal | null> {
   const verifiedOnly = choices.verifiedUsersOnly || choices.safety === "very_safe";
   const trusted = choices.safety !== "standard";
@@ -177,7 +177,7 @@ async function authorRule(db: SupabaseClient, ids: string[], choices: CompassCho
         db.from("profiles").select("id, is_official, verified, verification_level, verification_status, id_verified_at").in("id", some),
         trusted ? getDisplayTrustScores(db, some) : null,
       ]);
-      if (people.error || !Array.isArray(people.data) || trust?.state === "unavailable") return () => true;
+      if (people.error || !Array.isArray(people.data) || trust?.state === "unavailable") return NOT_READ;
       for (const row of people.data as unknown as Record<string, unknown>[]) {
         if (row.is_official === true) official.add(String(row.id));
         if (row.verified === true || travelerIdentityFromProfile(row).idVerified) verified.add(String(row.id));
@@ -186,7 +186,7 @@ async function authorRule(db: SupabaseClient, ids: string[], choices: CompassCho
     }
   } catch (err) {
     logger.warn({ err }, "recommendations: the authors could not be checked, nothing of theirs is shown");
-    return () => true;
+    return NOT_READ;
   }
   return (id) => !official.has(id) && (low.has(id) || (verifiedOnly && !verified.has(id)));
 }
@@ -223,11 +223,11 @@ export async function choicesForRecommendations(db: SupabaseClient | null, viewe
 /**
  * The rows that may be recommended to this viewer, in the order they came.
  * At most three reads, whatever the number of rows; one for somebody without choices.
- * `authorsOf` is for rows that do not say who added them; null: could not be read.
+ * `authorsOf` is for rows that do not say who added them; null: could not be read. `mustRead`: throw instead of hiding what could not be checked.
  */
 export async function keepRecommendations<T>(
   db: SupabaseClient | null, viewerId: string | null | undefined, rows: T[], describe: (row: T) => Recommended,
-  { choices: known, authorsOf }: { choices?: CompassChoices; authorsOf?: (rows: T[]) => Promise<Map<T, string> | null> } = {},
+  { choices: known, authorsOf, mustRead = false }: { choices?: CompassChoices; authorsOf?: (rows: T[]) => Promise<Map<T, string> | null>; mustRead?: boolean } = {},
 ): Promise<T[]> {
   if (!db || !viewerId || rows.length === 0) return rows;
   const choices = known ?? await choicesForRecommendations(db, viewerId);
@@ -238,10 +238,10 @@ export async function keepRecommendations<T>(
   if (choices.safety === "standard" && !choices.verifiedUsersOnly) return kept.map(({ row }) => row);
 
   const added = authorsOf ? await authorsOf(kept.map(({ row }) => row)) : new Map<T, string>();
-  if (!added) return [];
+  if (!added) { if (mustRead) throw new Error("who added the rows could not be read"); return []; }
   const authorOf = (one: { row: T; item: Recommended }) => String(one.item.authorId ?? added.get(one.row) ?? "");
   const people = [...new Set(kept.filter(({ item }) => !item.theirs).map(authorOf))].filter((id) => id && id !== viewerId);
-  const refused = people.length > 0 ? await authorRule(db, people, choices) : null;
+  const refused = people.length > 0 ? await authorRule(db, people, choices) : null; if (mustRead && refused === NOT_READ) throw new Error("the authors could not be checked");
   return kept.filter((one) => {
     const id = authorOf(one);
     return !refused || !id || id === viewerId || one.item.theirs || !refused(id);
@@ -292,3 +292,6 @@ export function liftLanguages<T>(rows: T[], languageOf: (row: T) => unknown, cho
     .map((row, at) => ({ row, at, place: chosen.has(language(languageOf(row))) ? at - LANGUAGE_LIFT - 0.5 : at }))
     .sort((a, b) => a.place - b.place || a.at - b.at).map(({ row }) => row);
 }
+
+/** The refusal of everybody when the authors could not be read. A list hides them all; a card in view must not take it for a withdrawal (`mustRead`). */
+const NOT_READ: AuthorRefusal = () => true;
