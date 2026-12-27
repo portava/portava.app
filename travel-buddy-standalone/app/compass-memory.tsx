@@ -33,7 +33,7 @@ import {
   fetchProjectedMemories, postMemoryFeedback, fetchMemoryExport, postMemoryReset,
   type ProjectedMemory, type MemoryFeedbackKind,
 } from '../src/services/compass';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 
 // The five feedback actions, in the order they read most naturally on a card.
 // Every kind removes the memory from what Compass serves, so any of them drops
@@ -58,7 +58,8 @@ const MEMORY_TYPE_LABELS: Record<string, string> = {
   intent:   'Intent',
 };
 
-export default function CompassMemoryScreen() {
+/** One person's memories: another account, or signing out, starts the screen again. */
+export default function CompassMemoryScreen() { return <ViewerMemories key={usePrivateSurfaceKey()} />; } function ViewerMemories() {
   const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<ProjectedMemory[]>([]);
   const [loading, setLoading]   = useState(true);

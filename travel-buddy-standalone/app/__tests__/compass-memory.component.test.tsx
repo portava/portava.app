@@ -15,7 +15,8 @@
  */
 import React from 'react';
 import { Alert, Share } from 'react-native';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
 
 afterEach(cleanup);
 
@@ -129,6 +130,28 @@ describe('CompassMemoryScreen', () => {
     const arg = shareSpy.mock.calls[0][0] as { message: string };
     expect(arg.message).toContain('You favour quiet cafes');
     shareSpy.mockRestore();
+  });
+
+  it('drops one person\'s memories, and their late answer, when another account takes over', async () => {
+    await act(async () => { setDiscoveryViewerFromSession('owner-a'); });
+    await render(<CompassMemoryScreen />);
+    await waitFor(() => expect(screen.getByTestId('memory-p1')).toBeTruthy());
+
+    let answerB!: (value: unknown) => void;
+    mockFetchProjectedMemories.mockResolvedValueOnce({ ok: false, error: 'network_error' });
+    await act(async () => { setDiscoveryViewerFromSession('owner-b'); });
+    await waitFor(() => expect(screen.getByTestId('memory-error')).toBeTruthy());
+    expect(screen.queryByTestId('memory-p1')).toBeNull();
+
+    // Asked for by B, answered after C signed in.
+    mockFetchProjectedMemories.mockReturnValueOnce(new Promise((accept) => { answerB = accept; }));
+    await fireEvent.press(screen.getByTestId('memory-retry'));
+    mockFetchProjectedMemories.mockResolvedValueOnce({ ok: true, data: [] });
+    await act(async () => { setDiscoveryViewerFromSession('owner-c'); });
+    await act(async () => { answerB({ ok: true, data: MEMORIES }); });
+    expect(screen.queryByTestId('memory-p1')).toBeNull();
+    expect(screen.getByTestId('memory-empty')).toBeTruthy();
+    await act(async () => { setDiscoveryViewerFromSession(null); });
   });
 
   it('resets personalization only after the destructive confirm', async () => {

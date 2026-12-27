@@ -46,6 +46,7 @@ jest.mock('../../../src/services/sharedMoments.ts', () => ({
 }));
 
 import PlaceMomentsScreen from '../[id]/moments.tsx';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 
 const LABEL = 'Suggestion — no one is joined or added automatically.';
 const pm = (id: string, placeId: string, title: string) => ({ id, title, description: null, placeId, placeDayId: null, tripId: null, joinPolicy: 'invite_only', status: 'active' });
@@ -90,6 +91,22 @@ it('a Moments list that could not be read is an error, not "No Shared Moments ye
   mockList.mockResolvedValueOnce({ moments: [] });
   await act(async () => { fireEvent.press(screen.getByTestId('moments-list-retry')); });
   expect(await screen.findByText('No Shared Moments yet')).toBeTruthy();
+});
+
+it("drops one person's invitations and suggestions when another account takes over", async () => {
+  await act(async () => { setDiscoveryViewerFromSession('owner-a'); });
+  mockInvites.mockResolvedValue({ ok: true, data: [{ moment: pm('sm1', 'place-1', 'Sunset at the pier'), invitedBy: 'o', invitedAt: 'x' }] });
+  mockSuggestions.mockResolvedValue({ ok: true, data: [{ id: 'sg1', momentId: 'sm9', kind: 'compass', reason: 'You were both here at sunset', label: LABEL, createdAt: 'x' }] });
+  await render(<PlaceMomentsScreen />);
+  expect(await screen.findByText('Sunset at the pier')).toBeTruthy();
+  mockInvites.mockResolvedValue({ ok: true, data: [] });
+  mockSuggestions.mockResolvedValue({ ok: true, data: [] });
+  await act(async () => { setDiscoveryViewerFromSession('owner-b'); });
+  expect(await screen.findByText('No Shared Moments yet')).toBeTruthy();
+  expect(screen.queryByText('Sunset at the pier')).toBeNull();
+  expect(screen.queryByText('You were both here at sunset')).toBeNull();
+  expect(mockSuggestions).toHaveBeenCalledTimes(2);
+  await act(async () => { setDiscoveryViewerFromSession(null); });
 });
 
 it('an unreadable suggestion list says so instead of showing nothing', async () => {
