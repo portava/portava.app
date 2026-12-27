@@ -475,7 +475,7 @@ export type TripKernelResult =
   | {
       ok: false;
       reason: TripKernelReason;
-      detail?: string;
+      detail?: string; /** With TRIP_KERNEL_UNAVAILABLE: the code of the SQL error, when the database sent one. */ code?: string;
       currentVersion?: number;
       expectedVersion?: number;
       from?: string;
@@ -785,7 +785,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
     return {
       ok: false,
       reason: "TRIP_KERNEL_UNAVAILABLE",
-      detail: error?.message ?? "trip_kernel_execute returned no result",
+      detail: error?.message ?? "trip_kernel_execute returned no result", ...(error?.code ? { code: String(error.code) } : {}),
       contractVersion: null,
     };
   }

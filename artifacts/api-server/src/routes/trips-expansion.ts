@@ -1117,7 +1117,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
         ? { user_id: requestedUserId, role: "member" }
         : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
     });
-    if (!r.ok) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE") await reopenRefused(sc, requestId, claim); sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || certainlyNotStored(r)) await reopenRefused(sc, requestId, claim); sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
     seated = true;
   }

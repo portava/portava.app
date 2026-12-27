@@ -316,6 +316,18 @@ describe("the released app's join requests and invitations, answered by today's 
       assert.equal((await released(then === "refuse" ? p.owner : p.guest)[then](p.id, p.request)).state, "done");
     });
 
+    it("a seat that the database refuses for another reason than a full trip opens the request again", async () => {
+      const p = await pending();
+      await w.root.all(`CREATE FUNCTION public.no_seat_${on ? "on" : "off"}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no seat' USING ERRCODE='55000'; END $$`);
+      await w.root.all(`CREATE TRIGGER no_seat BEFORE INSERT ON public.trip_members FOR EACH ROW WHEN (NEW.user_id='${p.guest}') EXECUTE FUNCTION public.no_seat_${on ? "on" : "off"}()`);
+      try {
+        const no = await released(p.owner).approve(p.id, p.request);
+        assert.equal(no.state === "refused" && no.reason, on ? "TRIP_KERNEL_UNAVAILABLE" : "db_error", JSON.stringify(no));
+      } finally { await w.root.all("DROP TRIGGER no_seat ON public.trip_members"); }
+      assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await mark(p.request)], [[], [{ id: p.request, status: "pending" }], null]);
+      assert.equal((await released(p.guest).withdraw(p.id, p.request)).state, "done");
+    });
+
     it("an approval that read the mark of another one, which is gone when it wants to go on from it, is not told that there is no request", async () => {
       for (const left of ["open", "marked again", "cancelled", "removed"] as const) {
         const p = await pending();
