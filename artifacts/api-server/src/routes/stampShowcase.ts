@@ -20,7 +20,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { openShelves } from "../services/passport/passportShelves.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 export const MAX_SHOWCASE = 8;
@@ -189,7 +189,7 @@ router.get("/users/:username/stamp-showcase", asyncHandler(async (req, res) => {
   if (pErr) { sendError(res, "db_error", pErr.message); return; }
   if (!profile) { sendError(res, "not_found", "User not found"); return; }
 
-  const rows = await loadShowcaseRows(sc, (profile as any).id);
+  const rows = (await openShelves(sc, (profile as any).id, auth.user.id)).stamps ? await loadShowcaseRows(sc, (profile as any).id) : []; // where the passport is closed, so is its showcase
   const stamps = await loadStamps(sc, (profile as any).id, rows.map((r) => r.user_stamp_id));
 
   // Public filter: visibility must be public AND not revoked. Order preserved.

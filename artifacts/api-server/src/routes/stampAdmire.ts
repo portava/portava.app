@@ -18,11 +18,11 @@
  *     public to.
  */
 
-import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
+import { openShelves } from "../services/passport/passportShelves.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { readStampPresenceView } from "../services/passport/stampPresenceView.js";
 
 const FLAG = "stamp_admire_enabled";
@@ -73,7 +73,7 @@ router.post("/stamps/:userStampId/admire", asyncHandler(async (req, res) => {
   if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid stamp id"); return; }
 
   const stamp = await loadStamp(sc, id);
-  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !await mayShowCollectedStamps(sc, stamp.user_id))) {
+  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !(await openShelves(sc, stamp.user_id, user.id)).stamps)) {
     sendError(res, "not_found", "Stamp not found");
     return;
   }
@@ -175,7 +175,7 @@ router.get("/stamps/:userStampId/admirers", asyncHandler(async (req, res) => {
   if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid stamp id"); return; }
 
   const stamp = await loadStamp(sc, id);
-  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !await mayShowCollectedStamps(sc, stamp.user_id))) {
+  if (!stamp || !canSee(stamp, user.id) || (stamp.user_id !== user.id && !(await openShelves(sc, stamp.user_id, user.id)).stamps)) {
     sendError(res, "not_found", "Stamp not found");
     return;
   }
@@ -188,7 +188,7 @@ router.get("/stamps/:userStampId/admirers", asyncHandler(async (req, res) => {
     .limit(100);
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  const rows = (data ?? []) as any[];
+  const rows = (data ?? []) as any[]; const named = await nameVisibilitySet(sc, rows.map((r) => r.admirer_id));
   res.json({
     count: rows.length,
     admiredByMe: rows.some((r) => r.admirer_id === user.id),
@@ -196,7 +196,7 @@ router.get("/stamps/:userStampId/admirers", asyncHandler(async (req, res) => {
       userId: r.admirer_id,
       admiredAt: r.created_at,
       username: r.profiles?.username ?? null,
-      displayName: r.profiles?.display_name ?? null,
+      displayName: r.admirer_id === user.id || named.has(r.admirer_id) ? r.profiles?.display_name ?? null : null,
       avatarUrl: r.profiles?.avatar_url ?? null,
       verified: (r.profiles?.verified as boolean) ?? false,
     })),

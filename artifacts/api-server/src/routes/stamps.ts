@@ -28,7 +28,7 @@ import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import type { CallerContext } from "../services/passport/PassportPrivacyGuard.js";
-import { filterStampsV2 } from "../services/passport/PassportPrivacyGuard.js";
+import { filterStampsV2 } from "../services/passport/PassportPrivacyGuard.js"; import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js";
 import {
   awardStamp,
   checkEligibility,
@@ -146,12 +146,12 @@ async function filterFeedByOwnerPrivacy(
 
   const { data: profs, error: profErr } = await sc
     .from("profiles")
-    .select("id, passport_visibility")
+    .select("id, passport_visibility, is_private")
     .in("id", ownerIds);
   if (profErr) return []; // fail closed — cannot confirm privacy → expose nothing
-  const privateSet = new Set(
-    ((profs ?? []) as any[]).filter((p) => p.passport_visibility === "private").map((p) => p.id),
-  );
+  const privateSet = new Set([ // a private account keeps its stamps as a private passport does; so does one that is closed or banned
+    ...((profs ?? []) as any[]).filter((p) => p.passport_visibility === "private" || p.is_private === true).map((p) => p.id),
+    ...(await refusedOwners(sc, callerId, ownerIds, undefined, "stamp feeds")).keys()]);
 
   // census-telegraph T220: the shared reader, not a private copy of it. Both
   // directions over these owners — the same two `.in()` reads, chunked at
@@ -418,11 +418,11 @@ router.get("/stamps/user/:userId", async (req, res) => {
     const blocked = await isBlocked(sc, callerId, userId);
     if (blocked) { sendError(res, "forbidden", "User not available"); return; }
 
-    // Respect passport_visibility — the /stamps/profile/:username route hides a
-    // private passport, and this userId route must too, or it is a bypass.
-    const { data: prof } = await sc
-      .from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
-    if ((prof as any)?.passport_visibility === "private") { res.json({ stamps: [] }); return; }
+    // Respect the passport's own rule (PassportAudience) — the
+    // /stamps/profile/:username route hides a private passport, and this
+    // userId route must too, or it is a bypass. A private ACCOUNT is one too.
+    const { data: prof } = await sc.from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
+    if ((prof as any)?.passport_visibility === "private" || (await passportAudience(sc, userId, callerId)) !== "open") { res.json({ stamps: [] }); return; }
 
     // "Show stamps" off in Privacy hides them from everyone but the owner.
     const hiddenStamps = await readStampsHiddenOwners(sc, [userId]);
@@ -524,7 +524,7 @@ router.get("/stamps/profile/:username", async (req, res) => {
 
   // "Show stamps" off in Privacy hides them from everyone but the owner (an
   // unreadable setting hides them too: an unread opt-out is not "no opt-out").
-  if (callerCtx !== "owner") {
+  if (callerCtx !== "owner") { if ((await passportAudience(sc, targetUserId, callerId)) !== "open") { res.json({ stamps: [] }); return; } // a private account, or one not in use
     const hiddenStamps = await readStampsHiddenOwners(sc, [targetUserId]);
     if (!hiddenStamps || hiddenStamps.has(targetUserId)) { res.json({ stamps: [] }); return; }
   }
@@ -671,7 +671,7 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   // Block check
   const blocked = await isBlocked(sc, callerId, stamp.user_id);
-  if (blocked) { sendError(res, "not_found", "Stamp not found"); return; }
+  if (blocked || (await passportAudience(sc, stamp.user_id, callerId)) !== "open") { sendError(res, "not_found", "Stamp not found"); return; } // nor out of a passport that is closed to them
 
   // "Show stamps" off in Privacy hides them from everyone but the owner.
   const hiddenStamps = await readStampsHiddenOwners(sc, [stamp.user_id]);

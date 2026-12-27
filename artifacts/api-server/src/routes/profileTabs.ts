@@ -17,7 +17,7 @@
 
 import { Router } from "express";
 import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js";
-import { getServiceClient } from "../lib/supabase";
+import { getServiceClient } from "../lib/supabase"; import { isVisible } from "../services/passport/PassportPrivacyGuard.js"; import { openShelves } from "../services/passport/passportShelves.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
 import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
 import {
@@ -232,14 +232,14 @@ router.get("/users/:username/stamps", async (req, res) => {
   }
 
   const limit = parseLimit(req.query.limit);
-  const cursor = req.query.cursor as string | undefined;
-
+  const cursor = req.query.cursor as string | undefined; const shelves = await openShelves(sc, target.id, viewerId); // as the passport itself, and each stamp by the choice made for it
+  if (!shelves.stamps) { res.status(200).json({ items: [], nextCursor: null }); return; }
   // Live passport_stamps columns: stamp_type / city / country / awarded_at
   // (no kind/label/sublabel/first_earned_at/check_in_count/locked).
   let query = sc
     .from("passport_stamps")
     .select("id, stamp_type, country, city, awarded_at")
-    .eq("user_id", target.id);
+    .eq("user_id", target.id).in("visibility", (["public", "circle_only", "trip_crew", "private"] as const).filter((tier) => isVisible(tier, shelves.caller)));
   query = tabPage(query, cursor, { by: "awarded_at" }).limit(limit + 1);
 
   const { data, error } = await query;
@@ -487,7 +487,7 @@ router.get("/users/:username/circles", async (req, res) => {
 
   let query = sc
     .from("circle_memberships")
-    .select("user_id, created_at, owner:profiles!circle_memberships_user_id_fkey(id, handle, username, display_name, name, avatar_url)")
+    .select("user_id, created_at, owner:profiles!circle_memberships_user_id_fkey(id, handle, username, display_name, name, avatar_url, is_private)")
     .eq("other_id", target.id);
   query = tabPage(query, cursor, { by: "created_at", id: "user_id", sealed: true }).limit(limit + 1);
 
@@ -504,8 +504,8 @@ router.get("/users/:username/circles", async (req, res) => {
 
   const rows = data ?? []; const blockedOwners = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (!blockedOwners) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; } const standing = await withoutBlockedMembers<any>(sc, { memberId: target.id }, Promise.resolve({ data: rows.slice(0, limit), error: null })); if (standing.error) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
   // Universal display-name rule: circle owners show @handle unless opted in.
-  const allowedOwnerNames = await nameVisibilitySet(sc, rows.map((r: any) => r.user_id));
-  const items = (standing.data as any[]).filter((r: any) => !blockedOwners.has(r.user_id as string)).map((r: any) => {
+  const allowedOwnerNames = await nameVisibilitySet(sc, rows.map((r: any) => r.user_id)); const quiet = guard.isOwner ? new Set<string>() : await keepCirclesToThemselves(sc, viewerId, standing.data as any[]); if (!quiet) { sendError(res, "degraded_unavailable", "Privacy settings could not be read"); return; }
+  const items = (standing.data as any[]).filter((r: any) => !blockedOwners.has(r.user_id as string) && !quiet.has(r.user_id as string)).map((r: any) => {
     const owner = r.owner ?? {};
     const nameOk = r.user_id === viewerId || allowedOwnerNames.has(r.user_id as string);
     return {
@@ -534,6 +534,24 @@ async function eventsOpenToReader(sc: any, events: any[], viewerId: string | nul
   if (viewerId) return eventsStillOpenTo(sc, events, viewerId);
   return events.filter((ev) => ev.host_id !== null && !["draft", "cancelled", "archived"].includes(ev.state) && !ev.verified_only // without a host it is open to nobody new
     && [ev.trust_score_min, ev.age_min, ev.age_max].every((limit) => limit == null));
+}
+
+/**
+ * The owners of these circles whom somebody else's tab does not name: their account is private or not in use, or they
+ * keep their friends to themselves, as their own page does. Null when that could not be read.
+ */
+async function keepCirclesToThemselves(sc: any, viewerId: string | null, rows: any[]): Promise<Set<string> | null> {
+  const owners = [...new Set(rows.map((r) => r.user_id as string))].filter((id) => id !== viewerId);
+  if (!owners.length) return new Set();
+  const [refused, settings] = await Promise.all([
+    refusedOwners(sc, viewerId, owners, undefined, "profile/circles"),
+    sc.from("profile_privacy_settings").select("user_id, show_friends, profile_visibility").in("user_id", owners),
+  ]);
+  if (settings.error || !Array.isArray(settings.data)) return null;
+  const quiet = new Set<string>([...refused.keys(), ...rows.filter((r) => r.owner?.is_private === true).map((r) => r.user_id as string)]);
+  for (const s of settings.data as any[]) if (s.show_friends === false || s.profile_visibility === "private") quiet.add(s.user_id);
+  if (viewerId) quiet.delete(viewerId);
+  return quiet;
 }
 
 export default router;
