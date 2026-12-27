@@ -7515,6 +7515,21 @@ can depart.
 **Rollback.** `db/rollback/2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql` puts 4305's body back.
 
 **Proofs.** `src/test/db/trailDepartureLostDispute.db.test.ts` and `src/test/db/trailPaidInterruptions.db.test.ts` (I9).
+## Pending: 4461 assigning people to local communities (December 27)
+
+`4461_event_community_assignment.sql` is applied nowhere. Owner decision of 27 December 2026: only administrators assign
+people to local communities for event signals. It adds the table `event_menu_community_assignments` (who assigned whom to
+which community, whether their actions count, the reason, when), the function `assign_event_menu_community`, which is the
+only way in and asks the database whether the one who assigns is an active administrator, and it takes INSERT and UPDATE on
+`event_menu_evidence_actors` away from `service_role`. Rows that are there stay as they are. **Needs** 4263 and 4341.
+
+`POST /admin/event-signals/community-assignments` calls it, and answers 503 until it is installed. No screen in the app
+does. Not decided yet, and not guessed anywhere: which communities exist, and who belongs to one.
+
+**Rollback.** `db/rollback/2026-12-27-4461-event-community-assignment-rollback.sql` gives the direct writes back. It
+refuses while an assignment is on record, and says how to stop assigning without losing the record.
+
+**Proofs.** `src/test/db/eventCommunityAssignment.db.test.ts` and `src/test/adminEventCommunities.test.ts`.
 
 ## Pending: 4462 the server's layover return reminders (December 27)
 

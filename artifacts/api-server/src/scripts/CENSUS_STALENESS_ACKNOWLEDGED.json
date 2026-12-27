@@ -2167,7 +2167,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "fa4df58d4eaa5d7db5e1ff573802cc04a8f0141f",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "d31f22e5edcafc7ff6ade24d67fe4b94d9350ec3",
+        "docs/architecture/telegraph-phase0-inventory.md": "827d1f583a3145f1e015889ba7559069ac3695b4",
         "travel-buddy-standalone/app/messages/[id].tsx": "bcf75996ca884e02f0132d797ccdf933903e065d",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "af4d426e138d3764014efb3ea63aabe7dbcfc6fe",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
@@ -2356,6 +2356,7 @@
       "review20261226HiddenTown": "Owner decision 2026-12-26: a post in mode `hidden` (\"Release now?\" without location, or \"Hidden\" in the composer) withholds town and country from everybody but its author and earns no stamp of its town; every other mode is as before (census-media 59). The named readers show such a post without a place. No message, card, share policy or Telegraph reader changes. No verdict moves.",
       "review20261226WaitingPosts": "The inventory names one more file that writes a notice: the author of a post is told what a moderator decided about it. It was regenerated and matches the tree again. No chat code, route, rule or screen changed, and no grade moves.",
       "number_4427": "The inventory counts one migration file more, 4427, which lets the holder of a trip's record be invited to the trip again. It names trip tables only. No verdict moves.",
+      "departure20261227": "The inventory counts two migration files more, 4460 and 4461. One lets a Trail depart whose payment was lost in a bank dispute, the other records who assigned a person to a local community. Neither names a messaging table. No verdict moves.",
       "rc_round_20261226_h": "Finished branches joined. What a person is doing now, the event they are at and their coming trips are told in the Passport and in Compass's list of travellers by the choices they made and by what the trip's own page opens. Each branch's own entry describes its files; the clashes were settled with the release's version. No verdict of this census rests on what changed. Corrections after the review: the notice about a post that was taken down names it and leads to the appeal, and comes once; an approval says 'is out now' only of a post that others see; a deleted post is not hidden from a report; administrators do not decide about a post of their own; a post deleted on the media page is dated like any other; event drafts, event posts, event photos and shared places take only one's own upload."
     },
     {
@@ -5710,7 +5711,7 @@
         "artifacts/api-server/src/test/db/trailFareRollbackReceipt.db.test.ts": "7fd9279d869a035282ef9da60cd637fd13d0c129",
         "artifacts/api-server/src/test/db/trailFreshFundingEvidence.db.test.ts": "cab46fdb485f43c0847093af8d4dcc73b6027361",
         "artifacts/api-server/src/test/db/trailPaidChangeTerms.db.test.ts": "c2e0cc4172f5f0737818b646a90bf8dcaeefc2ee",
-        "artifacts/api-server/src/test/db/trailPaidInterruptions.db.test.ts": "975dba3256f8562dadb2eb29c764ec7c61e2abad",
+        "artifacts/api-server/src/test/db/trailPaidInterruptions.db.test.ts": "d72b5019636ef7ba710c195d6083bab6e1690d98",
         "artifacts/api-server/src/test/db/trailPaidReconciliation.db.test.ts": "f9261dc286ebc08d1a99338c290a1b6a833ce20f",
         "artifacts/api-server/src/test/db/trailPaidReplacement.db.test.ts": "62dba8c1d03856c1045f216c90cf61532190a89c",
         "artifacts/api-server/src/test/db/trailPartyFundingMix.db.test.ts": "8901fd67b3243630b6bd022b97183cb6a3244298",
@@ -6271,6 +6272,7 @@
       "rc_round_20261226_h": "Finished branches joined. What a person is doing now, the event they are at and their coming trips are told in the Passport and in Compass's list of travellers by the choices they made and by what the trip's own page opens. Each branch's own entry describes its files; the clashes were settled with the release's version. No verdict of this census rests on what changed. Corrections after the review: the notice about a post that was taken down names it and leads to the appeal, and comes once; an approval says 'is out now' only of a post that others see; a deleted post is not hidden from a report; administrators do not decide about a post, a photo or a hidden gem of their own; a post deleted on the media page is dated like any other; event drafts, event posts, event photos and shared places take only one's own upload.",
       "review20261226RecordInvitedAgain": "The holder of the record of a trip that goes on again can be invited to it again: the invite and guest-list routes in routes/trips.ts, mayInviteAgain, the join-request, approval and link routes in routes/trips-expansion.ts and requireTripMember with `status: any` treat such a place as one that ended. The hourly reminder run also asks the database for the records of invitations nobody answered; without that function it does nothing. The database part is a separate file. Everybody else is answered as before. No verdict moves.",
       "number_4427": "The database part of inviting the holder of a trip's record again has its number, 4427, and stands with the migrations; its rollback stands in db/rollback. Beside the words that name the number, two statements changed: the check on a kept departure takes the half of 4328 over as it is and only adds the record, and the trigger of the member limit is recognised by its catalog fields. The suites take the file off and install it again in a throwaway clone. It is applied nowhere yet. No verdict moves.",
+      "departure20261227": "The interruption suite takes a part of a Trail fare and the whole of it through a lost bank dispute: the trip departs, and the loss stays owed. That is the owner's decision of 27 December 2026. The Buddy part of it is migration 4460. No verdict moves.",
       "review20261226RecordTripOver": "Two layover cases about somebody who holds only the record of a trip stored a trip that still goes on. The trip is over now, as the cases mean it, and the case about its flights also asks for the answer while a trip goes on. No server code changed. No verdict moves."
     },
     {
