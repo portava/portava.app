@@ -242,3 +242,32 @@ describe("V6 — each remaining direct read is the flag-OFF arm beside a Trip-ow
     assert.match(between, /if \(await discoveryTripViewerProjectionsOn\(db\)\) return nextTripCityFromProjection\(db, userId\);/);
   });
 });
+
+describe("V7 — a traveller with more than 50 trips still gets the earliest one", () => {
+  // The earliest trip has the last id and the last membership, past the first page of either read.
+  const many = (owner: string) => Array.from({ length: 55 }, (_, i) =>
+    trip(`t-${String(i).padStart(3, "0")}`, owner, "upcoming", i === 54 ? "2090-01-01" : "2090-02-01", i === 54 ? "Seoul" : "Osaka"));
+  const joined = (trips: Array<Record<string, unknown>>, over: (i: number) => Record<string, unknown> = () => ({})) =>
+    trips.map((t, i) => ({ trip_id: t.id, user_id: VIEWER, status: "accepted", role: "member", ...over(i) }));
+
+  it("among owned trips", async () => {
+    const { db } = tracked(tripsWorld(true, { trips: many(VIEWER), trip_members: [] }));
+    assert.equal(await goingSoonCity(db), "Seoul");
+  });
+
+  it("among joined trips", async () => {
+    const trips = many(OTHER);
+    const { db } = tracked(tripsWorld(true, { trips, trip_members: joined(trips) }));
+    assert.equal(await goingSoonCity(db), "Seoul");
+  });
+
+  it("a membership kept only for its record is still not a next trip, on any page", async () => {
+    const trips = many(OTHER);
+    const { db } = tracked(tripsWorld(true, {
+      trips, trip_members: joined(trips, (i) => (i === 54 ? { permissions: { access: "retained_record_only" } } : {})),
+    }));
+    const r = await readViewerNextTrip(db, VIEWER);
+    assert.ok(r.ok && r.trip);
+    assert.equal(r.ok && r.trip ? r.trip.tripId : null, "t-000");
+  });
+});
