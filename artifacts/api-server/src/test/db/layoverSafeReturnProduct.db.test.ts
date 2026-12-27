@@ -44,11 +44,11 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
       });
       return {status:res.status,body:await res.json() as any};
     };
-    const [contact] = await db.query<{id:string}>(`SELECT id FROM public.safe_return_contacts WHERE session_id='${id}'`);
-    assert.ok(contact);
-    await db.exec(`INSERT INTO public.safe_return_live_shares(session_id,user_id,recipient_user_id,recipient_contact_id,expires_at)
-      SELECT '${id}','${owner.id}','${other.id}','${contact.id}',CASE WHEN n=1 THEN NULL ELSE now()+interval '20 minutes' END
-      FROM generate_series(1,21) AS i(n)`);
+    for (let n=1;n<21;n++) await db.exec(`INSERT INTO public.safe_return_contacts(session_id,contact_user_id,contact_name,contact_method,can_receive_live_location) VALUES('${id}','${(await db.seedUser("recipient"+n)).id}','Chosen contact','in_app',true)`);
+    const share = (end:string) => db.exec(`INSERT INTO public.safe_return_live_shares(session_id,user_id,recipient_user_id,recipient_contact_id,expires_at)
+      SELECT session_id,'${owner.id}',contact_user_id,id,${end} FROM public.safe_return_contacts WHERE session_id='${id}'`);
+    await assert.rejects(share("NULL"),/safe_return_live_shares_active_has_end/); // every share has an end
+    await share("now()+interval '20 minutes'"); // one active share for each contact
     assert.equal((await read(other)).status,404);
     const first = await read(owner);
     assert.equal(first.status,200,JSON.stringify(first.body));
@@ -70,7 +70,7 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     const remaining = await read(owner);
     assert.equal(remaining.body.shares.length,20);
     assert.ok(remaining.body.shares.every((s:any)=>s.id !== shareId));
-    await db.exec(`DELETE FROM public.safe_return_contacts WHERE id='${contact.id}'`);
+    await db.exec(`DELETE FROM public.safe_return_contacts WHERE session_id='${id}'`);
     const detached = await read(owner);
     assert.equal(detached.body.shares.length,20);
     assert.ok(detached.body.shares.every((s:any)=>s.recipientName === null));
