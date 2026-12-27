@@ -53,7 +53,7 @@ import { TripMembersSheet } from './TripMembersSheet.tsx';
 import type { Message } from '../services/messaging.ts';
 import { deleteMessage, saveMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
 import { useMessageMediaPicker } from '../hooks/useMessageMediaPicker.ts'; import { useChosenMediaSend } from '../features/telegraph/media/useChosenMediaSend.ts'; import { showAlert } from '../lib/showAlert.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useFailedText } from '../features/telegraph/outbox/failedText.ts';
-import { MessageMediaBubble } from './MessageMediaBubble.tsx'; import { MeetupCard, parseMeetupCard } from './MeetupCardMessage.tsx';
+import { MessageMediaBubble } from './MessageMediaBubble.tsx'; import { MeetupCard, parseMeetupCard } from './MeetupCardMessage.tsx'; import { DiscoveryCardMessage } from './DiscoveryCardMessage.tsx'; import { PostCardMessage } from './PostCardMessage.tsx'; import { CompassCardMessage } from './CompassCardMessage.tsx';
 import { type ReasonCode } from '../services/reports.ts'; // the reason list below; the report itself goes to the Telegraph route (WP-08 TM-TEL-D4)
 import { getTripMembers, getCircleMembers, type FriendUser } from '../services/friends.ts';
 import * as Haptics from 'expo-haptics';
@@ -789,16 +789,16 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               </MessageEntrance>
             );
           }
-          // A meetup, proposed or confirmed: the card of the direct chat
-          const meetup = m.deleted ? null : parseMeetupCard(m.body ?? '', m);
-          if (meetup) {
+          // A meetup, a shared place or post, a Compass pick: the card of the direct chat
+          const card = m.deleted ? null : sharedCard(m, mine, thread?.id ?? null);
+          if (card) {
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
                 style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
               >
                 <View style={{ flexShrink: 1 }}>
-                <MeetupCard payload={meetup} mine={mine} />
+                {card}
                 <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
                 </View>
               </MessageEntrance>
@@ -1404,3 +1404,15 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   replyQuoteSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
   replyQuoteBody: { ...t.small, color: p.recvText, fontSize: 12, lineHeight: 16 },
 });
+
+/** The cards of the direct chat (app/messages/[id].tsx). Without them this screen printed that the message cannot be shown, and nothing opened. */
+function sharedCard(m: Message, mine: boolean, threadId: string | null): React.ReactElement | null {
+  const meetup = parseMeetupCard(m.body ?? '', m);
+  if (meetup) return <MeetupCard payload={meetup} mine={mine} />;
+  if (m.msgType !== 'system') return null;
+  const props = { body: m.body ?? '', mine, threadId, messageId: m.id, serverCard: m.card ?? null };
+  if (m.subtype === 'discovery_card') return <DiscoveryCardMessage {...props} />;
+  if (m.subtype === 'post_card') return <PostCardMessage {...props} />;
+  if (m.subtype === 'compass_card') return <CompassCardMessage {...props} />;
+  return null;
+}
