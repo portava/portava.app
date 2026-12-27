@@ -288,6 +288,11 @@ observable, which is why it is reported rather than changed unilaterally: flippi
 it changes feed behaviour, and that is a product decision. It is inconsistent with
 `lib/blockGuard.ts`, which is the canonical answer to this exact question.
 
+**Closed on 2026-12-27.** The paragraph above is the original finding. The feed now
+reads event posts only with a block list that was read. When it was not, no event
+post is served and the response names `event_posts` in `refusal.failedSources`.
+Pinned by `discoveryFeedEventPostsCoverage.test.ts` (B1 to B3).
+
 ---
 
 ## 6. Open items for the lead — outside this lane's file ownership

@@ -14945,19 +14945,19 @@ comments removed. The guard reports four failures:
 
 One rule has no ledger escape (`artifacts/api-server/src/test/blockReadCatchGuard.test.ts:315#it("THE READERS answer a thrown read with their unreadable value — no ledger escape"`):
 the five readers' catches must answer `exclusionsUnavailable(err)`, `true` or `null`. Knowingly-open sites are capped by
-a shrink-only count (`artifacts/api-server/src/test/blockReadCatchGuard.test.ts:92#const OPEN_KNOWN_MAX = 1;`) and
+a shrink-only count (`artifacts/api-server/src/test/blockReadCatchGuard.test.ts:92#const OPEN_KNOWN_MAX = 0;`) and
 must cite where they were reported. The guard also refuses a vacuous scan (fewer than 1,000 files, 100 reads or 30
 sites). It runs in `api-server-tests` through the `test` script. Planted violations go red: a new open catch, the V6
 catch, a stale entry, a lazy verdict, a reader without its try, a reader catch answering open.
 
 ### 94.6 Found, not fixed (for the lead)
 
-- **`GET /discovery/feed` event posts are knowingly fail-OPEN on the block list**
-  (`artifacts/api-server/src/routes/discovery.ts:2642#const viewerBlocks = await fetchBlockedSet(sc, viewerId);`).
-  A returned error or a throw leaves `blockedIds` empty, and the event-post pipeline filters on exactly that set. This
-  is symmetric, so it is not this lane's asymmetry. It is a documented posture already reported to the lead as a
-  product decision (`docs/verification/privacy-authorization.md` §5, open item 3). The ledger records it as
-  `open-known`, the cap's one site.
+- **Closed on 2026-12-27: `GET /discovery/feed` event posts were knowingly fail-OPEN on the block list**
+  (`artifacts/api-server/src/routes/discovery.ts:2643#blockedIds = await fetchBlockedSet(sc, viewerId);`).
+  A returned error or a throw left `blockedIds` empty, and the event-post pipeline filtered on exactly that set. It was
+  reported to the lead as a product decision (`docs/verification/privacy-authorization.md` §5). Now an unread list is
+  `null`: no event post is read or served, and the response names `event_posts` as a failed source. The ledger records
+  the site as `withholds`, and the cap is 0.
 - **Whole-list block reads are still cut at `db-max-rows`.** Affected: `readBlockExclusions` without `among` (seven
   callers), `fetchBlockedSet`, `CompassProfileService`, `refreshHiddenUsers`, and `readGroupBlockExclusions` over a
   group's members. A viewer with more than 1,000 block relationships gets a prefix. The fix is keyset paging
