@@ -119,6 +119,18 @@ describe("event admission across two connections", { skip: !HAVE_DB }, () => {
     await refused(e.queue(first, a), SEAT); // a guest with a seat does not queue
   });
 
+  it("two guests who change from maybe to going in the same moment do not both get the last seat", async () => {
+    const e = await scene();
+    const change = (s: Session, user: string) => s.all("UPDATE public.event_rsvps SET status='going' WHERE event_id=$1 AND user_id=$2", [e.event, user]);
+    for (const user of [a, b]) await first.all("INSERT INTO public.event_rsvps(event_id,user_id,status) VALUES ($1,$2,'maybe')", [e.event, user]);
+    await first.all("BEGIN");
+    await change(first, a);
+    await refused(change(second, b), "55P03"); // it already holds its own row, so it does not wait for the event
+    await first.all("COMMIT");
+    await refused(change(second, b), SEAT);
+    assert.deepEqual(await e.going(), [a]);
+  });
+
   it("a freed seat waits for the queue even before anybody has an offer", async () => {
     const e = await scene();
     await e.seat(first, a);

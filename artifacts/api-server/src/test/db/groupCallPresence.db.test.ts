@@ -138,6 +138,20 @@ describe("group room presence across two connections", { skip: !HAVE_DB }, () =>
     assert.equal(await admit(second, room, b.id, randomUUID(), speaker, "speaker"), "removed_from_room");
   });
 
+  it("of two devices that saw the same connection the first gets the place, and nobody makes themselves a speaker", async () => {
+    const room = await newRoom(), id = randomUUID();
+    assert.equal(await admit(first, room, b.id, randomUUID(), null, "speaker"), "changed");
+    assert.equal(await read(room), undefined);
+    assert.equal(await admit(first, room, b.id, randomUUID()), "joined");
+    const seen = await read(room);
+    assert.equal(seen["join_id_required"], true);
+    assert.equal(await race(() => admit(first, room, b.id, id, seen), () => admit(second, room, b.id, randomUUID(), seen)), "changed");
+    const now = await read(room);
+    assert.equal(now["join_id"], id);
+    assert.equal(await admit(second, room, b.id, randomUUID(), now, "speaker"), "changed");
+    assert.deepEqual(await read(room), now);
+  });
+
   it("withdrawing the two grants pauses the rooms and leaves who is in them alone", async () => {
     const room = await newRoom(), key = randomUUID();
     assert.equal(await admit(first, room, a.id, key, null, "host"), "joined");
