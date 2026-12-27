@@ -1,6 +1,6 @@
 import { enrichPostSpans } from './postEntityMentions.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
-import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postTownWithheld } from "../lib/postSchemas.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
+import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postTownWithheld } from "../lib/postSchemas.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { isPostPublished } from "../lib/postVisibility.js";
 
 /**
  * Hashtag routes
@@ -1112,11 +1112,12 @@ async function openToReader<Row>(
 type TaggedUse = { source_type: string; source_id: string };
 type ReadUsages = (from: string | null, most: number) => PromiseLike<{ data: (TaggedUse & { created_at: string })[] | null; error: { message: string } | null }>;
 
-/** Null: they could not be read. */
+/** As the list of posts: the public ones that are out and whose author this reader may see, and the reader's own. Null: they could not be read. */
 async function postsWithTheirTown(sc: any, ids: string[], readerId: string): Promise<Set<string> | null> {
   if (ids.length === 0) return new Set();
-  const { data, error } = await readByIds(ids, (part) => sc.from('posts').select('id, author_id, location_privacy_mode').in('id', part));
-  return error ? null : withPlaceWords<any>(sc, (data ?? []) as any[], readerId, { orThrow: true })
+  const { data, error } = await readByIds(ids, (part) => sc.from('posts').select('id, author_id, location_privacy_mode, visibility, post_status').eq('status', 'active').in('id', part));
+  const out = ((data ?? []) as any[]).filter((post) => post.author_id === readerId || ((post.visibility ?? 'public') === 'public' && isPostPublished(post)));
+  return error ? null : filterCurrentPostAuthors<any>(sc, readerId, out, { throwOnUnavailable: true }).then((open) => withPlaceWords<any>(sc, open, readerId, { orThrow: true }))
     .then((posts) => new Set(posts.filter((post) => !postTownWithheld(post)).map((post) => String(post.id))), () => null);
 }
 

@@ -116,7 +116,7 @@ describe("the hashtags of a town", () => {
     const trip = tripRow({ owner_id: PEOPLE.host, visibility: "public", ...(kind === "trip" ? over : {}) });
     w.tables.trips = [trip];
     w.tables.trip_members = [seatRow(trip, PEOPLE.host, "owner"), seatRow(trip, PEOPLE.crew)];
-    w.tables.posts = [{ id: thing(1), author_id: PEOPLE.host, like_count: 0, comment_count: 0, location_privacy_mode: "none", ...(kind === "post" ? over : {}) }];
+    w.tables.posts = [{ id: thing(1), author_id: PEOPLE.host, like_count: 0, comment_count: 0, status: "active", post_status: "published", visibility: "public", location_privacy_mode: "none", ...(kind === "post" ? over : {}) }];
     return w;
   }
   const answer = async (who: string, path: string) => { const r = await doors.ask(who, `/hashtags/${path}`); assert.equal(r.status, 200, r.text); return r.body; };
@@ -133,6 +133,9 @@ describe("the hashtags of a town", () => {
     ["a private trip", "trip", { visibility: "private" }, ["host", "crew"]],
     ["a post that shows its town", "post", { location_privacy_mode: "city_only" }, ["host", "crew", "stranger"]],
     ["a post that hides its town", "post", { location_privacy_mode: "hidden" }, []],
+    ["a deleted post", "post", { status: "deleted" }, []],
+    ["a post that is not out yet", "post", { post_status: "pending_delay" }, ["host"]],
+    ["a post for followers", "post", { visibility: "followers_only" }, ["host"]],
   ];
   for (const [name, kind, over, to] of cases) for (const who of Object.keys(PEOPLE)) {
     const told = to.includes(who);
@@ -154,6 +157,12 @@ describe("the hashtags of a town", () => {
       assert.deepEqual([slugs(here.suggestions), slugs(nowhere.suggestions)], [told ? ["harvest", "harvesting"] : ["harvesting", "harvest"], ["harvesting", "harvest"]]);
     });
   }
+
+  it("do not count a post of a private account for a stranger", async () => {
+    town("post", {}).tables.profiles.find((one) => one.id === PEOPLE.host)!.is_private = true;
+    assert.deepEqual(await trending("stranger", HERE), await trending("stranger", NOWHERE));
+    assert.deepEqual(slugs((await trending("host", HERE)).trending), ["harvest"]);
+  });
 
   const DOORS = [`trending?scope=city&city_id=${HERE}`, `trending?scope=global&city_id=${HERE}`, `suggestions?q=harvest&city=${HERE}`];
   for (const [kind, table] of [["trip", "trips"], ["trip", "trip_members"], ["post", "posts"]] as const) it(`are not called none when ${table} cannot be read`, async () => {

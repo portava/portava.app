@@ -281,7 +281,7 @@ describe('GET /hashtags/trending', () => {
         { id: 'u3', hashtag_id: HT_TRAVEL_ID, source_type: 'post', source_id: 'p3', author_id: 'a3', city: 'NYC', created_at: now },
         { id: 'u4', hashtag_id: HT_FOOD_ID,   source_type: 'post', source_id: 'p4', author_id: 'a1', city: 'LA',  created_at: now },
       ],
-      posts: ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, location_privacy_mode: 'none' })), // a use counts for a city only when its post shows the city
+      posts: ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, author_id: UID, status: 'active', location_privacy_mode: 'none' })), // a use counts for a city only when its post shows the city
     });
     const c = makeClient(store, { userId: UID });
     _setTestClient(c, true);
