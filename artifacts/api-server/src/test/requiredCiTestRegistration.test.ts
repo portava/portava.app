@@ -213,13 +213,14 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The end time of a location share (4450), the release of an interrupted deletion (4455) and the trip chat for every role (4443) joined on 2026-12-27.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 116);
+  assert.equal(databaseFiles.length, 117);
   assert.ok(files.has("src/test/db/clientRightsRehearsal.db.test.ts"));
   assert.ok(files.has("src/test/db/roamUnsentNotices.db.test.ts"));
   assert.ok(files.has("src/test/db/paidDayNative.db.test.ts"));
   assert.ok(files.has("src/test/db/trailDrainRehearsal.db.test.ts"));
   assert.ok(files.has("src/test/db/tripChatEveryRole.db.test.ts"));
   assert.ok(files.has("src/test/db/eventAdmissionReturn.db.test.ts"));
+  assert.ok(files.has("src/test/db/roamRolloutWindow.db.test.ts"));
   assert.ok(files.has("src/test/db/rabUnquotedWriteDeadline.db.test.ts"));
   assert.ok(files.has("src/test/db/roamOldAppRequests.http.db.test.ts"));
   assert.ok(files.has("src/test/db/eventMenuSchemaReload.http.db.test.ts"));

@@ -7518,13 +7518,13 @@ review, which no API role can read.
 4432 refuses without 4430, and 4434 without 4391 and 4429. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal
 means are in [the run document](qualification/roam/apply-4428-4432.md).
 
-**Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first and before those of 4391, 4369, 4363, 4333 and
-4330, which refuse otherwise. What was ended stays ended. 4430 keeps its table on purpose: it is the mark that the
+**Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first, after those of 4441 and 4440 and before those of
+4391, 4369, 4363, 4343, 4333 and 4330, which refuse otherwise. The run document has the whole list. What was ended stays ended. 4430 keeps its table on purpose: it is the mark that the
 approvals were ended once.
 
 **Proofs.** `roamRetirementReconciliation`, `trailPairedReapproval`, `trailRetiredReplacement`, `roamApprovalRestart`,
-`trailTwoStopAdmission`, `bookingBuddyReleaseRehearsal`, `bookingRoamExpiryRehearsal`, `bookingRecoveryRollbackProposal`
-and `rollbackOrderGuards` in `src/test/db`.
+`trailTwoStopAdmission`, `bookingBuddyReleaseRehearsal`, `bookingRoamExpiryRehearsal`, `bookingRecoveryRollbackProposal`,
+`rollbackOrderGuards` and, for the whole window at once, `roamRolloutWindow` in `src/test/db`.
 
 ## Pending: 4440 a traveler leaves a trip (December 27)
 
