@@ -7,7 +7,7 @@ import { resolveCaptionSource, readCaptionTrack, readCaptionDraft, CaptionReques
 import { TimedCaptionOverlay, type CaptionPlaybackStatus } from './TimedCaptionOverlay.tsx';
 import { CaptionAuthoringSheet } from './CaptionAuthoringSheet.tsx';
 import { CaptionAsrSheet } from './CaptionAsrSheet.tsx';
-import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 
 export function MediaCaptionControls({ source, status, active = true, onSourceChanged }: { source: string; status: CaptionPlaybackStatus | null; active?: boolean; onSourceChanged?: () => void }) {
   const { isEnabled } = useFeatureFlags();
@@ -17,7 +17,7 @@ export function MediaCaptionControls({ source, status, active = true, onSourceCh
     const listener = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
     return () => listener.remove();
   }, []);
-  if (!active || !foreground || !userId || !isEnabled('media_captions_enabled')) return null;
+  if (!active || !foreground || !userId || !isEnabled('media_captions_enabled') || isDeviceFile(source)) return null;
   return <CaptionSession key={`${userId}:${source}`} source={source} status={status} onSourceChanged={onSourceChanged} />;
 }
 

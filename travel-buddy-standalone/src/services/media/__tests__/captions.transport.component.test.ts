@@ -63,6 +63,13 @@ it('pins bearer requests to the exact HTTPS origin and refuses redirects', async
   }
 });
 
+it('never sends the place of a file on this phone', async () => {
+  for (const uri of ['file:///var/mobile/ImagePicker/private.mov', 'content://media/external/video/7', 'ph://A1/L0/001', 'BLOB:https://app.test/1']) {
+    await expect(resolveCaptionSource(uri)).rejects.toThrow('Captions are not available for this video.');
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it('encodes source references as data without changing the authenticated destination', async () => {
   jest.mocked(fetch).mockResolvedValue(reply({ json: async () => source }));
   const media = 'https://foreign.test/video?x=#fragment';

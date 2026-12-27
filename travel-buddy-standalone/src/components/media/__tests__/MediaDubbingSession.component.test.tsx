@@ -60,6 +60,13 @@ it('OFF and inactive sessions do not resolve or request any media', async () => 
   expect(resolveCaptionSource).not.toHaveBeenCalled();
 });
 
+it('a video that is still only on this phone is never asked about', async () => {
+  await render(<Mounted source="file:///var/mobile/ImagePicker/private.mov" />);
+  expect(session.enabled).toBe(false);
+  expect(resolveCaptionSource).not.toHaveBeenCalled();
+  expect(getDubbingOptions).not.toHaveBeenCalled();
+});
+
 it('generation mismatch and provider failure preserve original audio', async () => {
   jest.mocked(getDubbingOptions).mockResolvedValue({ ...descriptor, sourceVersion: 2 });
   const rendered = await render(<Mounted />);

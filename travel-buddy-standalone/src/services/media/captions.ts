@@ -1,5 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
-import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 
 export interface TimedCaptionCue { startMs: number; endMs: number; text: string }
 export interface CaptionProcessingReceipt { provider: 'local' | 'deepgram'; modelVersion: string; configVersion: string; disclosureVersion: string }
@@ -86,6 +86,7 @@ async function call(path: string, method = 'GET', body?: unknown, signal?: Abort
 }
 
 export async function resolveCaptionSource(source: string, signal?: AbortSignal, options?: { forDubbingManagement: true }): Promise<CaptionSource> {
+  if (isDeviceFile(source)) throw new CaptionRequestError('Captions are not available for this video.');
   const result = await call(`/source?source=${encodeURIComponent(source)}${options?.forDubbingManagement ? '&manageDubbing=1' : ''}`, 'GET', undefined, signal);
   if (typeof result.assetId !== 'string' || !/^[a-f0-9]{64}$/.test(result.revisionKey) || !Number.isSafeInteger(result.version) || result.version <= 0 || !Number.isSafeInteger(result.durationMs) || result.durationMs <= 0 || typeof result.canEdit !== 'boolean') throw new Error('Invalid caption source.');
   return result;

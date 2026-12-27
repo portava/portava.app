@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
 import { resolveCaptionSource, type CaptionSource } from '../../services/media/captions.ts';
-import { subscribeDubbingAuth } from '../../services/media/dubbing.ts';
+import { subscribeDubbingAuth } from '../../services/media/dubbing.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 import { MediaDubbingManagement } from './MediaDubbingManagement.tsx';
 
 export function MediaDubbingManagementEntry({ source, active, onWithdrawn }: { source: string; active: boolean; onWithdrawn: () => void }) {
   const { userId, isAuthed } = useSession();
-  if (!active || !isAuthed || !userId || /^(file|content|ph|assets-library|blob|data):/i.test(source)) return null; // a file that is still only on this phone has no AI audio to manage
+  if (!active || !isAuthed || !userId || isDeviceFile(source)) return null; // a file that is still only on this phone has no AI audio to manage
   return <OwnerEntry key={JSON.stringify([source, userId])} source={source} userId={userId} onWithdrawn={onWithdrawn} />;
 }
 

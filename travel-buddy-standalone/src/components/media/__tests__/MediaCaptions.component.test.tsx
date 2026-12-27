@@ -339,3 +339,9 @@ it('reveals a safe caption failure reason only on request and lets the viewer di
  expect(screen.queryByLabelText('Retry captions')).toBeNull();
  expect(screen.getByLabelText('Captions unavailable. Show details')).toBeTruthy();
 });
+
+it('offers no captions for a video that is still only on this phone, and does not ask for them', async () => {
+  await render(<MediaCaptionControls source="file:///var/mobile/ImagePicker/private.mov" status={null} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(captions.resolveCaptionSource).not.toHaveBeenCalled();
+});

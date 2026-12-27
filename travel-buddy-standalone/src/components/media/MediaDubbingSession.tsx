@@ -7,7 +7,7 @@ import { useDubbingPlayback, type DubbingVideoController } from '../../hooks/use
 import { DUBBING_LABEL, getDubbingOptions, subscribeDubbingAuth, type DubbingOptions } from '../../services/media/dubbing.ts';
 import { resolveCaptionSource } from '../../services/media/captions.ts';
 import { MediaDubbingControls } from './MediaDubbingControls.tsx';
-import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 
 export function useMediaDubbingSession(input: {
   source: string; active: boolean; controller: DubbingVideoController | null;
@@ -18,7 +18,7 @@ export function useMediaDubbingSession(input: {
   const { automaticDubbingPreference, automaticDubbingLoading, updateAutomaticDubbing, preferenceSession } = useLanguagePreference();
   const [revision, setRevision] = useState(0);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  const enabled = Platform.OS !== 'web' && isAuthed && !!userId && isEnabled('media_dubbing_enabled') && isEnabled('media_captions_enabled');
+  const enabled = Platform.OS !== 'web' && isAuthed && !!userId && isEnabled('media_dubbing_enabled') && isEnabled('media_captions_enabled') && !isDeviceFile(input.source);
   const identity = JSON.stringify([input.source, isAuthed ? userId : null, revision, preferenceSession]);
   const selectionIdentity = JSON.stringify([input.source, isAuthed ? userId : null, preferenceSession]);
   const [stored, setStored] = useState<{ identity: string; value: DubbingOptions } | null>(null);
