@@ -203,3 +203,9 @@ Reading it:
 - Eight rounds, one machine shared with other work, one user at a time. Not production latency, not load.
 
 Reproduce: `second-series/series.sh`, then `python3 second-series/analyze.py second-series/raw`. `run-samples.sh` names the first session's scratch directory for its throwaway local token; point it at your own.
+
+---
+
+# Third series — everything accepted, together
+
+Protocol, committed before any sample of it was taken. Versions: `perf-000-baseline`, PERF-004 (integrated before the owner's acceptance), and the program branch with PERF-005, PERF-002 A and PERF-006 merged. Eight interleaved rounds, both conditions, order rotated, same runner and estimator. Primary pairs: baseline → now, and PERF-004 → now.

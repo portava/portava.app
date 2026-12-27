@@ -405,8 +405,9 @@ const WRITE_METHODS = new Set(["insert", "update", "upsert", "delete", "rpc"]);
 
 interface Call { table: string; kind: "read" | "write"; method?: string; sig: string }
 
-function fuzzClient(db: Record<string, any[]>, fail: { error: Set<string>; throws: Set<string> }) {
+function fuzzClient(db: Record<string, any[]>, fail: { error: Set<string>; throws: Set<string> }, turns: () => number = () => 0) {
   const calls: Call[] = [];
+  let open = 0, peak = 0;
   function from(table: string) {
     const f: any[] = [];
     let wrote: string | null = null;
@@ -420,7 +421,14 @@ function fuzzClient(db: Record<string, any[]>, fail: { error: Set<string>; throw
       if (op === "gte") return String(row[col]) >= String(val);
       return true;
     }));
+    /** The answer, after `turns()` turns; counted as in flight until then. */
     const settle = (single: boolean) => {
+      const answer = settled(single), wait = turns();
+      if (wait === 0) return answer;
+      answer.catch(() => {}); open += 1; peak = Math.max(peak, open);
+      return (async () => { for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r)); open -= 1; return answer; })();
+    };
+    const settled = (single: boolean) => {
       calls.push({ table, kind: wrote ? "write" : "read", method: wrote ?? undefined, sig: key() });
       if (fail.throws.has(failKey()) || fail.throws.has(`${table}@*`)) return Promise.reject(new Error(`${table}: connection lost`));
       if (fail.error.has(failKey()) || fail.error.has(`${table}@*`)) return Promise.resolve({ data: null, error: { message: "boom", code: "XX000" } });
@@ -439,7 +447,7 @@ function fuzzClient(db: Record<string, any[]>, fail: { error: Set<string>; throw
     return b;
   }
   const sc: any = { from, rpc: (name: string) => { calls.push({ table: `rpc:${name}`, kind: "write", method: "rpc", sig: name }); return Promise.resolve({ data: null, error: null }); } };
-  return { sc, calls };
+  return { sc, calls, peak: () => peak };
 }
 
 const pick = <T,>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -570,18 +578,19 @@ describe("attachContextThreads — 400 seeded random pages against the every-ite
 // ── 5. Items gathered together (PERF-002 A) ──────────────────────────────────
 
 describe("attachContextThreads — gathering certain items together", () => {
+  /** The loop as it stood before PERF-002: one item at a time, a full window skipped. */
+  const oneAtATime = async (sc: any, items: WallProjection[], v: ProjectViewerContext, opts: AttachContextThreadsOptions = {}) => {
+    const cap = Math.max(0, opts.maxContextThreadsInWindow ?? 2), size = Math.max(2, opts.windowSize ?? 6);
+    const out: WallProjection[] = [];
+    for (const it of items) {
+      const full = out.slice(Math.max(0, out.length - (size - 1))).filter((w) => !!w.contextThread).length >= cap;
+      const [done] = full ? [it] : await gatherForEveryItem(sc, [it], v, { ...opts, maxContextThreadsInWindow: Number.POSITIVE_INFINITY });
+      out.push(done!);
+    }
+    return out;
+  };
+
   it("400 random pages: exactly the reads of the one-at-a-time loop, and never more than two items at once", async () => {
-    /** The loop as it stood before PERF-002: one item at a time, a full window skipped. */
-    const oneAtATime = async (sc: any, items: WallProjection[], v: ProjectViewerContext, opts: AttachContextThreadsOptions = {}) => {
-      const cap = Math.max(0, opts.maxContextThreadsInWindow ?? 2), size = Math.max(2, opts.windowSize ?? 6);
-      const out: WallProjection[] = [];
-      for (const it of items) {
-        const full = out.slice(Math.max(0, out.length - (size - 1))).filter((w) => !!w.contextThread).length >= cap;
-        const [done] = full ? [it] : await gatherForEveryItem(sc, [it], v, { ...opts, maxContextThreadsInWindow: Number.POSITIVE_INFINITY });
-        out.push(done!);
-      }
-      return out;
-    };
     let compared = 0;
     for (let seed = 1; seed <= 400; seed++) {
       const s = randomPage(seed);
@@ -614,6 +623,28 @@ describe("attachContextThreads — gathering certain items together", () => {
     assert.equal(got.length, 2);
     assert.equal(got[0], broken);
     assert.deepStrictEqual(got[1], want[1]);
+  });
+
+  it("reads in flight: at most twice the one-at-a-time loop's, over random pages and latencies", async () => {
+    // The owner accepted this cost of PERF-002 A, quoted then as 13 to 14 where the
+    // card had promised 8. This test then found 16: exactly double the old 8. Raising it is the owner's call.
+    const IN_FLIGHT_RATCHET = 16;
+    let most = 0, mostBefore = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const s = randomPage(seed);
+      const run = async (attach: any) => {
+        _clearPromotedScopeCache();
+        const r = seeded(seed * 31), c = fuzzClient(s.db, s.fail, () => 1 + Math.floor(r() * 4));
+        const v: any = { ...s.viewerBase, ...(s.choices ? { asked: { db: c.sc, viewerId: VIEWER_ID, choices: s.choices } } : {}) };
+        await attach(c.sc, s.items, v, s.opts);
+        return c.peak();
+      };
+      most = Math.max(most, await run(attachContextThreads)); mostBefore = Math.max(mostBefore, await run(oneAtATime));
+    }
+    if (process.env.WALL_BENCH_DIAG) console.log(`[in flight] ${mostBefore} one at a time, ${most} together`);
+    assert.ok(most > mostBefore, "nothing overlapped, so this proves nothing");
+    assert.ok(most <= 2 * mostBefore, `${most} reads in flight, over twice the ${mostBefore} of one gather`);
+    assert.ok(most <= IN_FLIGHT_RATCHET, `${most} reads in flight, over the accepted ${IN_FLIGHT_RATCHET}`);
   });
 
   it("an item joins a run only if its window is open under EVERY outcome of the items before it", () => {
