@@ -347,13 +347,24 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     if (r.status === 201) withheld(await s.view(r.body.share.id), "a share started on a closed session");
   });
 
-  it("RECORDED, NOT RULED: two simultaneous shares to one contact both stand, and each is stopped by its own id", async () => {
-    const s = await shared();
-    const two = await Promise.all([s.start(), s.start()]);
-    assert.deepEqual(two.map((r) => r.status), [201, 201]);
-    await s.stop(two[0]!.body.share.id);
-    withheld(await s.view(two[0]!.body.share.id), "the stopped one");
-    assert.equal((await s.view(two[1]!.body.share.id)).status, 200);
+  // Owner decision of 22 December, final on 27 December (4451): a second share to the same contact replaces the first.
+  it("of simultaneous shares to one contact one stays open, and a start that was replaced does not say it is on", async () => {
+    for (let round = 0; round < 5; round++) {
+      const s = await shared();
+      const three = await Promise.all([s.start(), s.start(), s.start()]);
+      const open = await sql(`SELECT id FROM public.safe_return_live_shares WHERE session_id='${s.session}' AND status='active'`);
+      assert.equal(open.length, 1, "one share is open");
+      assert.equal((await s.view(open[0]!.id)).status, 200);
+      withheld(await s.view(), "the share from before");
+      const started = three.filter((r) => r.status === 201);
+      assert.ok(started.some((r) => r.body.share.id === open[0]!.id), "the open one was answered as started");
+      for (const r of started) if (r.body.share.id !== open[0]!.id) withheld(await s.view(r.body.share.id), "a replaced one");
+      for (const r of three) if (r.status !== 201) {
+        assert.equal(r.status, 503, JSON.stringify(r.body));
+        assert.match(r.body.message, /could not confirm that sharing started.*Check your live shares/);
+      }
+      assert.equal(await eventsOf(s.session, "live_share_stopped"), 3, "each replaced share is closed once");
+    }
   });
 
   it("a stop racing two expiry sweeps closes the share once, whoever wins", async () => {
