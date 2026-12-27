@@ -41,6 +41,8 @@ export interface EventAttendeeProfile {
   handle: string | null;
   displayName: string | null;
   avatarUrl: string | null;
+  /** Told to the host alone, of the people going. Missing when an older server, or a failed read, does not say. */
+  role?: 'co_host' | 'moderator' | null;
 }
 
 export interface EventCounts {
@@ -580,8 +582,8 @@ export async function assignEventRole(
 export async function removeEventRole(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/roles/${userId}`, { method: 'DELETE' });
+): Promise<ApiResult<HostPersonReply>> {
+  return apiCall<HostPersonReply>(`/api/events/${eventId}/roles/${userId}`, { method: 'DELETE' });
 }
 
 // ── Attendance ────────────────────────────────────────────────────────────────

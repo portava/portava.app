@@ -2269,6 +2269,25 @@ describe("goingAttendees privacy — public event outsider gets empty attendee l
     assert.equal(status, 200);
     assert.ok(body.goingAttendees.length > 0, "Going attendee should see goingAttendees");
   });
+
+  it("the host, and only the host, is told which of them has a role; taking it back names whose it was", async () => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      event_roles: { rows: [{ event_id: ID.ev1, user_id: ID.user1, role: "moderator" }] },
+      event_rsvps: { rows: [ID.user1, ID.user2].map((user_id) => ({ event_id: ID.ev1, user_id, status: "going" })) },
+      profiles: { rows: [{ id: ID.user1, handle: "alice" }, { id: ID.user2, handle: "bob" }] },
+    });
+    _setTestClient(client, true);
+    const roles = async (reader: string) => {
+      const { body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, reader);
+      return Object.fromEntries(body.goingAttendees.map((a: any) => [a.id, "role" in a ? a.role : "not said"]));
+    };
+    assert.deepEqual(await roles(ID.host1), { [ID.user1]: "moderator", [ID.user2]: null });
+    assert.deepEqual(await roles(ID.user2), { [ID.user1]: "not said", [ID.user2]: "not said" });
+    const removed = await req(port, "DELETE", `/api/events/${ID.ev1}/roles/${ID.user1}`, null, ID.host1);
+    assert.deepEqual([removed.status, removed.body], [200, { ok: true, eventId: ID.ev1, userId: ID.user1 }]);
+    assert.deepEqual(await roles(ID.host1), { [ID.user1]: null, [ID.user2]: null });
+  });
 });
 
 // ── Age/trust/block gating on GET event detail and /join ─────────────────────

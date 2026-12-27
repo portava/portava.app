@@ -262,6 +262,50 @@ describe('invite', () => {
   });
 });
 
+describe('taking a role back', () => {
+  const going = (role?: string | null) => ({ goingAttendees: [{ ...baseEvent.goingAttendees[0], ...(role === undefined ? {} : { role }) }] });
+  const MODERATOR = 'DELETE /api/events/ev-1/roles/guest';
+  const COHOST = 'DELETE /api/events/ev-1/cohosts/guest';
+  async function takeBack(role: string, name: string) {
+    const view = await open('Attendees', going(role));
+    await act(async () => { fireEvent.press(view.getByRole('button', { name })); });
+    await settle();
+  }
+  const NAMED = { ok: true, eventId: 'ev-1', userId: 'guest' };
+
+  test('a moderator loses the role; a co-host goes through the co-host route, which removes their rights too', async () => {
+    replies[MODERATOR] = ok(NAMED);
+    replies[COHOST] = ok(NAMED);
+    await takeBack('moderator', 'Remove Ari as moderator');
+    expect(sent.filter((s) => s.startsWith('DELETE'))).toEqual([MODERATOR]);
+    await takeBack('co_host', 'Remove Ari as co-host');
+    expect(sent.filter((s) => s.startsWith('DELETE'))).toEqual([MODERATOR, COHOST]);
+    expect(said()).toEqual([]);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['ok:false', { ...NAMED, ok: false }],
+    ['another event', { ...NAMED, eventId: 'ev-2' }],
+    ['another person', { ...NAMED, userId: 'lou' }],
+    ['nobody named', { ok: true }],
+  ])('unconfirmed: %s', async (_what, body) => {
+    replies[MODERATOR] = ok(body);
+    await takeBack('moderator', 'Remove Ari as moderator');
+    expect(said()).toEqual([['Role change not confirmed', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('is not offered without a role, when the server does not say, or to a co-host', async () => {
+    for (const event of [going(null), going(), { ...going('moderator'), isHost: false, myRole: 'co_host' }]) {
+      const view = await open('Attendees', event);
+      expect(view.getByText('Ari')).toBeTruthy();
+      expect(view.queryByRole('button', { name: /^Remove Ari/ })).toBeNull();
+      await view.unmount();
+    }
+  });
+});
+
 describe('cancel', () => {
   /** What the open question says went wrong, or null when it is gone. */
   async function cancel(body: Reply): Promise<string | null> {

@@ -13,9 +13,9 @@ import {
   ActivityIndicator, Alert, TextInput,
 } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { X, Check, X as XIcon, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
+import { X, Check, X as XIcon, UserMinus, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
 import {
-  getJoinRequests, reviewJoinRequest, assignEventRole, removeEventRole,
+  getJoinRequests, reviewJoinRequest, assignEventRole, removeEventRole, removeEventCohost,
   postEventUpdate, updateEvent, getEventWaitlist,
   postponeEvent, archiveEvent, closeRsvps, reopenRsvps, inviteUserToEvent, completeEvent,
   type ApiResult, type EventDetail, type JoinRequest, type WaitlistEntry,
@@ -184,10 +184,15 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     return changeRole(userId, role);
   }
 
-  async function handleRemoveRole(userId: string) {
-    const res = await removeEventRole(event.id, userId);
-    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'This role could not be removed. Please try again.', UNCONFIRMED_CHANGE));
-    else onRefresh();
+  // The way back from handlePromote. A co-host may hold rights of their own,
+  // and only the co-host route removes those together with the role.
+  function handleRemoveRole(userId: string, role: 'co_host' | 'moderator') {
+    return decide(userId, 'Role change not confirmed', async () => {
+      const res = role === 'co_host' ? await removeEventCohost(event.id, userId) : await removeEventRole(event.id, userId);
+      if (!mounted.current) return;
+      if (confirmsChange(res, { eventId: event.id, userId })) { onRefresh(); return; }
+      notDone(res, 'This role could not be removed. Please try again.', { title: 'Role change not confirmed' });
+    });
   }
 
   async function handlePostUpdate() {
@@ -197,15 +202,15 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     const res = await postEventUpdate(event.id, body, true);
     setPosting(false);
     // With no answer the event would not load either, and the text would go with the dashboard.
-    if (!confirmsChange(res, { eventId: event.id, body, pinned: true })) notDone(res, 'Your update was not posted. Please try again.', res.ok);
+    if (!confirmsChange(res, { eventId: event.id, body, pinned: true })) notDone(res, 'Your update was not posted. Please try again.', { reread: res.ok });
     else { setUpdateBody(''); Alert.alert('Posted!', 'Your pinned update has been sent to attendees.'); }
   }
 
   // Said of every change that its reply did not confirm. It may have happened
   // all the same, so the event is read again; a refusal changed nothing.
-  function notDone(res: ApiResult<unknown>, failure: string, reread = true) {
+  function notDone(res: ApiResult<unknown>, failure: string, { title = 'Error', reread = true } = {}) {
     const text = changeFailure(res, failure);
-    Alert.alert('Error', text);
+    Alert.alert(title, text);
     if (reread && text === UNCONFIRMED_CHANGE) onRefresh();
   }
 
@@ -389,12 +394,18 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                           onPress={() => handleBan(a.id)} hitSlop={6}>
                           <UserX size={15} color='#DC2626' />
                         </Pressable>
+                        {a.role && <Pressable style={s.iconBtn}
+                          accessibilityRole="button" accessibilityLabel={`Remove ${travelerLabel(a, index)} as ${a.role === 'co_host' ? 'co-host' : 'moderator'}`}
+                          disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
+                          onPress={() => handleRemoveRole(a.id, a.role!)} hitSlop={6}>
+                          <UserMinus size={15} color={color.mute} />
+                        </Pressable>}
                       </View>}
                     </View>
                   ))
                 )}
                 {canAssign && <Text style={s.sectionNote}>
-                  Crown = co-host · Shield = moderator · ✕ = ban
+                  Crown = co-host · Shield = moderator · ✕ = ban{event.goingAttendees.some((a) => a.role) ? ' · − = remove role' : ''}
                 </Text>}
               </>
             )}

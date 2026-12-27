@@ -2647,8 +2647,8 @@ router.get("/events/:id", async (req, res) => {
   const isParticipant = viewerRole === "host" || viewerRole === "co_host" ||
     viewerRsvpStatus === "going" || viewerRsvpStatus === "maybe";
 
-  let goingProfiles: any[] = [];
-  if (isParticipant && goingAvatars.length > 0) {
+  let goingProfiles: any[] = []; let goingRoles: Map<string, string> | null = null; // for the host alone, who gives these roles and can take them back; unread stays unsaid
+  if (viewerRole === "host" && goingAvatars.length > 0) { const { data: held, error: heldErr } = await sc.from("event_roles").select("user_id, role").eq("event_id", id).in("user_id", goingAvatars); if (heldErr) req.log?.warn({ err: heldErr, eventId: id }, "event detail: roles of the going unreadable — served without them"); else goingRoles = new Map(((held as any[]) ?? []).filter((r) => r.role === "co_host" || r.role === "moderator").map((r) => [String(r.user_id), String(r.role)])); } if (isParticipant && goingAvatars.length > 0) {
     const { data: gp, error: gpErr } = await sc.from("profiles").select("id, handle, name, avatar_url").in("id", goingAvatars); if (gpErr) req.log?.warn({ err: gpErr, eventId: id }, "event detail: going avatars unreadable — served without them");
     const allowedGoing = await nameVisibilitySet(sc, goingAvatars); const across = await identityWithheldAcrossBlocks(sc, user.id, goingAvatars);
     goingProfiles = ((gp as any[]) ?? []).map((p) => across.withhold(p.id) ? { id: p.id } : sanitizeIdentity(p, allowedGoing, user.id));
@@ -2699,7 +2699,7 @@ router.get("/events/:id", async (req, res) => {
     // goingAttendees: participant-scoped (empty for non-participants, already
     // controlled by the isParticipant gate above).
     goingAttendees: goingProfiles.map((p: any) => ({
-      id: p.id, handle: p.handle ?? null, displayName: p.name ?? null, avatarUrl: p.avatar_url ?? null,
+      id: p.id, handle: p.handle ?? null, displayName: p.name ?? null, avatarUrl: p.avatar_url ?? null, ...(goingRoles ? { role: goingRoles.get(p.id) ?? null } : {}),
     })),
   });
 });
@@ -3970,7 +3970,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
   { const { error: refused } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } }
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, userId });
 });
 
 // ── POST /api/events/:id/checkin ──────────────────────────────────────────────
