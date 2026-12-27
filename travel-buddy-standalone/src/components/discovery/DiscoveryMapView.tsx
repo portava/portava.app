@@ -81,7 +81,7 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   fallbackZoom?: number;
   /** Full-screen browsing can begin without a destination, GPS or pins. */
   allowWorldView?: boolean;
-  places: DiscoveryPlace[];
+  places: DiscoveryPlace[]; /** Places that arrive as `entities` instead; the count at the bottom includes them. */ projectedPlaces?: number;
   /** The basemap mounts independently of the place request. */
   placesLoading?: boolean;
   placesError?: string | null;
@@ -279,7 +279,7 @@ function computeViewport(places: DiscoveryPlace[]) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function DiscoveryMapView({
-  places, children, placesLoading = false, placesError, placesPartial = false, onRetryPlaces,
+  places, projectedPlaces = 0, children, placesLoading = false, placesError, placesPartial = false, onRetryPlaces,
   onSelectPlace,
   fallbackLat,
   fallbackLng,
@@ -757,7 +757,7 @@ export function DiscoveryMapView({
           <MapPin size={10} color="#fff" />
           <Text style={s.badgeText}>
             {placesError ? 'Places did not load' : placesLoading ? 'Loading places…'
-              : `${visiblePlaces.length} ${visiblePlaces.length === 1 ? 'place' : 'places'}${placesPartial ? ' · Some unavailable' : ''}`}
+              : `${visiblePlaces.length + projectedPlaces} ${visiblePlaces.length + projectedPlaces === 1 ? 'place' : 'places'}${placesPartial ? ' · Some unavailable' : ''}`}
           </Text>
         </View>
         {placesError && onRetryPlaces && (

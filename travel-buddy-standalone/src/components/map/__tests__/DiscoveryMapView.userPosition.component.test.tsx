@@ -128,6 +128,13 @@ describe('§6 blue dot — the real map canvas', () => {
     expect(screen.queryByText('Loading places…')).toBeNull();
   });
 
+  it('counts the places that arrive with the other pins', async () => {
+    const view = await render(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} projectedPlaces={1} onSelectPlace={() => {}} />);
+    expect(screen.getByText('1 place')).toBeTruthy();
+    await view.rerender(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[PLACE]} projectedPlaces={2} onSelectPlace={() => {}} />);
+    expect(screen.getByText('3 places')).toBeTruthy();
+  });
+
   it('keeps the basemap with an actionable retry when the place read fails', async () => {
     const retry = jest.fn();
     await render(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} placesError="Offline" onRetryPlaces={retry} onSelectPlace={() => {}} />);

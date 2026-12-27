@@ -20,13 +20,14 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import fs from 'fs';
 import path from 'path';
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';
 import { MapCarousel } from '../MapCarousel.tsx';
-import type { MapEntity } from '../../../types/mapTypes.ts';
-import { buddyEntity, eventEntity } from '../../../__fixtures__/mapEntities.ts';
+import { mapObjectsToEntities, type MapEntity } from '../../../types/mapTypes.ts';
+import { buddyEntity, eventEntity, gemObject } from '../../../__fixtures__/mapEntities.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -326,5 +327,26 @@ describe('the card without results', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onFilters).toHaveBeenCalledTimes(1);
+  });
+
+  // ── What does not fit ──────────────────────────────────────────────────────
+  // On a phone a gem's second row of buttons was cut off: the menu in it was 44 high and the others 30.
+
+  it('the menu of a card is as tall in its row as the other buttons, and still 44 to touch', async () => {
+    const [gem] = mapObjectsToEntities([gemObject({ category: 'viewpoint', vibeTags: ['quiet'] })]);
+    await render(<MapStoreProvider><MapCarousel entities={[gem!]} activeIndex={0} onIndexChange={jest.fn()} /></MapStoreProvider>);
+    const menu = screen.getByRole('button', { name: /^Hide or mute from/ }), style = StyleSheet.flatten(menu.props.style);
+    expect([style.width, style.height]).toEqual([44, 44]);
+    const label = StyleSheet.flatten(screen.getByText('Report').props.style), button = StyleSheet.flatten(screen.getByTestId('map-action-report').props.style);
+    expect(style.height + 2 * style.marginVertical).toBeLessThanOrEqual(label.lineHeight + 2 * button.paddingVertical + 2 * button.borderWidth);
+    expect(style.borderWidth).toBeUndefined(); // the ring is drawn on what is inside, at the size of the others
+  });
+
+  it('a card that larger text makes taller than its area can be scrolled to its last button', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} /></MapStoreProvider>);
+    const scroll = screen.getByTestId('map-card-scroll');
+    expect(StyleSheet.flatten(scroll.props.style).maxHeight).toBe(CARD_AREA_HEIGHT);
+    expect(scroll.props.horizontal).toBeFalsy();
+    expect(within(scroll).getByTestId('map-action-message')).toBeTruthy();
   });
 });

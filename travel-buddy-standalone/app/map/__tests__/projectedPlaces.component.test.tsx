@@ -180,12 +180,14 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
     DiscoveryMapView: (props: {
       places?: { id: string }[];
       entities?: { id: string }[];
+      projectedPlaces?: number;
       onSelectEntity?: (e: unknown) => void;
     }) => {
       holder.onSelectEntity = props.onSelectEntity;
       return (
         <View testID="map-view">
           <Text testID="map-legacy-place-ids">{(props.places ?? []).map((p) => p.id).join(',')}</Text>
+          <Text testID="map-projected-places">{props.projectedPlaces}</Text>
           <Text testID="map-entity-ids">{(props.entities ?? []).map((e) => e.id).join(',')}</Text>
         </View>
       );
@@ -290,6 +292,8 @@ describe('projected places (source === gateway)', () => {
       expect(screen.getByTestId('map-entity-ids').props.children).toContain(`place:${PLACE_ID}`);
     });
     expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('');
+    // Without it the line at the bottom said "0 places" beside the pin of one.
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
   });
 
   it('a tap on the projected place opens the §8 Live Place sheet and arms the §25 rail', async () => {
@@ -338,6 +342,7 @@ describe('legacy places (source === legacy)', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(screen.getByTestId('map-entity-ids').props.children).toContain('place:db/legacy-1');
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(0); // the map counts its own list itself
   });
 
   it('holds the legacy fetch while the gateway has not yet answered', async () => {

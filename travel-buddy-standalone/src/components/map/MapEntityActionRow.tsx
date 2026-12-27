@@ -672,7 +672,7 @@ function ActionRowInner({
             onPress={handleBlock}
             destructive
           />
-        )}<HideCardMenu card={hideable} label={`Hide or mute from ${entityName}`} style={s.btn} />
+        )}<HideCardMenu card={hideable} label={`Hide or mute from ${entityName}`} style={s.menu} face={s.btn} />
       </View>
 
       {/* Sheets — mount unconditionally; visibility controlled by state */}
@@ -700,7 +700,6 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.xs,
-    marginTop: space.xs,
     paddingTop: space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.haze,
@@ -716,6 +715,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.haze,
   },
+  /** 44 to touch, and as tall as the other buttons to look at: at its full height it pushed the row out of the card. */
+  menu: { marginVertical: -6 },
   btnPressed: {
     opacity: 0.7,
   },

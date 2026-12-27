@@ -1010,7 +1010,7 @@ export function MapEntityCard({
   const openCard = () => { onPress(); navigateToDetail(); };
 
   return (
-    <Animated.View style={[cs.cardWrapper, animStyle]}>
+    <Animated.View style={[cs.cardWrapper, animStyle]}><ScrollView testID="map-card-scroll" style={cs.cardScroll} nestedScrollEnabled alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
       <Pressable
         style={cs.card}
         onPress={openCard}
@@ -1039,7 +1039,7 @@ export function MapEntityCard({
             isRecommendation={isRecommendation}
           />
         )}
-      </Pressable>
+      </Pressable></ScrollView>
     </Animated.View>
   );
 }
@@ -1455,13 +1455,13 @@ const cs = StyleSheet.create({
   cardWrapper: {
     width: CARD_WIDTH,
     marginHorizontal: CARD_MARGIN,
-  },
+  }, cardScroll: { maxHeight: CARD_AREA_HEIGHT, flexGrow: 0, overflow: 'visible' }, // a card that larger text makes taller than its area scrolls
   card: {
     backgroundColor: color.paperRaised,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: color.haze,
-    padding: space.md,
+    padding: space.md, paddingBottom: space.sm,
     gap: space.sm,
     ...shadow.card,
     elevation: 8,
