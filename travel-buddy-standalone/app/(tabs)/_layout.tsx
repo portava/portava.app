@@ -22,7 +22,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -36,7 +36,7 @@ type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarU
 
 function PassportMenuAvatar({ profile, selected }: { profile?: MenuProfile | null; selected: boolean }) {
   return <Avatar key={`${profile?.id ?? 'signed-out'}:${profile?.avatarUrl ?? 'initials'}`}
-    uri={profile?.avatarUrl} name={profile?.displayName || profile?.username}
+    uri={profile?.avatarUrl} name={profile && primaryIdentityText(profile)}
     size={avatar.s28} selected={selected} accessibilityLabel="Your profile photo" testID="passport-menu-avatar" />;
 }
 

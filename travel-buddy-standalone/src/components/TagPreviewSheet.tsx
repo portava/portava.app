@@ -189,18 +189,18 @@ function HashtagCard({
 // ── User card ─────────────────────────────────────────────────────────────────
 
 function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => void }) {
-  const initials = (data.name ?? data.handle)
-    .split(' ')
-    .map((w) => w[0] ?? '')
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
   return (
     <View style={s.card}>
       <View style={s.userRow}>
-        <Avatar uri={data.avatarUrl} name={primaryIdentityText(data)} size={56} />
+        <Avatar
+          uri={data.avatarUrl}
+          name={primaryIdentityText(data)}
+          size={56}
+        />
         <View style={s.userInfo}>
-          <Text style={s.userName}>{primaryIdentityText(data)}</Text>
+          <Text style={s.userName}>
+            {primaryIdentityText(data)}
+          </Text>
           {handleUnderName(data) ? <Text style={s.userHandle}>{handleUnderName(data)}</Text> : null}
           {data.followersCount != null && (
             <Text style={s.entitySub}>{data.followersCount.toLocaleString()} followers</Text>

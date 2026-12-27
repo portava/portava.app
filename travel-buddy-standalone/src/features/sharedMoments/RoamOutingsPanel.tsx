@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { primaryIdentityText } from "../../lib/displayIdentity.ts";
 import { uuid } from "expo-modules-core";
 import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
@@ -688,7 +688,7 @@ export function Outing({
         row.cohosts?.map((id) => (
           <View key={id}>
             {apply(
-              `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
+              `Remove cohost ${primaryIdentityText(row.approvers?.find((p) => p.id === id), id)}`,
               {
                 action: "revoke_cohost",
                 cohostId: id,

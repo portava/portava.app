@@ -124,7 +124,7 @@ export function LayoverPeopleSection({
                 <View style={styles.avatarRow} testID="layover-presence-travelers">
                   {travelers.slice(0, 6).map((p) => (
                     <View key={p.id} style={styles.avatarWrap}>
-                      <Avatar uri={p.avatarUrl} name={p.name ?? p.handle} size={32} style={styles.avatarRing} />
+                      <Avatar uri={p.avatarUrl} name={primaryIdentityText(p)} size={32} style={styles.avatarRing} />
                     </View>
                   ))}
                 </View>

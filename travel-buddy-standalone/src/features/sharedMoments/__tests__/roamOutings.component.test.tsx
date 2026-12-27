@@ -162,6 +162,14 @@ it("moves the reviewed checkpoint and reloads the revised meeting", async () => 
   expect(await screen.findByText("East entry")).toBeTruthy();
 });
 
+it("names a cohost as @handle on the button that removes them, as in the list above it", async () => {
+  list.mockResolvedValue({ outings: [{ ...stop, host: true, myRole: "host" as const, cohosts: ["co"],
+    approvers: [{ id: "co", handle: "lab_ana", role: "cohost" as const }] }] });
+  await open();
+  expect(screen.getByText("Remove cohost @lab_ana")).toBeTruthy();
+  expect(screen.queryByText("Remove cohost lab_ana")).toBeNull();
+});
+
 it("requires a separate host confirmation to end an outing", async () => {
   const host = { ...stop, host: true, myRole: "cohost" as const };
   list

@@ -469,6 +469,21 @@ describe("exclusive offer deadlines", () => {
     expect(screen.getByText("Coordinator permission expired")).toBeTruthy();
     expect(dispatchTripRoam).not.toHaveBeenCalled();
   });
+  it.each([["lab_ana", /^@lab_ana can submit for/], [null, /^someone whose name isn’t available can submit for/]])(
+    "names the coordinator of a permission as the list does, never by an id (handle %s)", async (handle, said) => {
+    const link={id:"link",outing:"out",title:"Shared stop",meeting:"Arch",checkpoint:3,
+      reviewedCheckpoint:3,memberCheckpoint:3,booker:"me",attendees:["me","friend"],consentCount:2,
+      myConsent:true,currentState:null,wholePartyApproved:false,meetUntil:card.expires,receipt:null};
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[],links:[link.id]});
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers: [], groupMembers:[]}});
+    jest.mocked(tripPartyAction).mockResolvedValue(link);
+    jest.mocked(reviewTripCoordinator).mockResolvedValue({scope:"current",principal:"coordinator",handle,meeting:"Arch",
+      checkpoint:3,attendees:link.attendees,expiresAt:card.expires});
+    await render(<TripRoamPanel trip="trip" viewer="me"/>);
+    await tap("Review Roam outings for this trip");
+    await tap("Review coordinator permission");
+    expect(screen.getByText(said)).toBeTruthy();
+  });
   it("refuses a stale tap exactly at expiry before the timer runs", async () => {
     jest.mocked(assistance).mockResolvedValueOnce(card);
     await render(<NamedOffer />);

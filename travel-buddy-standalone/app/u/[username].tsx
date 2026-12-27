@@ -782,7 +782,7 @@ function PublicPassportScreenNative() {
   const canOpenFollowLists = isOwn || (!socialLoading && !isBlockedRelation && (!social?.isPrivate || isFriend));
   const openFollowList = (list: 'followers' | 'following') => {
     if (!profile?.id) return;
-    const title = encodeURIComponent(displayName || displayHandle || '');
+    const title = encodeURIComponent(displayName);
     router.push(`/${list}?userId=${profile.id}&title=${title}` as any);
   };
   const exitAfterBlock = useExitAfterBlock(username);
@@ -792,7 +792,7 @@ function PublicPassportScreenNative() {
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={styles.headerTitle} numberOfLines={1}>
-        {displayHandle ? `@${displayHandle}` : (displayName || username || '')}
+        {displayHandle ? `@${displayHandle}` : displayName}
       </Text>
       {!isOwn && profile?.id && social ? (
         <View style={styles.headerActions}>

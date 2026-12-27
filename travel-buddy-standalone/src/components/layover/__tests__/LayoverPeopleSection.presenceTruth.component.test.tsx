@@ -59,6 +59,15 @@ async function renderCard(presence: React.ComponentProps<typeof LayoverPeopleSec
   );
 }
 
+it.each([
+  ['shows no name', { name: null, handle: 'lab_ana' }, '@lab_ana, person'],
+  ['shows a name', { name: 'Ana Real', handle: 'lab_ana' }, 'Ana Real, person'],
+  ['is withheld', { name: null, handle: null }, 'Traveler, person'],
+])('the circle of a traveler who %s says who it is', async (_what, who, said) => {
+  await renderCard({ sharing: true, count: 1, travelers: [{ id: 'u-1', avatarUrl: null, ...who }], degraded: false, degradedReasons: [], withheld: [] } as never);
+  expect(screen.getByLabelText(said)).toBeTruthy();
+});
+
 describe('LayoverPeopleSection — a refusal is not a measured zero', () => {
   it('1. an unreadable presence table does NOT read as "you\'re the first"', async () => {
     await renderCard({

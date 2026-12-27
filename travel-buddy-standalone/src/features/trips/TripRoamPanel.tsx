@@ -419,7 +419,7 @@ export function TripRoamPanel({
               {canReview(l) && (proposal?.link === l.id ? (
                 <>
                   <Text>
-                    {proposal.handle || proposal.principal} can submit for{" "}
+                    {coordinatorName({ id: proposal.principal, handle: proposal.handle })} can submit for{" "}
                     {proposal.attendees.length} {proposal.attendees.length === 1 ? "traveler" : "travelers"} at {proposal.meeting}.
                     Permission expires{" "}
                     {dayTime(proposal.expiresAt)}.
