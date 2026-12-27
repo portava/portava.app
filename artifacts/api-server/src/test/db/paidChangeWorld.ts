@@ -30,7 +30,7 @@ import { createFakePaymentProvider, type FakePaymentProvider } from "../../servi
 import type { WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
 import { buildCharge } from "../helpers/paymentFixtures.ts";
 import { LOCAL_DB_URL, exec, useDatabase } from "./localDb.ts";
-import { rollback as rollbackOf } from "./proposalFixtures.ts";
+import { noticesOff, rollback as rollbackOf } from "./proposalFixtures.ts";
 
 export type Person = "ana" | "ben" | "cam";
 export type Shares = Partial<Record<Person, number>>;
@@ -677,6 +677,7 @@ export async function removeDeletionDependency(w: World, preflight: string, roll
       try { await assert.rejects(w.db.query(script), /4440 is installed/); }
       finally { await w.db.query("ROLLBACK"); }
     }
+    if (await w.one<boolean>("SELECT to_regclass('public.trip_departure_notices') IS NOT NULL")) await w.db.query(noticesOff());
     await w.db.query(rollbackOf(4440));
   }
   return hadOriginal;

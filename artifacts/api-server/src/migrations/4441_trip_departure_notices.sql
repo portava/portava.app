@@ -1,12 +1,25 @@
--- Disposable clone only. Install after tripLeaveProposal. No historical backfill.
+-- The organizer hears that a traveler left, also when the server stops between the departure and the notice (D18-2).
+--
+-- 4440 ends the place; the server then tells the organizer. Without this file that second step lives in one process: when
+-- the process stops, the notice is lost. Here the departure and a request for its notice are saved together. A request or
+-- the recovery worker claims it for two minutes, stores the notice and takes the request away.
+--
+-- The switch is the server setting TRIP_DEPARTURE_NOTICE_WORKER=1, off by default. While it is off the server works as
+-- before and reads nothing here; each departure still leaves one row, without a name or a text. A row older than 23 hours
+-- is never told: the claim drops it. The row also goes with the membership it names. Departures from before this file are
+-- not taken in. Install this file before the setting is turned on.
+-- Rollback: db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql, before that of 4440.
 BEGIN;
 SET LOCAL lock_timeout='3s';
-DO $guard$
+DO $pre$
 BEGIN
- IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NULL THEN
-   RAISE EXCEPTION 'Install trip departure before departure notices';
+ IF to_regclass('public.trip_departure_notices') IS NOT NULL THEN
+   RAISE EXCEPTION 'The departure notices are already installed';
  END IF;
-END $guard$;
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NULL THEN
+   RAISE EXCEPTION 'Install 4440 before the departure notices';
+ END IF;
+END $pre$;
 CREATE TABLE public.trip_departure_notices (
   trip uuid NOT NULL, person uuid NOT NULL, membership timestamptz NOT NULL,
   due timestamptz NOT NULL DEFAULT clock_timestamp(), until_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '23 hours',
@@ -60,4 +73,21 @@ BEGIN
 END $finish$;
 REVOKE ALL ON FUNCTION public.claim_trip_departure_notice(uuid,uuid,timestamptz),public.finish_trip_departure_notice(uuid,uuid,timestamptz,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_trip_departure_notice(uuid,uuid,timestamptz),public.finish_trip_departure_notice(uuid,uuid,timestamptz,uuid) TO service_role;
+
+DO $post$
+DECLARE who text; fn text;
+BEGIN
+ IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.trip_departure_notices'::regclass) THEN
+   RAISE EXCEPTION 'The departure notices have no row security'; END IF;
+ FOREACH who IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+   IF has_table_privilege(who,'public.trip_departure_notices','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
+     RAISE EXCEPTION '% reaches the departure notices directly',who; END IF;
+   FOREACH fn IN ARRAY ARRAY['claim_trip_departure_notice(uuid,uuid,timestamptz)','finish_trip_departure_notice(uuid,uuid,timestamptz,uuid)'] LOOP
+     IF has_function_privilege(who,'public.'||fn,'EXECUTE') IS DISTINCT FROM (who='service_role') THEN
+       RAISE EXCEPTION 'Unexpected right of % on %',who,fn; END IF;
+   END LOOP;
+ END LOOP;
+ IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.trip_members'::regclass AND tgname='queue_trip_departure_notice' AND tgenabled='O') THEN
+   RAISE EXCEPTION 'A departure does not leave a request for its notice'; END IF;
+END $post$;
 COMMIT;

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { fixture, migration, rollback, withoutAdded } from "./proposalFixtures.ts";
+import { fixture, migration, noticesOff, rollback, withoutAdded } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const REVIEWED = rollback(4329), PROPOSED = fixture("tripChatDepartureRollbackProposal"), REPAIR = fixture("tripChatReturnFloorProposal");
@@ -26,7 +26,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   const notices: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("chat_floor");
-    await w.root.all(rollback(4440)); // it comes off before 4329
+    await w.root.all(noticesOff()); await w.root.all(rollback(4440)); // they come off before 4329
     w.root.client.on("notice", (n) => { notices.push(String(n.message)); });
     await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',false) ON CONFLICT(flag) DO UPDATE SET enabled=false");
   });

@@ -1,4 +1,4 @@
--- Undoes 4440_trip_leave.sql. Run it before the rollbacks of 4395, 4343, 4329 and 4328.
+-- Undoes 4440_trip_leave.sql. Run it after the rollback of 4441 and before those of 4395, 4343, 4329 and 4328.
 -- People who left stay 'left': 4328 and 4329 understand those rows, and the organizer can still invite them again.
 -- This undoes the database only. While a 'left' row exists, no server may run that is older than the one that filters on
 -- the accepted status (commits 0baec10df and 1d72c0f8c, or a merge that holds them): an older one asks only for the role
@@ -12,6 +12,10 @@
 -- Do not run it while people who left still have an unfinished Trail payment: trail_fare_over then counts them as
 -- travelers again. It refuses while there is one.
 BEGIN;
+-- 4441 keeps a notice for the organizer with each departure of this file.
+DO $order$ BEGIN
+ IF to_regprocedure('public.queue_trip_departure_notice()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4441 before 4440'; END IF;
+END $order$;
 SET LOCAL lock_timeout = '3s';
 DO $undo$
 DECLARE body text:=pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure); part record;
@@ -20,8 +24,6 @@ BEGIN
   IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NULL THEN
     RAISE EXCEPTION 'trip_apply_departure is not installed';
   END IF;
-  IF to_regclass('public.trip_departure_notices') IS NOT NULL THEN
-    RAISE EXCEPTION 'Undo the departure notice layer first'; END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_apply_departure(uuid,uuid,timestamptz)'::regprocedure)
      IS DISTINCT FROM 'd200b5aa333b40b43a3225c39290e3c2' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
   IF EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trip_members m ON m.trip_id=g.trip_id AND m.user_id=g.payer

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { HAVE_DB, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, psql, scalar, seedUser } from "./localDb.ts";
+import { noticesOff, rollback } from "./proposalFixtures.ts";
 
 const skip = !HAVE_DB && "LOCAL_DB_URL required";
 const asService = (query: string) => scalar("SET ROLE service_role; " + query);
@@ -38,10 +39,10 @@ describe("Reviewed Trail options are read with the caller's rights (4340)", { sk
 });
 
 /** The statements of a script that manages its own transaction, without that BEGIN and COMMIT. */
-function statementsOf(path: string): string {
-  const sql = readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.equal(sql.match(/^BEGIN;$/gm)?.length, 1, path);
-  assert.equal(sql.match(/^COMMIT;$/gm)?.length, 1, path);
+const statementsOf = (path: string) => inside(readFileSync(new URL(path, import.meta.url), "utf8"), path);
+function inside(sql: string, name = "script"): string {
+  assert.equal(sql.match(/^BEGIN;$/gm)?.length, 1, name);
+  assert.equal(sql.match(/^COMMIT;$/gm)?.length, 1, name);
   return sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
 }
 /** Runs the script in a transaction that is never committed, and says how it ended. */
@@ -180,11 +181,10 @@ describe("A return invitation follows the trip's end (4328)", { skip }, () => {
     const early = rehearse(undo4328);
     assert.notEqual(early.status, 0);
     assert.match(early.stderr, /Roll back 4427 before 4328/);
-    const undo4427 = statementsOf("../../../../../db/rollback/2026-12-26-4427-trip-record-invited-again-rollback.sql");
-    const undo4440 = statementsOf("../../../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql");
-    assert.match(rehearse(`${undo4427}; ${undo4328}`).stderr, /Roll back 4440 before 4328/);
-    assert.match(rehearse(`${undo4440}; ${undo4427}; ${undo4328}`).stderr, /Roll back 4329 before 4328/);
-    const run = rehearse(`${undo4440}; ${undo4427}; ${statementsOf("../../../../../db/rollback/2026-12-16-4329-trip-chat-departure-rollback.sql")}; ${undo4328}`);
+    const later = [noticesOff(), rollback(4440), rollback(4427)].map((sql) => inside(sql));
+    assert.match(rehearse(`${later[2]}; ${undo4328}`).stderr, /Roll back 4440 before 4328/);
+    assert.match(rehearse([...later, undo4328].join("; ")).stderr, /Roll back 4329 before 4328/);
+    const run = rehearse([...later, inside(rollback(4329)), undo4328].join("; "));
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /4328: resolve pending return invitations before rollback/);
     assert.equal(member(), "invited/invited");

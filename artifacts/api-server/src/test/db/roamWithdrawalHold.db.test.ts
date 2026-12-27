@@ -18,7 +18,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
-import { rollbackAbove } from "./proposalFixtures.ts";
+import { noticesOff, rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 type Caller = Pick<Session, "one">;
@@ -1709,8 +1709,9 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
   async function standalone() {
     await pause(w);
     const undo = (n: number) => reviewed(ROLLBACKS, new RegExp(`-${n}-.*rollback\\.sql$`)), again = (n: number) => reviewed(MIGRATIONS, new RegExp(`^${n}_`));
-    for (const n of [4440, 4434, 4369, 4363, 4348, 4343, 4334]) await w.script(undo(n)); // 4440 counts on 4343
-    for (const n of [4343, 4363, 4369, 4440]) await w.script(again(n));
+    await w.script(noticesOff()); // 4441 is on 4440, which counts on 4343
+    for (const n of [4440, 4434, 4369, 4363, 4348, 4343, 4334]) await w.script(undo(n));
+    for (const n of [4343, 4363, 4369, 4440, 4441]) await w.script(again(n));
     assert.equal(await w.root.one("SELECT position('R4334' IN prosrc) FROM pg_proc WHERE proname='roam_trip_action'"), 0);
   }
 

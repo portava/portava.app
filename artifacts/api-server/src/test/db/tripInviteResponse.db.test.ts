@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { bookingOwnerWorld } from "./bookingOwnerWorld.ts";
-import { migration, rollback } from "./proposalFixtures.ts";
+import { migration, noticesOff, rollback } from "./proposalFixtures.ts";
 import { HAVE_DB, asUser, setFlag, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 
 describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LOCAL_DB_URL required"}, () => {
@@ -489,7 +489,8 @@ it("4325–4329 and 4427 retain an ordinary invitation, a consumed return key an
           FROM pg_class WHERE oid=to_regclass($1)`, ["public."+table]),true);
       }
     };
-    // 4440 changes functions only: it comes off first, and does not have to wait for somebody who writes a membership.
+    // 4441 and 4440 come off first. 4440 changes functions only and does not have to wait for somebody who writes a membership.
+    await w.script(noticesOff());
     await w.script(rollback(4440));
     await unchanged();
     for (const n of [4427,4329,4328,4327,4326,4325]) {
@@ -503,7 +504,7 @@ it("4325–4329 and 4427 retain an ordinary invitation, a consumed return key an
       await unchanged();
     }
     assert.equal(await w.root.one("SELECT to_regprocedure('public.trip_legacy_invitation_response(uuid,uuid,uuid,text,jsonb)') IS NULL"),true);
-    for (const n of [4325,4326,4327,4328,4329,4427,4440]) { await w.script(migration(n)); await unchanged(); }
+    for (const n of [4325,4326,4327,4328,4329,4427,4440,4441]) { await w.script(migration(n)); await unchanged(); }
     const replay = reply();
     assert.deepEqual([replay.ok,replay.duplicate,replay.event_id,replay.version],[true,true,first.event_id,first.version]);
     await unchanged();

@@ -7544,6 +7544,21 @@ row away. An older server needs `2026-12-27-4440-return-to-previous-server.sql` 
 **Proofs.** `src/test/db/tripLeave.db.test.ts` takes the file off in a throwaway clone, shows that the kernel refuses to
 leave, installs it, and covers the second install, the rollback, its refusals and the return. `rollbackOrderGuards` holds
 the order.
+## Pending: 4441 the notice of a departure survives a restart (December 27)
+
+`4441_trip_departure_notices.sql` is applied nowhere. It adds the table `trip_departure_notices` (no client and no service
+role reads it), a trigger on `trip_members` that stores a request for the organizer's notice together with the departure,
+and two service-role functions that claim and finish it. **Needs** 4440.
+
+**The switch** is the server setting `TRIP_DEPARTURE_NOTICE_WORKER=1`, off by default. Without it the server tells the
+organizer as before and nobody takes the rows: one stays per departure, without a name or a text, until the setting is on
+or the membership goes. A row older than 23 hours is dropped, not told. Earlier departures are not taken in.
+
+**Rollback.** `db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql`, before that of 4440. It refuses while a
+notice is outstanding; its header says how to drain.
+
+**Proofs.** `src/test/db/tripLeave.db.test.ts` (claim, lease, return, drain, refusals, install, rollback and reinstall),
+`src/test/tripDepartureNotices.test.ts` (the worker) and `rollbackOrderGuards` (order, receipt).
 
 ## Pending: 4450 an end time for every Safe Return location share (December 27)
 

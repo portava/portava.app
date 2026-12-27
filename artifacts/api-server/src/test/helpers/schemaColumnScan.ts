@@ -995,13 +995,6 @@ export function provenance(): Provenance {
     if (!incidentFunctions.has(fn)) throw new Error("Missing incident declaration: " + fn);
     note(out.functions, fn, incident);
   }
-  // The opt-in departure worker is a separate proposal with its own undo.
-  const notices = "src/test/db/fixtures/tripDepartureNoticesProposal.sql";
-  const noticeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, notices), "utf8")).functions;
-  for (const fn of ["claim_trip_departure_notice", "finish_trip_departure_notice"]) {
-    if (!noticeFunctions.has(fn)) throw new Error("Missing departure notice declaration " + fn);
-    note(out.functions, fn, notices);
-  }
   const outcomeProposal = "src/test/db/fixtures/compassOutcomeProposal.sql";
   const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
   if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");

@@ -22,6 +22,8 @@ export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollbac
 /** A script beside the rollbacks that is a step of its own, by its full name. */
 export const script = (name: string) => readFileSync(new URL(`${name}.sql`, ROLLBACKS), "utf8");
 /** The check at the start of a rollback that refuses while a later migration is installed. */
+/** The 4441 rollback for a clone. Other suites leave departures behind, and here nobody waits for their notices. */
+export const noticesOff = () => rollback(4441).replace(/^BEGIN;$/m, "BEGIN;\nDELETE FROM public.trip_departure_notices;");
 export const orderOf = (n: number) => {
   const found = /DO \$order\$[^]*?END \$order\$;/.exec(rollback(n));
   assert.ok(found, `${n} asks for the later files`);

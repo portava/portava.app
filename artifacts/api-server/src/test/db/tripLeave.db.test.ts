@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bare, bodyOf, fixture, guardOf, md5, migration, orderOf, rollback, script } from "./proposalFixtures.ts";
+import { bare, bodyOf, guardOf, md5, migration, noticesOff, orderOf, rollback, script } from "./proposalFixtures.ts";
 import { paidChangeWorld } from "./paidChangeWorld.ts";
 import { heldPayment } from "./withdrawalSchedules.ts";
 import { persistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
@@ -28,13 +28,17 @@ const TEXTS = `SELECT jsonb_object_agg(p.oid::regprocedure::text,md5(pg_get_func
 const FOLDS = `SELECT public.trip_snapshot_fold('{"stages":{},"plans":{},"crew_summary":{"u1":{"role":"member"}},"attendance":{}}'::jsonb,
   '{"type":"trip.participant_left","aggregate_version":1,"payload_json":{"payload":{},"result":{"user_id":"u1"}}}'::jsonb)`;
 
-/** The database from before 4440. Its rollback keeps the event in the snapshot fold on purpose, so that text is taken out here. */
+/** The database from before 4440, so without 4441 either. The rollback of 4440 keeps the event in the snapshot fold on purpose, so that text is taken out here. */
 async function before4440(w: World) {
+  await refusedBy(w, UNDO, /Roll back 4441 before 4440/);
+  await w.root.all(noticesOff());
   await w.root.all(UNDO);
   const arm = /\$f\$(WHEN t = 'trip\.participant_left' THEN[^]*?)\$f\$\|\|arm/.exec(LAYER)![1]!;
   await w.root.all(`DO $undo$ DECLARE body text:=pg_get_functiondef('public.trip_snapshot_fold(jsonb,jsonb)'::regprocedure); arm text:=$arm$${arm}$arm$;
     BEGIN IF length(body)-length(replace(body,arm,''))<>length(arm) THEN RAISE EXCEPTION 'not the 4440 fold'; END IF; EXECUTE replace(body,arm,''); END $undo$`);
 }
+
+async function refusedBy(w: World, sql: string, why: RegExp) { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); }
 
 it("the rollback asks for the reviewed body and puts back each text the file replaced", () => {
   assert.equal(guardOf(UNDO), md5(bodyOf(LAYER, "trip_apply_departure")));
@@ -84,7 +88,7 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
 
   const issue = (trip: string, type: string, actor: string, payload: object, over: object = {}) => kernel(command({ trip_id: trip, actor_user_id: actor, type, payload, ...over }));
   const ok = (answer: Json) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return answer; };
-  const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
+  const refused = (sql: string, why: RegExp) => refusedBy(w, sql, why);
   /** A private trip with an organizer, the traveler this is about and one more, all through the ordinary commands. */
   function crew(role = "member") {
     const host = seedUser("leave_host"), ben = seedUser("leave_ben"), cam = seedUser("leave_cam"), trip = randomUUID();
@@ -404,8 +408,14 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
   });
 
   it("recovers a committed departure after restart without replaying a return or a declined invitation", async () => {
-    const apply = fixture("tripDepartureNoticesProposal"), undo = fixture("tripDepartureNoticesUndoProposal");
+    const apply = migration(4441), undo = rollback(4441);
+    // CONTROL: without it a departure leaves no trace that a restarted server could find.
+    assert.equal(scalar("SELECT to_regclass('public.trip_departure_notices') IS NULL"), "t");
+    await w.root.all(UNDO);
+    await refused(apply, /Install 4440 before the departure notices/);
+    await w.root.all(LAYER);
     await w.root.all(apply);
+    await refused(apply, /already installed/);
     const t = crew(), old = joined(t);
     const claim = "SELECT public.claim_trip_departure_notice(NULL,NULL,NULL)";
     const pending = () => scalar("SELECT count(*) FROM public.trip_departure_notices");
@@ -423,7 +433,7 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     ok(leave(t));
     assert.equal(direct(t).duplicate, true);
     assert.equal(pending(), "1");
-    await refused(UNDO, /Undo the departure notice layer first/);
+    await refused(UNDO, /Roll back 4441 before 4440/);
     await refused(undo, /Drain departure notices/);
     const first = JSON.parse(scalar(`SET ROLE service_role; SELECT public.claim_trip_departure_notice('${t.trip}','${t.ben}','${old}')`)!);
     assert.equal(first.person, t.ben);
@@ -447,6 +457,15 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     assert.equal(pending(), "0");
     await w.root.all(undo);
     assert.equal(scalar("SELECT to_regclass('public.trip_departure_notices') IS NULL"), "t");
+    // The departure works without the file, and is not taken in when the file comes back.
+    const away = crew(), soon = crew();
+    ok(leave(away));
+    await w.root.all(apply);
+    assert.equal(pending(), "0");
+    ok(leave(soon));
+    assert.equal(take().person, soon.ben);
+    exec("DELETE FROM public.trip_departure_notices");
+    await w.root.all(undo);
   });
 
   it("the older rollbacks refuse while it is installed, and it is undone and installed again without losing a departure", async () => {
@@ -546,6 +565,7 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
       const pick = async () => { const { "trip_snapshot_fold(jsonb,jsonb)": _fold, ...rest } = await world.root.one<Json>(TEXTS); return rest; };
       const installed = await pick();
       assert.equal(Object.keys(installed).length, 2);
+      await world.root.all(noticesOff());
       await world.root.all(UNDO);
       const before = await pick();
       for (const [name, text] of Object.entries(before)) assert.notEqual(text, installed[name], name);
@@ -572,6 +592,7 @@ describe("4440: a Trail payment of somebody who left", { skip: !HAVE_DB }, () =>
           return (await w.db.query("SELECT public.trail_fare_over($1) v", [old.instruction])).rows[0].v;
         } finally { await w.db.query("ROLLBACK"); }
       };
+      await w.db.query(noticesOff());
       await w.db.query(UNDO);
       assert.equal(await rowOnly(), false, "CONTROL: the rule of 4395 alone still counts the payer as a traveler");
       await w.db.query(LAYER);

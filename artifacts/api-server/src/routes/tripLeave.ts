@@ -144,7 +144,7 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
   return null;
 }
 
-// Enable only with the unnumbered departure notices layer installed. Both
+// Enable only once 4441, the departure notices, is installed. Both
 // the fast path and the recovery worker use the same exclusive claim.
 const durableNotices = () => process.env.TRIP_DEPARTURE_NOTICE_WORKER === "1";
 export function startDepartureNotices() {

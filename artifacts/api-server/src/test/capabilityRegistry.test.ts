@@ -197,6 +197,7 @@ describe("v2 migration checks on the service client", () => {
     ['4420', ['rpc/account_table_rulings_ready','rpc/apply_account_table_ruling']],
     ['4421', ['rpc/account_table_doors_ready']],
     ['4440', ['rpc/trip_apply_departure']],
+    ['4441', ['rpc/claim_trip_departure_notice','rpc/finish_trip_departure_notice']],
     ['4452', ['rpc/safe_return_start_live_share']],
     ['4455', ['rpc/release_interrupted_account_deletion']],
     ['4460', ['rpc/trail_departure_facts']],
