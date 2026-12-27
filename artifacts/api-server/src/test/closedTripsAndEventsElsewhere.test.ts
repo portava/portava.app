@@ -63,7 +63,7 @@ function world(trip: object = {}, event: object = {}) {
     show_header_publicly: true, profiles: w.profile(ANNA), ...event,
   };
   w.add("events", ev);
-  for (const [id, over] of [[POST_OF_TRIP, { trip_id: TRIP }], [POST_OF_EVENT, { event_id: EVENT }]] as const) {
+  for (const [id, over] of [[POST_OF_TRIP, { trip_id: TRIP }], [POST_OF_EVENT, { event_id: EVENT }]] as Array<[string, Record<string, string>]>) {
     const video = { id: idOf("f", id === POST_OF_TRIP ? 1 : 2), post_id: id, user_id: GINA, media_type: "video", public_url: "https://example.test/v.mp4", thumbnail_url: "https://example.test/v.jpg", storage_path: null, storage_bucket: null, processing_status: "ready", moderation_status: "approved", sort_order: 0, width: 10, height: 10, duration_seconds: 5, deleted_at: null };
     w.add("post_media", video);
     const post = {

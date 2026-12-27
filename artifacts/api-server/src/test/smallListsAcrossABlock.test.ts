@@ -65,7 +65,7 @@ describe("a group that goes on after a block", () => {
   it("and does not name another member across a block", () => neverAcross(seen, moment, [ANNA, BEN, CARL], [ANNA, BEN]));
 
   it("the event group of Locate My Friends does not take in whoever is in a block with the host", () => neverAcross(
-    async () => SCOPE_MEMBERSHIP_VERIFIERS.event(w.client as any, EVENT, BEN).catch(() => false),
+    async () => SCOPE_MEMBERSHIP_VERIFIERS.event!(w.client as any, EVENT, BEN).catch(() => false),
     () => {
       w.add("events", { id: EVENT, host_id: ANNA, visibility: "public", state: "open", circle_id: null, trip_id: null });
       w.add("event_rsvps", { event_id: EVENT, user_id: BEN, status: "going", created_at: at(-5) });
