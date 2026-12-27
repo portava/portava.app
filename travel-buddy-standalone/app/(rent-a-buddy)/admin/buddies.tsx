@@ -44,7 +44,7 @@ function BuddyRow({ item, onPress }: { item: AdminBuddy; onPress: () => void }) 
   const statusColor = STATUS_COLORS[item.status] ?? color.mute;
   const adminColor = ADMIN_STATUS_COLORS[item.adminStatus] ?? color.mute;
   return (
-    <Pressable style={({ pressed }) => [row.wrap, pressed && { opacity: 0.85 }]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [row.wrap, pressed && { opacity: 0.85 }]} onPress={onPress}>
       <View style={row.top}>
         <Text style={row.name} numberOfLines={1}>{item.displayName ?? '(no name)'}</Text>
         <View style={[row.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
@@ -213,7 +213,7 @@ export default function AdminBuddiesScreen() {
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {(['all', 'standard', 'pro', 'elite'] as const).map(lvl => (
-          <Pressable key={`lvl-${lvl}`} style={[styles.tab, levelFilter === lvl && styles.tabActive]} onPress={() => setLevelFilter(lvl)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: levelFilter === lvl }} key={`lvl-${lvl}`} style={[styles.tab, levelFilter === lvl && styles.tabActive]} onPress={() => setLevelFilter(lvl)}>
             <Text style={[styles.tabText, levelFilter === lvl && styles.tabTextActive]}>{lvl === 'all' ? 'Any Level' : lvl}</Text>
           </Pressable>
         ))}
@@ -221,7 +221,7 @@ export default function AdminBuddiesScreen() {
 
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {STATUS_FILTERS.map((f) => (
-          <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }} key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f}</Text>
           </Pressable>
         ))}
@@ -272,7 +272,7 @@ export default function AdminBuddiesScreen() {
                     {(['standard', 'pro', 'elite'] as const).map(lvl => {
                       const active = (selected.buddyLevel ?? 'standard').toLowerCase() === lvl;
                       return (
-                        <Pressable key={lvl} disabled={acting}
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} key={lvl} disabled={acting}
                           style={[detail.btn, active && { backgroundColor: '#3B82F620', borderColor: '#3B82F6' }]}
                           onPress={() => { void saveDetail(() => setBuddyLevel(selected.id, lvl), { buddyLevel: lvl }); }}>
                           <Text style={[detail.btnText, active && { color: '#3B82F6' }]}>{lvl}</Text>
@@ -283,7 +283,7 @@ export default function AdminBuddiesScreen() {
                   <Text style={detail.label}>CATEGORIES (toggle to disable)</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
                     {selected.categories.map(cat => (
-                      <Pressable key={cat} disabled={acting}
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${cat}`} key={cat} disabled={acting}
                         style={[detail.btn, { backgroundColor: '#10B98120' }]}
                         onPress={() => {
                           const next = selected.categories.filter(c => c !== cat);
@@ -298,7 +298,7 @@ export default function AdminBuddiesScreen() {
                   <Text style={detail.label}>JOINED</Text>
                   <Text style={detail.value}>{new Date(selected.createdAt).toLocaleDateString()}</Text>
 
-                  <Pressable style={detail.profileLink}
+                  <Pressable accessibilityRole="button" style={detail.profileLink}
                     onPress={() => {
                       // /profile/[handle] resolves by @handle, not user id — a raw
                       // UUID 404s. The buddy's public listing page takes the buddy id.
@@ -310,29 +310,29 @@ export default function AdminBuddiesScreen() {
                   </Pressable>
 
                   <View style={detail.actions}>
-                    <Pressable style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
+                    <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
                       onPress={() => handleAction('suspend')} disabled={acting}>
                       <ShieldOff size={14} color='#F59E0B' />
                       <Text style={[detail.btnText, { color: '#F59E0B' }]}>Suspend</Text>
                     </Pressable>
-                    <Pressable style={[detail.btn, { backgroundColor: '#10B98120' }]}
+                    <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#10B98120' }]}
                       onPress={() => handleAction('reactivate')} disabled={acting}>
                       <Shield size={14} color='#10B981' />
                       <Text style={[detail.btnText, { color: '#10B981' }]}>Reactivate</Text>
                     </Pressable>
-                    <Pressable style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
+                    <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
                       onPress={() => handleAction('feature')} disabled={acting}>
                       <Star size={14} color='#F59E0B' />
                       <Text style={[detail.btnText, { color: '#F59E0B' }]}>Feature</Text>
                     </Pressable>
-                    <Pressable style={[detail.btn, { backgroundColor: color.haze }]}
+                    <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: color.haze }]}
                       onPress={() => handleAction('unfeature')} disabled={acting}>
                       <Star size={14} color={color.mute} />
                       <Text style={[detail.btnText, { color: color.mute }]}>Unfeature</Text>
                     </Pressable>
                   </View>
                 </ScrollView>
-                <Pressable style={[modal.closeBtn]} onPress={() => setSelected(null)}>
+                <Pressable accessibilityRole="button" style={[modal.closeBtn]} onPress={() => setSelected(null)}>
                   <Text style={modal.closeBtnText}>Close</Text>
                 </Pressable>
               </>

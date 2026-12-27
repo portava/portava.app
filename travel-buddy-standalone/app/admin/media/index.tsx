@@ -165,7 +165,7 @@ function ModerateSheet({
           />
 
           <View style={sc.actionsRow}>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={target === 'report' ? 'Handled' : 'Approve'} accessibilityState={{ busy: busy === 'approve' }}
               style={[sc.actionBtn, sc.actionGreen, busy === 'approve' && sc.actionBusy]}
               onPress={() => act('approve')}
               disabled={!!busy}
@@ -176,7 +176,7 @@ function ModerateSheet({
               }
             </Pressable>
 
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={target === 'report' ? 'Dismiss' : 'Reject'} accessibilityState={{ busy: busy === 'reject' }}
               style={[sc.actionBtn, target === 'report' ? sc.actionGrey : sc.actionRed, busy === 'reject' && sc.actionBusy]}
               onPress={() => act('reject')}
               disabled={!!busy}
@@ -187,7 +187,7 @@ function ModerateSheet({
               }
             </Pressable>
 
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Escalate" accessibilityState={{ busy: busy === 'flag' }}
               style={[sc.actionBtn, sc.actionOrange, busy === 'flag' && sc.actionBusy]}
               onPress={() => act('flag')}
               disabled={!!busy}
@@ -197,7 +197,7 @@ function ModerateSheet({
                 : <><Flag size={14} color="#fff" /><Text style={sc.actionBtnText}>Escalate</Text></>
               }
             </Pressable>
-          </View>{target === 'report' ? <Text style={sc.cardMeta}>{`These decide about the report only. ${reportedPost ? 'The post' : 'The gem'} stays as it is.`}</Text> : null}{target === 'report' && reportedPost ? <View style={sc.actionsRow}><Pressable accessibilityRole="button" style={[sc.actionBtn, sc.actionRed, busy === 'takeDown' && sc.actionBusy]} onPress={() => act('takeDown')} disabled={!!busy}>{busy === 'takeDown' ? <ActivityIndicator size="small" color="#fff" /> : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Take the post down</Text></>}</Pressable></View> : null}
+          </View>{target === 'report' ? <Text style={sc.cardMeta}>{`These decide about the report only. ${reportedPost ? 'The post' : 'The gem'} stays as it is.`}</Text> : null}{target === 'report' && reportedPost ? <View style={sc.actionsRow}><Pressable accessibilityRole="button" accessibilityLabel="Take the post down" accessibilityState={{ busy: busy === 'takeDown' }} style={[sc.actionBtn, sc.actionRed, busy === 'takeDown' && sc.actionBusy]} onPress={() => act('takeDown')} disabled={!!busy}>{busy === 'takeDown' ? <ActivityIndicator size="small" color="#fff" /> : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Take the post down</Text></>}</Pressable></View> : null}
         </FormScrollView>
       </View>
     </Modal>
@@ -236,7 +236,7 @@ function FailuresTab() {
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The processing failures could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No processing failures</Text>}
         renderItem={({ item }) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sc.card}
             onPress={() => { setSelected(item); setSheetVisible(true); }}
           >
@@ -311,7 +311,7 @@ function ReportedTab() {
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The reported items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No reported items</Text>}
         renderItem={({ item }) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sc.card}
             onPress={() => { setSelected(item); setSheetVisible(true); }}
           >
@@ -381,7 +381,7 @@ function WrongPlaceTab() {
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The wrong-place reports could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No wrong-place reports</Text>}
         renderItem={({ item }) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sc.card}
             onPress={() => { setSelected(item); setSheetVisible(true); }}
           >
@@ -446,7 +446,7 @@ function GemsPendingTab() {
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The pending Gems submissions could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No pending Gems submissions</Text>}
         renderItem={({ item }) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sc.card}
             onPress={() => { setSelected(item); setSheetVisible(true); }}
           >
@@ -512,7 +512,7 @@ function AiProvenanceTab() {
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The AI-provenance items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No AI-provenance flagged items</Text>}
         renderItem={({ item }) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={sc.card}
             onPress={() => { setSelected(item); setSheetVisible(true); }}
           >
@@ -588,7 +588,7 @@ export default function AdminMediaScreen() {
         contentContainerStyle={sc.tabBarContent}
       >
         {TABS.map((tab) => (
-          <Pressable
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }}
             key={tab.key}
             style={[sc.tabItem, activeTab === tab.key && sc.tabItemActive]}
             onPress={() => setActiveTab(tab.key)}

@@ -107,7 +107,7 @@ export default function StampDuplicatesScreen() {
         {renderEntry(item.a)}
         {renderEntry(item.b)}
         <View style={styles.actions}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Merge B into A" accessibilityState={{ busy }}
             style={styles.mergeBtn}
             onPress={() => onMerge(item, item.b, item.a)}
             disabled={busy}
@@ -121,7 +121,7 @@ export default function StampDuplicatesScreen() {
               </>
             )}
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Merge A into B" accessibilityState={{ busy }}
             style={styles.mergeBtn}
             onPress={() => onMerge(item, item.a, item.b)}
             disabled={busy}

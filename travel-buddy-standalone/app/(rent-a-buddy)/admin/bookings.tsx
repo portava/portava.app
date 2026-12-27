@@ -42,7 +42,7 @@ function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void
     item.cashBalanceConfirmedByBuddy === false || item.cashBalanceConfirmedByTraveler === false
   );
   return (
-    <Pressable style={({ pressed }) => [row.wrap, pressed && { opacity: 0.85 }, hasCashIssue && row.wrapWarning]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [row.wrap, pressed && { opacity: 0.85 }, hasCashIssue && row.wrapWarning]} onPress={onPress}>
       <View style={row.top}>
         <Text style={row.id} numberOfLines={1}>{item.id.slice(0, 8)}…</Text>
         <View style={[row.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
@@ -152,7 +152,7 @@ export default function AdminBookingsScreen() {
 
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {STATUS_FILTERS.map((f) => (
-          <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }} key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f.replace('_', ' ')}</Text>
           </Pressable>
         ))}
@@ -249,7 +249,7 @@ export default function AdminBookingsScreen() {
                   <Text style={detail.label}>CREATED</Text>
                   <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                   {selected.telegraphThreadId && (
-                    <Pressable style={detail.threadBtn}
+                    <Pressable accessibilityRole="button" style={detail.threadBtn}
                       onPress={() => {
                         setSelected(null);
                         router.push(`/messages/${selected.telegraphThreadId}` as any);
@@ -258,7 +258,7 @@ export default function AdminBookingsScreen() {
                     </Pressable>
                   )}
                 </FormScrollView>
-                <Pressable style={modal.closeBtn} onPress={() => setSelected(null)}>
+                <Pressable accessibilityRole="button" style={modal.closeBtn} onPress={() => setSelected(null)}>
                   <Text style={modal.closeBtnText}>Close</Text>
                 </Pressable>
               </>

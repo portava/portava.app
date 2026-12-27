@@ -127,7 +127,7 @@ function SettingRow({
           selectTextOnFocus
         />
         {dirty && (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy: saving }}
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
             onPress={() => {
               const typed = draft.trim().replace(',', '.'), n = Number(typed); // a keypad has one of the two, by its region

@@ -209,7 +209,7 @@ export default function AdminFeaturedScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>
@@ -217,7 +217,7 @@ export default function AdminFeaturedScreen() {
             <Text style={s.title}>Featured by Rumazi</Text>
             <Text style={s.subtitle}>{total} total</Text>
           </View>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Reseed from Rumazi" accessibilityState={{ busy: reseeding }}
             style={[s.reseedBtn, reseeding && s.reseedBtnDisabled]}
             onPress={onReseed}
             disabled={reseeding}
@@ -243,7 +243,7 @@ export default function AdminFeaturedScreen() {
       <View style={s.filterBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
           {STATUS_FILTERS.map((f) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f.key }}
               key={f.key || 'all'}
               style={[s.chip, statusFilter === f.key && s.chipActive]}
               onPress={() => setStatus(f.key)}
@@ -262,7 +262,7 @@ export default function AdminFeaturedScreen() {
       ) : error ? (
         <View style={s.centered}>
           <Text style={s.errorText}>{error}</Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.retryBtn}
             onPress={() => { setLoading(true); load(1).finally(() => { if (mounted.current) setLoading(false); }); }}
           >

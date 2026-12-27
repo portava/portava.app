@@ -196,7 +196,7 @@ export default function StampStudioIndex() {
           {catalogRead ? null : <AdminError message="The catalog could not be loaded, so its numbers are missing." onRetry={() => { void load(); }} />}
           <View style={styles.tilesRow}>
             {STATUS_TILES.map(({ label, key, tileColor, icon: Icon }) => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={key}
                 style={[styles.tile, { borderLeftColor: tileColor }]}
                 onPress={() => router.push(`/admin/stamps/queue?status=${key}` as any)}
@@ -211,27 +211,27 @@ export default function StampStudioIndex() {
           {/* Quick links */}
           <Text style={styles.sectionTitle}>Actions</Text>
           <View style={styles.linksCol}>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/queue' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/stamps/queue' as any)}>
               <ImageIcon size={18} color={color.deep} strokeWidth={2} />
               <Text style={styles.linkText}>Browse full catalog queue</Text>
             </Pressable>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/queue?status=review_required' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/stamps/queue?status=review_required' as any)}>
               <AlertTriangle size={18} color="#3B82F6" strokeWidth={2} />
               <Text style={styles.linkText}>Review pending artwork{catalogRead ? ` (${statusCounts.review_required ?? 0})` : ''}</Text>
             </Pressable>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/failed' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/stamps/failed' as any)}>
               <XCircle size={18} color="#EF4444" strokeWidth={2} />
               <Text style={styles.linkText}>Failed generation jobs{catalogRead ? ` (${statusCounts.retryable_failed ?? 0})` : ''}</Text>
             </Pressable>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/reconciler-runs' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/stamps/reconciler-runs' as any)}>
               <History size={18} color={color.deep} strokeWidth={2} />
               <Text style={styles.linkText}>Reconciler run history</Text>
             </Pressable>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/duplicates' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/stamps/duplicates' as any)}>
               <Copy size={18} color={color.deep} strokeWidth={2} />
               <Text style={styles.linkText}>Duplicate entries</Text>
             </Pressable>
-            <Pressable style={styles.linkRow} onPress={() => router.push('/admin/geocode-cache' as any)}>
+            <Pressable accessibilityRole="button" style={styles.linkRow} onPress={() => router.push('/admin/geocode-cache' as any)}>
               <MapPin size={18} color={color.deep} strokeWidth={2} />
               <Text style={styles.linkText}>Geocode Cache</Text>
             </Pressable>
@@ -240,7 +240,7 @@ export default function StampStudioIndex() {
           {/* Recent entries */}
           <Text style={styles.sectionTitle}>Recent Catalog Entries</Text>
           {recentEntries.map((entry) => (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={entry.id}
               style={styles.entryRow}
               onPress={() => router.push(`/admin/stamps/${entry.id}` as any)}

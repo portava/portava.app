@@ -127,7 +127,7 @@ function PlaceImageReviewCard({
 }) {
   const thumb = item.source_image_url ?? item.source_url ?? null;
   return (
-    <Pressable style={sc.card} onPress={onPress} android_ripple={{ color: '#0001' }}>
+    <Pressable accessibilityRole="button" style={sc.card} onPress={onPress} android_ripple={{ color: '#0001' }}>
       {/* Thumbnail */}
       <View style={sc.thumbWrap}>
         {thumb
@@ -394,7 +394,7 @@ function PlaceImageReviewSheet({
                     autoFocus
                   />
                   <View style={{ flexDirection: 'row', gap: space.sm }}>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel="Confirm Reject" accessibilityState={{ busy: busy === 'reject' }}
                       style={[sc.actionBtn, sc.actionRed, { flex: 1 }, busy === 'reject' && sc.actionBusy]}
                       onPress={handleConfirmReject}
                       disabled={!!busy}
@@ -404,7 +404,7 @@ function PlaceImageReviewSheet({
                         : <Text style={sc.actionBtnText}>Confirm Reject</Text>
                       }
                     </Pressable>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={[sc.actionBtn, sc.actionGray]}
                       onPress={() => setShowRejectForm(false)}
                       disabled={!!busy}
@@ -436,7 +436,7 @@ function PlaceImageReviewSheet({
                     placeholderTextColor={color.mute}
                     autoCapitalize="none"
                   />
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Confirm Replace" accessibilityState={{ busy: busy === 'replace' }}
                     style={[sc.actionBtn, sc.actionBlue, busy === 'replace' && sc.actionBusy]}
                     onPress={handleReplace}
                     disabled={!!busy}
@@ -451,7 +451,7 @@ function PlaceImageReviewSheet({
 
               {/* Action buttons */}
               <View style={sc.actionsGrid}>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel="Approve" accessibilityState={{ busy: busy === 'approve' }}
                   style={[sc.actionBtn, sc.actionGreen, busy === 'approve' && sc.actionBusy]}
                   onPress={handleApprove}
                   disabled={!!busy}
@@ -462,7 +462,7 @@ function PlaceImageReviewSheet({
                   }
                 </Pressable>
 
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel="Reject" accessibilityState={{ busy: busy === 'reject' }}
                   style={[sc.actionBtn, sc.actionRed, busy === 'reject' && sc.actionBusy]}
                   onPress={handleReject}
                   disabled={!!busy}
@@ -474,7 +474,7 @@ function PlaceImageReviewSheet({
                 </Pressable>
 
                 {visual.image_source_type === 'reference_grounded_ai' && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Downgrade" accessibilityState={{ busy: busy === 'downgrade' }}
                     style={[sc.actionBtn, sc.actionOrange, busy === 'downgrade' && sc.actionBusy]}
                     onPress={handleDowngrade}
                     disabled={!!busy}
@@ -486,7 +486,7 @@ function PlaceImageReviewSheet({
                   </Pressable>
                 )}
 
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showReplace }}
                   style={[sc.actionBtn, sc.actionGray]}
                   onPress={() => setShowReplace((v) => !v)}
                   disabled={!!busy}
@@ -607,7 +607,7 @@ function ReportsTab() {
           )}
 
           <View style={sc.reportCardActions}>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Reject Image" accessibilityState={{ busy: busy === item.id }}
               style={[sc.quickBtn, sc.quickBtnRed, busy === item.id && sc.actionBusy]}
               onPress={() => handleQuickAction(item, 'image_rejected')}
               disabled={!!busy}
@@ -617,7 +617,7 @@ function ReportsTab() {
                 : <Text style={sc.quickBtnText}>Reject Image</Text>
               }
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[sc.quickBtn, sc.quickBtnGray, busy === item.id && sc.actionBusy]}
               onPress={() => handleQuickAction(item, 'no_action')}
               disabled={!!busy}
@@ -709,7 +709,7 @@ export default function PlaceImagesAdminScreen() {
 
       {/* Tab bar */}
       <View style={sc.tabBar}>
-        <Pressable
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'queue' }}
           style={[sc.tabItem, tab === 'queue' && sc.tabItemActive]}
           onPress={() => setTab('queue')}
         >
@@ -717,7 +717,7 @@ export default function PlaceImagesAdminScreen() {
             Review Queue{queueTotal > 0 ? ` (${queueTotal})` : ''}
           </Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'reports' }}
           style={[sc.tabItem, tab === 'reports' && sc.tabItemActive]}
           onPress={() => setTab('reports')}
         >
@@ -736,7 +736,7 @@ export default function PlaceImagesAdminScreen() {
               contentContainerStyle={sc.filterBarContent}
             >
               {FILTER_CHIPS.map((chip) => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: activeChip === chip.id }}
                   key={chip.id}
                   style={[sc.filterChip, activeChip === chip.id && sc.filterChipActive]}
                   onPress={() => handleChipPress(chip.id)}

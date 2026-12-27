@@ -118,7 +118,7 @@ export default function PortavaPostEditScreen() {
     return (
       <View style={s.centered}>
         <Text style={s.errorText}>Post data unavailable. Please go back and try again.</Text>
-        <Pressable style={s.retryBtn} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => router.back()}>
           <Text style={s.retryText}>← Back</Text>
         </Pressable>
       </View>
@@ -182,7 +182,7 @@ export default function PortavaPostEditScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>Edit Rumazi Post</Text>
@@ -218,7 +218,7 @@ export default function PortavaPostEditScreen() {
         <Text style={s.label}>Category</Text>
         <View style={s.chipGrid}>
           {CATEGORIES.map((c) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: category === c.key }}
               key={c.key}
               style={[s.catChip, category === c.key && s.catChipActive]}
               onPress={() => setCategory((prev) => prev === c.key ? null : c.key)}
@@ -276,7 +276,7 @@ export default function PortavaPostEditScreen() {
         )}
 
         {/* Save */}
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Save Changes" accessibilityState={{ busy: submitting }}
           style={[s.saveBtn, submitting && s.saveBtnDisabled]}
           onPress={onSave}
           disabled={submitting}

@@ -82,7 +82,7 @@ export default function StampQueueScreen() {
   const onRefresh = useCallback(() => { setRefreshing(true); load(); }, [load]);
 
   const renderEntry = ({ item }: { item: CatalogListEntry }) => (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={styles.row}
       onPress={() => router.push(`/admin/stamps/${item.id}` as any)}
     >
@@ -150,7 +150,7 @@ export default function StampQueueScreen() {
       {/* Status filter chips */}
       <View style={styles.filterRow}>
         {STATUS_FILTERS.map((s) => (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: status === s }}
             key={s || 'all'}
             style={[styles.chip, status === s && styles.chipActive]}
             onPress={() => setStatus(s)}

@@ -118,7 +118,7 @@ export default function AdminReviews() {
               <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
               {tab === 'pending_moderation' ? (
                 <View style={c.actions}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: acting === item.id }}
                     style={[c.btn, c.btnPrimary]}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}
@@ -127,7 +127,7 @@ export default function AdminReviews() {
                     {acting === item.id ? <ActivityIndicator color={color.onInk} /> : <Check size={15} color={color.onInk} />}
                     <Text style={c.btnTextPrimary}>Approve</Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={[c.btn, c.btnDanger]}
                     disabled={acting !== null}
                     testID={`review-reject-${item.id}`}

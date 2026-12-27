@@ -54,10 +54,10 @@ function FlagRow({
       <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString()}</Text>
 
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.viewBtn} onPress={onView}>
+        <TouchableOpacity accessibilityRole="button" style={styles.viewBtn} onPress={onView}>
           <Text style={styles.viewBtnText}>View User</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.dismissBtn} onPress={onDismiss} disabled={pending}>
+        <TouchableOpacity accessibilityRole="button" style={styles.dismissBtn} onPress={onDismiss} disabled={pending}>
           <Text style={styles.dismissBtnText}>{pending ? 'Saving…' : 'Mark Reviewed'}</Text>
         </TouchableOpacity>
       </View>
@@ -106,7 +106,7 @@ function FlagQueue({operator}:ReportQueueProps) {
       ) : error ? (
         <View style={styles.centered} testID="gaming-flags-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => load()}>
+          <TouchableOpacity accessibilityRole="button" style={styles.retryBtn} onPress={() => load()}>
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>

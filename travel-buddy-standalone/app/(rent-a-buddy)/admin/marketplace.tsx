@@ -144,13 +144,13 @@ export default function AdminMarketplace() {
 
         <Text style={s.sectionTitle}>Quick Actions</Text>
         <View style={s.actions}>
-          <Pressable style={s.actionBtn} onPress={() => router.push('/(rent-a-buddy)/admin/package-queue' as any)}>
+          <Pressable accessibilityRole="button" style={s.actionBtn} onPress={() => router.push('/(rent-a-buddy)/admin/package-queue' as any)}>
             <Text style={s.actionLabel}>Package Review Queue</Text>
           </Pressable>
-          <Pressable style={s.actionBtn} onPress={() => router.push('/(rent-a-buddy)/admin/fee-rules' as any)}>
+          <Pressable accessibilityRole="button" style={s.actionBtn} onPress={() => router.push('/(rent-a-buddy)/admin/fee-rules' as any)}>
             <Text style={s.actionLabel}>Edit Fee Rules</Text>
           </Pressable>
-          <Pressable style={[s.actionBtn, { borderColor: color.signal }]} onPress={() => router.push('/(rent-a-buddy)/admin/flags' as any)}>
+          <Pressable accessibilityRole="button" style={[s.actionBtn, { borderColor: color.signal }]} onPress={() => router.push('/(rent-a-buddy)/admin/flags' as any)}>
             <Text style={[s.actionLabel, { color: color.signal }]}>
               Policy Flags ({data?.policyFlags?.open ?? 0} open)
             </Text>

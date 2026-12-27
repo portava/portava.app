@@ -120,21 +120,21 @@ function FlagRow({
               <Text style={[row.btnText, { color: '#EF4444' }]}>Suspend Buddy</Text>
             </Pressable>
           ) : null}
-          <Pressable style={[row.btn, { backgroundColor: '#EF444420' }]} onPress={() => onConfirm(item.id)}>
+          <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#EF444420' }]} onPress={() => onConfirm(item.id)}>
             <ShieldAlert size={14} color='#EF4444' />
             <Text style={[row.btnText, { color: '#EF4444' }]}>Confirm</Text>
           </Pressable>
-          <Pressable style={[row.btn, { backgroundColor: '#10B98120' }]} onPress={() => onDismiss(item.id)}>
+          <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#10B98120' }]} onPress={() => onDismiss(item.id)}>
             <ShieldCheck size={14} color='#10B981' />
             <Text style={[row.btnText, { color: '#10B981' }]}>Dismiss</Text>
           </Pressable>
           {item.status !== 'escalated' ? (
-            <Pressable style={[row.btn, { backgroundColor: '#7C3AED20' }]} onPress={() => onEscalate(item.id)}>
+            <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#7C3AED20' }]} onPress={() => onEscalate(item.id)}>
               <ShieldOff size={14} color='#7C3AED' />
               <Text style={[row.btnText, { color: '#7C3AED' }]}>Escalate</Text>
             </Pressable>
           ) : null}
-          <Pressable style={[row.btn, { backgroundColor: color.haze }]} onPress={() => onView(item)}>
+          <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: color.haze }]} onPress={() => onView(item)}>
             <Text style={[row.btnText, { color: color.mute }]}>Detail</Text>
           </Pressable>
         </View>
@@ -247,7 +247,7 @@ export default function AdminFlagsScreen() {
 
       <View style={styles.tabRow}>
         {STATUS_FILTERS.map((f) => (
-          <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }} key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f}</Text>
           </Pressable>
         ))}
@@ -302,10 +302,10 @@ export default function AdminFlagsScreen() {
               numberOfLines={3}
             />
             <View style={modal.actions}>
-              <Pressable style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
+              <Pressable accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
                 <Text style={modal.cancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={actionTarget ? ACTION_COPY[actionTarget.type].button : undefined} accessibilityState={{ busy: saving }}
                 style={[modal.btn, actionTarget?.type === 'confirm' || actionTarget?.type === 'suspend' ? modal.danger : modal.confirm]}
                 onPress={executeAction}
                 disabled={saving}
@@ -365,7 +365,7 @@ export default function AdminFlagsScreen() {
                 <Text style={detail.label}>CREATED</Text>
                 <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                 {selected.bookingId && (
-                  <Pressable style={detail.threadLink}
+                  <Pressable accessibilityRole="button" style={detail.threadLink}
                     onPress={() => {
                       setSelected(null);
                       router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: selected.bookingId } });
@@ -375,7 +375,7 @@ export default function AdminFlagsScreen() {
                 )}
               </ScrollView>
             )}
-            <Pressable style={modal.closeBtn} onPress={() => setSelected(null)}>
+            <Pressable accessibilityRole="button" style={modal.closeBtn} onPress={() => setSelected(null)}>
               <Text style={modal.closeBtnText}>Close</Text>
             </Pressable>
           </View>

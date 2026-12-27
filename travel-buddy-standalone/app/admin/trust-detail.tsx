@@ -108,10 +108,10 @@ function EventRow({
       <Text style={s.eventDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
       {isPending && onConfirm && onDismiss && (
         <View style={s.eventActions}>
-          <TouchableOpacity style={s.confirmBtn} onPress={onConfirm}>
+          <TouchableOpacity accessibilityRole="button" style={s.confirmBtn} onPress={onConfirm}>
             <Text style={s.confirmBtnText}>Confirm</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.dimissBtn} onPress={onDismiss}>
+          <TouchableOpacity accessibilityRole="button" style={s.dimissBtn} onPress={onDismiss}>
             <Text style={s.dimissBtnText}>Dismiss</Text>
           </TouchableOpacity>
         </View>
@@ -134,13 +134,13 @@ function RestrictModal({onClose,onApply}:{
       <View style={s.modalContainer}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Apply Restriction</Text>
-          <TouchableOpacity onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
         </View>
 
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
           <Text style={s.fieldLabel}>Restriction Type</Text>
           {RESTRICTION_TYPES.map((rt) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: type === rt.value }}
               key={rt.value}
               style={[s.typeChip, type === rt.value && s.typeChipActive]}
               onPress={() => setType(rt.value)}
@@ -160,7 +160,7 @@ function RestrictModal({onClose,onApply}:{
             placeholderTextColor="#9CA3AF"
           />
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             testID="trust-apply-restriction"
             style={[s.applyBtn, !reason.trim() && s.applyBtnDisabled]}
             onPress={()=>onApply(type,reason.trim())}
@@ -317,7 +317,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
         accessibilityLiveRegion="assertive"
       >
         <Text style={s.errorText}>{error ?? 'Not found'}</Text>
-        <TouchableOpacity style={s.retryBtn} onPress={() => void load()}>
+        <TouchableOpacity accessibilityRole="button" style={s.retryBtn} onPress={() => void load()}>
           <Text style={s.retryText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -354,7 +354,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
 
         {/* ── Quick actions ── */}
         <View style={s.quickActions}>
-          <TouchableOpacity style={s.actionBtn} onPress={startRestriction}>
+          <TouchableOpacity accessibilityRole="button" style={s.actionBtn} onPress={startRestriction}>
             <Text style={s.actionBtnText}>+ Restriction</Text>
           </TouchableOpacity>
         </View>
@@ -383,7 +383,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                   )}
                 </View>
                 {cap.reasonCode==='admin_override' && !own && (
-                  <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftCap(cap)}>
+                  <TouchableOpacity accessibilityRole="button" style={s.liftBtn} onPress={()=>onLiftCap(cap)}>
                     <Text style={s.liftBtnText}>Lift</Text>
                   </TouchableOpacity>
                 )}
@@ -409,7 +409,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                     <Text style={s.restrictExpiry}>expires {new Date(r.expires_at).toLocaleDateString()}</Text>
                   )}
                 </View>
-                {!own ? <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
+                {!own ? <TouchableOpacity accessibilityRole="button" style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
                   <Text style={s.liftBtnText}>Lift</Text>
                 </TouchableOpacity> : null}
               </View>

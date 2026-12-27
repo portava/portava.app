@@ -224,7 +224,7 @@ function CityBoard() {
           value={newCity}
           onChangeText={setNewCity}
         />
-        <Pressable style={bStyles.addBtn} onPress={addCity} disabled={adding}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Add" accessibilityState={{ busy: adding }} style={bStyles.addBtn} onPress={addCity} disabled={adding}>
           <Text style={bStyles.addBtnText}>{adding ? '…' : '+ Add'}</Text>
         </Pressable>
       </View>
@@ -242,10 +242,10 @@ function CityBoard() {
             multiline
           />
           <View style={bStyles.overrideRow}>
-            <Pressable style={bStyles.cancelBtn} onPress={() => { setOverrideCity(null); setOverrideReason(''); }}>
+            <Pressable accessibilityRole="button" style={bStyles.cancelBtn} onPress={() => { setOverrideCity(null); setOverrideReason(''); }}>
               <Text style={bStyles.cancelBtnText}>Cancel</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={[bStyles.overrideBtn, !overrideReason.trim() && { opacity: 0.4 }]}
               onPress={() => { if (overrideReason.trim()) void advance(overrideCity, overrideReason); }}
               disabled={!overrideReason.trim()}
@@ -258,7 +258,7 @@ function CityBoard() {
 
       {cities.map(city => (
         <View key={city.id} style={bStyles.card}>
-          <Pressable style={bStyles.cardHeader} onPress={() => setExpanded(e => e === city.id ? null : city.id)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: expanded === city.id }} style={bStyles.cardHeader} onPress={() => setExpanded(e => e === city.id ? null : city.id)}>
             <View style={{ flex: 1 }}>
               <Text style={bStyles.cityName}>{city.city}{city.country ? `, ${city.country}` : ''}</Text>
               <StatusChip status={city.status} />
@@ -274,24 +274,24 @@ function CityBoard() {
               {city.notes && <Text style={bStyles.meta}>{city.notes}</Text>}
 
               <View style={bStyles.btnRow}>
-                <Pressable style={[bStyles.actionBtn, failed && { opacity: 0.4 }]} disabled={failed} accessibilityState={{ disabled: failed }} onPress={() => { void advance(city.id); }}>
+                <Pressable accessibilityRole="button" style={[bStyles.actionBtn, failed && { opacity: 0.4 }]} disabled={failed} accessibilityState={{ disabled: failed }} onPress={() => { void advance(city.id); }}>
                   <ChevronRight size={13} color={color.onInk} />
                   <Text style={bStyles.actionBtnText}>Advance</Text>
                 </Pressable>
 
                 {city.status !== 'paused' ? (
-                  <Pressable style={[bStyles.actionBtn, bStyles.dangerBtn]} onPress={() => pause(city.id)}>
+                  <Pressable accessibilityRole="button" style={[bStyles.actionBtn, bStyles.dangerBtn]} onPress={() => pause(city.id)}>
                     <Pause size={13} color="#fff" />
                     <Text style={bStyles.actionBtnText}>Pause</Text>
                   </Pressable>
                 ) : (
-                  <Pressable style={[bStyles.actionBtn, bStyles.successBtn]} onPress={() => resume(city.id)}>
+                  <Pressable accessibilityRole="button" style={[bStyles.actionBtn, bStyles.successBtn]} onPress={() => resume(city.id)}>
                     <Play size={13} color="#fff" />
                     <Text style={bStyles.actionBtnText}>Resume</Text>
                   </Pressable>
                 )}
 
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: metricsLoading === city.id }}
                   style={[bStyles.actionBtn, { backgroundColor: '#6366F1' }]}
                   onPress={() => fetchMetrics(city.id)}
                 >
@@ -439,7 +439,7 @@ function BetaManager() {
         <Text style={betaStyles.formTitle}>Grant Beta Access</Text>
         <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.mute} value={userId} onChangeText={setUserId} />
         <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.mute} value={city} onChangeText={setCity} />
-        <Pressable style={[betaStyles.grantBtn, (!userId.trim() || !city.trim()) && { opacity: 0.4 }]} onPress={grant} disabled={granting || !userId.trim() || !city.trim()}>
+        <Pressable accessibilityRole="button" style={[betaStyles.grantBtn, (!userId.trim() || !city.trim()) && { opacity: 0.4 }]} onPress={grant} disabled={granting || !userId.trim() || !city.trim()}>
           <Text style={betaStyles.grantBtnText}>{granting ? 'Granting…' : 'Grant Access'}</Text>
         </Pressable>
       </View>
@@ -453,7 +453,7 @@ function BetaManager() {
           </View>
           <View style={[betaStyles.statusDot, { backgroundColor: e.status === 'active' ? '#10B981' : '#EF4444' }]} />
           {e.status === 'active' && (
-            <Pressable style={betaStyles.revokeBtn} onPress={() => revoke(e.id)}>
+            <Pressable accessibilityRole="button" style={betaStyles.revokeBtn} onPress={() => revoke(e.id)}>
               <Text style={betaStyles.revokeBtnText}>Revoke</Text>
             </Pressable>
           )}
@@ -550,7 +550,7 @@ function GlobalControlsPanel() {
             <Text style={gcStyles.label}>{c.label}</Text>
             <Text style={gcStyles.desc}>{c.desc}</Text>
           </View>
-          <Switch
+          <Switch accessibilityLabel={c.label}
             value={!!controls[c.field]}
             onValueChange={(val) => toggle(c.field, val)}
             trackColor={{ true: '#EF4444', false: color.haze }}
@@ -647,11 +647,11 @@ function QAPanel() {
           ))}
 
           <View style={qaStyles.actionRow}>
-            <Pressable style={[qaStyles.btn, { backgroundColor: '#10B981' }]} onPress={() => markPassed(cl.id)}>
+            <Pressable accessibilityRole="button" style={[qaStyles.btn, { backgroundColor: '#10B981' }]} onPress={() => markPassed(cl.id)}>
               <CheckCircle size={13} color="#fff" />
               <Text style={qaStyles.btnText}>Mark All Passed</Text>
             </Pressable>
-            <Pressable style={[qaStyles.btn, { backgroundColor: '#EF4444' }]} onPress={() => markFailed(cl.id)}>
+            <Pressable accessibilityRole="button" style={[qaStyles.btn, { backgroundColor: '#EF4444' }]} onPress={() => markFailed(cl.id)}>
               <XCircle size={13} color="#fff" />
               <Text style={qaStyles.btnText}>Mark Failed</Text>
             </Pressable>
@@ -777,7 +777,7 @@ export default function AdminRolloutDashboard() {
           const Icon = tb.icon;
           const active = tab === tb.key;
           return (
-            <Pressable key={tb.key} style={[s.tabItem, active && s.tabItemActive]} onPress={() => setTab(tb.key)}>
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} key={tb.key} style={[s.tabItem, active && s.tabItemActive]} onPress={() => setTab(tb.key)}>
               <Icon size={14} color={active ? color.signal : color.mute} />
               <Text style={[s.tabLabel, active && s.tabLabelActive]}>{tb.label}</Text>
             </Pressable>

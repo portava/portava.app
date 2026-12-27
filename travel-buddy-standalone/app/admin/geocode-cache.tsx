@@ -244,14 +244,14 @@ export default function AdminGeocodeCacheScreen() {
               testID="correct-country-input"
             />
             <View style={s.modalBtns}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.modalCancel}
                 onPress={() => setCorrecting(null)}
                 testID="correct-cancel-btn"
               >
                 <Text style={s.modalCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy: correctingBusy }}
                 style={[s.modalSave, correctingBusy && s.modalSaveBusy]}
                 onPress={handleCorrect}
                 disabled={correctingBusy}
@@ -299,7 +299,7 @@ export default function AdminGeocodeCacheScreen() {
                 <Text style={s.warnTitle} testID={`xx-warning-text-${w.cityKey}`}>
                   {w.count} catalog {w.count === 1 ? 'entry is' : 'entries are'} still showing XX for "{w.cityKey}". Re-delete with 'Repair catalog' to fix {w.count === 1 ? 'it' : 'them'} now.
                 </Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel="Repair now" accessibilityState={{ busy: w.repairing }}
                   style={[s.repairBtn, w.repairing && s.repairBtnBusy]}
                   onPress={() => handleRepairNow(w.cityKey)}
                   disabled={w.repairing}
@@ -333,7 +333,7 @@ export default function AdminGeocodeCacheScreen() {
           accessibilityLiveRegion="assertive"
         >
           <Text style={s.errorText}>{error}</Text>
-          <Pressable onPress={() => load()} style={s.retryBtn}>
+          <Pressable accessibilityRole="button" onPress={() => load()} style={s.retryBtn}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>

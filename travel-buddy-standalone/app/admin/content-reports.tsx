@@ -52,7 +52,7 @@ function ContentQueue({ operator }: ReportQueueProps) {
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>Content Reports</Text>
@@ -72,7 +72,7 @@ function ContentQueue({ operator }: ReportQueueProps) {
           keyExtractor={(f) => `sf-${f}`}
           contentContainerStyle={s.filterRow}
           renderItem={({ item: f }) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }}
               style={[s.chip, statusFilter === f && s.chipActive]}
               onPress={() => setStatusFilter(f)}
             >
@@ -96,7 +96,7 @@ function ContentQueue({ operator }: ReportQueueProps) {
           accessibilityLiveRegion="assertive"
         >
           <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => { void load(); }}>
+          <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => { void load(); }}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -136,10 +136,10 @@ function ContentQueue({ operator }: ReportQueueProps) {
                       <ActivityIndicator size="small" color="#3B82F6" />
                     ) : (
                       <>
-                        <Pressable style={s.resolveBtn} onPress={() => ask(r, 'resolve')} testID={`resolve-report-${r.id}`}>
+                        <Pressable accessibilityRole="button" style={s.resolveBtn} onPress={() => ask(r, 'resolve')} testID={`resolve-report-${r.id}`}>
                           <Text style={s.resolveBtnText}>Resolve</Text>
                         </Pressable>
-                        <Pressable style={s.dismissBtn} onPress={() => ask(r, 'dismiss')} testID={`dismiss-report-${r.id}`}>
+                        <Pressable accessibilityRole="button" style={s.dismissBtn} onPress={() => ask(r, 'dismiss')} testID={`dismiss-report-${r.id}`}>
                           <Text style={s.dismissBtnText}>Dismiss</Text>
                         </Pressable>
                       </>

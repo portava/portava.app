@@ -84,7 +84,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
               <>
                 <View style={c.actions}>
                   {STATUSES.map((s) => (
-                    <Pressable key={s} style={[c.btn, status === s && c.btnPrimary]} onPress={() => setStatus(s)} testID={`risk-status-${s}`}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: status === s }} key={s} style={[c.btn, status === s && c.btnPrimary]} onPress={() => setStatus(s)} testID={`risk-status-${s}`}>
                       <Text style={status === s ? c.btnTextPrimary : c.btnText}>{LABEL[s]}</Text>
                     </Pressable>
                   ))}
@@ -105,7 +105,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
                     <Text style={m.switchLabel}>{label}</Text>
                     <View style={c.actions}>
                       {CHOICES.map(([k, l]) => (
-                        <Pressable key={k} style={[c.btn, value === k && c.btnPrimary]} onPress={() => set(k)} testID={`${id}-${k}`}>
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: value === k }} key={k} style={[c.btn, value === k && c.btnPrimary]} onPress={() => set(k)} testID={`${id}-${k}`}>
                           <Text style={value === k ? c.btnTextPrimary : c.btnText}>{l}</Text>
                         </Pressable>
                       ))}
@@ -124,8 +124,8 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
               testID="risk-note"
             />
             <View style={c.actions}>
-              <Pressable style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button"
                 style={[c.btn, c.btnPrimary, { flex: 1 }, !canSave && { opacity: 0.4 }]}
                 disabled={!canSave}
                 testID="risk-save"
@@ -217,10 +217,10 @@ export default function AdminRiskReview() {
               <Text style={c.meta}>{item.city}</Text>
               {item.risk_review_note ? <Text style={c.body}>{item.risk_review_note}</Text> : null}
               <View style={c.actions}>
-                <Pressable style={[c.btn, c.btnPrimary]} onPress={() => setEditing({ kind: 'risk', buddy: item })} testID={`risk-set-${item.id}`}>
+                <Pressable accessibilityRole="button" style={[c.btn, c.btnPrimary]} onPress={() => setEditing({ kind: 'risk', buddy: item })} testID={`risk-set-${item.id}`}>
                   <Text style={c.btnTextPrimary}>Set risk status</Text>
                 </Pressable>
-                <Pressable style={c.btn} onPress={() => setEditing({ kind: 'verify', buddy: item })} testID={`risk-verify-${item.id}`}>
+                <Pressable accessibilityRole="button" style={c.btn} onPress={() => setEditing({ kind: 'verify', buddy: item })} testID={`risk-verify-${item.id}`}>
                   <Text style={c.btnText}>Verification…</Text>
                 </Pressable>
               </View>

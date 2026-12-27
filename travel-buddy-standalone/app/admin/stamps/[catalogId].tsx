@@ -221,11 +221,11 @@ export default function StampCatalogDetail() {
 
         {/* Actions */}
         <View style={styles.actionRow}>
-          <Pressable style={[styles.actionBtn, styles.actionRegenerate]} onPress={handleRegenerate} disabled={acting}>
+          <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.actionRegenerate]} onPress={handleRegenerate} disabled={acting}>
             <RefreshCw size={15} color={color.onInk} strokeWidth={2.5} />
             <Text style={styles.actionBtnText}>Regenerate</Text>
           </Pressable>
-          <Pressable style={[styles.actionBtn, styles.actionReject]} onPress={handleReject} disabled={acting}>
+          <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.actionReject]} onPress={handleReject} disabled={acting}>
             <XCircle size={15} color={color.onInk} strokeWidth={2.5} />
             <Text style={styles.actionBtnText}>Reject Entry</Text>
           </Pressable>
@@ -322,14 +322,14 @@ export default function StampCatalogDetail() {
               testID="reject-reason-input"
             />
             <View style={styles.modalBtnRow}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnCancel]}
                 onPress={() => setRejectVisible(false)}
                 testID="reject-cancel-btn"
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnConfirm, !rejectReason.trim() && styles.modalBtnDisabled]}
                 onPress={submitReject}
                 disabled={!rejectReason.trim()}
@@ -369,7 +369,7 @@ function CandidateCard({ version, onActivate, disabled }: {
         </View>
       ) : null}
       <Text style={styles.candidateMeta}>{version.provider ?? 'ai'}</Text>
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={[styles.activateBtn, disabled && styles.activateBtnDisabled]}
         onPress={onActivate}
         disabled={disabled}

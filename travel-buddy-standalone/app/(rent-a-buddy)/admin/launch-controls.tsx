@@ -75,12 +75,12 @@ function NewControlSheet({ visible, unanswered, onClose, onCreate }: {
             <TextInput style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
             <TextInput style={m.input} value={city} onChangeText={setCity} placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
             <TextInput style={m.input} value={category} onChangeText={setCategory} placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
-            <View style={m.switchRow}><Text style={m.label}>Bookings open</Text><Switch value={enabled} onValueChange={setEnabled} testID="lc-new-enabled" /></View>
-            <View style={m.switchRow}><Text style={m.label}>Require verified ID</Text><Switch value={requireId} onValueChange={setRequireId} /></View>
-            <View style={m.switchRow}><Text style={m.label}>Require verified phone</Text><Switch value={requirePhone} onValueChange={setRequirePhone} /></View>
+            <View style={m.switchRow}><Text style={m.label}>Bookings open</Text><Switch accessibilityLabel="Bookings open" value={enabled} onValueChange={setEnabled} testID="lc-new-enabled" /></View>
+            <View style={m.switchRow}><Text style={m.label}>Require verified ID</Text><Switch accessibilityLabel="Require verified ID" value={requireId} onValueChange={setRequireId} /></View>
+            <View style={m.switchRow}><Text style={m.label}>Require verified phone</Text><Switch accessibilityLabel="Require verified phone" value={requirePhone} onValueChange={setRequirePhone} /></View>
             <View style={c.actions}>
-              <Pressable style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button"
                 style={[c.btn, c.btnPrimary, { flex: 1 }, !hasKey && { opacity: 0.4 }]}
                 disabled={!hasKey}
                 testID="lc-create"
@@ -189,7 +189,7 @@ export default function AdminLaunchControls() {
         </Text>
       </View>
       <View style={s.toolbar}>
-        <Pressable style={[c.btn, c.btnPrimary]} onPress={() => setCreating(true)} testID="lc-new">
+        <Pressable accessibilityRole="button" style={[c.btn, c.btnPrimary]} onPress={() => setCreating(true)} testID="lc-new">
           <Plus size={15} color={color.onInk} />
           <Text style={c.btnTextPrimary}>New control</Text>
         </Pressable>
@@ -209,7 +209,7 @@ export default function AdminLaunchControls() {
                 {BOOL_FIELDS.map(({ field, col, label }) => (
                   <View key={field} style={s.switchRow}>
                     <Text style={s.label}>{label}</Text>
-                    <Switch
+                    <Switch accessibilityLabel={label}
                       value={Boolean(item[col])}
                       disabled={busy}
                       onValueChange={(v) => { void patch(item, { [field]: v }); }}

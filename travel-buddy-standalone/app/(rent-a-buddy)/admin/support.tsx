@@ -50,7 +50,7 @@ function UpdateSheet({ report, unanswered, onClose, onSave }: {
             <Text style={m.title}>Update report</Text>
             <View style={c.actions}>
               {STATUSES.map((s) => (
-                <Pressable key={s} style={[c.btn, status === s && c.btnPrimary]} onPress={() => setStatus(s)} testID={`support-status-${s}`}>
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: status === s }} key={s} style={[c.btn, status === s && c.btnPrimary]} onPress={() => setStatus(s)} testID={`support-status-${s}`}>
                   <Text style={status === s ? c.btnTextPrimary : c.btnText}>{LABEL[s]}</Text>
                 </Pressable>
               ))}
@@ -65,8 +65,8 @@ function UpdateSheet({ report, unanswered, onClose, onSave }: {
               testID="support-notes"
             />
             <View style={c.actions}>
-              <Pressable style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
-              <Pressable style={[c.btn, c.btnPrimary, { flex: 1 }]} onPress={() => onSave(status, notes)} testID="support-save">
+              <Pressable accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" style={[c.btn, c.btnPrimary, { flex: 1 }]} onPress={() => onSave(status, notes)} testID="support-save">
                 <Text style={c.btnTextPrimary}>Save</Text>
               </Pressable>
             </View>
@@ -145,7 +145,7 @@ export default function AdminSupportReports() {
               <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
               {item.admin_notes ? <Text style={c.meta}>Admin notes: {item.admin_notes}</Text> : null}
               <View style={c.actions}>
-                <Pressable style={[c.btn, c.btnPrimary]} onPress={() => setEditing(item)} testID={`support-update-${item.id}`}>
+                <Pressable accessibilityRole="button" style={[c.btn, c.btnPrimary]} onPress={() => setEditing(item)} testID={`support-update-${item.id}`}>
                   <Text style={c.btnTextPrimary}>Update status / notes</Text>
                 </Pressable>
               </View>

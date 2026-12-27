@@ -111,7 +111,7 @@ export default function AdminAnalyticsScreen() {
 
       <View style={styles.rangeRow}>
         {DATE_RANGES.map((d) => (
-          <Pressable key={d} style={[styles.rangeBtn, days === d && styles.rangeBtnActive]} onPress={() => setDays(d)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: days === d }} key={d} style={[styles.rangeBtn, days === d && styles.rangeBtnActive]} onPress={() => setDays(d)}>
             <Text style={[styles.rangeText, days === d && styles.rangeTextActive]}>{d}d</Text>
           </Pressable>
         ))}

@@ -81,11 +81,11 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
       <Text style={item.date}>Submitted {new Date(pkg.createdAt).toLocaleDateString()}</Text>
 
       <View style={item.actions}>
-        <Pressable style={[item.btn, item.disableBtn]} onPress={onDisable} disabled={actioning}>
+        <Pressable accessibilityRole="button" style={[item.btn, item.disableBtn]} onPress={onDisable} disabled={actioning}>
           <X size={16} color={color.signal} />
           <Text style={[item.btnLabel, { color: color.signal }]}>Disable</Text>
         </Pressable>
-        <Pressable style={[item.btn, item.approveBtn]} onPress={onApprove} disabled={actioning}>
+        <Pressable accessibilityRole="button" style={[item.btn, item.approveBtn]} onPress={onApprove} disabled={actioning}>
           <Check size={16} color="#fff" />
           <Text style={[item.btnLabel, { color: '#fff' }]}>Approve</Text>
         </Pressable>

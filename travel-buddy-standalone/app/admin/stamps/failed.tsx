@@ -151,7 +151,7 @@ export default function FailedJobsScreen() {
         </View>
         <View style={styles.actions}>
           {item.cleanup_error ? (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Mark cleaned" accessibilityState={{ busy: clearingId === item.id }}
               style={styles.cleanedBtn}
               onPress={() => onMarkCleaned(item)}
               disabled={clearingId === item.id}
@@ -163,7 +163,7 @@ export default function FailedJobsScreen() {
               )}
             </Pressable>
           ) : null}
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Re-queue" accessibilityState={{ busy: busyId === item.id }}
             style={styles.requeueBtn}
             onPress={() => onRequeue(item)}
             disabled={busyId === item.id}

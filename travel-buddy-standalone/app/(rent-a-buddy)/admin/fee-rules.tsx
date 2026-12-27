@@ -208,7 +208,7 @@ export default function FeeRulesEditor() {
           <Text style={s.empty}>No fee rules found. Every fee-dependent screen will refuse until the schedule is seeded — check that the Rent-a-Buddy marketplace migration and 3601 have run.</Text>
         )}
 
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={[ed2.saveBtn, (saving || rules.length === 0) && ed2.saveBtnDisabled]}
           onPress={save}
           disabled={saving || rules.length === 0}

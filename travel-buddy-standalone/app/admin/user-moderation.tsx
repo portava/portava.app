@@ -276,7 +276,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>User Moderation</Text>
@@ -294,7 +294,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
           onSubmitEditing={onSearch}
           testID="user-search-input"
         />
-        <Pressable style={s.searchBtn} onPress={onSearch} disabled={searching} testID="user-search-btn">
+        <Pressable accessibilityRole="button" accessibilityLabel="Search" accessibilityState={{ busy: searching }} style={s.searchBtn} onPress={onSearch} disabled={searching} testID="user-search-btn">
           {searching ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.searchBtnText}>Search</Text>}
         </Pressable>
       </View>
@@ -345,7 +345,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
               <Text style={s.sectionTitle}>Moderation actions</Text>
               <View style={s.actionsWrap}>
                 {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).filter((def) => !(summary.ownAccount && def.slug === 'restore')).map((def) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel={def.label} accessibilityState={{ busy: actioning === def.slug }}
                     key={def.slug}
                     style={[s.actionChip, def.destructive && s.actionChipDestructive]}
                     onPress={() => beginAction(def)}

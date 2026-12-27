@@ -182,7 +182,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>New Rumazi Post</Text>
@@ -208,7 +208,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Text style={s.label}>Category</Text>
         <View style={s.chipGrid}>
           {CATEGORIES.map((c) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: category === c.key }}
               key={c.key}
               style={[s.catChip, category === c.key && s.catChipActive]}
               onPress={() => setCategory((prev) => prev === c.key ? null : c.key)}

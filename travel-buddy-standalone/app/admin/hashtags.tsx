@@ -268,7 +268,7 @@ export default function AdminHashtagsScreen() {
           accessibilityLiveRegion="assertive"
         >
           <Text style={s.emptyText}>{error}</Text>
-          <Pressable onPress={() => fetchHashtags()} style={s.retryBtn}>
+          <Pressable accessibilityRole="button" onPress={() => fetchHashtags()} style={s.retryBtn}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -302,10 +302,10 @@ export default function AdminHashtagsScreen() {
               autoCorrect={false}
             />
             <View style={s.modalActions}>
-              <Pressable style={s.modalCancelBtn} onPress={() => setRenameTarget(null)}>
+              <Pressable accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setRenameTarget(null)}>
                 <Text style={s.modalCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Rename" accessibilityState={{ busy: renameBusy }}
                 style={[s.modalConfirmBtn, (!renameName.trim() || renameBusy) && s.modalBtnDisabled]}
                 onPress={submitRename}
                 disabled={!renameName.trim() || renameBusy}
@@ -338,10 +338,10 @@ export default function AdminHashtagsScreen() {
               autoCapitalize="none"
             />
             <View style={s.modalActions}>
-              <Pressable style={s.modalCancelBtn} onPress={() => setMergeSource(null)}>
+              <Pressable accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setMergeSource(null)}>
                 <Text style={s.modalCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Merge" accessibilityState={{ busy: mergeBusy }}
                 style={[s.modalConfirmBtn, s.modalBtnDanger, (!mergeTarget.trim() || mergeBusy) && s.modalBtnDisabled]}
                 onPress={submitMerge}
                 disabled={!mergeTarget.trim() || mergeBusy}

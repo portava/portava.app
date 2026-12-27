@@ -135,7 +135,7 @@ export default function ReconcilerRunsScreen() {
         </Pressable>
         <Text style={styles.title}>Reconciler Runs</Text>
         <Text style={styles.count}>{runs.length}</Text>
-        <Pressable
+        <Pressable accessibilityRole="button"
           testID="run-now-btn"
           onPress={onRunNow}
           disabled={running}

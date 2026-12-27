@@ -76,17 +76,17 @@ function ApplicationRow({
         <Text style={row.cats} numberOfLines={1}>{item.categories.join(', ')}</Text>
       )}
       <View style={row.actions}>
-        <Pressable style={[row.btn, { backgroundColor: '#10B98120' }]}
+        <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#10B98120' }]}
           onPress={() => onAction(item.id, 'approved')}>
           <Check size={14} color='#10B981' />
           <Text style={[row.btnText, { color: '#10B981' }]}>Approve</Text>
         </Pressable>
-        <Pressable style={[row.btn, { backgroundColor: '#F59E0B20' }]}
+        <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#F59E0B20' }]}
           onPress={() => onAction(item.id, 'under_review')}>
           <Clock size={14} color='#F59E0B' />
           <Text style={[row.btnText, { color: '#F59E0B' }]}>Review</Text>
         </Pressable>
-        <Pressable style={[row.btn, { backgroundColor: '#EF444420' }]}
+        <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#EF444420' }]}
           onPress={() => onAction(item.id, 'rejected')}>
           <X size={14} color='#EF4444' />
           <Text style={[row.btnText, { color: '#EF4444' }]}>Reject</Text>
@@ -218,7 +218,7 @@ export default function AdminApplicationsScreen() {
                 {selected?.categories.map(cat => {
                   const on = approvedCategories.includes(cat);
                   return (
-                    <Pressable key={cat}
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} key={cat}
                       style={[modal.catChip, on && modal.catChipOn]}
                       onPress={() => setApprovedCategories(prev =>
                         on ? prev.filter(c => c !== cat) : [...prev, cat]
@@ -241,10 +241,10 @@ export default function AdminApplicationsScreen() {
             numberOfLines={3}
           />
           <View style={modal.actions}>
-            <Pressable style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
+            <Pressable accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
               <Text style={modal.cancelText}>Cancel</Text>
             </Pressable>
-            <Pressable style={[modal.btn, modal.confirm]} onPress={confirmAction} disabled={saving}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: saving }} style={[modal.btn, modal.confirm]} onPress={confirmAction} disabled={saving}>
               {saving ? <ActivityIndicator color={color.onInk} size="small" /> : <Text style={modal.confirmText}>Confirm</Text>}
             </Pressable>
           </View>
@@ -269,7 +269,7 @@ export default function AdminApplicationsScreen() {
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {TABS.map((tb) => (
-          <Pressable key={tb.key} style={[styles.tab, tab === tb.key && styles.tabActive]}
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === tb.key }} key={tb.key} style={[styles.tab, tab === tb.key && styles.tabActive]}
             onPress={() => setTab(tb.key)}>
             <Text style={[styles.tabText, tab === tb.key && styles.tabTextActive]}>{tb.label}</Text>
           </Pressable>
@@ -344,11 +344,11 @@ export default function AdminApplicationsScreen() {
                 <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                 {/* All of them rest while one is on its way: this sheet closes with the answer, and closing it under a form that is just coming up leaves an iPhone without touches. */}
                 <View style={detail.actions}>
-                  <Pressable style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
+                  <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
                     onPress={() => handleLimit(selected.id)} disabled={limiting || saving}>
                     <Text style={[detail.btnText, { color: '#F59E0B' }]}>Limit</Text>
                   </Pressable>
-                  <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
+                  <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={async () => {
                       setLimiting(true);
                       const res = await suspendApplication(selected.id);
@@ -361,12 +361,12 @@ export default function AdminApplicationsScreen() {
                     <X size={14} color='#EF4444' />
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Suspend</Text>
                   </Pressable>
-                  <Pressable style={[detail.btn, { backgroundColor: '#10B98120' }]}
+                  <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#10B98120' }]}
                     onPress={() => initiateAction(selected.id, 'approved')} disabled={limiting || saving}>
                     <Check size={14} color='#10B981' />
                     <Text style={[detail.btnText, { color: '#10B981' }]}>Approve</Text>
                   </Pressable>
-                  <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
+                  <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={() => initiateAction(selected.id, 'rejected')} disabled={limiting || saving}>
                     <X size={14} color='#EF4444' />
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Reject</Text>
@@ -374,7 +374,7 @@ export default function AdminApplicationsScreen() {
                 </View>
               </ScrollView>
             )}
-            <Pressable style={[modal.cancel, modal.close]} onPress={() => setSelected(null)}>
+            <Pressable accessibilityRole="button" style={[modal.cancel, modal.close]} onPress={() => setSelected(null)}>
               <Text style={modal.cancelText}>Close</Text>
             </Pressable>
           </View>

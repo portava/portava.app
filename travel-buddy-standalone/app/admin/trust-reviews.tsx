@@ -39,7 +39,7 @@ const TYPE_LABELS: Record<string, string> = {
 function ReviewRow({ item, onPress }: { item: TrustReview; onPress: () => void }) {
   const statusColor = STATUS_COLORS[item.status] ?? '#9CA3AF';
   return (
-    <Pressable style={styles.row} onPress={onPress} android_ripple={{ color: '#E5E7EB' }}>
+    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress} android_ripple={{ color: '#E5E7EB' }}>
       <View style={styles.rowLeft}>
         <Text style={styles.rowType}>{TYPE_LABELS[item.review_type] ?? item.review_type}</Text>
         <Text style={styles.rowUserId} numberOfLines={1}>{item.user_id}</Text>
@@ -99,7 +99,7 @@ function ReviewQueue({ operator }: ReportQueueProps) {
           showsHorizontalScrollIndicator={false}
           keyExtractor={(f) => `status-${f}`}
           renderItem={({ item: f }) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }}
               style={[styles.chip, statusFilter === f && styles.chipActive]}
               onPress={() => setStatusFilter(f)}
             >
@@ -119,7 +119,7 @@ function ReviewQueue({ operator }: ReportQueueProps) {
           showsHorizontalScrollIndicator={false}
           keyExtractor={(f) => `type-${f}`}
           renderItem={({ item: f }) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: typeFilter === f }}
               style={[styles.chip, typeFilter === f && styles.chipActive]}
               onPress={() => selectCategory(f)}
             >
@@ -139,7 +139,7 @@ function ReviewQueue({ operator }: ReportQueueProps) {
       ) : error ? (
         <View style={styles.centered} testID="trust-reviews-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => load(1)}>
+          <TouchableOpacity accessibilityRole="button" style={styles.retryBtn} onPress={() => load(1)}>
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>

@@ -275,7 +275,7 @@ function VisualDetailSheet({
           {/* Prompt (admin-only) */}
           {!!prompt && (
             <View style={sc.section}>
-              <Pressable
+              <Pressable accessibilityState={{ expanded }}
                 style={sc.expandRow}
                 onPress={() => setExpanded((v) => !v)}
                 accessibilityRole="button"
@@ -308,7 +308,7 @@ function VisualDetailSheet({
           {/* Actions */}
           <View style={sc.actionsGrid}>
             {visual.status === 'ready' && !visual.verifiedAt && (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'verify' }}
                 style={[sc.actionBtn, sc.actionGreen]}
                 onPress={() => act('verify', () => onVerify(visual.id).then(onClose))}
                 disabled={!!busy}
@@ -322,7 +322,7 @@ function VisualDetailSheet({
                 <Text style={sc.actionBtnText}>Mark verified</Text>
               </Pressable>
             )}
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'disable' }}
               style={[sc.actionBtn, sc.actionRed]}
               onPress={() => act('disable', () => onDisable(visual.id).then(onClose))}
               disabled={!!busy}
@@ -335,7 +335,7 @@ function VisualDetailSheet({
               )}
               <Text style={sc.actionBtnText}>Disable</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'regen' }}
               style={[sc.actionBtn, sc.actionBlue]}
               onPress={() => act('regen', () => onRegenerate(visual.id).then(onClose))}
               disabled={!!busy}
@@ -348,7 +348,7 @@ function VisualDetailSheet({
               )}
               <Text style={sc.actionBtnText}>Regenerate</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'block' }}
               style={[sc.actionBtn, sc.actionOrange]}
               onPress={() =>
                 Alert.alert('Block entity?', 'This will block all visuals for this entity and prevent future generation.', [
@@ -370,7 +370,7 @@ function VisualDetailSheet({
               )}
               <Text style={sc.actionBtnText}>Block entity</Text>
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'delete' }}
               style={[sc.actionBtn, sc.actionGray]}
               onPress={() =>
                 Alert.alert('Delete visual?', 'This permanently removes the record.', [
@@ -410,7 +410,7 @@ function PendingRow({
 }) {
   'use no memo'; const thumb = visual.source_image_url ?? visual.sourceImageUrl ?? null;
   return (
-    <Pressable style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
       {!!thumb && (
         <Image source={{ uri: thumb }} style={sc.thumb} resizeMode="cover" />
       )}
@@ -449,7 +449,7 @@ function HistoryRow({
 }) {
   const dotColor = STATUS_COLORS[visual.status] ?? '#9CA3AF';
   return (
-    <Pressable style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
       <View style={[sc.statusDot, { backgroundColor: dotColor }]} />
       <View style={{ flex: 1 }}>
         <Text style={sc.rowTitle} numberOfLines={1}>
@@ -763,7 +763,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
         <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Entity type chips */}
           {ENTITY_TYPES.map((type) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: entityType === type }}
               key={type}
               style={[sc.chip, entityType === type && sc.chipActive]}
               onPress={() => setEntityType((prev) => prev === type ? '' : type)}
@@ -775,7 +775,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
         <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Status chips */}
           {STATUSES.map((s) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: status === s }}
               key={s}
               style={[sc.chip, status === s && sc.chipActive]}
               onPress={() => setStatus((prev) => prev === s ? '' : s)}

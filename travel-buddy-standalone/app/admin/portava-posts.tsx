@@ -180,16 +180,16 @@ export default function PortavaPostsScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>
           <Text style={s.title}>Rumazi Posts</Text>
           <View style={s.headerActions}>
-            <Pressable style={s.featuredBtn} onPress={() => router.push('/admin/featured' as any)}>
+            <Pressable accessibilityRole="button" style={s.featuredBtn} onPress={() => router.push('/admin/featured' as any)}>
               <Text style={s.featuredBtnText}>Featured ★</Text>
             </Pressable>
-            <Pressable style={s.newBtn} onPress={() => router.push('/admin/portava-post' as any)}>
+            <Pressable accessibilityRole="button" style={s.newBtn} onPress={() => router.push('/admin/portava-post' as any)}>
               <Text style={s.newBtnText}>+ New</Text>
             </Pressable>
           </View>
@@ -201,7 +201,7 @@ export default function PortavaPostsScreen() {
       <View style={s.filterBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
           {STATUS_FILTERS.map((f) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f.key }}
               key={f.key}
               style={[s.chip, statusFilter === f.key && s.chipActive]}
               onPress={() => setStatus(f.key)}
@@ -216,7 +216,7 @@ export default function PortavaPostsScreen() {
       <View style={s.filterBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
           {CATEGORY_FILTERS.map((f) => (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: categoryFilter === f.key }}
               key={f.key || 'all-cat'}
               style={[s.chip, categoryFilter === f.key && s.chipActivePurple]}
               onPress={() => setCategory(f.key)}
@@ -235,7 +235,7 @@ export default function PortavaPostsScreen() {
       ) : error ? (
         <View style={s.centered}>
           <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => { setLoading(true); load(1).finally(() => setLoading(false)); }}>
+          <Pressable accessibilityRole="button" style={s.retryBtn} onPress={() => { setLoading(true); load(1).finally(() => setLoading(false)); }}>
             <Text style={s.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -291,7 +291,7 @@ export default function PortavaPostsScreen() {
                 {/* Actions */}
                 {isDeletable && (
                   <View style={s.actions}>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={s.editBtn}
                       onPress={() =>
                         router.push({
@@ -302,7 +302,7 @@ export default function PortavaPostsScreen() {
                     >
                       <Text style={s.editBtnText}>Edit</Text>
                     </Pressable>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel={post.postStatus === 'pending_delay' ? 'Cancel' : 'Unpublish'} accessibilityState={{ busy: deleting === post.id }}
                       style={s.deleteBtn}
                       onPress={() => onDelete(post)}
                       disabled={deleting === post.id}

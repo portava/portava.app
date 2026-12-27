@@ -110,14 +110,14 @@ function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
             <ActivityIndicator size="small" color="#3B82F6" />
           ) : (
             <>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[s.btn, s.btnAccept]}
                 onPress={() => onAccept(item)}
                 accessibilityLabel="Accept report"
               >
                 <Text style={s.btnAcceptText}>Accept</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[s.btn, s.btnReject]}
                 onPress={() => onReject(item)}
                 accessibilityLabel="Reject report"
@@ -256,7 +256,7 @@ export default function PlaceMismatchReportsScreen() {
     <View style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <Text style={s.title}>Place Mismatch Reports</Text>
@@ -266,7 +266,7 @@ export default function PlaceMismatchReportsScreen() {
       {/* Tabs */}
       <View style={s.tabs}>
         {TABS.map((t) => (
-          <Pressable
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === t.key }}
             key={t.key}
             style={[s.tabBtn, tab === t.key && s.tabBtnActive]}
             onPress={() => setTab(t.key)}
@@ -286,7 +286,7 @@ export default function PlaceMismatchReportsScreen() {
       ) : error ? (
         <View style={s.centered}>
           <Text style={s.errorText}>{error}</Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.retryBtn}
             onPress={() => {
               setLoading(true);
