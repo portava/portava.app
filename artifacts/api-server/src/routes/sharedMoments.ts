@@ -165,8 +165,8 @@ router.post("/shared-moments/:id/respond", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params), parsed = responseSchema.safeParse(req.body);
   if (!params.success || !parsed.success) { sendError(res, "invalid_payload"); return; }
-  const { data: membership } = await ctx.sc.from("shared_moment_memberships").select("status").eq("moment_id", params.data.id).eq("user_id", ctx.userId).maybeSingle();
-  if ((membership as any)?.status !== "invited") { sendError(res, "not_found", "No pending invitation"); return; }
+  const { data: membership, error: unread } = await ctx.sc.from("shared_moment_memberships").select("status").eq("moment_id", params.data.id).eq("user_id", ctx.userId).maybeSingle();
+  if (unread) { sendError(res, "degraded_unavailable", "Your invitation could not be checked right now. Please try again."); return; } if ((membership as any)?.status !== "invited") { sendError(res, "not_found", "No pending invitation"); return; }
   const status = parsed.data.response === "accept" ? "accepted" : "declined";
   // `.eq("status","invited")` is a compare-and-swap against a value read a
   // moment ago, and LOSING it is not an error — supabase-js resolves a zero-row
@@ -240,12 +240,12 @@ router.post("/shared-moments/:id/contributions", asyncHandler(async (req, res) =
   // A Moment only references a source the contributor already owns. It never
   // imports or reassigns a post/media record, preserving its original privacy.
   if (parsed.data.postId) {
-    const { data: post } = await ctx.sc.from("posts").select("id").eq("id", parsed.data.postId).eq("author_id", ctx.userId).maybeSingle();
-    if (!post) { sendError(res, "forbidden", "You can only contribute your own post"); return; }
+    const { data: post, error: unread } = await ctx.sc.from("posts").select("id").eq("id", parsed.data.postId).eq("author_id", ctx.userId).maybeSingle();
+    if (unread) { sendError(res, "degraded_unavailable", "Your post could not be checked right now. Please try again."); return; } if (!post) { sendError(res, "forbidden", "You can only contribute your own post"); return; }
   }
   if (parsed.data.mediaAssetId) {
-    const { data: asset } = await ctx.sc.from("media_assets").select("id").eq("id", parsed.data.mediaAssetId).eq("owner_user_id", ctx.userId).maybeSingle();
-    if (!asset) { sendError(res, "forbidden", "You can only contribute your own media"); return; }
+    const { data: asset, error: unread } = await ctx.sc.from("media_assets").select("id").eq("id", parsed.data.mediaAssetId).eq("owner_user_id", ctx.userId).maybeSingle();
+    if (unread) { sendError(res, "degraded_unavailable", "Your media could not be checked right now. Please try again."); return; } if (!asset) { sendError(res, "forbidden", "You can only contribute your own media"); return; }
   }
   const { data, error } = await ctx.sc.from("shared_moment_contributions").upsert({
     moment_id: params.data.id, contributor_id: ctx.userId, post_id: parsed.data.postId ?? null,

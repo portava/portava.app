@@ -422,7 +422,7 @@ describe("a membership that could not be read is not \"you are not in this Momen
     ["GET", at, "invitee"], ["GET", `${at}/feed`, "invitee"], ["GET", `${at}/contributions`, "invitee"], ["GET", `${at}/contributable-posts`, "invitee"],
     ["GET", `${at}/requests`, "owner"], ["POST", `${at}/leave`, "invitee"], ["POST", `${at}/contributions`, "invitee", { postId: POST_PUBLIC }],
     ["POST", `${at}/invites`, "owner", { userId: STRANGER }], ["PATCH", at, "owner", { title: "Market evening" }],
-    ["POST", `${at}/requests/${REQUESTER}/respond`, "owner", { response: "accept" }],
+    ["POST", `${at}/requests/${REQUESTER}/respond`, "owner", { response: "accept" }], ["POST", `${at}/respond`, "invitee", { response: "accept" }],
     ["POST", `${at}/contributions/${POST_PUBLIC}/approve`, "owner"], ["DELETE", `${at}/contributions/${POST_PUBLIC}`, "owner"],
   ];
   for (const [method, path, who, body] of doors) {
@@ -431,6 +431,19 @@ describe("a membership that could not be read is not \"you are not in this Momen
       assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "degraded_unavailable", true]);
       assert.deepEqual(state, baseState(), "and changes nothing");
     }, baseState(), new Set(["shared_moment_memberships"])));
+  }
+
+  for (const [table, source] of [["posts", { postId: POST_PUBLIC }], ["media_assets", { mediaAssetId: POST_PUBLIC }]] as const) {
+    it(`nor is a source that could not be read from ${table} "not yours"`, () => withApp(async (base, state) => {
+      const answer = await call(base, "POST", `${at}/contributions`, "invitee", source);
+      assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "degraded_unavailable", true]);
+      assert.deepEqual(state, baseState(), "and nothing is contributed");
+    }, baseState(), new Set([table])));
+
+    it(`and one that ${table} says is not theirs is still refused`, () => withApp(async (base) => {
+      const answer = await call(base, "POST", `${at}/contributions`, "requester", source);
+      assert.deepEqual([answer.status, answer.body.error], [403, "forbidden"]);
+    }, { ...baseState(), media_assets: [], shared_moment_memberships: [{ moment_id: M_OPEN, user_id: REQUESTER, role: "member", status: "accepted" }] }));
   }
 
   it("whoever is not a member is still told so", () => withApp(async (base) => {
