@@ -27,6 +27,19 @@ it('leaves the map to somebody who has moved it meanwhile', async () => {
   expect(easeTo).not.toHaveBeenCalled();
 });
 
+it('waits while a chosen city is looked up, and goes only when that one took the map nowhere', async () => {
+  const waiting = { worldView: false, place, zoom: 12, moved: false, waits: true };
+  const failed = await open(world);
+  await failed.rerender(waiting);
+  expect(easeTo).not.toHaveBeenCalled();
+  await failed.rerender({ ...waiting, waits: false });
+  expect(easeTo).toHaveBeenCalledTimes(1);
+  const found = await open(world);
+  await found.rerender(waiting);
+  await found.rerender({ ...waiting, waits: false, moved: true });
+  expect(easeTo).toHaveBeenCalledTimes(1);
+});
+
 it('does nothing on a map that opened at a place: that is where its camera starts', async () => {
   const { rerender } = await open({ worldView: false, place, zoom: 12, moved: false });
   await rerender({ worldView: false, place: { lat: 1, lng: 2 }, zoom: 12, moved: false });

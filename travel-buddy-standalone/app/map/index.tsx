@@ -103,7 +103,7 @@ import type { MapMediaAsset } from '../../src/features/map/truth/contributionFlo
 import type { MediaKind } from '../../src/features/map/truth/liveTruth.ts';
 import { openInMaps } from '../../src/lib/openInMaps.ts';
 import { centroidOf } from '../../src/types/mapObjects.ts';
-import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts'; import { MapCityPicker } from '../../src/components/map/MapCityPicker.tsx';
+import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts'; import { useMapCity } from '../../src/hooks/useMapCity.ts'; import { MapCityPicker } from '../../src/components/map/MapCityPicker.tsx';
 import { MeetHereSheet } from '../../src/components/map/MeetHereSheet.tsx';
 import { LocateFriendsPanel } from '../../src/components/map/LocateFriendsPanel.tsx';
 import {
@@ -912,7 +912,7 @@ function FullScreenMapScreenInner() {
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
   const cameraRef = useRef<CameraRef | null>(null);
   const { locationState, resolvedLocation, requestLocation, isLoading: findingMe } = useLocationContext();
-  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false); const [cityOpen, setCityOpen] = useState(false), [chosenCity, setChosenCity] = useState<string | null>(null);
+  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false); const [cityOpen, setCityOpen] = useState(false);
   // A single axis from a link must never be combined with a private coordinate.
   const destinationPoint = mapPoint(parseCoord(params.lat), parseCoord(params.lng));
   const paramLat = destinationPoint?.lat ?? null;
@@ -1057,7 +1057,7 @@ function FullScreenMapScreenInner() {
   // exactly once. It still also drives §17 bands and the §31 collision viewport
   // (activeZoom / zoomBand, below).
   const [liveCamera, setLiveCamera] =
-    useState<{ zoom: number; lat: number; lng: number } | null>(null);
+    useState<{ zoom: number; lat: number; lng: number } | null>(null); const area = useMapCity({ live: liveCamera, title, destination: destinationPoint, opened: origin && !destinationPoint ? { name: resolvedLocation.place?.city, at: origin } : null });
   const handleCameraChange = useCallback(
     (cam: { zoom: number; center: { lat: number; lng: number } }) => {
       if (protectArea) {
@@ -1140,7 +1140,7 @@ function FullScreenMapScreenInner() {
     stage: entitiesStage, error: entitiesError, unreadLayers, refresh: refreshEntities,
   } = useMapEntities({
     enabledLayers: mode === 'passport' ? [] : enabledLayers,
-    city: mode === 'passport' ? null : title,
+    city: mode === 'passport' ? null : area.name,
     lat: fallbackLat,
     lng: fallbackLng,
     zoom: cameraZoom ?? paramZoom,
@@ -1555,7 +1555,7 @@ function FullScreenMapScreenInner() {
   // Converts a free-text query to coordinates via Nominatim (free, no API key)
   // then flies the camera there.  Runs independently of entity coordinates so
   // the map moves even when Compass returns results without lat/lng.
-  const geocodeAndFly = useCallback(async (query: string) => {
+  const geocodeAndFly = useCallback(async (query: string, wanted: () => boolean = () => true): Promise<{ lat: number; lng: number } | null> => { // where it took the map; null when it did not
     try {
       const url =
         `https://nominatim.openstreetmap.org/search` +
@@ -1565,26 +1565,26 @@ function FullScreenMapScreenInner() {
       });
       if (!res.ok) {
         console.debug('[Map] geocode: HTTP', res.status);
-        return;
+        return null;
       }
       const hits: Array<{ lat: string; lon: string; display_name: string }> = await res.json();
       if (!hits[0]) {
         console.debug('[Map] geocode: no results');
-        return;
+        return null;
       }
       const lat = parseFloat(hits[0].lat);
       const lng = parseFloat(hits[0].lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !wanted()) return null;
       console.debug('[Map] geocode succeeded');
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         console.debug('[Map] geocode: calling easeTo');
-        cameraRef.current.easeTo({ center: [lng, lat], zoom: 11, duration: 700 });
+        cameraRef.current.easeTo({ center: [lng, lat], zoom: 11, duration: 700 }); return { lat, lng };
       } else {
         console.debug('[Map] geocode: camera ref not ready');
       }
     } catch (err) {
       console.debug('[Map] geocode error', err instanceof TypeError ? 'TypeError' : 'Error');
-    }
+    } return null;
     // cameraRef is a stable React ref — intentionally excluded from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1641,7 +1641,7 @@ function FullScreenMapScreenInner() {
     // Fly the camera to the queried location regardless of entity coordinates.
     // toMapEntity (AskCompassBar) now skips results without real lat/lng, so for
     // city/region queries the camera would otherwise stay unless we geocode here.
-    void flyToCompassQuery(query, cameraRef, geocodeAndFly); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
+    area.goElsewhere(); void flyToCompassQuery(query, cameraRef, geocodeAndFly); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
   }
 
   function handleCompassClear() {
@@ -1686,7 +1686,7 @@ function FullScreenMapScreenInner() {
   // written when the screen COMMANDS a camera move (a carousel swipe, a marker
   // tap) and describe where the camera was SENT. When the two disagree the
   // camera is the authority.
-  const worldView = (browseWithoutLocation || choosing || locationState.permissionStatus !== 'unknown') && !origin && !position; useMapToLatePlace(cameraRef, { worldView, place: origin ?? position, zoom: paramZoom, moved: !!liveCamera }); // without a map nothing answers the zoom buttons or a city that is chosen
+  const worldView = (browseWithoutLocation || choosing || locationState.permissionStatus !== 'unknown') && !origin && !position; useMapToLatePlace(cameraRef, { worldView, place: origin ?? position, zoom: paramZoom, moved: !!liveCamera || area.chosen, waits: area.looking }); // without a map nothing answers the zoom buttons or a city that is chosen
   const activeZoom = liveCamera?.zoom ?? cameraZoom ?? (worldView ? 1 : paramZoom);
   const zoomBand = zoomRenderBand(activeZoom);
 
@@ -2724,7 +2724,7 @@ function FullScreenMapScreenInner() {
   const mapUnread = !!entitiesError || !!unreadLayers?.length || layoverPins.unread; const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
-    noticesBottom: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread)),
+    noticesBottom: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)),
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
   const onShelf = shelfParts({
@@ -2764,7 +2764,7 @@ function FullScreenMapScreenInner() {
         // §30: a user drag/pinch hands the camera to the machine (FREE_EXPLORE).
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a
         // programmatic easeTo (recenter, carousel, focus) never lands here.
-        onUserPan={() => dispatchMapEvent({ type: 'USER_PANNED' })}
+        onUserPan={() => { area.leave(); dispatchMapEvent({ type: 'USER_PANNED' }); }}
         filterRowOffset={mapTopControlsBottom(insets.top) /* the free space starts under MapTopControls' card, not under the chips: at chips + 8 the All / Picks / Venues row drew at 180pt, behind the card (166–218pt) */} topInset={mapTopControlsBottom(insets.top) /* and the map's legend and travelers buttons with it: with no topInset they sat at 14 / 58pt, behind the status bar and MapHeader */}
         onLongPressMap={handleMapLongPress}
       />
@@ -2772,7 +2772,7 @@ function FullScreenMapScreenInner() {
       {/* ── §3 header: menu · city/area · search · layers ─────────────────── */}
       <MapHeader
         topInset={insets.top}
-        city={chosenCity ?? title ?? (origin && !destinationPoint ? resolvedLocation.place?.city ?? null : null) /* the place the map opened on */}
+        city={area.name /* the chosen city, that of the link, or the place the map opened on: whichever is on the screen */}
         onMenuPress={() => returnToPreviousScreen('/(tabs)/discovery')}
         onCityPress={() => setCityOpen(true)}
         onSearchPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
@@ -2802,8 +2802,8 @@ function FullScreenMapScreenInner() {
         onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })}
         // §30 RECENTER — return camera control to the machine (FOLLOW_USER).
         // The button's own easeTo does the move; this records the intent.
-        onRecenter={() => dispatchMapEvent({ type: 'RECENTER' })} finding={!!findingMe} // no position: ask for one, and where the phone refuses, show the way to Settings
-        onFindMe={() => { void requestLocation().catch(() => {}).then(() => { setChosenCity(null); setBrowseWithoutLocation(false); }); }} />
+        onRecenter={() => { area.goElsewhere(); dispatchMapEvent({ type: 'RECENTER' }); }} finding={!!findingMe} // no position: ask for one, and where the phone refuses, show the way to Settings
+        onFindMe={() => { area.goElsewhere(); void requestLocation().catch(() => {}).then(() => setBrowseWithoutLocation(false)); }} />
 
       {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
           tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on
@@ -2834,7 +2834,7 @@ function FullScreenMapScreenInner() {
         compassResults={compassOverrideEntities !== null}
         activeIndex={activeIndex}
         onIndexChange={handleCarouselIndexChange}
-        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined} onMapRetry={mapUnread && !mode && !atTemporalOffset && compassOverrideEntities === null ? readMapAgain : undefined}
+        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined} mapPartlyRead={!entitiesError} onMapRetry={mapUnread && mode !== 'passport' && !atTemporalOffset && compassOverrideEntities === null ? readMapAgain : undefined}
         onBeforeNavigate={() => { pushedToDetailRef.current = true; }}
         passportLoading={mode === 'passport' ? passportLoading : undefined}
         passportError={mode === 'passport' ? passportError : undefined}
@@ -2859,7 +2859,7 @@ function FullScreenMapScreenInner() {
           </Text>
         </View>
       ) : null}
-      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? MAP_NOTICE_RUNG : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={12} color="#fff" /><Text style={s.cityBannerText}>{listPartialNotice('places')}</Text></View>) : null}
+      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? MAP_NOTICE_RUNG : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={12} color="#fff" /><Text style={s.cityBannerText}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread)) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={12} color="#fff" /><Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>{area.notFound}</Text></View>) : null}
       {/* Passport mode banner */}
       {mode === 'passport' ? (
         <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * MAP_NOTICE_RUNG }]} pointerEvents="none">
@@ -2908,7 +2908,7 @@ function FullScreenMapScreenInner() {
 
           {/* Ask Compass search bar */}
           <AskCompassBar
-            city={title ?? ''}
+            city={area.name ?? ''}
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
@@ -3449,9 +3449,9 @@ function FullScreenMapScreenInner() {
       <MapSearchSheet
         visible={overlayOpen('SEARCH')}
         onClose={() => dispatchMapEvent({ type: 'CLOSE_OVERLAY', overlay: 'SEARCH' })}
-        lat={userLat ?? fallbackLat}
-        lng={userLng ?? fallbackLng}
-        city={title}
+        lat={area.searchFrom?.lat ?? userLat ?? fallbackLat}
+        lng={area.searchFrom?.lng ?? userLng ?? fallbackLng}
+        city={area.name}
         onSelect={(result, frame) => {
           dispatchMapEvent({ type: 'CLOSE_OVERLAY', overlay: 'SEARCH' });
           const cam = cameraRef.current; if (frame.kind !== 'none' && ['place', 'event', 'hidden_gem'].includes(result.type)) setSearchedIds((ids) => [result.id, ...ids.filter((id) => id !== result.id)].slice(0, 5));
@@ -3460,7 +3460,7 @@ function FullScreenMapScreenInner() {
             if (result.detailRoute) router.push(result.detailRoute as never);
             return;
           }
-          if (!cam || typeof cam.easeTo !== 'function') return;
+          if (!cam || typeof cam.easeTo !== 'function') return; area.goElsewhere();
           if (frame.kind === 'center') {
             cam.easeTo({
               center: [frame.center.lng, frame.center.lat],
@@ -3478,7 +3478,7 @@ function FullScreenMapScreenInner() {
           }
         }}
       />
-      <MapCityPicker visible={cityOpen} onClose={() => setCityOpen(false)} onPick={(place, view) => { setChosenCity(place.city ?? place.name); dispatchMapEvent({ type: 'USER_PANNED' }); if (view) cameraRef.current?.easeTo(view); else void geocodeAndFly(place.displayName || place.name); }} />
+      <MapCityPicker visible={cityOpen} onClose={() => setCityOpen(false)} onPick={(place, view) => { if (previewDetent === 'full') setPreviewDetent('medium'); /* the open card would cover the map */ dispatchMapEvent({ type: 'USER_PANNED' }); void area.choose(place, view, cameraRef, geocodeAndFly); }} />
       {/* ── §13 Intent Mode ─────────────────────────────────────────────────
           Temporary context with a TTL — never a preference rewrite. */}
       <IntentSheet
