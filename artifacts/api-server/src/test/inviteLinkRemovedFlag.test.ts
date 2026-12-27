@@ -61,6 +61,7 @@ function makeFakeClient(tables: Record<string, FakeTable>) {
       select(_cols?: string) { return obj; },
       update(patch: Row) { _update = patch; return obj; },
       eq(col: string, val: any)  { filters.push((r) => r[col] === val); return obj; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return obj; },
       in(col: string, vals: any[]) { filters.push((r) => (vals as any[]).includes(r[col])); return obj; },
       order(col: string, opts?: any) { _orderCol = col; _orderAsc = opts?.ascending !== false; return obj; },
       maybeSingle() { _maybeSingle = true; return resolve(); },

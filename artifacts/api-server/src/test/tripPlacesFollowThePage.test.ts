@@ -345,7 +345,7 @@ describe("the people of a journey", () => {
 
   it("who shared a moment on the trip are named to the same readers", async () => {
     const t = addTrip("public", {}, ["crew"]);
-    w.tables.shared_moments = [{ id: "moment-1", trip_id: t.id }];
+    w.tables.shared_moments = [{ id: "moment-1", trip_id: t.id, owner_id: PEOPLE.traveller }];
     w.tables.shared_moment_memberships = [{ moment_id: "moment-1", user_id: PEOPLE.host, status: "accepted" }];
     assert.deepEqual(await onJourney("crew"), ["host"]);
     for (const who of ["stranger", "friend"] as const) assert.deepEqual(await onJourney(who), [], who);

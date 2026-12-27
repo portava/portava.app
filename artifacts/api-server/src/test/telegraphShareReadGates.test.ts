@@ -156,7 +156,7 @@ function withLayoverShared(db: Record<string, Row[]>): Record<string, Row[]> {
 
 /** ALICE as an accepted member of BOB's public trip. */
 function withCrew(db: Record<string, Row[]>): Record<string, Row[]> {
-  db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "accepted" }];
+  db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "accepted" }];
   return db;
 }
 
@@ -791,11 +791,11 @@ describe("Telegraph share card — layover and trip state edges (verifier minors
   it("a PENDING trip member is not a member: a private trip is refused to them, and resolves once accepted", async () => {
     const db = tables();
     db.trips = db.trips!.map((t) => ({ ...t, visibility: "private" }));
-    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "pending" }];
+    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "pending" }];
     const pending = await card("TRIP", TRIP_PUBLIC, db);
     assert.equal(pending.available, false);
     assert.equal(pending.available === false && pending.reason, "unauthorized");
-    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "accepted" }];
+    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "accepted" }];
     const accepted = await card("TRIP", TRIP_PUBLIC, db);
     assert.equal(accepted.available, true);
   });

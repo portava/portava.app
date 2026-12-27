@@ -574,6 +574,7 @@ describe("an event for a circle or a trip, and the labels the database has", () 
     const w = guest(over);
     w.tables.event_drafts = [{ id: uuid(50), host_id: BEN, data: { title: "Dinner", startsAt: at(48), locationName: "Alfama", visibility, circleId: ANA } }];
     w.tables.events!.push(event(uuid(51), { host_id: BEN, state: "draft" }));
+    w.tables.trip_members = [{ trip_id: TRIP, user_id: BEN, role: "member", status: "accepted" }]; // an event names only a trip its maker is on
     return w;
   }
   it("today: every way to choose one is refused in plain words, and nothing is stored", async () => {
