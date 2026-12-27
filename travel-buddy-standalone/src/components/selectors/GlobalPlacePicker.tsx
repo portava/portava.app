@@ -725,7 +725,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'gps') {
                 return (
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: gpsState === 'loading' }} style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null}>
+                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null} accessibilityRole="button" accessibilityState={{ busy: gpsState === 'loading' }}>
                     <View style={[s.iconCircle, { backgroundColor: `${color.signal}20` }]}>
                       {gpsState === 'loading'
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
