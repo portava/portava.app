@@ -199,7 +199,7 @@ describe('requests to come to an event', () => {
     const { getJoinRequests, requestToJoinEvent, reviewJoinRequest } = service();
     expect(await requestToJoinEvent('e')).toEqual({ ok: true, data: { ok: true, status: 'pending' } });
     const queue = await getJoinRequests('e');
-    expect(queue.ok && queue.data.requests.map(r => r.userId)).toEqual(['ana']);
+    expect(queue.ok && queue.data?.requests.map(r => r.userId)).toEqual(['ana']);
     for (const action of ['approve', 'deny'] as const) expect(await reviewJoinRequest('e', 'ana', action)).toEqual({ ok: true, data: { ok: true, action } });
     stored = 'cancelled';
     expect(await reviewJoinRequest('e', 'ana', 'approve')).toEqual({ ok: false, message: 'No pending join request from this user' });

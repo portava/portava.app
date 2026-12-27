@@ -95,7 +95,7 @@ function before4343() {
 
 describe("the Roam rollout window from its first step to its last", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, x: PairWorld, editor: Session, forgotten: Session, chain: Json, early: Json;
-  let p: Pair, other: string, now: Record<string, string>, paid: Json, sentRow: Json, lateLost: Stop;
+  let p: Pair, other: ReturnType<typeof randomUUID>, now: Record<string, string>, paid: Json, sentRow: Json, lateLost: Stop;
   const s = {} as Record<"sent" | "old" | "revived" | "back" | "gone" | "withdrawn" | "claimed" | "over" | "closed", Stop>;
   const said: string[] = [];
 

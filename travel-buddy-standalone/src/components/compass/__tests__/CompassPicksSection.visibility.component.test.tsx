@@ -42,7 +42,7 @@ function login(session:string) {
 const event={id:'event-a',type:'event',title:'Night market',category:'food',recommendationToken:'a'.repeat(36)};
 const gem={id:'gem:cafe',type:'hidden_gem',title:'Cafe',category:'food',recommendationToken:'b'.repeat(36),data:{id:'cafe'}};
 function page(items: Array<typeof event>=[event,gem],enabled=true) {
-  const scope={owner:captureMessagingOwnerRequest(),compassEnabled:enabled,loading:false,refreshing:false,
+  const scope={owner:captureMessagingOwnerRequest(),withdrawn:new Set<string>(),compassEnabled:enabled,loading:false,refreshing:false,
     fallback:!enabled,error:null,refresh:jest.fn(),refreshIfStale:jest.fn(),
     data:{sections:[{name:'compass_picks',total:items.length,items}],nextCursor:null,fallback:!enabled}};
   jest.mocked(useCompassFeed).mockReturnValue(scope);

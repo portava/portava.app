@@ -1180,6 +1180,20 @@ const EXEMPT = [
       'the guard.',
   },
   {
+    file: 'src/test/db/releasedAppJoinRequests.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for what the released app sends to ask, accept, decline and cancel. Its clients go to ' +
+      'a PostgREST that roamLocalGateway.ts starts itself on 127.0.0.1, serving its own copy of LOCAL_DB_URL; ' +
+      'gatewayClient refuses an origin that is not loopback, and the service token is minted from a secret made per ' +
+      'run. The credential variable is named only to give the API process that it starts, tripInvitationApiProcess.ts, ' +
+      'a dead port and the word dummy; that process has a gate of its own. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
     file: 'src/test/db/tripInviteAccess.http.db.test.ts',
     pinnedTestEnv: true,
     reason:
