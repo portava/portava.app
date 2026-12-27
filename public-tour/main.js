@@ -24,6 +24,28 @@
   const easeSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
   const rand = (() => { let s = 20261216; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const f = (n, d = 3) => n.toFixed(d);
+  const tr = (text) => (window.rumaziText ? window.rumaziText(text) : text);
+  html.dataset.ready = "1"; // motion-init.js falls back to the plain page if this never appears
+
+  /* ---------- Pause motion: one switch for everything that moves by itself ---------- */
+  let paused = false;
+  const onPause = [];
+  const motionButtons = $$("[data-motion-toggle]");
+  motionButtons.forEach((b) => {
+    if (!MOTION) { b.hidden = true; return; }
+    b.addEventListener("click", () => {
+      paused = !paused;
+      html.classList.toggle("is-paused", paused);
+      const label = tr(paused ? "Play motion" : "Pause motion");
+      motionButtons.forEach((x) => {
+        if ("motionText" in x.dataset) x.textContent = label;
+        else { x.setAttribute("aria-label", label); x.querySelector("use").setAttribute("href", paused ? "#ph-play" : "#ph-pause"); }
+      });
+      onPause.forEach((fn) => fn(paused));
+      dispatchEvent(new CustomEvent("rumazi:motion", { detail: { paused } }));
+      kick();
+    });
+  });
 
   /* ---------- Pointer, smoothed in the frame loop ---------- */
   const ptr = { x: 0, y: 0, sx: 0, sy: 0, cx: 0, cy: 0, live: false };
@@ -40,7 +62,7 @@
   const scenes = [];
   let rafId = 0, last = 0;
   const watch = new IntersectionObserver((entries) => {
-    for (const e of entries) { const s = scenes.find((x) => x.el === e.target); if (s) { s.active = e.isIntersecting; s.dirty = true; } }
+    for (const e of entries) { const s = scenes.find((x) => x.el === e.target); if (!s) continue; s.active = e.isIntersecting; s.dirty = true; if (!s.active) { s.sp = null; s.leave?.(); } }
     kick();
   }, { rootMargin: "30% 0px 30% 0px" });
   function scene(el, opts) {
@@ -60,7 +82,8 @@
     // ...then write.
     for (const s of scenes) {
       if (!s.active) continue;
-      if (s.sp === null || s.jump) { s.sp = s.raw; s.jump = false; }
+      // A long jump (a link, Back, a city button) lands at once instead of replaying what it passed.
+      if (s.sp === null || s.jump || Math.abs(s.raw - s.sp) > innerHeight * 1.5) { s.sp = s.raw; s.jump = false; }
       else s.sp += (s.raw - s.sp) * (1 - Math.exp(-dt * s.k));
       if (Math.abs(s.raw - s.sp) < 0.35) s.sp = s.raw;
       if (s.sp !== s.drawn || s.dirty || (s.pointer && pointerMoving) || s.always) {
@@ -72,10 +95,15 @@
   const layouts = [];
   let resizeQueued = false;
   const relayout = () => { layouts.forEach((fn) => fn()); scenes.forEach((s) => (s.dirty = true)); kick(); };
-  addEventListener("resize", () => {
+  const queueLayout = () => {
     if (resizeQueued) return; resizeQueued = true;
     requestAnimationFrame(() => { resizeQueued = false; relayout(); });
-  });
+  };
+  addEventListener("resize", queueLayout);
+  // Safari can run this script before the stylesheet applies, and fonts or longer copy change heights later.
+  // Measure again whenever the page's own size settles, or positions from the unstyled page would stick.
+  addEventListener("load", queueLayout);
+  new ResizeObserver(queueLayout).observe($("main"));
 
   /* ---------- Intro: remove the overlay once it has opened ---------- */
   const intro = $("[data-intro]");
@@ -94,7 +122,7 @@
     const sentinel = document.createElement("div");
     sentinel.style.cssText = "position:absolute;left:0;top:70vh;width:1px;height:1px;pointer-events:none";
     hero.appendChild(sentinel);
-    new IntersectionObserver(([e]) => {
+    new IntersectionObserver((seen) => { const e = seen[seen.length - 1];
       const on = !e.isIntersecting && e.boundingClientRect.top < 0;
       nav.classList.toggle("is-island", on);
       island.inert = !on; navBar.inert = on;
@@ -120,7 +148,8 @@
     labelled.forEach((el) => labelIO.observe(el));
   }
 
-  /* ---------- 1. Hero: the headline is windows onto the street; scrolling falls through the full stop ---------- */
+  /* ---------- 1. Hero: the headline is windows onto the street. As you scroll, the windows open and the
+     product rises over them, so the first real example is one screen down. ---------- */
   const NS = "http://www.w3.org/2000/svg";
   const veil = $("[data-veil]");
   if (hero && veil) {
@@ -132,6 +161,7 @@
     const world = $("[data-hero-world]");
     const foot = $("[data-hero-foot]");
     const cue = $(".scroll-cue", foot);
+    const lift = $("[data-hero-lift]");
     const shade = $("[data-hero-shade]");
     let g = null, W = 0, H = 0, heroScene = null;
 
@@ -140,7 +170,14 @@
       t.setAttribute("x", f(x, 2)); t.setAttribute("y", f(y, 2)); t.setAttribute("font-size", f(size, 2));
       t.textContent = str; return t;
     };
+    // The pinned scene needs the whole hero on one screen. When it doesn't fit (large text, an error, a
+    // short screen) or someone is typing, the hero scrolls like an ordinary page instead.
+    const probe = document.createElement("div");
+    probe.className = "vh-probe"; document.body.appendChild(probe);
+    let typing = false;
+    const fit = () => hero.classList.toggle("is-tall", typing || inner.offsetHeight > probe.offsetHeight + 1);
     function build(force) {
+      fit();
       const w = pin.clientWidth, h = pin.clientHeight;
       const bottom = foot.offsetTop - cue.offsetHeight / 2 - 14;
       if (!force && g && w === W && h === H && bottom === g.bottom) return;
@@ -152,7 +189,7 @@
       const stacked = W < 768 && H > W;
       const top = stacked ? clamp(bottom - 48, 68, 86) : 88;
       const availH = Math.max(24, bottom - top);
-      const lines = html.lang === "en" && stacked && availH > W * .5 ? ["Look", "up"] : [window.rumaziText("Look up")];
+      const lines = html.lang === "en" && stacked && availH > W * .5 ? ["Look", "up"] : [tr("Look up")];
       const probes = lines.map((l) => { const t = text(l, 0, 0, 100); holes.appendChild(t); return t.getComputedTextLength(); });
       holes.textContent = "";
       const dotK = 0.16, dotGap = 0.05;
@@ -178,7 +215,7 @@
       }
       const dash = Math.round(fs * 9);
       $$("text, rect", edges).forEach((el) => { el.style.strokeDasharray = dash; el.style.setProperty("--dash", dash); });
-      g = { cx: dx + d / 2, cy: dy + d / 2, smax: (Math.hypot(W, H) / d) * 1.35, PH: h, bottom };
+      g = { cx: dx + d / 2, cy: dy + d / 2, smax: (Math.hypot(W, H) / d) * 1.35, PH: Math.min(h, probe.offsetHeight), bottom };
       veil.classList.remove("is-measuring");
       if (heroScene) heroScene.dirty = true;
     }
@@ -186,85 +223,75 @@
     const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
     Promise.race([fontsReady, new Promise((r) => setTimeout(r, 1500))]).then(() => { build(true); kick(); });
     layouts.push(() => build(false));
-    // Validation messages and the city picker can move the stamp without resizing the window.
-    new ResizeObserver(() => build(false)).observe(foot);
+    // Validation messages and the confirmed state can move the stamp without resizing the window.
+    new ResizeObserver(() => requestAnimationFrame(() => { build(false); kick(); })).observe(foot);
+    foot.addEventListener("focusin", (e) => {
+      typing = true; fit();
+      if (scrollY > 4) e.target.scrollIntoView({ block: "center" });
+      kick();
+    });
+    foot.addEventListener("focusout", () => setTimeout(() => {
+      if (foot.contains(document.activeElement)) return;
+      typing = false; build(false); kick();
+    }));
 
     const setZoom = (tf) => zooms.forEach((z) => z.setAttribute("transform", tf));
     if (MOTION) {
-      cue.addEventListener("click", (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        const next = $(cue.hash);
-        next.focus({ preventScroll: true });
-        next.scrollIntoView({ behavior: "smooth" });
-      });
-
+      // The film plays inside the letters. It waits for the page to load, and any failure leaves the photo.
       const film = world.querySelector(".hero-motion");
-      let fullFrame = false;
-      let onScreen = true;
-      function syncFilm() {
-        if (fullFrame && onScreen && !document.hidden) {
-          film.play().catch(() => {});
-        } else {
-          film.pause();
-          if (!fullFrame && film.currentTime > 0) film.currentTime = 0;
-        }
-      }
-      film.addEventListener("loadeddata", () => film.classList.add("ready"), {once:true});
-      film.src = "assets/video/tokyo-hero.mp4";
-      film.preload = "auto";
-      new IntersectionObserver(([entry]) => {
-        onScreen = entry.isIntersecting;
-        syncFilm();
-      }).observe(pin);
+      let covered = false, onScreen = true;
+      const syncFilm = () => {
+        if (onScreen && !covered && !paused && !document.hidden) film.play().catch(() => {}); else film.pause();
+      };
+      const loadFilm = () => {
+        if (navigator.connection?.saveData) return;
+        film.addEventListener("loadeddata", () => film.classList.add("ready"), { once: true });
+        film.src = "assets/video/tokyo-hero.mp4"; film.preload = "auto"; syncFilm();
+      };
+      if (document.readyState === "complete") loadFilm(); else addEventListener("load", loadFilm, { once: true });
+      new IntersectionObserver((seen) => { const entry = seen[seen.length - 1]; onScreen = entry.isIntersecting; syncFilm(); }).observe(pin);
       document.addEventListener("visibilitychange", syncFilm);
+      onPause.push(syncFilm);
       heroScene = scene(hero, {
         pointer: true,
         update(px) {
           if (!g) return;
-          const Z = g.PH * 1.3;
-          const t = clamp(px / Z), st = clamp((px - Z) / g.PH);
+          const t = clamp(px / (g.PH * 0.96));
           const s = Math.pow(g.smax, easeSine(t));
           const m = sstep(0, 0.7, t);
           const rest = 1 - sstep(0, 0.25, t);
           const tx = lerp(g.cx, W / 2, m) + ptr.sx * 7 * rest, ty = lerp(g.cy, H / 2, m) + ptr.sy * 5 * rest;
           setZoom(`translate(${f(tx, 2)} ${f(ty, 2)}) scale(${f(s, 4)}) translate(${f(-g.cx, 2)} ${f(-g.cy, 2)})`);
           edges.style.opacity = f(1 - sstep(0.3, 0.7, t));
-          const open = t >= 0.999;
-          veil.style.display = open ? "none" : "";
-          if (open !== fullFrame) {
-            fullFrame = open;
-            syncFilm();
-          }
+          veil.style.display = t >= 0.999 ? "none" : "";
+          if (t >= 0.999 !== covered) { covered = t >= 0.999; syncFilm(); }
+          lift.style.opacity = f(1 - sstep(0.1, 0.6, t));
           world.style.setProperty("--ws", f(lerp(1.16, 1.02, easeOut(t)), 4));
           world.style.setProperty("--wx", f(-ptr.sx * 22 * rest, 2) + "px");
           world.style.setProperty("--wy", f(-ptr.sy * 14 * rest, 2) + "px");
-          foot.style.opacity = f(1 - sstep(0, 0.2, t));
-          foot.style.setProperty("--foot-y", f(t * 70, 1) + "px");
-          foot.style.pointerEvents = t > 0.12 ? "none" : "";
-          foot.style.visibility = t > 0.22 ? "hidden" : "";
+          const quiet = hero.classList.contains("is-tall");
+          foot.style.opacity = quiet ? "" : f(1 - sstep(0.15, 0.5, t));
           shade.style.opacity = f(1 - 0.65 * sstep(0.1, 0.9, t));
           pin.style.setProperty("--place-o", f(Math.max(1 - sstep(0, 0.18, t), sstep(0.82, 1, t))));
-          pin.style.setProperty("--dim", f(st * 0.7));
-          pin.style.transform = st > 0 ? `scale(${f(1 - 0.07 * st, 4)})` : "";
-          pin.style.borderRadius = st > 0 ? `${f(st * 28, 1)}px` : "";
         },
       });
     }
   }
 
-  /* ---------- 4. Manifesto: words come into focus as you read; two phrases act out what they say ---------- */
+  /* ---------- 5. Manifesto: words come into focus as you read; two phrases act out what they say ---------- */
   const manSection = $("[data-manifesto-section]");
   const man = $("[data-manifesto]");
   if (man) {
-    man.setAttribute("aria-label", man.textContent.replace(/\s+/g, " ").trim());
+    const spoken = document.createElement("span"), shown = document.createElement("span");
+    spoken.className = "sr-only"; spoken.textContent = man.textContent.replace(/\s+/g, " ").trim();
+    shown.setAttribute("aria-hidden", "true");
     const words = [];
     const wrap = (node, into, ctx) => {
       node.textContent.split(/(\s+)/).forEach((part) => {
         if (!part) return;
         if (/^\s+$/.test(part)) { into.appendChild(document.createTextNode(" ")); return; }
         const w = document.createElement("span");
-        w.className = "w"; w.setAttribute("aria-hidden", "true"); w.textContent = part;
+        w.className = "w"; w.textContent = part;
         if (ctx) w.style.setProperty("--i", ctx.count++);
         into.appendChild(w); words.push(w);
       });
@@ -272,9 +299,9 @@
     const frag = document.createDocumentFragment();
     [...man.childNodes].forEach((node) => {
       if (node.nodeType === 3) wrap(node, frag);
-      else { const k = node.cloneNode(false); k.setAttribute("aria-hidden", "true"); wrap(node, k, { count: 0 }); frag.appendChild(k); }
+      else { const k = node.cloneNode(false); wrap(node, k, { count: 0 }); frag.appendChild(k); }
     });
-    man.textContent = ""; man.appendChild(frag);
+    shown.appendChild(frag); man.replaceChildren(spoken, shown);
     const kinetic = $$("[data-kinetic]", man).map((k) => ({ el: k, lastWord: words.indexOf($$(".w", k).pop()) }));
     if (MOTION && manSection) {
       let offset = 0, textH = 0;
@@ -293,38 +320,38 @@
     }
   }
 
-  /* ---------- 5. Product: the chapter in the middle of the screen drives the phone ---------- */
+  /* ---------- 2. Product: the visitor picks a view; one index keeps tab, phone, caption and notice together ---------- */
   const product = $("[data-product]");
   if (product) {
-    const screens = $$("[data-screen]", product);
-    const chaps = $$("[data-chapter]", product);
-    const pops = $$("[data-pop]", product);
+    const tabs = $$("[data-view]", product);
+    const groups = ["[data-screen]", "[data-chapter]", "[data-pop]"].map((s) => $$(s, product));
     const phone = $("[data-phone]", product);
-    let cur = -1;
-    const show = (i) => {
-      if (i === cur) return;
-      cur = i;
-      screens.forEach((s, j) => s.classList.toggle("is-on", j === i));
-      chaps.forEach((c, j) => c.classList.toggle("is-on", j === i));
-      pops.forEach((p, j) => p.classList.toggle("is-on", j === i));
+    const show = (i, focus) => {
+      tabs.forEach((t, j) => { t.setAttribute("aria-selected", String(j === i)); t.tabIndex = j === i ? 0 : -1; });
+      groups.forEach((g) => g.forEach((el, j) => el.classList.toggle("is-on", j === i)));
+      if (focus) tabs[i].focus();
     };
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => show(i));
+      t.addEventListener("keydown", (e) => {
+        const n = tabs.length;
+        const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault(); show((to + n) % n, true);
+      });
+    });
     show(0);
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) show(+e.target.dataset.chapter);
-    }, { rootMargin: "-45% 0px -45% 0px" });
-    chaps.forEach((c) => io.observe(c));
     if (MOTION) {
       const stage = $(".product__stage", product);
-      let len = 1, narrow = false;
-      const measure = () => { len = Math.max(1, product.offsetHeight - innerHeight); narrow = innerWidth < 768; };
+      let len = 1;
+      const measure = () => { len = product.offsetHeight + innerHeight; };
       measure(); layouts.push(measure);
       scene(product, {
         pointer: true, k: 6,
         update(px) {
-          const p = clamp(px / len);
-          const swing = narrow ? 9 : 16;
-          const ry = lerp(-swing, swing, easeSine(p)) + ptr.sx * 8;
-          const rx = 5 - ptr.sy * 6 - Math.sin(p * Math.PI) * 3;
+          const p = clamp((px + innerHeight) / len);
+          const ry = lerp(-9, 9, easeSine(p)) + ptr.sx * 6;
+          const rx = 3 - ptr.sy * 5;
           phone.style.setProperty("--ry", f(ry, 2));
           phone.style.setProperty("--rx", f(rx, 2));
           stage.style.setProperty("--ry", f(ry, 2));
@@ -334,6 +361,7 @@
   }
 
   /* ---------- 3. Cities: the clocks and the list. With motion, the zoom is part of the journey below ---------- */
+  const jumps = {}; // hash -> how to land there, for sections whose top edge isn't where the content is
   const cities = $("[data-cities]");
   const cityButtons = cities ? $$("[data-city-index]", cities) : [];
   let currentCity = 0;
@@ -354,8 +382,9 @@
     if (!MOTION) cityButtons.forEach((b, i) => b.addEventListener("click", () => selectCity(i)));
   }
 
-  /* ---------- 2 + 3. The journey ----------
-     One scroll timeline, measured in screen heights (u) from the top of the phone section. The phone
+  /* ---------- 4. The journey ----------
+     One scroll timeline, measured in steps (u) from the top of the phone section. A step is one screen
+     height times --jk (styles.css), so the whole trip gets longer or shorter from one number. The phone
      screen goes dark under a window shade, the phone turns into a plane window, the shade lifts on a
      runway at night, the plane takes off and climbs into cloud, the camera leaves through the window,
      and the cloud parts over the four city stamps, which then zoom one into the next.
@@ -367,11 +396,12 @@
   const journey = $("[data-journey]");
   if (MOTION && journey && cities) {
     const T = {
-      col: [0, 0.35], text: [0.28, 0.48], on: 0.38, wall: [0.4, 0.6], shadeDown: [0.5, 0.64], morph: [0.6, 0.86],
-      shadeUp: [0.86, 1.04], roll: [1.06, 2], rotate: [1.84, 2.2], climb: [2, 3.2], line: [1.06, 1.3, 2.2, 2.45],
-      push: [3.15, 3.75], clear: [3.7, 4.3], off: 4.32, place: [4.08, 4.32, 4.86, 5.06], title: [4.42, 4.68],
-      drop: [4.5, 4.8], zoom: [4.9, 9], dim: [9, 10],
+      col: [0, 0.2], text: [0.2, 0.32], on: 0.28, wall: [0.29, 0.4], shadeDown: [0.36, 0.44], morph: [0.42, 0.56],
+      shadeUp: [0.56, 0.66], roll: [0.67, 1.05], rotate: [0.98, 1.12], climb: [1.05, 1.52], line: [0.67, 0.78, 1.14, 1.26],
+      push: [1.5, 1.74], clear: [1.72, 1.96], off: 1.97, place: [1.88, 1.98, 2.14, 2.22], title: [1.99, 2.09],
+      drop: [2.02, 2.15], zoom: [2.18, 3.7],
     };
+    let K = 1; // --jk, read in build()
     const feed = $("[data-feed]", journey);
     const fpin = $(".feed__pin", feed);
     const target = $("[data-feed-target]", feed);
@@ -458,6 +488,7 @@
 
     function build() {
       W = flight.clientWidth; H = flight.clientHeight; U = fpin.clientHeight || H;
+      K = parseFloat(getComputedStyle(journey).getPropertyValue("--jk")) || 1;
       if (!W || !H) return;
       const mobile = W < 768;
       const phH = mobile ? Math.min(U * 0.55, 520) : Math.min(U * 0.74, 660), phW = Math.round(phH * 0.49), pad = mobile ? 7 : 9;
@@ -498,7 +529,7 @@
       camX += v * dt;
       const h = 5 + 760 * Math.pow(climbT, 2.1);
       const fog = pushE > 0 ? 1 : sstep(430, 640, h);
-      const pitch = 0.2 * sstep(T.rotate[0], T.rotate[1], u) * (1 - 0.35 * sstep(2.5, 3.1, u)) * (1 - pushE);
+      const pitch = 0.2 * sstep(T.rotate[0], T.rotate[1], u) * (1 - 0.35 * sstep(1.26, 1.47, u)) * (1 - pushE);
       const F = G.f, yh = -0.04 * G.winH, full = pushE > 0;
       const c = Math.cos(pitch), s = Math.sin(pitch);
       const rot = () => ctx.setTransform(DPR * c, DPR * s, -DPR * s, DPR * c, DPR * cx, DPR * cy);
@@ -548,7 +579,7 @@
 
       // The wing belongs to the plane, so it ignores the pitch and leaves with the window.
       const wingA = (1 - 0.72 * fog) * (1 - pushE);
-      const k = G.winW * g, flex = sstep(T.roll[1] - 0.1, T.climb[0] + 0.4, u);
+      const k = G.winW * g, flex = sstep(T.roll[1] - 0.04, T.climb[0] + 0.17, u);
       const wing = () => ctx.setTransform(DPR * k, 0, 0, DPR * k, DPR * cx, DPR * cy - DPR * k * 0.014 * flex);
       if (wingA > 0.01) {
         wing();
@@ -649,7 +680,7 @@
         cab.pane.style.opacity = detail; cab.vent.style.opacity = detail; cab.glass.style.opacity = f(1 - pushE);
       }
       // A rumble through the cabin on the runway
-      const onGround = u > T.roll[0] && u < T.roll[1] + 0.03;
+      const onGround = u > T.roll[0] && u < T.roll[1] + 0.013;
       const rumble = onGround ? 0.9 * Math.pow(clamp((u - T.roll[0]) / (T.roll[1] - T.roll[0])), 0.85) : 0;
       const jx = rumble * (Math.sin(now * 0.061) * 0.6 + Math.sin(now * 0.17) * 0.4), jy = rumble * (Math.sin(now * 0.083 + 1) * 0.7 + Math.sin(now * 0.23) * 0.3);
       sv(cab.room, "transform", rumble ? `translate(${f(jx, 2)}px,${f(jy, 2)}px)` : "");
@@ -671,7 +702,7 @@
       let z = -1, hold = 0;
       if (zp >= 0) ({ z, hold } = zOf(Math.min(1, zp)));
       // The street: as the cloud parts the camera keeps coming down onto it, then the zoom takes it on as layer -1.
-      const land = easeOut(sstep(T.clear[0], T.clear[1] + 0.1, u)), ae = z + 1;
+      const land = easeOut(sstep(T.clear[0], T.clear[1] + 0.05, u)), ae = z + 1;
       sv(arrival, "--av", z >= 0 ? "hidden" : "visible");
       sv(arrival, "--as", f(Math.pow(S, ae) * lerp(0.88, 1, land), 5));
       sv(arrival, "--ar", f(-THETA * ae));
@@ -690,23 +721,28 @@
         sv(el, "--s", f(s, 5));
         sv(el, "--r", f(-THETA * e));
         sv(el, "--shadow", f(1 - sstep(0.6, 1, s)));
+        // Once the camera starts past a stamp, its name fades before it can reach the screen edge.
+        sv(el, "--cap", f(1 - sstep(0.01, 0.12, e)));
       });
       sv(cpin, "--title-o", f((1 - sstep(-0.85, -0.5, z)) * titleIn));
       sv(cpin, "--bar-o", f(sstep(-0.55, -0.15, z)));
       const i = clamp(Math.round(z), 0, N - 1);
       selectCity(i);
       cityButtons.forEach((b, j) => sv(b, "--hold", j === i && Math.abs(z - i) < 0.02 ? f(Math.max(0.04, hold)) : "0.04"));
-      const st = clamp((u - T.dim[0]) / (T.dim[1] - T.dim[0]));
-      sv(cpin, "--dim", f(st * 0.7));
-      sv(cpin, "transform", st > 0 ? `scale(${f(1 - 0.07 * st, 4)})` : "");
-      sv(cpin, "borderRadius", st > 0 ? `${f(st * 28, 1)}px` : "");
     }
 
+    const skips = $("[data-skips]", journey);
+    const hideFlight = () => { if (flightOn) { flightOn = false; flight.classList.remove("is-on"); } js.always = false; clearSky(); };
+    let frozen = 0;
     js = scene(journey, {
       k: 7,
+      // Scrolled or jumped away: the fixed flight layer must never stay behind over another section.
+      leave: () => hideFlight(),
       update(px, dt, now) {
         if (!G) return;
-        const u = px / U;
+        const u = px / (U * K);
+        if (paused) { dt = 0; now = frozen; } else frozen = now;
+        skips.classList.toggle("is-off", u < -0.55 || u > T.title[0]);
         // The phone: the feed scrolls to the post, then the line beside it steps aside.
         sv(fpin, "--col-y", f(lerp(0, G.colEnd, easeOut(sstep(T.col[0], T.col[1], u))), 1) + "px");
         const b = sstep(T.text[0], T.text[1], u);
@@ -715,7 +751,7 @@
         // The flight
         const on = u > T.on && u < T.off;
         if (on !== flightOn) { flightOn = on; flight.classList.toggle("is-on", on); }
-        js.always = on && u >= T.shadeDown[1];
+        js.always = on && !paused && u >= T.shadeDown[1];
         if (on) updateFlight(u, dt, now); else clearSky();
         updateCities(u);
       },
@@ -725,10 +761,11 @@
     const goTo = (i) => {
       const top = journey.getBoundingClientRect().top + scrollY;
       const to = T.zoom[0] + (T.zoom[1] - T.zoom[0]) * ((i + ZOOM + (1 - ZOOM) * 0.3) / N);
-      if (Math.abs(to - (scrollY - top) / U) > 2.5) js.jump = true;
-      scrollTo({ top: top + to * U, behavior: "instant" });
+      if (Math.abs(to - (scrollY - top) / (U * K)) > 0.8) js.jump = true;
+      scrollTo({ top: top + to * U * K, behavior: "instant" });
       js.dirty = true; kick();
     };
+    jumps["#cities"] = () => goTo(0);
     cityButtons.forEach((b, i) => {
       b.addEventListener("click", () => goTo(i));
       // Keyboard focus brings the list into view on that city
@@ -747,7 +784,8 @@
         always: true,
         update(_px, dt, now) {
           let tx, ty;
-          if (ptr.live && fineMQ.matches) {
+          if (paused) { tx = 0; ty = 0; }
+          else if (ptr.live && fineMQ.matches) {
             const r = holo.getBoundingClientRect();
             ty = clamp((ptr.cx - (r.left + r.width / 2)) / (innerWidth * 0.35), -1, 1) * 22;
             tx = -clamp((ptr.cy - (r.top + r.height / 2)) / (innerHeight * 0.35), -1, 1) * 16;
@@ -791,109 +829,171 @@
     });
   }
 
-  /* ---------- Waitlist (front end only) ---------- */
-  // To connect a backend, set window.RUMAZI_WAITLIST_ENDPOINT to a URL that accepts
-  // POST { email, city, source } as JSON. Without it, sign-ups are kept in this browser only.
-  const KEY = "rumazi.waitlist.v1";
+  /* ---------- Waitlist ----------
+     The table accepts new rows only: visitors can't read, change or remove one, and nothing stops a second
+     row for the same address. So the optional city goes with the one request, and a visitor counts as joined
+     only when the server answers 201 Created. */
+  const ENDPOINT = $('meta[name="waitlist-endpoint"]')?.content || "";
+  const API_KEY = $('meta[name="waitlist-key"]')?.content || "";
+  const TIMEOUT = 12000;
   const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
+  const OLD_KEY = "rumazi.waitlist.v1", KEY = "rumazi.waitlist.v2";
+  // v2 never holds the address. "accepted" is written only after a 201. "unconfirmed" replaces a v1 entry:
+  // older pages showed success without sending anything, so v1 proves nothing.
   const store = {
-    get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } },
-    set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* private mode */ } },
+    get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } },
+    set(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch { /* storage blocked */ } },
+    retireOld() {
+      try {
+        if (localStorage.getItem(OLD_KEY) === null) return;
+        localStorage.removeItem(OLD_KEY);
+        if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify({ status: "unconfirmed" }));
+      } catch { /* storage blocked */ }
+    },
   };
-  const send = async (payload) => {
-    const url = window.RUMAZI_WAITLIST_ENDPOINT;
-    if (!url) { await new Promise((r) => setTimeout(r, 900)); return; }
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    if (!res.ok) throw new Error("waitlist " + res.status);
+  const SAY = {
+    empty: "Enter your email address to join.",
+    malformed: "That doesn’t look like a full email address. Try name@example.com.",
+    offline: "You’re offline, so nothing was sent. Reconnect and try again.",
+    timeout: "That took too long, so we can’t confirm you’re on the list. Please try again.",
+    network: "We couldn’t reach the waitlist. Check your connection and try again.",
+    rejected: "The waitlist didn’t accept that email address. Check it and try again.",
+    busy: "Too many tries in a short time. Wait a minute and try again.",
+    server: "Something went wrong on our side and you’re not on the list yet. Please try again.",
+    unavailable: "Signup isn’t available right now. Please check back soon.",
   };
-  const roots = $$("[data-waitlist-root]");
+  async function join(payload) {
+    if (!ENDPOINT || !API_KEY) return "unavailable";
+    if (navigator.onLine === false) return "offline";
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), TIMEOUT);
+    try {
+      const res = await fetch(ENDPOINT, {
+        method: "POST", signal: stop.signal, credentials: "omit", referrerPolicy: "no-referrer",
+        headers: { apikey: API_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 201) return "accepted";
+      if (res.status === 400 || res.status === 422) return "rejected";
+      if (res.status === 429) return "busy";
+      if ([401, 403, 404].includes(res.status)) return "unavailable";
+      return "server"; // includes 200: this table never answers a saved row that way
+    } catch {
+      return stop.signal.aborted ? "timeout" : navigator.onLine === false ? "offline" : "network";
+    } finally { clearTimeout(timer); }
+  }
+
+  const roots = $$("[data-waitlist-root]").map((el) => ({
+    el, form: $("[data-waitlist]", el), input: $("input[type=email]", el), city: $("select", el), btn: $("button[type=submit]", el),
+    msg: $(".waitlist__msg", el), status: $("[data-wait-status]", el), done: $("[data-done]", el),
+    title: $(".done__title", el), doneCity: $("[data-done-city]", el), legacy: $("[data-legacy]", el),
+  }));
   const joinButtons = $$("[data-join-jump]");
   const joinLabels = $$("[data-join-label]");
+  let inFlight = false, joined = false;
 
-  const paintDone = (state, focusRoot) => {
-    roots.forEach((root) => {
-      const form = root.querySelector("[data-waitlist]");
-      const done = root.querySelector("[data-done]");
-      form.hidden = true; done.hidden = false;
-      done.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.city === state.city)));
-      done.querySelector("[data-done-body]").textContent = state.city
-        ? window.rumaziText(state.city) + " · " + window.rumaziText("We’ll notify you when this city opens.")
-        : window.rumaziText("Which city should we open for you first?");
+  const paint = (city, focusRoot) => {
+    roots.forEach((r) => {
+      r.form.hidden = joined; r.done.hidden = !joined;
+      r.doneCity.hidden = !city; r.doneCity.textContent = city ? tr("First city:") + " " + tr(city) + "." : "";
     });
-    joinButtons.forEach((b) => b.classList.add("is-joined"));
-    joinLabels.forEach((l) => (l.textContent = window.rumaziText("You’re on the list")));
-    if (focusRoot) focusRoot.querySelector(".done__title")?.focus({ preventScroll: true });
+    joinButtons.forEach((b) => b.classList.toggle("is-joined", joined));
+    joinLabels.forEach((l) => (l.textContent = tr(joined ? "You’re on the list" : "Join the waitlist")));
+    if (focusRoot) (joined ? focusRoot.title : focusRoot.input).focus({ preventScroll: true });
   };
-  const renderDone = (state, focusRoot) => {
-    if (MOTION && document.startViewTransition && focusRoot) document.startViewTransition(() => paintDone(state, focusRoot));
-    else paintDone(state, focusRoot);
+  const setError = (r, text) => {
+    r.form.classList.remove("is-invalid");
+    if (text) { void r.form.offsetWidth; r.form.classList.add("is-invalid"); }
+    r.input.setAttribute("aria-invalid", text ? "true" : "false");
+    r.msg.textContent = text ? tr(text) : "";
+  };
+  // Bring the field back into the clear: small screens and zoom can leave it under the header.
+  const refocus = (r) => {
+    r.input.focus({ preventScroll: true });
+    const b = r.input.getBoundingClientRect();
+    if (b.top < 72 || r.msg.getBoundingClientRect().bottom > innerHeight) r.input.scrollIntoView({ behavior: "instant", block: "center" });
+  };
+  const setBusy = (on) => {
+    inFlight = on;
+    roots.forEach((r) => {
+      r.form.classList.toggle("is-loading", on); r.form.setAttribute("aria-busy", String(on));
+      r.btn.setAttribute("aria-disabled", String(on)); r.input.readOnly = on; r.city.disabled = on;
+    });
   };
 
-  roots.forEach((root) => {
-    const form = root.querySelector("[data-waitlist]");
-    const input = form.querySelector("input[type=email]");
-    const btn = form.querySelector("button[type=submit]");
-    const msg = form.querySelector(".waitlist__msg");
-    const setError = (text) => {
-      form.classList.remove("is-invalid");
-      if (text) { void form.offsetWidth; form.classList.add("is-invalid"); }
-      input.setAttribute("aria-invalid", text ? "true" : "false");
-      msg.textContent = window.rumaziText(text || "");
-    };
-    input.addEventListener("input", () => { if (form.classList.contains("is-invalid")) setError(""); });
-    form.addEventListener("submit", async (e) => {
+  roots.forEach((r) => {
+    r.btn.disabled = false; // the button ships disabled, so a page without this script can't post the form
+    r.input.addEventListener("input", () => { if (r.form.classList.contains("is-invalid")) setError(r, ""); });
+    r.form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = input.value.trim();
-      if (!email) { setError("Enter your email address to join."); input.focus(); return; }
-      if (!EMAIL_RE.test(email)) { setError("That doesn’t look like a full email address. Try name@example.com."); input.focus(); return; }
-      setError("");
-      form.classList.add("is-loading");
-      btn.disabled = true; btn.setAttribute("aria-label", window.rumaziText("Joining the waitlist"));
-      try {
-        await send({ email, city: null, source: root.closest("section")?.className.split(" ")[0] || "page" });
-        const state = { email, city: null, at: new Date().toISOString() };
-        store.set(state);
-        renderDone(state, root);
-      } catch {
-        setError("We couldn’t add you just now. Check your connection and try again.");
-      } finally {
-        form.classList.remove("is-loading");
-        btn.disabled = false; btn.removeAttribute("aria-label");
-      }
+      if (inFlight || joined) return;
+      const email = r.input.value.trim();
+      if (!email) { setError(r, SAY.empty); refocus(r); return; }
+      if (email.length > 254 || !EMAIL_RE.test(email)) { setError(r, SAY.malformed); refocus(r); return; }
+      const city = r.city.value || null;
+      setError(r, ""); setBusy(true); r.status.textContent = tr("Joining the waitlist");
+      const outcome = await join({ email, city, source: r.el.closest("section")?.classList[0] || "page" });
+      setBusy(false); r.status.textContent = "";
+      if (outcome !== "accepted") { setError(r, SAY[outcome]); return; }
+      joined = true;
+      store.set({ status: "accepted", city });
+      roots.forEach((x) => { x.form.reset(); x.legacy.hidden = true; setError(x, ""); });
+      paint(city, r);
     });
-    root.querySelectorAll(".chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        const state = store.get() || {};
-        state.city = state.city === chip.dataset.city ? null : chip.dataset.city;
-        store.set(state);
-        paintDone(state);
-        if (state.city && window.RUMAZI_WAITLIST_ENDPOINT && state.email) send({ email: state.email, city: state.city, source: "city" }).catch(() => {});
-      });
+    $("[data-again]", r.el).addEventListener("click", () => { joined = false; store.set(null); paint(null, r); });
+  });
+  store.retireOld();
+  const saved = store.get();
+  if (saved?.status === "accepted") { joined = true; paint(["Tokyo", "Bangkok", "Da Nang", "Ho Chi Minh City"].includes(saved.city) ? saved.city : null); }
+  else if (saved?.status === "unconfirmed") roots.forEach((r) => (r.legacy.hidden = false));
+
+  /* ---------- Getting around ----------
+     Links stay real links with real history. These only finish the landing: the right spot, and focus. */
+  const formAt = (r) => {
+    const to = joined ? r.title : r.input;
+    to.scrollIntoView({ behavior: "instant", block: "center" });
+    to.focus({ preventScroll: true });
+  };
+  joinButtons.forEach((b) => b.addEventListener("click", () => formAt(roots[scrollY < innerHeight * 0.5 ? 0 : roots.length - 1])));
+  const land = (hash) => {
+    const el = hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!el) return;
+    if (jumps[hash]) jumps[hash](); else el.scrollIntoView({ behavior: "instant", block: "start" });
+    if (hash === "#cities" && cityButtons[0]) cityButtons[0].focus({ preventScroll: true });
+    else if (el.tabIndex === -1) el.focus({ preventScroll: true });
+  };
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // After the browser's own jump and history entry.
+    setTimeout(() => {
+      if ("skipJoin" in a.dataset || a.classList.contains("skip")) formAt(roots[roots.length - 1]);
+      else if (a.hash === "#top") scrollTo({ top: 0, behavior: "instant" });
+      else land(a.hash);
     });
   });
-  const saved = store.get();
-  if (saved && saved.email) paintDone(saved);
-
-  /* Join buttons in the nav: go to the nearest form */
-  joinButtons.forEach((navBtn) => navBtn.addEventListener("click", () => {
-    const atTop = scrollY < innerHeight * 0.15;
-    const root = atTop ? hero?.querySelector("[data-waitlist-root]") : document.getElementById("join");
-    if (!root) return;
-    if (!atTop) root.scrollIntoView({ behavior: MOTION ? "smooth" : "auto", block: "center" });
-    const field = root.querySelector("input");
-    const wait = atTop ? 0 : 800;
-    if (field && !field.closest("[hidden]")) setTimeout(() => field.focus({ preventScroll: true }), wait);
-    else setTimeout(() => root.querySelector(".done__title")?.focus({ preventScroll: true }), wait);
-  }));
+  if (location.hash && (performance.getEntriesByType?.("navigation")[0]?.type ?? "navigate") === "navigate") {
+    // Fonts and late styles can still move things after the first landing, and Safari doesn't hold the place.
+    // Land again until the page settles, unless the visitor has taken over.
+    const settle = () => {
+      let taken = false;
+      ["wheel", "touchstart", "pointerdown", "keydown"].forEach((t) => addEventListener(t, () => (taken = true), { once: true, passive: true }));
+      const again = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (!taken) land(location.hash); }));
+      again();
+      document.fonts?.ready.then(again);
+      const ro = new ResizeObserver(again);
+      ro.observe($("main"));
+      setTimeout(() => ro.disconnect(), 2500);
+    };
+    if (document.readyState === "complete") settle(); else addEventListener("load", settle, { once: true });
+  }
 
   /* ---------- Photo credits ---------- */
   const dlg = $("[data-credits]");
   $("[data-credits-open]")?.addEventListener("click", () => dlg?.showModal());
   $("[data-credits-close]")?.addEventListener("click", () => dlg?.close());
+  dlg?.addEventListener("close", () => $("[data-credits-open]").focus()); // Safari does not hand focus back by itself
   dlg?.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
-
-  /* Placeholder links */
-  $$("[data-todo]").forEach((a) => a.addEventListener("click", (e) => e.preventDefault()));
 
   kick();
 })();

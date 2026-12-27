@@ -1,0 +1,10 @@
+{
+  "name": "Rumazi",
+  "short_name": "Rumazi",
+  "description": "A social travel app for finding things to do and people to do them with.",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#0a0b09",
+  "theme_color": "#0a0b09",
+  "icons": [{ "src": "assets/brand/RS8.png", "sizes": "1024x1024", "type": "image/png" }]
+}

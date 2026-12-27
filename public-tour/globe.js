@@ -1,5 +1,5 @@
 /* Launch-city globe. WebGL via cobe.
-   Turns to the city picked in the list; drag to spin. Renders only while on screen. */
+   Turns to the city picked in the list; drag to spin. Loads when the cities are near and renders only while on screen. */
 const root = document.querySelector("[data-globe]");
 const canvas = root?.querySelector("canvas");
 
@@ -7,7 +7,15 @@ const CITIES = [...document.querySelectorAll("[data-city-index]")].map((b) => [+
 const toAngles = ([lat, lng]) => [Math.PI - ((lng * Math.PI) / 180 - Math.PI / 2), (lat * Math.PI) / 180];
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+let paused = false, picked = null;
+window.addEventListener("rumazi:motion", (e) => { paused = e.detail.paused; });
+window.addEventListener("rumazi:city", (e) => { picked = e; });
+
 if (root && canvas && CITIES.length) {
+  await new Promise((near) => {
+    const io = new IntersectionObserver((seen) => { const e = seen[seen.length - 1]; if (e.isIntersecting) { io.disconnect(); near(); } }, { rootMargin: "150% 0px" });
+    io.observe(root);
+  });
   try {
     const { default: createGlobe } = await import("./assets/vendor/cobe-0.6.3.mjs");
     let [phi, theta] = toAngles(CITIES[0]);
@@ -33,7 +41,7 @@ if (root && canvas && CITIES.length) {
       opacity: 0.92, scale: 1,
       markers: markers(),
       onRender(state) {
-        if (dragX === null && !reduce && performance.now() - idleSince > 4500) tPhi += 0.0016;
+        if (dragX === null && !reduce && !paused && performance.now() - idleSince > 4500) tPhi += 0.0016;
         phi += (tPhi - phi) * 0.06;
         theta += (tTheta * 0.6 - theta) * 0.06;
         state.phi = phi; state.theta = theta;
@@ -42,17 +50,19 @@ if (root && canvas && CITIES.length) {
       },
     });
     globe.toggle(false);
-    new IntersectionObserver(([e]) => { visible = e.isIntersecting; globe.toggle(visible); }, { rootMargin: "200px 0px" }).observe(root);
+    new IntersectionObserver((seen) => { const e = seen[seen.length - 1]; visible = e.isIntersecting; globe.toggle(visible); }, { rootMargin: "200px 0px" }).observe(root);
     requestAnimationFrame(() => root.classList.add("is-ready"));
 
-    window.addEventListener("rumazi:city", (e) => {
+    const turnTo = (e) => {
       selected = e.detail.index;
       const [p, t] = toAngles([e.detail.lat, e.detail.lng]);
       // take the short way round
       const twoPi = Math.PI * 2;
       let d = ((p - tPhi) % twoPi + twoPi * 1.5) % twoPi - Math.PI;
       tPhi += d; tTheta = t; idleSince = performance.now();
-    });
+    };
+    window.addEventListener("rumazi:city", turnTo);
+    if (picked) turnTo(picked);
 
     canvas.addEventListener("pointerdown", (e) => { dragX = e.clientX; dragPhi = tPhi; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
     canvas.addEventListener("pointermove", (e) => { if (dragX !== null) tPhi = dragPhi + (e.clientX - dragX) / 180; });

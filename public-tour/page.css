@@ -1,0 +1,32 @@
+/* Text pages: photo credits, not found, and the legal pages. External because the site's policy blocks inline styles. */
+:root { --bg: #0a0b09; --text: #f4f2ec; --text-2: rgba(244, 242, 236, .74); --gold: #f0b84a; --line: rgba(244, 242, 236, .14); }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1.0625rem/1.6 Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 46rem; margin: 0 auto; padding: clamp(32px, 7vw, 88px) clamp(20px, 5vw, 40px) 72px; }
+.back { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; font-weight: 500; }
+.back:hover { color: var(--gold); }
+h1 { margin: 28px 0 12px; font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.02; letter-spacing: -.035em; font-weight: 600; }
+p { margin: 0 0 1em; color: var(--text-2); max-width: 62ch; }
+h1 + p { margin-bottom: 40px; }
+section { border-top: 1px solid var(--line); padding: 28px 0 8px; }
+h2 { margin: 0 0 16px; font-size: 1.25rem; letter-spacing: -.01em; font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { margin: 0 0 14px; color: var(--text-2); overflow-wrap: anywhere; }
+li > a:first-child { color: var(--text); }
+.plain { list-style: disc; padding-left: 1.2em; }
+.plain li { margin-bottom: 8px; }
+a { color: var(--gold); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 6px; }
+nav.pages { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 36px; border-top: 1px solid var(--line); padding-top: 16px; }
+nav.pages a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-2); }
+.draft { max-width: none; margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--gold); border-radius: 10px; color: var(--gold); }
+mark { background: none; color: var(--gold); border-bottom: 1px dashed var(--gold); }
+
+/* Not found */
+.lost { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; text-align: center; }
+.lost main { padding-block: 24px; }
+.lost h1 { margin: 0 0 12px; font-size: clamp(2.75rem, 9vw, 5.5rem); line-height: 1; letter-spacing: -.045em; font-weight: 700; }
+.lost h1 span { color: var(--gold); }
+.lost p { margin: 0 auto 32px; max-width: 34ch; }
+.lost .home { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 999px; background: var(--text); color: var(--bg); font-weight: 600; text-decoration: none; }
