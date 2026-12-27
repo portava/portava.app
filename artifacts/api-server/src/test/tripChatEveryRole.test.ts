@@ -11,7 +11,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { freshWorld, openDoors, person, seatRow, thing, tripRow, type Doors, type Row } from "./helpers/tripDoorsWorld.js";
-import { syncTripChatMembers as fromLib, writeSeats } from "../lib/chatSync.js";
+import { syncTripChatMembers as fromLib, seatRefused, writeSeats } from "../lib/chatSync.js";
 import { syncTripChatMembers as fromService } from "../services/groupChatSync.js";
 
 const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: person(4), invited: person(5), left: person(6), stranger: person(7) };
@@ -60,6 +60,19 @@ describe("the chat of a trip", () => {
       assert.deepEqual(at.inChat(), ["host", "member", "viewer"]);
     });
   }
+
+  it("recognizes both seat refusals without logging the database message", (t) => {
+    const warnings: unknown[][] = [];
+    t.mock.method(console, "warn", (...args: unknown[]) => { warnings.push(args); });
+    for (const reason of ["membership", "organizer"]) {
+      const message = `Trip chat ${reason} changed: private fixture detail`;
+      assert.equal(seatRefused({ code: "P0001", message }, "fixture-trip"), true);
+    }
+    assert.equal(warnings.length, 2);
+    for (const warning of warnings) {
+      assert.doesNotMatch(JSON.stringify(warning), /private fixture detail|Trip chat (membership|organizer) changed/);
+    }
+  });
 
   // A database with 4329 and without 4443 refuses a co-host and a viewer, and the whole write with them (db/tripChatEveryRole.db.test.ts).
   it("one person the database refuses does not stop the others, and any other error does", async () => {

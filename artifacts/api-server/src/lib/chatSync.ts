@@ -512,7 +512,7 @@ async function hasOpenSeat(sc: SupabaseClient, threadId: string, userId: string)
  */
 export function seatRefused(error: { code?: string; message?: string }, tripId: string): boolean {
   const refused = error.code === 'P0001' && /^Trip chat (membership|organizer) changed/.test(error.message ?? '');
-  if (refused) console.warn(`syncTripChatMembers: one seat refused for trip ${tripId}: ${error.message} — going on with the others`);
+  if (refused) console.warn(`syncTripChatMembers: one seat refused for trip ${tripId}: ${errorText(error)} — going on with the others`);
   return refused;
 }
 
