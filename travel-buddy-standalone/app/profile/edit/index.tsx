@@ -6,7 +6,7 @@ import React from 'react';
 import { router } from 'expo-router';
 import {
   User, Camera, LayoutGrid, Heart, Compass, Eye, Shield,
-  Bell, MapPin, Link2, KeyRound, Phone, BookMarked, Map, Globe, Radio,
+  Bell, MapPin, Link2, KeyRound, Phone, BookMarked, Map, Globe, Radio, AlarmClock, FileText,
 } from 'lucide-react-native';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
@@ -95,6 +95,13 @@ export default function EditSettingsHub() {
           subtitle="Intelligence Contributions consent, capture prompts"
           onPress={go('/settings/intel-prompts')}
         />
+        <SettingsDivider />
+        <SettingsRow
+          icon={<FileText size={ICON} color={PP.ink} />}
+          title="Privacy information"
+          subtitle="Identity-check data flow · Policy approval pending"
+          onPress={go('/settings/privacy-policy')}
+        />
       </SettingsSection>
 
       <SettingsSection title="Help &amp; Navigation">
@@ -119,6 +126,13 @@ export default function EditSettingsHub() {
           title="Notifications"
           subtitle="What you get notified about"
           onPress={go('/profile/edit/notifications')}
+        />
+        <SettingsDivider />
+        <SettingsRow
+          icon={<AlarmClock size={ICON} color={PP.ink} />}
+          title="Reminders"
+          subtitle="See, change, or delete your reminders"
+          onPress={go('/reminders')}
         />
         <SettingsDivider />
         <SettingsRow
