@@ -125,7 +125,7 @@ router.patch("/me/location-preferences", asyncHandler(async (req, res) => {
   if (error) {
     if ((d.pulseVisibility || d.discoveryVisibility) && error.code === WORD_NOT_TAKEN) {
       req.log.error({ err: error }, "location-preferences: the table does not take this visibility yet");
-      sendError(res, "degraded_unavailable", "This choice can't be saved yet. Nothing was changed.");
+      sendError(res, "choice_not_available_yet", "This choice can't be saved yet. Nothing was changed.");
       return;
     }
     req.log.error({ err: error }, "location-preferences: upsert failed");

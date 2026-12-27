@@ -10,7 +10,7 @@
  * have been removed pending proper migrations.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -99,12 +99,18 @@ async function patchMyLocationPrivacy(patch: Partial<LocationPrivacy>, signal?: 
   }
 }
 
-/** Partially updates the viewer's location-privacy settings via the API. Null: no clear answer, so it may be stored or not. */
+/**
+ * Partially updates the viewer's location-privacy settings via the API. Null: no clear answer, so it may be stored or not.
+ * `refused`: not stored, and the server's own sentence says why (a choice that it has no room for yet).
+ */
 export async function updateMyLocationPrivacy(
   patch: Partial<LocationPrivacy>,
-): Promise<boolean | null> {
+): Promise<boolean | null | { refused: string }> {
   const res = await answerWithin(CHANGE_ANSWER_MS, signal => patchMyLocationPrivacy(patch, signal), null);
-  return res === null ? null : res !== 'unsent' && (res.ok || (isDefiniteRefusal(res.status) ? false : null));
+  if (res === null || res === 'unsent') return res === null ? null : false;
+  if (res.ok || !isDefiniteRefusal(res.status)) return res.ok ? true : null;
+  const said = (await answerWithin(READ_ANSWER_MS, () => res.json().catch(() => null), null)) as { error?: unknown; message?: unknown } | null;
+  return said?.error === 'choice_not_available_yet' && typeof said.message === 'string' ? { refused: said.message } : false;
 }
 
 /** A trip crew share of this person that the people they chose can see now. */

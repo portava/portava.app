@@ -12,6 +12,8 @@ export interface LocationPrivacyChange {
   prefs: LocationPrivacy | null;
   /** 'unconfirmed': no clear answer, and `prefs` is what the server had when it was asked again, or could not say. */
   outcome: 'saved' | 'refused' | 'unconfirmed';
+  /** With 'refused': why, in the server's words, when it said so. */
+  message?: string;
   /** Trip crew shares that are in view again; null when that is not known; undefined when this change says nothing about it. */
   shares?: CrewShareInView[] | null;
 }
@@ -23,10 +25,11 @@ export async function changeLocationPrivacy(previous: LocationPrivacy, patch: Pa
   const next = { ...previous, ...patch };
   const again = hidesFromCrew(previous) && !hidesFromCrew(next) ? await showMyLocationAgain(patch) : null;
   // showMyLocationAgain names no shares (null) when it did not hear whether the change was made.
-  const saved = again ? again.saved || (again.shares === null ? null : false) : await updateMyLocationPrivacy(patch);
+  const answer = again ? again.saved || (again.shares === null ? null : false) : await updateMyLocationPrivacy(patch);
+  const message = answer && typeof answer === 'object' ? answer.refused : undefined, saved = answer && typeof answer === 'object' ? false : answer;
   const shares = again ? again.shares : saved === true && hidesFromCrew(next) ? [] : undefined;
   if (saved === true) return { prefs: next, outcome: 'saved', shares };
-  if (saved === false || !DECIDES_WHO_SEES.some(key => key in patch)) return { prefs: previous, outcome: 'refused', shares };
+  if (saved === false || !DECIDES_WHO_SEES.some(key => key in patch)) return { prefs: previous, outcome: 'refused', shares, ...(message ? { message } : {}) };
 
   const stored = await answerWithin(READ_ANSWER_MS, () => getMyLocationPrivacy(), null);
   if (!stored) return { prefs: null, outcome: 'unconfirmed', shares };

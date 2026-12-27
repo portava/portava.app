@@ -75,7 +75,7 @@ export type ApiErrorCode =
   | "e2ee_thread"
   | "no_key_package"
   | "upstream_error"
-  | "degraded_unavailable" | "consent_does_not_cover_photos" | "event_under_moderation"; // consent_…: a map photo/video refused because the recorded consent disclosure names no photos (lib/intelEvidenceCapture Gate 2b); event_under_moderation: a host write to a column a moderator's unreversed hide / remove / cancel holds (lib/eventModerationClaim.ts THE HOLD)
+  | "degraded_unavailable" | "consent_does_not_cover_photos" | "event_under_moderation" | "choice_not_available_yet"; // consent_…: a map photo/video refused because the recorded consent disclosure names no photos (lib/intelEvidenceCapture Gate 2b); event_under_moderation: a host write to a column a moderator's unreversed hide / remove / cancel holds (lib/eventModerationClaim.ts THE HOLD)
 
 const STATUS: Record<ApiErrorCode, number> = {
   server_not_configured: 503,
@@ -105,7 +105,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   e2ee_thread: 422,
   no_key_package: 404,
   upstream_error: 502,
-  degraded_unavailable: 503, consent_does_not_cover_photos: 409, event_under_moderation: 409,
+  degraded_unavailable: 503, consent_does_not_cover_photos: 409, event_under_moderation: 409, choice_not_available_yet: 409, // the last: a setting this database has no room for yet; trying again changes nothing
 };
 
 /**
