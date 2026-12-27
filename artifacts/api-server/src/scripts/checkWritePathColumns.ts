@@ -523,7 +523,7 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // rentABuddy: select lists that mix static columns with awaited sub-selects.
   // stamps: OWNER_STAMP_COLS / PUBLIC_STAMP_COLS prefix is now audited; the
   // stamp_definitions embedded resource + artCol suffix are skipped/dynamic.
-  ["src/routes/stamps.ts|select|payload partially resolvable", 9],
+  ["src/routes/stamps.ts|select|payload partially resolvable", 8],
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
 
   // ── Truly unresolvable select lists (dynamic variable / runtime value) ────

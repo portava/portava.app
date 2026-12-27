@@ -10,17 +10,18 @@ import type { SavedFront, StampStyle } from '../../../lib/cityStamps/personal.ts
 import type { PassportStamp } from '../../../types/models.ts';
 
 let mockAccount = 'u:traveler';
-jest.mock('../../../hooks/useAccountKey.ts', () => ({ useAccountKey: () => mockAccount }));
-jest.mock('../../../services/observedOwnerSnapshot.ts', () => ({ currentAccountKey: () => mockAccount }));
-jest.mock('expo-image', () => ({ Image: require('react-native').View }));
+jest.mock('../../../hooks/useAccountKey.ts', () => ({ ...jest.requireActual('../../../hooks/useAccountKey.ts'), useAccountKey: () => mockAccount }));
+jest.mock('../../../services/observedOwnerSnapshot.ts', () => ({ ...jest.requireActual('../../../services/observedOwnerSnapshot.ts'), currentAccountKey: () => mockAccount }));
+jest.mock('expo-image', () => ({ ...jest.requireActual('expo-image'), Image: require('react-native').View }));
 
+// NOTE: The real module starts the Supabase session observer. This test owns the session and changes it in flight.
 jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
   captureMessagingOwnerRequest: () => {
     const initial = mockAccount;
     return { ownerId: initial.slice(2), isCurrent: () => initial === mockAccount };
   },
 }));
-jest.mock('../../../services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+jest.mock('../../../services/ownedApiRequest.ts', () => ({ ...jest.requireActual('../../../services/ownedApiRequest.ts'), fetchOwnedApi: jest.fn() }));
 
 const remote = new Map<string, SavedFront>();
 const first = 'u:traveler/11111111-1111-4111-a111-111111111111';

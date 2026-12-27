@@ -6,7 +6,10 @@
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-07",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 2 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
+      "review20261227Stamps": "P3 and P67 retain their completed status with a new illustrated fallback. P64 and P68 still show the award's verification and issue date independently of the chosen design. The editor decorates an existing award and cannot change its evidence, grant it or change its audience.",
       "files": [
+        "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx",
+        "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx",
         "artifacts/api-server/src/compass/CompassTools.ts",
         "artifacts/api-server/src/lib/discoveryPde.ts",
         "artifacts/api-server/src/lib/mapTravelers.ts",
@@ -132,7 +135,9 @@
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261015": "The bounded correction pass at 324ed0dd2b61371afc6f20a5a843f89406b57cc8 is recorded in census-discovery sections 128\u2013129 and docs/verification/discovery-completion-20261015.md. buildDiscoveryLedger.ts and compliance-ledger.json now copy the canonical 188 requirements and primary operational blockers rather than the stale 187-row snapshot; they do not independently promote verdicts. discoveryLocalMomentum.test.ts supplies the explicit empty protected-zone policy for existing positive fixtures, preserving their measured-empty premise after the producer became fail-closed. No activation, collection, legal-retention or observation gate is waived. DC-26 moves W to C on separately reviewed 41-file CI-ledger and workflow evidence. DV-75 subsequently moves W to C after explicit owner approval and separate API verification of main-only ruleset 25205817 requiring all three verdict checks with no bypass actors. The ledger freshness test records that accepted row as C/NONE. No source repair alone moves another row.",
+      "review20261227Stamps": "The stamp lookup now rejects non-string country codes and codes outside the ISO pattern. It does not change discovery ranking, place lookup, or eligibility.",
       "files": [
+        "artifacts/api-server/src/lib/stamps/countryLookup.ts",
         "artifacts/api-server/src/scripts/buildDiscoveryLedger.ts",
         "artifacts/api-server/src/test/discoveryLocalMomentum.test.ts",
         "docs/discovery/compliance-ledger.json",
@@ -4068,7 +4073,10 @@
       "review20261017w3": "2026-10-17 wave 3: impersonationIndex.ts is the G233 fix the census RE-MEASURED in its \"Row moves \u2014 2026-10-17 fixes (wave 3)\" section (verified people and businesses outside the answer, viewer-visibility gated, confusable folds); G233 W->C, and G159 W->C on the place picker paste surface.",
       "review20261017w2": "2026-10-17 wave 2: useInputAssistance.aiNotCached.component.test.tsx pins the G203 hardening (AI rows never cached); the census RE-MEASURED G203 against it in \"Row moves \u2014 2026-10-17 G203 hardening (wave 2)\" \u2014 verdict C, now on enforced evidence.",
       "review20261016": "2026-10-16 bounded review, census-input-intelligence section 48; NO ROW MOVES. Reviewed only the changed server pasteEventLinks.ts/structuredValues.ts and their inputAssistancePasteEventLinks.test.ts/inputAssistanceStructuredValues.test.ts suites, client creation/structuredValues.ts and its helper test, and app/events/__tests__/create.structuredValues.component.test.tsx; their full paths were already named in this entry. Malformed URI candidates refuse locally, whole-capacity signed/fraction/grouping fragments withhold rather than becoming suffix counts, normal word punctuation and ambiguity remain, and overnight application requires a valid start date while respecting explicit ends. Independent final structured helper/API 34, unchanged paste 15, client helper20 and mounted7 passed; runner teardown warning is not device proof. G46/G158 and all other grades, flags, host/viewer authorization and section47 native/provider/owner gates remain unchanged. Three moved anchors identify the same parser/builder, not re-certified history.",
+      "review20261227Stamps": "Stamp country validation now fails closed and the detail modal hosts a stamp editor. Its district label stays on the award. Neither change feeds predictions, alters the input assistant, or adds a suggestion provider.",
       "files": [
+        "artifacts/api-server/src/lib/stamps/countryLookup.ts",
+        "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx",
         "artifacts/api-server/src/compass/CompassSocialEngine.ts",
         "artifacts/api-server/src/lib/canonicalLocations.ts",
         "artifacts/api-server/src/lib/circleResponseShaper.ts",
@@ -4539,7 +4547,9 @@
       "acknowledgedAt": "2026-10-19",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 6 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "review20261016": "2026-10-16 bounded metadata review after stable client handback, census-trust section44; NO ROW MOVES. Reviewed exact changed client paths travel-buddy-standalone/app/admin/moderation-reports.tsx, travel-buddy-standalone/app/admin/user-moderation.tsx and travel-buddy-standalone/src/services/adminUsers.ts. Explicit accountable-user/report handoff preserves report_id on existing warn/restrict/suspend/ban calls, requires matching summary and explicit confirmation, fences stale target callbacks, leaves standalone moderation compatible and never auto-closes a report. Owner reports59 focused tests (45new+14queue), not independently rerun here; parent subsequently reports independent acceptance with45new tests passing and no actionable findings, not an independent rerun by this metadata pass. TV-4a stays W: missing content-specific audited removals, target-schema proof and D-38b/D-39 before capture remain. Navigation is not server authority; no device, hosted authorization or live sanction proof, new policy, grade, head or historical reason change.",
+      "review20261227Stamps": "The end-to-end fixture now gives the traveler a home country, destination and an arrival for the trip award. The trust assertions and the production trust chain are unchanged.",
       "files": [
+        "artifacts/api-server/src/test/trustChainEndToEnd.test.ts",
         "travel-buddy-standalone/app/admin/moderation-reports.tsx",
         "travel-buddy-standalone/app/admin/user-moderation.tsx",
         "travel-buddy-standalone/src/services/adminUsers.ts",

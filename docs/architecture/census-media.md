@@ -10711,11 +10711,11 @@ drops the NOT NULL. It is lane V's band and is NOT applied.
 
 | Reader | Null handling |
 | --- | --- |
-| `GET /users/:u/passport/postcards` (`artifacts/api-server/src/routes/passport.ts:73#mediaUrl: r.media_url ?? null,`) | `null`; pinned by a test |
-| `GET /me/passport/postcards` (`artifacts/api-server/src/routes/passport.ts:639#mediaUrl: r.media_url ?? null,`) | `null`; pinned by a test |
+| `GET /users/:u/passport/postcards` (`artifacts/api-server/src/routes/passport.ts:75#mediaUrl: r.media_url ?? null,`) | `null`; pinned by a test |
+| `GET /me/passport/postcards` (`artifacts/api-server/src/routes/passport.ts:641#mediaUrl: r.media_url ?? null,`) | `null`; pinned by a test |
 | `PATCH /passport/postcards/:id` | returns the row as stored |
 | `repointPassportCover` | reads null as "no cover" and fills it |
-| client `PassportPostcard.mediaUrl` (`travel-buddy-standalone/src/types/models.ts:531#mediaUrl: string`) | typed nullable already |
+| client `PassportPostcard.mediaUrl` (`travel-buddy-standalone/src/types/models.ts:536#mediaUrl: string`) | typed nullable already |
 | client PostcardsTab | last fallback; `displayUri` is already null for every video without a poster |
 | client `utils/destinationGrouping.ts`, `app/destinations/[city].tsx`, `services/profile.ts` `enrichPostcard` | truthiness checks |
 | SQL | no function, view or trigger in the baseline or the migration tree reads the column |
@@ -13306,7 +13306,7 @@ was not fixed here.
      (`artifacts/api-server/src/routes/posts.ts:798#location_name: locationName ?? null,`,
      `artifacts/api-server/src/routes/postcards.ts:1166#location_name:      postData.location_name ?? null,`).
    - The passport serves the copy
-     (`artifacts/api-server/src/routes/passport.ts:75#locationName: r.location_name ?? null,`).
+     (`artifacts/api-server/src/routes/passport.ts:77#locationName: r.location_name ?? null,`).
    - **Why not fixed:** it is a second object, with its own visibility, two
      writers, several passport readers, and rows already written.
 5. **Direct PostgREST reads.**
@@ -15238,21 +15238,21 @@ kept everywhere, as mapPublicPost keeps them.
   create (`artifacts/api-server/src/routes/posts.ts:798#location_name: locationName ?? null,`,
   `artifacts/api-server/src/routes/postcards.ts:1166#location_name:      postData.location_name ?? null,`),
   on the public postcard wall
-  (`artifacts/api-server/src/routes/passport.ts:75#locationName: r.location_name ?? null,`).
+  (`artifacts/api-server/src/routes/passport.ts:77#locationName: r.location_name ?? null,`).
 - **Decided at read time, not at create.**
   - The copy is the owner's own record: GET /me/passport/postcards serves it
     back to them
-    (`artifacts/api-server/src/routes/passport.ts:578#router.get("/me/passport/postcards", async (req, res) => {`).
+    (`artifacts/api-server/src/routes/passport.ts:580#router.get("/me/passport/postcards", async (req, res) => {`).
   - Withholding it at create would be irreversible, would need both writers
     changed, and would leave every row already written.
   - At read time the decision follows the post's CURRENT mode: an owner who
     later restricts the mode hides the venue on every postcard already
     written, and one who sets it to `none` shows it again.
 - **Stripped at the wall** for any viewer but the owner
-  (`artifacts/api-server/src/routes/passport.ts:566#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId);`,
-  `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
-  through `artifacts/api-server/src/routes/passport.ts:2024#export async function postcardPostIdsWithPlaceWithheld(`
-  and `artifacts/api-server/src/routes/passport.ts:2053#export function postcardForViewer(`.
+  (`artifacts/api-server/src/routes/passport.ts:568#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId);`,
+  `artifacts/api-server/src/routes/passport.ts:570#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
+  through `artifacts/api-server/src/routes/passport.ts:2039#export async function postcardPostIdsWithPlaceWithheld(`
+  and `artifacts/api-server/src/routes/passport.ts:2068#export function postcardForViewer(`.
   - `locationName` becomes null; city and country stay.
   - It fails closed: an unreadable posts read withholds every venue (D3), and
     a postcard whose post row is missing is withheld (D1).
@@ -15568,7 +15568,7 @@ cite the changed regions were re-read:
   - W182 (no private or sensitive leakage in items, context or strip) is
     closer to true than before.
 - **census-media MD269.** Its evidence is the postcard wall's cover
-  (`artifacts/api-server/src/routes/passport.ts:73#mediaUrl: r.media_url ?? null,`),
+  (`artifacts/api-server/src/routes/passport.ts:75#mediaUrl: r.media_url ?? null,`),
   unmoved and unchanged.
 - **census-compass CX-11.** It cites the hydrator's and builder's header
   comments, which are unchanged.
