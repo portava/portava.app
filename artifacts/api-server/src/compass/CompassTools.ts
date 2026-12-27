@@ -1100,10 +1100,10 @@ async function toolSearchEvents(
   }
   const { data, error } = await q.limit(Math.min(50, Math.max(20, limit * 5)));
   if (error) return { candidates: [], info: "Event search unavailable right now." };
-
-  const hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
-  const chosen = await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent, { choices }), visible = await onlySuggestable(sc, userId, chosen
-    .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id }));
+  let whole = true; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
+  const open = await inGoodStanding(sc, userId, ((data ?? []) as any[]).filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", ownerId: e.host_id }));
+  const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), visible = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
+  if (!whole || open.unread.length > 0) return { candidates: [], info: "Event search unavailable right now." };
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
@@ -1151,7 +1151,7 @@ async function toolSearchEvents(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && (data ?? []).length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && open.rows.length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
 }
 
 async function toolGetPlaceDetails(sc: SupabaseClient, userId: string, args: Record<string, unknown>): Promise<unknown> {
@@ -2282,9 +2282,9 @@ async function toolGroupRecommendation(
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit * 3);
     if (error) return { candidates: [], info: "Event search unavailable right now." };
-
-    const constrained: any[] = [];
-    for (const e of await onlySuggestable(sc, userId, await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent), (one) => ({ type: "event", personId: one.host_id }))) {
+    const constrained: any[] = [], offered = await offersThatHold(sc, userId, "event", (data ?? []) as any[], (one) => one.host_id, recommendedEvent);
+    if (!offered) return { candidates: [], info: "Event search unavailable right now." };
+    for (const e of offered) {
       if (excluded.has(String(e.host_id))) continue; // blocked by anyone in the group
       const fit = eventSatisfiesGroup({ ...e, requires_verification: e.verified_only === true }, agg);
       if (!fit.ok) { if (fit.reason) groupConstraintsApplied.push(fit.reason); continue; }
@@ -2569,7 +2569,7 @@ const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
-import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js"; import { inGoodStanding, offersThatHold } from "./CompassItemStanding.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
 }

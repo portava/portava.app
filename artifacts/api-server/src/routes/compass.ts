@@ -4019,7 +4019,7 @@ router.get("/compass/recommendations", async (req, res) => {
         return;
       }
 
-      const { data: buddyRows } = await sc
+      const { data: buddyRows, error: buddyError } = await sc
         .from("rent_buddy_profiles")
         .select(
           "id, user_id, display_name, city, country, categories, languages, " +
@@ -4032,14 +4032,14 @@ router.get("/compass/recommendations", async (req, res) => {
       const ADULT_CATS = new Set(["escort", "adult", "dating", "romantic", "sexual"]);
 
       // Pre-filter candidates before availability lookup
-      const candidateBuddies = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (buddyRows ?? []) as any[], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] }))).filter((b) =>
+      const candidateBuddies = await offersThatHold(sc, user.id, "buddy", buddyError ? null : ((buddyRows ?? []) as any[]).filter((b) =>
         b.verified &&
         !buddyBlockedIds.has(b.user_id) &&
         b.admin_status === "active" &&
         !b.risk_hold &&
         !((b.categories ?? []) as string[]).map((c: string) => c.toLowerCase()).some((c: string) => ADULT_CATS.has(c))
-      ), (b) => ({ type: "buddy", personId: b.user_id }));
-
+      ), (b) => b.user_id, (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] }));
+      if (!candidateBuddies) { sendError(res, "degraded_unavailable", "Could not load the Buddies."); return; }
       // Fetch availability for ALL candidates BEFORE scoring so it influences rank
       type AvailStatus = "available_today" | "available_this_week" | "not_available";
       const availMap = new Map<string, AvailStatus>();
@@ -5404,7 +5404,7 @@ async function answerCardRecheck(
   if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
   res.json({ section, still });
 }
-import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { safetyAttentionFrom } from "../compass/CompassSafetyAttention.js";
+import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { safetyAttentionFrom } from "../compass/CompassSafetyAttention.js"; import { offersThatHold } from "../compass/CompassItemStanding.js";
 
 /** Answers with an error, and says so, when a page is empty and something could not be read: that is not "there is nothing". */
 function saidNothingUnread(res: Response, page: { sections: ReadonlyArray<{ items: readonly unknown[] }> }, unread: ReadonlySet<string>): boolean {

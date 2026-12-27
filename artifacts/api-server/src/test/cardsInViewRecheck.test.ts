@@ -20,6 +20,7 @@ import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
 import { currentCompassSources } from "../compass/CompassItemHydrator.js";
+import { executeCompassTool } from "../compass/CompassTools.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 
 type Row = Record<string, any>;
@@ -602,6 +603,68 @@ describe("Compass Home, by whose its events and its next move are", () => {
     tables.events!.push({ ...tables.events![0]!, id: randomUUID(), title: "Evening walk" });
     assert.deepEqual(await page(), first);
     assert.equal(startingSoon(first).length, 1);
+  });
+});
+
+describe("the event searches of the assistant and the Buddies on their own page, by whose they are", () => {
+  const search = async (tool: string, args: Row = {}) => (await executeCompassTool(database(), viewer, await getCompassProfile(database(), viewer), tool, args)) as Row;
+  const buddies = () => get(compassRouter, "/compass/recommendations", {}, { surface: "buddy", city: "Lisbon" });
+  const asked = {
+    search_events: () => search("search_events"),
+    get_group_recommendation: () => search("get_group_recommendation", { circleName: "Crew", kind: "events" }),
+  };
+  beforeEach(() => {
+    tables.circles = [{ id: randomUUID(), name: "Crew", owner_id: viewer }];
+    Object.assign(tables.rent_buddy_profiles![0]!, { id: randomUUID(), verified: true, display_name: "Rui" });
+  });
+
+  for (const [tool, ask] of Object.entries(asked)) {
+    for (const [what, over] of [["deactivated", { account_status: "deactivated" }], ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }]] as const) {
+      it(`${tool} leaves out the event of somebody whose account is ${what}`, async () => {
+        assert.deepEqual((await ask()).candidates.map((one: Row) => one.id), [ids.event]);
+        Object.assign(tables.profiles![1]!, over);
+        const { candidates, info } = await ask();
+        assert.deepEqual(candidates, []);
+        assert.doesNotMatch(String(info), /There are matches|unavailable/, "it is no choice of the person, and nothing failed");
+      });
+    }
+
+    it(`${tool} does not say that there is no event when the accounts or the choices of the hosts cannot be read`, async () => {
+      assert.equal((await ask()).candidates.length, 1);
+      faultyBatches.add("compass_user_preferences");
+      const { candidates, info } = await ask();
+      assert.deepEqual(candidates, []);
+      assert.match(String(info), /unavailable/, "the choices");
+      faultyBatches.clear();
+      unreadableColumn = "user_account_states"; // the group reads its members from the same table, without this
+      const without = await ask();
+      assert.deepEqual(without.candidates, []);
+      assert.match(String(without.info), /unavailable/, "the accounts");
+    });
+  }
+
+  it("the Buddy page leaves out somebody whose account is closed or banned", async () => {
+    assert.deepEqual((await buddies()).body.recommendations.map((one: Row) => one.data.userId), [author]);
+    tables.profiles![1]!.account_status = "deactivated";
+    assert.deepEqual((await buddies()).body.recommendations, []);
+    Object.assign(tables.profiles![1]!, { account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] });
+    assert.deepEqual((await buddies()).body.recommendations, []);
+  });
+
+  for (const table of ["rent_buddy_profiles", "profiles", "compass_user_preferences"]) {
+    it(`the Buddy page does not say that there is nobody when it cannot read ${table}`, async () => {
+      if (table === "rent_buddy_profiles") faults.add(table); else faultyBatches.add(table);
+      const { status, body } = await buddies();
+      assert.equal(status, 503);
+      assert.equal(body.recommendations, undefined);
+    });
+  }
+
+  it("says that there is nobody and nothing when that is so", async () => {
+    tables.events = []; tables.rent_buddy_profiles = [];
+    for (const ask of Object.values(asked)) assert.deepEqual((await ask()).candidates, []);
+    const { status, body } = await buddies();
+    assert.deepEqual([status, body.recommendations], [200, []]);
   });
 });
 

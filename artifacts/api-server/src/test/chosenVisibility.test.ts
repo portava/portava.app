@@ -64,7 +64,7 @@ async function followsTheSwitch(off: object, on: object, seen: (db: any) => Prom
 describe("Show my Buddy profile in recommendations", () => {
   const seen = async (db: any) => ({
     feed: await inPool(db, "buddy"),
-    list: (await look(db, compassRouter, "/compass/recommendations?surface=buddy")).recommendations,
+    list: (await look(db, compassRouter, "/compass/recommendations?surface=buddy")).recommendations ?? [], // unreadable: an error and no list (cardsInViewRecheck.test.ts)
     pulse: (await look(db, pulseRouter, "/pulse/live?context=currentCity&citySlug=lisbon")).items?.filter((one: any) => one.item_type === "available_buddy"),
     availableNow: (await look(db, marketplaceRouter, "/rent-a-buddy/available-now?city=Lisbon")).buddies,
     top: (await look(db, marketplaceRouter, "/rent-a-buddy/cities/Lisbon/top")).buddies,
