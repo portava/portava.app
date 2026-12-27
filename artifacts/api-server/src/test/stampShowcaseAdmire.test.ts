@@ -66,6 +66,7 @@ function makeClient(db: Db, userId: string) {
       select: () => api,
       eq: (k: string, v: any) => { filters.push([k, v]); return api; },
       in: (k: string, vals: any[]) => { inFilter = { key: k, vals }; return api; },
+      or: () => api, // asked only of the tables of the two people's relation (blocks, friends), which are empty here
       order: () => api,
       limit: (n: number) => { limitN = n; return api; },
       maybeSingle: async () => ({ data: matching()[0] ?? null, error: null }),

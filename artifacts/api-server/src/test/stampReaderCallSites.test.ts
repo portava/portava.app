@@ -85,7 +85,7 @@ const REGISTRY: readonly ReadSite[] = [
   },
   {
     file: "services/passport/PassportJourneyService.ts",
-    select: /^"user_id, source_type, source_id, city, country, earned_at, is_revoked, stamp_definitions\(slug, name\)"$/,
+    select: /^"user_id, source_type, source_id, city, country, earned_at, is_revoked, visibility, stamp_definitions\(slug, name\)"$/,
     verdict: "gated", mustSelect: GATED,
     guard: /withPresencePlaces\(view, \(\(data as any\[\]\) \?\? \[\]\)\.filter\(\(x\) => view\.presenceClaimHolds\(x\)\), \["city", "country"\]\)/,
     why: "journeys — stamps attached to a trip, shown to the owner and to viewers; drops an unevidenced completion stamp, withholds a non-presence place",

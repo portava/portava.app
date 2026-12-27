@@ -1107,7 +1107,7 @@ describe("the events on somebody's profile", () => {
     assert.deepEqual((await pages(w, "events", 20, "eventId")).all.flat(), [...many.filter((e) => e.state === "open").map((e) => e.id), uuid(61), uuid(62)]);
   });
   it("posts, stamps and trips with the same time or day are each on one page", async () => {
-    const w = profile(), DAY = "2026-10-01", stamp = (awarded_at: string) => ({ user_id: CAM, stamp_type: "city", country: "PT", city: "Lisbon", awarded_at });
+    const w = profile(), DAY = "2026-10-01", stamp = (awarded_at: string) => ({ user_id: CAM, stamp_type: "city", country: "PT", city: "Lisbon", visibility: "public", awarded_at });
     w.tables.passport_stamps = [JOINED, JOINED, LATEST, JOINED].map((when, i) => ({ id: uuid(10 + i), ...stamp(when) }));
     w.tables.posts = [JOINED, JOINED, LATEST, JOINED].map((created_at, i) => ({ id: uuid(20 + i), author_id: CAM, content: "x", post_status: "published", status: "active", visibility: "public", deleted_at: null, created_at }));
     w.tables.trips = [DAY, null, DAY, null, DAY].map((start_date, i) => ({ id: uuid(30 + i), owner_id: CAM, title: "T", visibility: "public", show_on_profile: true, start_date, end_date: DAY, created_at: i === 2 ? LATEST : JOINED }));

@@ -948,10 +948,10 @@ describe("GET /api/users/:username/stamps — profile tab", () => {
 
   it("returns stamps for a public profile", async () => {
     const state = baseState();
-    // Live passport_stamps shape: stamp_type / country / city / awarded_at
+    // Live passport_stamps shape: stamp_type / country / city / awarded_at / visibility (never null)
     state.passport_stamps = [
-      { id: "s1", user_id: ALICE, stamp_type: "country", country: "France", city: null,    awarded_at: "2025-01-01T00:00:00Z" },
-      { id: "s2", user_id: ALICE, stamp_type: "city",    country: "France", city: "Paris", awarded_at: "2025-01-02T00:00:00Z" },
+      { id: "s1", user_id: ALICE, stamp_type: "country", country: "France", city: null,    visibility: "public", awarded_at: "2025-01-01T00:00:00Z" },
+      { id: "s2", user_id: ALICE, stamp_type: "city",    country: "France", city: "Paris", visibility: "public", awarded_at: "2025-01-02T00:00:00Z" },
     ];
     setup(state);
     const r = await req("/users/alice_user/stamps");
