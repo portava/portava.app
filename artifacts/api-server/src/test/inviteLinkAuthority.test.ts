@@ -163,10 +163,10 @@ describe("an invite link admits only for a creator who may invite", () => {
     }
     visitor = CO_HOST;
     tables["blocks"] = [{ blocker_id: OWNER, blocked_id: CO_HOST }];
-    assert.deepEqual((await ask()).status, [403, 403]);
+    assert.deepEqual((await ask()).status, [404, 404], "as a link that does not exist: another answer would tell the block");
     tables["blocks"] = [];
     unreadable.add("blocks");
-    assert.deepEqual((await ask()).status, [403, 403], "a block that cannot be read counts as one, as everywhere");
+    assert.deepEqual((await ask()).status, [404, 404], "a block that cannot be read counts as one, as everywhere");
     unreadable = new Set(["trip_members"]);
     assert.deepEqual((await ask()).status, [503, 503], "a membership that cannot be read is asked again later");
     assert.equal(claims, 0);

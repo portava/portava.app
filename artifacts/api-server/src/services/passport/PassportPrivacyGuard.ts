@@ -32,10 +32,10 @@ export interface OwnerFieldVisibility {
   /** profile_privacy_settings.show_current_city — gates any disclosure of the owner's current city. */
   showCurrentCity: boolean;
   /** Null distinguishes an unreadable setting from an explicit opt-out. */
-  showStamps: boolean | null; /** show_upcoming_trips — gates, for others, the plans and what else tells of a trip that is not over. */ showUpcomingTrips: boolean;
+  showStamps: boolean | null; /** show_upcoming_trips — gates, for others, the plans and what else tells of a trip that is not over. */ showUpcomingTrips: boolean; /** show_past_trips — the same for trips that are over. */ showPastTrips: boolean;
 }
 
-const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null, showUpcomingTrips: false };
+const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null, showUpcomingTrips: false, showPastTrips: false };
 
 /**
  * Load the owner's location opt-outs. The model is show-by-default, so an
@@ -51,7 +51,7 @@ export async function loadOwnerFieldVisibility(
   try {
     const { data, error } = await sc
       .from("profile_privacy_settings")
-      .select("show_home_country, show_current_city, show_stamps, show_upcoming_trips")
+      .select("show_home_country, show_current_city, show_stamps, show_upcoming_trips, show_past_trips")
       .eq("user_id", userId)
       .maybeSingle();
     if (error) return isTableAbsentError(error) ? { ...OWNER_FIELDS_HIDDEN, showStamps: true } : OWNER_FIELDS_HIDDEN;
@@ -59,7 +59,7 @@ export async function loadOwnerFieldVisibility(
     return {
       showHomeCountry: row?.show_home_country !== false,
       showCurrentCity: row?.show_current_city !== false,
-      showStamps: row?.show_stamps !== false, showUpcomingTrips: row?.show_upcoming_trips !== false,
+      showStamps: row?.show_stamps !== false, showUpcomingTrips: row?.show_upcoming_trips !== false, showPastTrips: row?.show_past_trips !== false,
     };
   } catch {
     return OWNER_FIELDS_HIDDEN;

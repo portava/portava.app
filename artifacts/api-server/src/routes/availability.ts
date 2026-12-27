@@ -13,7 +13,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, isAcceptedTripMember, isLiveTripMember, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import { requireUser, isAcceptedTripMember, isLiveTripMember, readAcceptedTripIds, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../lib/logger.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
@@ -577,8 +577,8 @@ router.get("/me/availability-nudges", async (req, res) => {
   for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = p;
 
   const tripMap: Record<string, any> = {};
-  for (const t of trips ?? []) tripMap[(t as any).id] = t;
-
+  const seats = await readAcceptedTripIds(sc, tripIds, user.id, { liveAudience: true }); if (seats.unread.size > 0) { req.log.error({ unread: [...seats.unread] }, "availability nudges: places on the trips unreadable"); sendError(res, "degraded_unavailable", "Nudges could not be read. Please try again."); return; }
+  for (const t of trips ?? []) if (seats.accepted.has((t as any).id)) tripMap[(t as any).id] = t; // a trip they are no longer on is not told
   const nudges = (rows as any[]).map((r) => {
     const sender = profileMap[r.sender_id];
     const trip   = tripMap[r.trip_id];

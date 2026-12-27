@@ -964,16 +964,16 @@ router.post("/trips/:tripId/join-request", async (req, res) => {
   if (tripErr) throw readUnavailable("trips", tripErr);
 
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const t = trip as any;
+  const t = trip as any; if (await isBlocked(sc, user.id, t.owner_id)) { sendError(res, "not_found", "Trip not found"); return; }
   if (!t.allow_join_requests) { sendError(res, "forbidden", "This trip does not accept join requests"); return; }
   if (tripHasEnded(t)) {
     sendError(res, "invalid_state_transition", "Cannot request to join a trip that is not active or upcoming");
     return;
   }
 
-  // Block check
-  const blocked = await isBlocked(sc, user.id, t.owner_id);
-  if (blocked) { sendError(res, "forbidden", "Blocked"); return; }
+  // The block check stands above, before anything about the trip is said: a
+  // block between the two is answered as a trip that does not exist, and the
+  // reader is not told that there is one.
 
   // Already a member?
   const existing = await requireTripMember(sc, tripId, user.id, { status: "any" }); if (!existing && await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
@@ -1551,7 +1551,7 @@ router.get("/trips/invite-link/:token/preview", async (req, res) => {
     .maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
 
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: false })) return; // before anything about the trip is said
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await isBlocked(sc, user.id, (trip as any).owner_id)) { sendError(res, "not_found", "Invite link not found or expired"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: false })) return; // before anything about the trip is said
 
   const tripStatus = (trip as any).status as string | null;
   const endDate    = (trip as any).end_date as string | null;
@@ -1649,9 +1649,9 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
   // Block check against owner
   const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id, status, end_date, timezone, max_members").eq("id", tripId).maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: true })) return; // the create route's rule, asked of the creator
-  const blocked = await isBlocked(sc, user.id, (trip as any).owner_id);
-  if (blocked) { sendError(res, "forbidden", "Blocked"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  const blocked = await isBlocked(sc, user.id, (trip as any).owner_id); // answered as an unknown link: a block is not told
+  if (blocked) { sendError(res, "not_found", "Invite link not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: true })) return; // the create route's rule, asked of the creator
 
   if (tripHasEnded(trip)) {
     res.status(410).json({ error: "gone", reason: "trip_inactive", message: "This trip is no longer active" });

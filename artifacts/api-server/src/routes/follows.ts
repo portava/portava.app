@@ -1117,7 +1117,7 @@ router.get("/users/suggestions", async (req, res) => {
   //    list after status changes — filter them out here).
   const { data: poolProfiles, error: profErr } = await sc
     .from("profiles")
-    .select("id, handle, name, avatar_url, is_private, account_status, travel_styles, travel_pace, budget_style, travel_group_style, looking_for, comfort_level, planning_style, verified, is_official")
+    .select("id, handle, name, avatar_url, is_private, account_status, travel_styles, travel_pace, budget_style, travel_group_style, looking_for, comfort_level, planning_style, verified, is_official, passport_visibility")
     .in("id", safeIds)
     .in("account_status", ["active"]);
 
@@ -1263,7 +1263,7 @@ router.get("/users/suggestions", async (req, res) => {
         const sharedTripIds = [
           ...new Set((sharedRows ?? []).map((r: any) => r.trip_id as string)),
         ];
-        const tripDateMap = new Map<string, number>(); // trip_id → ms
+        const tripDateMap = new Map<string, number>(); /* trip_id → ms */ const notBegun = new Set<string>(); // nobody has travelled on these yet
         if (sharedTripIds.length > 0) {
           const { data: tripDateRows } = await sc
             .from("trips")
@@ -1275,7 +1275,7 @@ router.get("/users/suggestions", async (req, res) => {
               (t.start_date as string | null) ??
               (t.created_at as string | null);
             const ts = raw ? new Date(raw).getTime() : NaN;
-            if (!isNaN(ts)) tripDateMap.set(t.id as string, ts);
+            if (!isNaN(ts)) tripDateMap.set(t.id as string, ts); if (new Date((t.start_date ?? t.end_date ?? 0) as string).getTime() > nowMs) notBegun.add(t.id as string);
           }
         }
 
@@ -1295,7 +1295,7 @@ router.get("/users/suggestions", async (req, res) => {
           // Recency label threshold: any trip within HALF_LIFE_DAYS (90 days) is
           // considered "recent" regardless of the decay weight at that point.
           // (weight > DECAY_BASE would only fire at ~62 days, not 90.)
-          if (daysSince !== null && daysSince <= HALF_LIFE_DAYS) {
+          if (daysSince !== null && daysSince <= HALF_LIFE_DAYS && !notBegun.has((r as any).trip_id as string)) {
             recentlyTraveledMutuals.add(mid);
           }
         }
@@ -1520,7 +1520,7 @@ router.get("/users/suggestions", async (req, res) => {
         isPrivate,
         friendRequestPending: pendingSuggestionRequestSet.has(p.id as string),
         mutualCount: mc,
-        reason: isPrivate ? null : reason,
+        reason: isPrivate || p.passport_visibility === "private" ? null : reason,
         verified: (p.verified as boolean) ?? false,
         isOfficial: (p.is_official as boolean) ?? false,
       };

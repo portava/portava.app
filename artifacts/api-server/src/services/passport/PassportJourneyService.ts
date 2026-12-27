@@ -921,8 +921,8 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
 /** The trips this viewer may see; without those that are not over, when the person does not show their coming trips. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out, and its city when the page keeps that back. */
 async function visibleTrips(sc: SupabaseClient, userId: string, trips: any[], perms: JourneyPermissions): Promise<any[]> {
   if (perms.isSelf) return trips;
-  const [open, { showUpcomingTrips }] = await Promise.all([openTrips(sc, perms.viewerId, trips), loadOwnerFieldVisibility(sc, userId)]);
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open) && (showUpcomingTrips || tripHasEnded(t)));
+  const [open, { showUpcomingTrips, showPastTrips }] = await Promise.all([openTrips(sc, perms.viewerId, trips), loadOwnerFieldVisibility(sc, userId)]);
+  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open) && (tripHasEnded(t) ? showPastTrips : showUpcomingTrips));
   const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
   return visible.map((t) => { const visitor = open.get(t.id) === "visitor", hidden = visitor && t.show_destination_city === false; return { ...t, destination_city: hidden ? null : t.destination_city, city_withheld: hidden, dates_withheld: undated.has(t.id), crew_withheld: visitor }; });
 }

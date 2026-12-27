@@ -61,6 +61,8 @@ function makeClient(opts: {
 
       const obj: any = {
         select() { return obj; },
+        or() { return obj; },
+        limit() { return Promise.resolve({ data: [], error: null }); }, // blocks: none (isBlockedBetween chains .or().limit(1))
         eq(col: string, val: any) {
           if (tableName === "trip_members" && col === "status") {
             statusFilter = String(val);

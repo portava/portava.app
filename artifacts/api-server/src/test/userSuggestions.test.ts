@@ -1152,7 +1152,7 @@ describe("GET /api/users/suggestions", () => {
       ],
       blocks: [],
       trips: [
-        { id: "trip-recent-label", owner_id: ME, end_date: "2099-12-31", created_at: recentDate },
+        { id: "trip-recent-label", owner_id: ME, end_date: recentDate.slice(0, 10), created_at: recentDate },
       ],
       trip_members: [
         { trip_id: "trip-recent-label", user_id: ME,    role: "owner", status: "accepted" },

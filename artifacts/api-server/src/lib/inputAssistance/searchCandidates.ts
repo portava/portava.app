@@ -1108,7 +1108,7 @@ async function searchPlans(
         privacyState: null,
         accessState: { canAccess: true },
         destinationRoute: `/trip/${p.trip_id as string}/plan`,
-        metadata: { tripId: p.trip_id, creatorId: p.creator_id },
+        metadata: { tripId: p.trip_id }, // not who made it: that says who is on the trip
         createdAt: (p.created_at as string | null) ?? null,
         startsAt: null,
       }));
