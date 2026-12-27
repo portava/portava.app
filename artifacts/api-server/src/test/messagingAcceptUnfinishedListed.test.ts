@@ -142,6 +142,18 @@ describe("declining an accepted request", () => {
     assert.deepEqual([p.request, p.conversations.length, p.empty, p.accepted], ["declined", 0, 0, 0]);
   });
 
+  it("stops one that was held up before it put both back into their old conversation", async () => {
+    await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+    const slow = await w.api(), other = await later();
+    let declined!: Reply;
+    const accepted = await during("read:message_thread_members", () => slow.accept(), async () => { declined = await decline(other); });
+    assert.equal(declined.status, 200);
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.map((c) => [c.id, c.active, c.messages.length]), p.empty, p.accepted], ["declined", [[OLD_THREAD, 0, 1]], 0, 0]);
+    assert.equal(accepted.status, 503);
+  });
+
   it("and finishing it at the same moment: one of them counts", async () => {
     await cutShort("request:accept");
     const [a, b] = [await later(), await later()];
@@ -190,6 +202,19 @@ describe("a block between the two ends an unfinished accept for good", () => {
     assert.equal(reply.status, 403);
     assert.equal((await unblock(api, BEN, ANA)).status, 200);
     await over(await later());
+  });
+
+  it("placed and lifted while the accept was running: nobody is put back into the old conversation", async () => {
+    await oldConversation(w, { ana: "2026-11-01T00:00:00.000Z", ben: "2026-11-02T00:00:00.000Z" });
+    const slow = await w.api(), other = await w.api();
+    const reply = await during("read:message_thread_members", () => slow.accept(), async () => {
+      await block(other, BEN, ANA);
+      assert.equal((await unblock(other, BEN, ANA)).status, 200);
+    });
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.map((c) => [c.id, c.active, c.messages.length]), p.empty, p.accepted], ["cancelled", [[OLD_THREAD, 0, 1]], 0, 0]);
+    assert.equal(reply.status, 503);
   });
 
   it("and lifted before the two minutes are over", async () => {

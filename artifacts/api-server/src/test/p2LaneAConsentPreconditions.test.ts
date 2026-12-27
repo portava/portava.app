@@ -126,8 +126,12 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
 const introductions: Record<string, unknown>[] = [];
 function installAccept(isE2ee: boolean, failOn?: typeof failIsE2eeLookup) {
   introductions.length = 0;
+  // The accept checks that it still holds the request before it puts anybody back. This double only records a write,
+  // so the accepted request is stored here, once the statement that wrote it has its answer.
+  const rows = acceptRows(isE2ee), written: any[] = [];
+  written.push = (...patches) => { queueMicrotask(() => { Object.assign(rows.message_requests[0]!, ...patches); }); return Array.prototype.push.apply(written, patches); };
   return install({
-    users: { [TOK]: ME }, rows: acceptRows(isE2ee),
+    users: { [TOK]: ME }, rows, updated: { message_requests: written },
     ...(failOn ? { failOn } : {}),
     rpc: { telegraph_request_introduction(args) {
       introductions.push(args);

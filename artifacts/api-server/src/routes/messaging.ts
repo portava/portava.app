@@ -940,18 +940,18 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     }
 
     threadId = (thread as any).id;
-
-    // Held up for long enough, another process takes the accept over. Only the
-    // holder of the decision adds people; a thread with no members was never seen.
-    const held = await sc.from('message_requests').update({ updated_at: now })
-      .eq('id', requestId).eq('status', 'accepted').eq('updated_at', now).select('id');
-    if (held.error || held.data?.length !== 1) {
-      const cleanup = await sc.from('message_threads').delete().eq('id', threadId);
-      if (cleanup.error) req.log.error({ threadId }, 'message-request accept: unused empty thread could not be removed');
-      if (await restoreRequest()) sendError(res, 'degraded_unavailable', 'We could not accept this request right now. Please try again shortly.');
-      return;
-    }
   }
+  // Held up for long enough, another process takes the accept over, or the request is declined or ended by a block. Only the
+  // holder of the decision adds people or puts them back; a new thread with no members was never seen, an old one stays.
+  const held = await sc.from('message_requests').update({ updated_at: now })
+    .eq('id', requestId).eq('status', 'accepted').eq('updated_at', now).select('id');
+  if (held.error || held.data?.length !== 1) {
+    const cleanup = existingDirectThreadId ? null : await sc.from('message_threads').delete().eq('id', threadId);
+    if (cleanup?.error) req.log.error({ threadId }, 'message-request accept: unused empty thread could not be removed');
+    if (await restoreRequest()) sendError(res, 'degraded_unavailable', 'We could not accept this request right now. Please try again shortly.');
+    return;
+  }
+
   const decision = progress?.decidedAt ?? now;
   const opened = await openDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : decision, decision);
   const pair = opened.pair;
@@ -4764,8 +4764,8 @@ async function unfinishedAccepts(sc: any, log: DedupeLogger, recipientId: string
  * finished stays, and so does one whose process may still be running.
  *
  * A compare-and-swap from the decision and the lease that were read: a process that takes the accept over at the same
- * moment wins or loses as a whole. The time of the refusal is later than that of the accept, so a process that was held
- * up and goes on afterwards adds nobody (4352, direct_conversation_refusal_stands).
+ * moment wins or loses as a whole. A process that was held up asks whether it still holds the request right before it adds
+ * anybody or puts them back. The database refuses only the adding after that (4352, direct_conversation_refusal_stands), not the putting back.
  */
 async function declineUnfinishedAccept(sc: any, req: Request, res: Response, req_: any): Promise<void> {
   const requestId = req_.id as string, now = new Date().toISOString();
