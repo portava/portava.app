@@ -8,7 +8,7 @@ import { mapStamp, toLegacyStamp } from '../../../services/passportStampMappers.
 import { stampToLegacy } from '../../../services/stampShareUtils.ts';
 import { scenes } from '../../../lib/cityStamps/catalog.ts';
 
-jest.mock('expo-image', () => ({ Image: require('react-native').View }));
+jest.mock('expo-image', () => ({ ...jest.requireActual('expo-image'), Image: require('react-native').View }));
 
 function expectIllustration() {
   const paths = JSON.stringify(screen.toJSON()).match(/"type":"RNSVGPath"/g);

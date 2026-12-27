@@ -3,10 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'r
 import { AppState } from 'react-native';
 import { useAccountKey } from './useAccountKey.ts';
 import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
-import { refreshStampStyle, syncStampStyle } from '../services/stampStyleSync.ts';
 import { cityDesign } from '../lib/cityStamps/catalog.ts';
 import { cleanDistrict, readStyle, savedFront, type SavedFront, type StampStyle } from '../lib/cityStamps/personal.ts';
 import type { PassportStamp } from '../types/models.ts';
+
+// Loading the transport starts the auth observer. Only the open editor needs it.
+function stampTransport(): typeof import('../services/stampStyleSync.ts') {
+  return require('../services/stampStyleSync.ts');
+}
 
 interface Snapshot {
   front: SavedFront | null;
@@ -85,7 +89,7 @@ export function useStampStyle(stamp: PassportStamp, isOwner = false, detail = fa
     if (!key || !detail || !account) return;
     let alive = true;
     async function refresh() {
-      const front = await refreshStampStyle(account!, id);
+      const front = await stampTransport().refreshStampStyle(account!, id).catch(() => null);
       const entry = entries.get(key);
       if (alive && entry && currentAccountKey() === account) merge(entry, front);
     }
@@ -101,7 +105,7 @@ export function useStampStyle(stamp: PassportStamp, isOwner = false, detail = fa
     const next = value ? { ...value, district: cleanDistrict(value.district) } : null;
     publish(entry, { ...entry.state, status: 'saving' });
     try {
-      const result = await syncStampStyle(account, id, next, expected);
+      const result = await stampTransport().syncStampStyle(account, id, next, expected);
       if (currentAccountKey() !== account || result.status === 'failed') return 'failed';
       merge(entry, result.front);
       const confirmed = entry.state.front!;

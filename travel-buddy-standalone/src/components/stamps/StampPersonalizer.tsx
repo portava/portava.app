@@ -3,7 +3,7 @@ import { View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-
 import { cityDesign } from '../../lib/cityStamps/catalog.ts';
 import { activities, cleanDistrict, lights, nearby, original, type StampStyle } from '../../lib/cityStamps/personal.ts';
 import { decorate, useStampStyle } from '../../hooks/useStampStyle.ts';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { color, dot, radius, space } from '../../theme/tokens.ts';
 import { StampArtwork, type StampArtworkProps } from '../StampArtwork.tsx';
 
 export function OwnerStampArtwork(props: StampArtworkProps) {
@@ -136,7 +136,7 @@ const s = StyleSheet.create({
     gap: 7, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1,
     borderColor: color.haze, backgroundColor: color.paperRaised },
   active: { backgroundColor: color.ink, borderColor: color.ink },
-  dot: { width: 12, height: 12, borderRadius: 6 },
+  dot: { width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2 },
   text: { fontSize: 13, fontWeight: '600', color: color.ink },
   inverse: { color: color.paperRaised },
   field: { paddingHorizontal: 12, paddingVertical: 10, minHeight: 44, fontSize: 15, color: color.ink,
