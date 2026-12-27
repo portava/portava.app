@@ -1,3 +1,4 @@
+import { cityDesign } from '../../lib/cityStamps/catalog.ts';
 /**
  * UniversalStampArtwork
  *
@@ -76,7 +77,7 @@ export function UniversalStampArtwork({
   const art = resolveArtwork(stamp);
   const artLabel = `${stamp.label ?? art.categoryLabel} — ${art.rarity} stamp${stamp.locked ? ', locked' : ''}`;
 
-  if (hasArtwork && !stamp.personalStyle) {
+  if (hasArtwork && !stamp.personalStyle && !cityDesign(stamp)?.scene) {
     return (
       <View style={{ width: size, height: size }}>
         <Image

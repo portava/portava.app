@@ -61,6 +61,13 @@ interface ReadSite {
 const GATED = ["user_id", "source_type", "source_id", "slug"] as const;
 
 const REGISTRY: readonly ReadSite[] = [
+  {
+    file: "services/passport/publicPrints.ts",
+    select: /^'id,user_id,city,country,visibility,is_revoked,stamp_definition_id,source_type,source_id,stamp_definitions\(slug\)'$/,
+    verdict: "gated", mustSelect: GATED,
+    guard: /presence\.presenceClaimHolds\(r\) && presence\.mayShowPlace\(r\)/,
+    why: "Postcard print options require public profile and stamp visibility, active awards and evidenced cities before decoration is resolved.",
+  },
   // ── Passport (services/passport) ─────────────────────────────────────────
   {
     file: "services/passport/PassportMapService.ts",
@@ -321,6 +328,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "scripts/fix-demo-stamps.ts": 1,
   "scripts/rlsDispositions.ts": 1,
   "scripts/seed-demo-profile.ts": 1,
+  "services/passport/publicPrints.ts": 1,
   "services/passport/PassportJourneyService.ts": 1,
   "services/passport/PassportMapService.ts": 2,
   "services/passport/SharedContextService.ts": 1,
@@ -504,6 +512,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 24, writer: 7, count_only: 3, no_place: 7, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 25, writer: 7, count_only: 3, no_place: 7, admin_raw: 3, maintenance: 6 });
   });
 });

@@ -72,7 +72,7 @@ it('saves an account design per award, updates the collection, and restores the 
   await fireEvent.press(screen.getByText('Asakusa'));
   expect(screen.getByText(/temple lantern/)).toBeTruthy();
   expect(screen.getByLabelText(/Asakusa, Sunset, Café/)).toBeTruthy();
-  expect(screen.getByTestId('stamp-artwork-image')).toBeTruthy();
+  expect(screen.queryByTestId('stamp-artwork-image')).toBeNull();
   await fireEvent.press(screen.getByText('Save style'));
   await screen.findByText('Edit stamp style');
   expect(remote.get(first)).toEqual({ personalStyle: { light: 'sunset', activity: 'cafe', district: 'Asakusa' }, styleVersion: 1 });
@@ -83,7 +83,7 @@ it('saves an account design per award, updates the collection, and restores the 
   expect(screen.getByLabelText('Neighborhood on stamp').props.value).toBe('');
   await tree.rerender(view(stamp.id, false));
   expect(screen.queryByText('Personalize stamp')).toBeNull();
-  expect(screen.getByTestId('stamp-artwork-image')).toBeTruthy();
+  expect(screen.queryByTestId('stamp-artwork-image')).toBeNull();
   mockAccount = 'u:other';
   await tree.rerender(view(stamp.id));
   await open();
@@ -95,7 +95,7 @@ it('saves an account design per award, updates the collection, and restores the 
   await fireEvent.press(screen.getByText('Restore original stamp'));
   await screen.findByText('Personalize stamp');
   expect(remote.get(first)).toEqual({ personalStyle: null, styleVersion: 2 });
-  expect(screen.getByTestId('stamp-artwork-image')).toBeTruthy();
+  expect(screen.queryByTestId('stamp-artwork-image')).toBeNull();
 });
 
 it('discards drafts, handles a failed write, and never offers controls for hidden or locked awards', async () => {
@@ -164,7 +164,7 @@ it('refreshes on a version conflict and preserves the edit from the other device
   expect(remote.get(first)?.styleVersion).toBe(2);
 });
 
-it('waits for catalog art again after restoring a personalized share card', async () => {
+it('restores the original city immediately without waiting on catalog downloads', async () => {
   const pending = jest.fn();
   const ready = jest.fn();
   const renderShare = (design: PassportStamp) =>
@@ -173,8 +173,7 @@ it('waits for catalog art again after restoring a personalized share card', asyn
   const tree = await render(renderShare({ ...catalog, personalStyle: shibuya }));
   expect(ready).toHaveBeenCalledTimes(1);
   await tree.rerender(renderShare(catalog));
-  expect(pending).toHaveBeenCalledTimes(2);
-  expect(ready).toHaveBeenCalledTimes(1);
-  await fireEvent(screen.getByLabelText(/stamp artwork/), 'load');
-  expect(ready).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText(/Shibuya/)).toBeNull();
+  expect(screen.getByTestId('city-stamp-artwork')).toBeTruthy();
+  expect(ready).toHaveBeenCalled();
 });

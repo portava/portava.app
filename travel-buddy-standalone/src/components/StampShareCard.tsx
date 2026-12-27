@@ -79,7 +79,7 @@ function StampShareFace({
   const [artFailed, setArtFailed] = useState(false);
   const isPublic = visibility === 'public';
   const city = isPublic ? cityDesign(stamp) : null;
-  const hasRemoteArtwork = !loading && isPublic && Boolean(stamp.universalArtworkUrl);
+  const hasRemoteArtwork = !loading && isPublic && !city?.scene && !stamp.personalStyle && Boolean(stamp.universalArtworkUrl);
   const showAiArtwork = hasRemoteArtwork && !artFailed;
 
   const settledRef = React.useRef(false);

@@ -218,7 +218,7 @@ export default function PassportScreen() {
     if (profile) markFirstContent();
   }, [epoch, !!profile]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { cardRef, share, sharing } = usePassportShare(profile?.username ?? null);
+  const { cardRef, prints, share, sharing } = usePassportShare(profile?.username ?? null);
 
   if (loading) {
     return (
@@ -310,6 +310,7 @@ export default function PassportScreen() {
         verificationLevels={verificationLevels}
         noSafetyFlags={noSafetyFlags}
         cardRef={cardRef}
+        prints={prints}
         share={share}
         sharing={sharing}
         sectionOrder={effectiveSectionOrder}
@@ -384,7 +385,7 @@ function PassportContent({
   reload, stampsTotal, loadingMoreStamps, loadMoreStamps,
   lastLoadedAt, insets, hasHighlights, allHighlightsViewed, highlights, highlightsUnreadable, onRetryHighlights,
   onHighlightRingPress, onNewHighlightPress, onDirectAddHighlight, onHighlightBubblePress, onAddPostcard,
-  stampsViewOpen, setStampsViewOpen, verificationLevels, noSafetyFlags, cardRef, share, sharing,
+  stampsViewOpen, setStampsViewOpen, verificationLevels, noSafetyFlags, cardRef, prints, share, sharing,
   sectionOrder, onArrangeSections, tabOrder, onArrangeTabs,
   onChangeAvatar, onSignOut,
 }: {
@@ -434,6 +435,7 @@ function PassportContent({
   verificationLevels: VerificationLevelStatus;
   noSafetyFlags: boolean;
   cardRef: any;
+  prints: ReturnType<typeof usePassportShare>['prints'];
   share: () => void;
   sharing: boolean;
   sectionOrder: PassportSectionKey[];
@@ -901,6 +903,7 @@ function PassportContent({
       <View style={s.offScreen} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <PassportShareCard
           ref={cardRef}
+          prints={prints}
           displayName={profile.displayName ?? profile.name ?? null}
           username={profile.username ?? null}
           avatarUrl={profile.avatarUrl ?? null}

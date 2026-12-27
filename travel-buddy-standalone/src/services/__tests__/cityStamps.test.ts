@@ -1,6 +1,6 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nearby, activities, lights, readStyle, cleanDistrict, original } from '../../lib/cityStamps/personal.ts';
+import { stampFront, nearby, activities, lights, readStyle, cleanDistrict, original } from '../../lib/cityStamps/personal.ts';
 import { CITY_ALIASES, CITY_CENTROIDS } from '../../lib/cityCentroids.ts';
 import { cityDesign, scenes, normalizeName } from '../../lib/cityStamps/catalog.ts';
 import { cityStampSvg } from '../../lib/cityStamps/postage.ts';
@@ -88,6 +88,7 @@ it('changes the main picture for every suggested neighborhood even without text,
     const base = design(scene.city, scene.country);
     const thumbnail = (district: string) => cityStampSvg(base, 40, 'tile', { ...original, light:'day', district });
     const city = thumbnail('');
+    assert.ok(nearby(scene.city).length >= 2, scene.city);
     for (const area of nearby(scene.city)) {
       const art = thumbnail(area.name);
       assert.notEqual(art, city, area.name);
@@ -96,11 +97,20 @@ it('changes the main picture for every suggested neighborhood even without text,
       pictures.add(art);
     }
   }
-  assert.equal(pictures.size, 16);
+  assert.equal(pictures.size, 472);
   const small = (city: string, district: string) =>
     cityStampSvg(design(city), 40, 'tile', { ...original, district });
   assert.equal(small('Tokyo', 'Shibuya'), small('東京', '渋谷区'));
   assert.equal(small('Tokyo', 'Shinjuku City'), small('Tokyo', 'Shinjuku'));
   assert.equal(small('Kyoto', 'Shibuya'), small('Kyoto', ''));
   assert.equal(small('Tokyo', 'Manhattan'), small('Tokyo', ''));
+});
+
+it('preserves complete print editions and rejects invalid or unsafe additions', () => {
+  const style = { ...original, district:'Shibuya', season:'spring', weather:'rain', trip:'friends',
+    occasion:'birthday', culture:'ride', edition:'second', inscription:'A day together', date:'2024-02-29' } as const;
+  assert.deepEqual(stampFront(style), style);
+  for (const patch of [{date:'2025-02-29'},{trip:'abc'},{inscription:'<svg>'},{weather:'storm'}])
+    assert.equal(stampFront({...style,...patch}),null);
+  assert.notEqual(cityStampSvg(design('Tokyo'),180,'print',style), plate('Tokyo'));
 });

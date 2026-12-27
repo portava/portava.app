@@ -7446,3 +7446,7 @@ The award owns its design. The server checks the owner and the current revision 
 Production checks confirmed row security, server access, refusal of a save with no owner, and no direct anonymous or signed-in client access. The public API rejected an unauthenticated edit. Automated tests used synthetic records for conflicts, second-device reads, resets and private share previews.
 
 To roll back the feature, revert the API and client changes while preserving the table and its revision history.
+
+## 4464 · Stamp print editions
+
+Production applied `4464_stamp_print_editions.sql` as `stamp_print_editions_4464` at 2026-12-27 17:05:21 UTC, version `20261227170521`. The migration expands the decoration check on `passport_stamp_styles`. The ledger checksum and validated constraint matched. Row security remains enabled and clients still have no direct write grants. Shared CI has a separate migration history.

@@ -50,7 +50,7 @@ pointing tests at production, **not a construction defect**. Confirmed
 
 | # | Surface | Verdict | Evidence |
 |---|---------|---------|----------|
-| 1 | Passport Home | **PARTIAL** | Owner tab `travel-buddy-standalone/app/(tabs)/passport.tsx` (hero `:736#<PassportIdentityCard`, Open-to-Plans chip `:755#travelerState=`, trust summary `:669#<PassportSafetySection`, stats `:759#<PassportStatsRow`, owner actions via `PassportQuickLinks`, recent stamps `:856#<PassportStampCollection`, memories tab; corrected 2026-09-27 from 709, 727, 642, 730 and 824, which were right at 5f08c3b2a; the chip is now the server-projected §5 traveler-state chip, and the status is unchanged). Gaps: §3 "high-priority previews" for **Shared Context / Featured Journey / next Trip** not surfaced on home; **Make a Plan** absent from viewer view (`app/passport/[username].tsx`). |
+| 1 | Passport Home | **PARTIAL** | Owner tab `travel-buddy-standalone/app/(tabs)/passport.tsx` (hero `:738#<PassportIdentityCard`, Open-to-Plans chip `:757#travelerState=`, trust summary `:671#<PassportSafetySection`, stats `:761#<PassportStatsRow`, owner actions via `PassportQuickLinks`, recent stamps `:858#<PassportStampCollection`, memories tab; corrected 2026-09-27 from 709, 727, 642, 730 and 824, which were right at 5f08c3b2a; the chip is now the server-projected §5 traveler-state chip, and the status is unchanged). Gaps: §3 "high-priority previews" for **Shared Context / Featured Journey / next Trip** not surfaced on home; **Make a Plan** absent from viewer view (`app/passport/[username].tsx`). |
 | 2 | Stamps | **BUILT** | `PassportProjectionService.mapStamp`; client `PassportStampCollection.tsx`, `StampCard.tsx`, `StampDetailModal.tsx`. Card lacks a verified/decorative marker (§12 latent — see Findings F2). |
 | 3 | Journeys | **BUILT** | `PassportJourneyService.ts` (group year→country→city `:308`, Featured Journey `:281`, visibility `:101`, date coarsening `:195`); client `JourneysScreen.tsx`, route `app/passport/journeys.tsx`. |
 | 4 | Memories | **BUILT (owner) / PARTIAL (viewer)** | `PassportMemoryService.ts` + `MemoriesTab.tsx`. Public passport passes `memories={[]}` (`app/passport/[username].tsx:481`) — a visitor's Memories tab is empty though the projection filters memories server-side. |
@@ -88,7 +88,7 @@ All file paths are under
 1. **One viewer-context projection, server-side privacy filtering (§4/§30; client never re-derives auth).**
    - Single aggregate assembler `services/passport/PassportProjectionService.ts:940` `buildPassportProjection`; all filtering applied before return.
    - Viewer context resolved from the **canonical** `resolveInteractionPermissions` engine (`:409`), not a passport-specific re-implementation.
-   - Route resolves `viewerId` **server-side** from the bearer token via `getOptionalViewerId` (`routes/passport.ts:1476`, `:1478`, `:1505`), never a client-supplied identity.
+   - Route resolves `viewerId` **server-side** from the bearer token via `getOptionalViewerId` (`routes/passport.ts:1489`, `:1478`, `:1505`), never a client-supplied identity.
    - Client renders server flags only: `usePassportPlans.ts:210` `canMakePlan: proj.actions.can_make_plan`; TrustScreen footer note `TrustScreen.tsx:443#server owns authorization`. Grep for client trust-threshold policy (`trust > N`) found **none**.
 
 2. **Exact location never ordinary Passport data; My World coarse (§5/§23/TABLE 25).**
@@ -186,7 +186,7 @@ Severity is construction-completeness impact, not runtime severity.
   passport instrumentation is simply absent.
 
 - **F5 · LOW — Travel DNA client persistence unwired.** The backend
-  `PUT /passport/me/travel-dna` (`routes/passport.ts:1552`) + `writeTravelDnaPref`
+  `PUT /passport/me/travel-dna` (`routes/passport.ts:1565`) + `writeTravelDnaPref`
   exist and are tested, but `TravelIdentityScreen.tsx` is local-only and its comment
   ("no write endpoint yet") is **stale**. Because `passport_travel_dna_enabled` is
   seeded OFF, the endpoint would return `feature_disabled` anyway; wiring it is

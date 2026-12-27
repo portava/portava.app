@@ -412,7 +412,7 @@ router.get("/stamps/me/collections", async (req, res) => {
       .eq("is_active", true),
     readEarnedDefinitionIds(sc, user.id),
     sc.from("stamp_definitions")
-      .select("id, slug, name, description, category, rarity, country, starts_at, ends_at")
+      .select("id, slug, name, description, category, rarity, city, country, starts_at, ends_at")
       .eq("is_active", true).order("name"),
   ]);
 

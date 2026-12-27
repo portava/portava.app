@@ -192,7 +192,7 @@ export function districtScene(city: string | undefined, district: string): Illus
   if (!city || !district) return;
   if (city === 'Tokyo') {
     const key = aliases.get(district) ?? district.replace(/(?: CITY|[- ]KU)$/, '');
-    return tokyo[key];
+    return Object.hasOwn(tokyo, key) ? tokyo[key] : undefined;
   }
   return views.get(city + '/' + district);
 }

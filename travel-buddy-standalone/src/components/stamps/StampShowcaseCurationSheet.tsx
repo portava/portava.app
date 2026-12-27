@@ -139,7 +139,7 @@ export function StampShowcaseCurationSheet({
         <View style={cs.handle} />
         <Text style={cs.title}>Feature your stamps</Text>
         <Text style={cs.subtitle}>
-          Select up to {MAX_SHOWCASE} stamps — drag to reorder.
+          Select up to {MAX_SHOWCASE} stamps and drag to reorder. Your first three public city stamps appear on shared Passports when your stamps and profile are public.
         </Text>
 
         <ScrollView

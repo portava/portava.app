@@ -80,7 +80,7 @@ function StampChit({ stamp: base, isOwner, onPress }: { stamp: PassportStamp; is
   const { stamp } = useStampStyle(base, isOwner);
   const accent = kindAccent(stamp.kind);
   const [failed, setFailed] = useState<string>();
-  const showArt = !!stamp.universalArtworkUrl && stamp.universalArtworkUrl !== failed;
+  const showArt = !cityDesign(stamp)?.scene && !stamp.personalStyle && !!stamp.universalArtworkUrl && stamp.universalArtworkUrl !== failed;
   const city = showArt ? null : cityDesign(stamp);
   const verification = stampVerification(stamp);
   const handlePress = () => {

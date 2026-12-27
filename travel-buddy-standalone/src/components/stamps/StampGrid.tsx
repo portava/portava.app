@@ -78,6 +78,13 @@ export function StampGrid({
       scrollEnabled={false}
       columnWrapperStyle={columns > 1 ? styles.row : undefined}
       contentContainerStyle={styles.list}
+      ListHeaderComponent={
+        <View style={styles.album}>
+          <Text style={styles.heading}>TRAVEL STAMPS</Text>
+          <View style={styles.rule} />
+          <Text style={styles.heading}>{String(stamps.length).padStart(2, '0')}{loading ? '…' : ''}</Text>
+        </View>
+      }
       renderItem={({ item }) => (
         <StampCard
           stamp={item}
@@ -91,6 +98,9 @@ export function StampGrid({
 }
 
 const styles = StyleSheet.create({
+  album: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.md },
+  heading: { fontSize: 10, fontWeight: '700', letterSpacing: 1.6, color: color.mute },
+  rule: { height: 1, backgroundColor: color.haze, flex: 1 },
   list:         { paddingHorizontal: space.md, paddingBottom: space.xl },
   row:          { flex: 1 },
   skeletonGrid: {

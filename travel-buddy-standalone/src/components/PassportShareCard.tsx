@@ -1,4 +1,6 @@
 import React from 'react';
+import { StampArtwork } from './StampArtwork.tsx';
+import type { PassportStamp } from '../types/models.ts';
 import { View, Text, StyleSheet } from 'react-native';
 import { CachedImage } from './CachedImage.tsx'; import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { Plane, Map, Award } from 'lucide-react-native';
@@ -7,6 +9,7 @@ import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdenti
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 
 export interface PassportShareCardProps {
+  prints?: PassportStamp[];
   displayName: string | null;
   username: string | null;
   avatarUrl: string | null;
@@ -18,7 +21,7 @@ export interface PassportShareCardProps {
 }
 
 export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
-  ({ displayName, username, avatarUrl, tripCount, stampCount, tagline, verified }, ref) => {
+  ({ prints = [], displayName, username, avatarUrl, tripCount, stampCount, tagline, verified }, ref) => {
     return (
       <View ref={ref} style={styles.card} collapsable={false}>
         {/* Header */}
@@ -69,6 +72,13 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
           </View>
         </View>
 
+        {prints.length > 0 && (
+          <View style={styles.prints}>
+            {prints.slice(0, 3).map((stamp, i) => (
+              <StampArtwork key={stamp.id} stamp={stamp} size={84} rotate={[-5, 3, -2][i]} />
+            ))}
+          </View>
+        )}
         {/* MRZ footer */}
         <View style={styles.footer}>
           <Text style={styles.mrzText}>PORTAVA · SOCIAL PASSPORT</Text>
@@ -81,6 +91,8 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
 PassportShareCard.displayName = 'PassportShareCard';
 
 const styles = StyleSheet.create({
+  prints: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
+    paddingVertical: space.sm, gap: space.xs, marginBottom: space.sm },
   card: {
     width: 320,
     backgroundColor: color.ink,

@@ -452,17 +452,27 @@ const pin = StyleSheet.create({
 
 // ── Stamp marker (passport mode) ──────────────────────────────────────────────
 
+import { StampArtwork } from '../StampArtwork.tsx';
+
 function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.stamps;
   // Passport pins are NOT projected — buildPassportEntities in app/map/index.tsx
   // builds this payload directly — so this one is read through its own guard.
-  const stampCount = passportCardPayload(entity.payload)?.stampCount ?? 0;
+  const card = passportCardPayload(entity.payload);
+  const stampCount = card?.stampCount ?? 0;
   const isDouble = stampCount >= 10;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress}>
-      <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        <Stamp size={12} color="#fff" />
-      </View>
+      {card?.cities[0] ? (
+        <StampArtwork size={36} stamp={{
+          id: 'pin-' + card.country, kind: 'city', label: card.cities[0],
+          city: card.cities[0], country: card.country, earnedAt: '',
+        }} />
+      ) : (
+        <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
+          <Stamp size={12} color="#fff" />
+        </View>
+      )}
       {stampCount > 1 && (
         <View
           style={[

@@ -33,7 +33,7 @@ function baseDb(): Db {
       { flag: "stamp_admire_enabled", enabled: true },
     ],
     profiles: [
-      { id: ALICE, username: "alice", display_name: "Alice" },
+      { id: ALICE, username: "alice", display_name: "Alice", account_status: "active", is_private: false, passport_visibility: "public" },
       { id: BOB, username: "bob", display_name: "Bob" },
     ],
     user_stamps: [
@@ -64,6 +64,7 @@ function makeClient(db: Db, userId: string) {
 
     const api: any = {
       select: () => api,
+      or: () => api, // Empty block relation in this fixture
       eq: (k: string, v: any) => { filters.push([k, v]); return api; },
       in: (k: string, vals: any[]) => { inFilter = { key: k, vals }; return api; },
       order: () => api,
@@ -227,6 +228,10 @@ describe("Stamp showcase routes", () => {
     assert.equal(status, 200);
     assert.equal(body.items.length, 1); // only the public, non-revoked stamp
     assert.equal(body.items[0].userStampId, S_PUB);
+    db.profile_privacy_settings = [{user_id: ALICE, show_stamps: false}];
+    const hidden = await req(server, "GET", "/api/users/alice/stamp-showcase");
+    assert.deepEqual(hidden.body.items, []);
+    db.profile_privacy_settings = [];
   });
 
   it("public view 404s for unknown usernames", async () => {

@@ -315,7 +315,7 @@ export interface StampCollectionProgress {
   name: string;
   description: string | null;
   iconUrl: string | null;
-  items?: { id: string; name: string; description: string | null; rarity: string | null; earned: boolean }[];
+  items?: { id: string; name: string; city?: string | null; country?: string | null; description: string | null; rarity: string | null; earned: boolean }[];
   /** Stamps in the collection. */
   total: number;
   /** Of those, how many the caller has earned (unrevoked). */
@@ -385,7 +385,8 @@ export async function getMyStampCollections(): Promise<StampBrowseResult<StampCo
       earned: Number(c.earned ?? 0),
       complete: c.complete === true,
       items: Array.isArray(c.items) ? c.items.filter((i: any) => i && typeof i.id === 'string' && typeof i.name === 'string' &&
-        typeof i.earned === 'boolean' && (i.description == null || typeof i.description === 'string') &&
+        typeof i.earned === 'boolean' && (i.city == null || typeof i.city === 'string') &&
+        (i.country == null || typeof i.country === 'string') && (i.description == null || typeof i.description === 'string') &&
         (i.rarity == null || typeof i.rarity === 'string')) : [],
     })),
   };

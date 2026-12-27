@@ -5,6 +5,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const frontSchema = z.object({
   light: z.enum(["original", "dawn", "day", "sunset", "night"]),
   activity: z.enum(["none", "cafe", "market", "beach", "trail", "dining", "music", "museum", "boat", "transit", "bike", "camera", "garden"]),
+  season: z.enum(["spring","summer","autumn","winter"]).optional(),
+  weather: z.enum(["sun","rain","snow","fog"]).optional(),
+  trip: z.enum(["solo","couple","family","friends","business"]).optional(),
+  occasion: z.enum(["honeymoon","birthday","anniversary","first"]).optional(),
+  culture: z.enum(["food","ride","festival","buildings"]).optional(),
+  edition: z.enum(["first","second","third","return"]).optional(),
+  inscription: z.string().min(1).max(52).regex(/^[\p{L}\p{M}\p{N} .’'-]+$/u)
+    .refine(s => [...s].length <= 26 && s === s.normalize("NFC").trim().replace(/\s+/g, " ")).optional(),
+  date: z.string().regex(/^[1-9]\d{3}-\d{2}-\d{2}$/).refine(s => {
+    const d = new Date(s + 'T00:00:00Z');
+    return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === s;
+  }).optional(),
   district: z.string().max(44).regex(/^[\p{L}\p{M}\p{N} .’'-]*$/u)
     .refine(s => [...s].length <= 22 && s === s.normalize("NFC").trim().replace(/\s+/g, " ")),
 }).strict();

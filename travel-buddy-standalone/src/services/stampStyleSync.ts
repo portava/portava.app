@@ -30,7 +30,8 @@ export async function refreshStampStyle(account: string, id: string) {
 }
 
 function sameStyle(a: StampStyle | null, b: StampStyle | null) {
-  return a === b || (!!a && !!b && a.light === b.light && a.activity === b.activity && a.district === b.district);
+  if (!a || !b) return a === b;
+  return [...Object.keys(a), ...Object.keys(b)].every(k => a[k as keyof StampStyle] === b[k as keyof StampStyle]);
 }
 
 /** Do not replay an uncertain write. Read the stamp back under the same login. */
