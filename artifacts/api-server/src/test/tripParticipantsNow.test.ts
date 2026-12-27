@@ -96,7 +96,7 @@ describe("who takes part in a trip that goes on", () => {
   });
   it("after the trip: the people one traveled with are those who came, the ones with its record too, and not who never answered", async () => {
     const { client, trip } = world();
-    const r: any = await readPostTripInputs(client, trip.id, PEOPLE.host, NOW.now);
+    const r: any = await readPostTripInputs(client, trip.id, PEOPLE.host, NOW);
     assert.ok(r.ok, JSON.stringify(r));
     assert.deepEqual(names(r.inputs.crew.map((c: Row) => c.userId)), ["host", "crew", "record"]);
   });
