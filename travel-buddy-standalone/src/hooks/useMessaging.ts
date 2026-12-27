@@ -46,7 +46,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard, withoutLostSince } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard, withoutLostSince } from '../features/telegraph/sharing/savedConversations.ts'; import { wasAlreadyAccepted } from '../features/telegraph/requests/alreadyAccepted.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -75,7 +75,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   const scope = useMemo(() => {
     const owner = captureObservedOwnerSnapshot({ loginOnly: true }); // a mute or a missing token ends Discovery's answers, not this page; a block comes as an event
     const state = {
-      mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
+      mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(), answered: new Set<string>(),
       reading: false, polling: false, refused: false, unchecked: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
@@ -132,7 +132,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
       } else if (pendingId && evt.type === 'stream.resumed') {
         // A request has no thread sequence to replay. Catch up after a missed
         // commit even if an older status read is still in flight.
-        if (scope.reading || !scope.rows || pendingId(scope.rows)) void reload();
+        if (scope.reading || !scope.rows || pendingId(scope.rows)) void reload(); } else if (target === 'inbox' && evt.type === 'request.accepted' && evt.payload?.byUserId === userId && typeof evt.payload.requestId === 'string') { /* accepted by this person: here, where the reply decides, or on another phone */ if (!scope.pending.has(evt.payload.requestId)) { scope.answered.add(evt.payload.requestId); setPage(p => ({ ...p })); }
       } else if (evt.type === 'request.accepted' || evt.type === 'request.declined'
         || (target === 'inbox' && evt.type === 'request.created')) void reload();
     });
@@ -187,20 +187,20 @@ export function useIncomingMessageRequests(auto = true) {
         || scope.pending.has(requestId)) return unavailableRequest;
     scope.pending.add(requestId);
     try {
-      const res = await submit(requestId).catch(() => uncertainRequest);
-      if (!scope.current() || !scope.rows?.requests.some(r => r.requestId === requestId)) return unavailableRequest;
+      const res: MsgResult<T> = await submit(requestId).catch(() => uncertainRequest);
+      if (!scope.current()) return unavailableRequest; // a row that another read took off the list since does not make this answer untrue
       if (!res.ok || res.data?.requestId !== requestId || res.data.status !== status
         || (status === 'accepted' && (typeof res.data.threadId !== 'string' || !res.data.threadId))) {
-        await reload();
-        return scope.current() ? uncertainRequest : unavailableRequest;
+        const elsewhere = wasAlreadyAccepted(res); if (elsewhere) scope.answered.add(requestId); await reload();
+        return !scope.current() ? unavailableRequest : elsewhere ? { ...uncertainRequest, reason: res.reason } : uncertainRequest;
       }
-      publish({requests: scope.rows.requests.filter(r => r.requestId !== requestId)});
+      if (scope.rows) publish({requests: scope.rows.requests.filter(r => r.requestId !== requestId)});
       return res;
     } finally { scope.pending.delete(requestId); }
   }, [scope, publish, reload]);
   const accept = useCallback((id: string) => respond(id, 'accepted', acceptMessageRequest), [respond]);
   const decline = useCallback((id: string) => respond(id, 'declined', declineMessageRequest), [respond]);
-  return { data: data?.requests ?? [], loading, error, reload, accept, decline, isCurrent: scope.current };
+  return { data: (data?.requests ?? []).map(r => scope.answered.has(r.requestId) ? { ...r, acceptedElsewhere: true } : r), loading, error, reload, accept, decline, isCurrent: scope.current };
 }
 
 // ── Threads list (with inbox polling) ─────────────────────────────────────────

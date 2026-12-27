@@ -57,7 +57,7 @@ export interface MessagePermissionResult {
 
 export interface MessageRequest {
   requestId: string;
-  previewText: string | null; /** This person already accepted it, and it stopped before there was a conversation: accepting again finishes it, and declining ends it. */ acceptUnfinished?: boolean;
+  previewText: string | null; /** This person already accepted it, and it stopped before there was a conversation: accepting again finishes it, and declining ends it. */ acceptUnfinished?: boolean; /** Set by this phone: the person accepted it on another one since the list was read. */ acceptedElsewhere?: boolean;
   createdAt: string;
   /**
    * Telegraph §22 contextual origin — why this person is reaching out.
@@ -464,7 +464,7 @@ async function respondToRequest<T extends RequestReceipt>(id: string, action: 'a
 }
 
 export function acceptMessageRequest(requestId: string) {
-  return respondToRequest<RequestReceipt & { threadId: string }>(requestId, 'accept');
+  return respondToRequest<RequestReceipt & { threadId: string; /** it had been accepted before, on this phone or another one */ alreadyAccepted?: boolean }>(requestId, 'accept');
 }
 
 export function declineMessageRequest(requestId: string) {

@@ -53,7 +53,7 @@ jest.mock('../../../../context/SessionContext', () => ({
 const mockDecline = jest.fn();
 const mockReloadRequests = jest.fn();
 const mockAcceptRequest = jest.fn();
-let mockInboxDenied = false; let mockIncomplete = false; let mockUnfinished: { acceptUnfinished?: true } = {};
+let mockInboxDenied = false; let mockIncomplete = false; let mockUnfinished: { acceptUnfinished?: true; acceptedElsewhere?: true } = {};
 const mockRequestCurrent = () => true;
 const mockThreads: { current: any[] } = { current: [] };
 // NOTE: intentional exhaustive stub — these hooks are the screen's data
@@ -266,10 +266,57 @@ describe('a request whose accept stopped before there was a conversation', () =>
     expect(alerts.mock.calls.map((c) => c[0])).toEqual(['Block this person?']);
   });
 
+  it('is never called accepted', async () => {
+    const view = await open();
+    expect(view.queryByText('Already accepted')).toBeNull();
+  });
+
   it('CONTROL: a pending request keeps both answers', async () => {
     mockUnfinished = {};
     const view = await open();
     expect(view.getByText('Accept')).toBeTruthy(); expect(view.getByText('Decline')).toBeTruthy();
+  });
+});
+
+describe('a request that this person accepted on another phone', () => {
+  const said = (alerts: jest.SpyInstance) => alerts.mock.calls.map((c) => c[0]);
+  const open = async (label = 'Requests, 1 pending request') => { const view = await render(<TelegraphInboxScreen />); await fireEvent.press(view.getByLabelText(label)); return view; };
+  beforeEach(() => { mockPush.mockReset(); });
+  afterEach(() => { mockUnfinished = {}; mockAcceptRequest.mockReset(); mockDecline.mockReset(); jest.restoreAllMocks(); });
+
+  it('says so where the answers were, and is no pending request any more', async () => {
+    mockUnfinished = { acceptedElsewhere: true };
+    const view = await open('Requests');
+    expect(view.getByText('Already accepted')).toBeTruthy();
+    expect(view.queryByText('Accept')).toBeNull(); expect(view.queryByText('Decline')).toBeNull();
+    expect(view.getByText('Block')).toBeTruthy();
+  });
+
+  it('a late tap on Accept says so and opens the conversation', async () => {
+    mockAcceptRequest.mockResolvedValue({ ok: true, data: { status: 'accepted', requestId: 'r1', threadId: 't9', alreadyAccepted: true } });
+    const alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Accept')); });
+    expect(said(alerts)).toEqual(['Already accepted']);
+    expect(String(mockPush.mock.calls[0]?.[0])).toMatch(/^\/messages\/t9\?/);
+  });
+
+  it.each(['Accept', 'Decline'])('a late %s that is refused for it says so', async (what) => {
+    (what === 'Accept' ? mockAcceptRequest : mockDecline).mockResolvedValue({ ok: false, data: null, reason: 'already_accepted' });
+    const alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText(what)); });
+    expect(said(alerts)).toEqual(['Already accepted']);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('blocking its sender says nothing about it', async () => {
+    mockBlockUser.mockReset().mockResolvedValue({ ok: true });
+    mockDecline.mockResolvedValue({ ok: false, data: null, reason: 'already_accepted' });
+    const alerts = autoConfirmBlock();
+    await openRequestsAndBlock();
+    expect(mockDecline).toHaveBeenCalledWith('r1');
+    expect(said(alerts)).toEqual(['Block this person?']);
   });
 });
 

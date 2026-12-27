@@ -423,6 +423,87 @@ describe('message request authority', () => {
     expect(hook.result.current.data).toEqual([]);
     expect(hook.result.current.error).toBeTruthy();
   });
+
+  describe('accepted on another phone of the same person', () => {
+    const elsewhere = {...row, acceptedElsewhere: true};
+    const open = {ok:true,data:{requests:[row,{...row,requestId:'q'}]}};
+    const tell = (payload: Record<string, unknown> = {requestId:'r',threadId:'thread',byUserId:'me-1'}) => act(async () => {
+      for (const listener of [...realtimeListeners]) listener({ type: 'request.accepted', threadId: 'thread', payload });
+    });
+    const held = () => { let release!: (v:unknown) => void; const promise = new Promise(r => { release = r; }); return { promise, release }; };
+    beforeEach(() => { mockIncoming.mockReset().mockResolvedValue(open); mockAccept.mockReset(); mockDecline.mockReset(); });
+    const start = async () => {
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await waitFor(() => expect(hook.result.current.data).toEqual(open.data.requests));
+      return hook;
+    };
+
+    it('says so on the row, without another read, and leaves the others alone', async () => {
+      const hook = await start();
+      await tell();
+      expect(hook.result.current.data).toEqual([elsewhere, open.data.requests[1]]);
+      expect(mockIncoming).toHaveBeenCalledTimes(1);
+      mockIncoming.mockResolvedValue({ok:true,data:{requests:[]}});
+      await act(async () => { await hook.result.current.reload(); });
+      expect(hook.result.current.data).toEqual([]);
+    });
+    it('is not undone by a list that was asked for before', async () => {
+      const hook = await start(), old = held();
+      mockIncoming.mockReturnValueOnce(old.promise);
+      await act(async () => { void hook.result.current.reload(); });
+      await tell();
+      await act(async () => { old.release(open); });
+      expect(hook.result.current.data[0]).toEqual(elsewhere);
+    });
+    it('counts also when the first list is still on its way', async () => {
+      const first = held();
+      mockIncoming.mockReturnValueOnce(first.promise);
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await tell();
+      await act(async () => { first.release(page); });
+      expect(hook.result.current.data).toEqual([elsewhere]);
+    });
+    it('is not said to the phone that accepts, whichever comes first, its answer or the event', async () => {
+      const hook = await start(), reply = held();
+      mockAccept.mockReturnValueOnce(reply.promise);
+      let work!: Promise<{ok:boolean}>;
+      await act(async () => { work = hook.result.current.accept('r'); });
+      await tell();
+      expect(hook.result.current.data[0]).toEqual(row);
+      await act(async () => { reply.release(accepted); expect((await work).ok).toBe(true); });
+      await tell();
+      expect(hook.result.current.data).toEqual([open.data.requests[1]]);
+    });
+    it('a request of theirs that somebody else accepted is read again, as before', async () => {
+      const hook = await start();
+      await tell({requestId:'mine',threadId:'thread',byUserId:'other'});
+      expect(mockIncoming).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.data).toEqual(open.data.requests);
+    });
+    it('a late accept keeps its answer when the list was read again meanwhile', async () => {
+      const hook = await start(), reply = held();
+      mockAccept.mockReturnValueOnce(reply.promise);
+      let work!: Promise<unknown>;
+      await act(async () => { work = hook.result.current.accept('r'); });
+      mockIncoming.mockResolvedValue({ok:true,data:{requests:[]}});
+      await act(async () => { await hook.result.current.reload(); });
+      const late = {ok:true,data:{...accepted.data,alreadyAccepted:true}};
+      await act(async () => { reply.release(late); expect(await work).toEqual(late); });
+    });
+    it.each([
+      ['accept', 'already_accepted', true], ['decline', 'already_accepted', true],
+      ['accept', undefined, false], ['decline', undefined, false],
+    ] as const)('a late %s that was refused (%s) is named only when the server named it', async (what, reason, named) => {
+      const hook = await start();
+      const refusal = {ok:false,data:null,errorKind:'invalid_payload',message:'Request is already accepted',...(reason ? {reason} : {})};
+      (what === 'accept' ? mockAccept : mockDecline).mockResolvedValue(refusal);
+      let result!: {ok:boolean;reason?:string};
+      await act(async () => { result = await hook.result.current[what]('r'); });
+      expect([result.ok, result.reason]).toEqual([false, named ? 'already_accepted' : undefined]);
+      expect(mockIncoming).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.data[0]).toEqual(named ? elsewhere : row); // the server still listed it
+    });
+  });
 });
 
 describe('outgoing request after a refusal', () => {

@@ -1,4 +1,4 @@
-import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx'; import { showAlert } from '../lib/showAlert.ts';
+import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx'; import { ALREADY_ACCEPTED_TITLE, wasAlreadyAccepted } from '../features/telegraph/requests/alreadyAccepted.ts'; import { showAlert } from '../lib/showAlert.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
@@ -402,7 +402,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
     if (!sid) return true;
     return !blockedIds.has(sid) && !blockerIds.has(sid);
   });
-  const requestCount = filteredRequests.length;
+  const requestCount = filteredRequests.filter((r) => !r.acceptedElsewhere).length;
 
   useFocusEffect(useCallback(() => {
     reload();
@@ -722,7 +722,7 @@ function RequestCard({
   request: MessageRequest;
   current: () => boolean;
   onAccept: () => Promise<void>;
-  onDecline: () => Promise<void>;
+  onDecline: (afterBlock?: boolean) => Promise<void>;
 }) {
   const { palette, styles: rc } = useTelegraphTheme(makeRequestStyles);
   const [accepting, setAccepting] = useState(false);
@@ -765,7 +765,7 @@ function RequestCard({
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
             if (!guard.active || !current()) return;
-            if (blocked.ok) await onDecline(); else showAlert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
+            if (blocked.ok) await onDecline(true); else showAlert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
         },
@@ -868,7 +868,7 @@ function RequestCard({
       )}
 
       {/* Primary actions: Accept + Decline */}
-      <View style={rc.primaryRow}>
+      {request.acceptedElsewhere ? <Text style={rc.btnDeclineText}>{ALREADY_ACCEPTED_TITLE}</Text> : <View style={rc.primaryRow}>
         <Pressable
           style={[rc.btn, rc.btnAccept, busy && { opacity: 0.55 }]}
           onPress={handleAccept}
@@ -891,7 +891,7 @@ function RequestCard({
           }
           <Text style={rc.btnDeclineText}>Decline</Text>
         </Pressable>
-      </View>
+      </View>}
 
       {/* Secondary actions: Block + Report */}
       <View style={rc.secondaryRow}>
@@ -1069,8 +1069,8 @@ function RequestsPane({
   error: string | null;
   retry: () => void;
   loading: boolean;
-  onAccept: (requestId: string) => Promise<{ ok: boolean; data: { status: string; threadId: string } | null }>;
-  onDecline: (requestId: string) => Promise<{ ok: boolean; data: { status: string } | null }>;
+  onAccept: (requestId: string) => Promise<{ ok: boolean; reason?: string; data: { status: string; threadId: string; alreadyAccepted?: boolean } | null }>;
+  onDecline: (requestId: string) => Promise<{ ok: boolean; reason?: string; data: { status: string } | null }>;
   listHeader?: React.ReactElement;
   bottomInset: number;
 }) {
@@ -1133,8 +1133,9 @@ function RequestsPane({
           onAccept={async () => {
             const res = await onAccept(item.requestId);
             if (!active.current || !isCurrent()) return;
+            if (wasAlreadyAccepted(res) || res.data?.alreadyAccepted) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request.');
             if (!res.ok || !res.data?.threadId) {
-              showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+              if (!wasAlreadyAccepted(res)) showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
               return;
             }
             if (res.data.threadId) {
@@ -1147,9 +1148,10 @@ function RequestsPane({
               router.push(`/messages/${res.data.threadId}?${params.toString()}`);
             }
           }}
-          onDecline={async () => {
+          onDecline={async (afterBlock) => {
             const res = await onDecline(item.requestId);
-            if (!res.ok && active.current && isCurrent()) showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
+            if (res.ok || !active.current || !isCurrent()) return;
+            if (wasAlreadyAccepted(res)) { if (!afterBlock) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request, so it can no longer be declined.'); } else showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
           }}
         />
       )}
