@@ -608,7 +608,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* Start date */}
                 <Text style={s.label}>Start date</Text>
-                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
+                <Pressable accessibilityRole="button" accessibilityLabel={startDateStr ? `Start date: ${formatDateDisplay(startDateStr)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
                   <CalendarClock size={14} color={startDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startDateStr && s.placeholder]}>
                     {startDateStr ? formatDateDisplay(startDateStr) : 'Pick a start date'}
@@ -618,7 +618,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* Start time (optional) */}
                 <Text style={s.label}>Start time (optional)</Text>
-                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
+                <Pressable accessibilityRole="button" accessibilityLabel={startTime ? `Start time: ${formatTimeDisplay(startTime)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
                   <Clock size={14} color={startTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startTime && s.placeholder]}>
                     {startTime ? formatTimeDisplay(startTime) : 'Pick a start time'}
@@ -632,7 +632,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* End date (optional) */}
                 <Text style={s.label}>End date (optional)</Text>
-                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
+                <Pressable accessibilityRole="button" accessibilityLabel={endDateStr ? `End date: ${formatDateDisplay(endDateStr)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
                   <CalendarClock size={14} color={endDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endDateStr && s.placeholder]}>
                     {endDateStr ? formatDateDisplay(endDateStr) : 'Pick an end date'}
@@ -642,7 +642,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* End time (optional) */}
                 <Text style={s.label}>End time (optional)</Text>
-                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
+                <Pressable accessibilityRole="button" accessibilityLabel={endTime ? `End time: ${formatTimeDisplay(endTime)}` : undefined} style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
                   <Clock size={14} color={endTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endTime && s.placeholder]}>
                     {endTime ? formatTimeDisplay(endTime) : 'Pick an end time'}

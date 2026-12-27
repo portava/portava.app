@@ -267,6 +267,16 @@ describe('Buttons that say what they do in words', () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
+  // Once chosen, only the value stood on it: "Fri, Jun 7" twice, and two hours.
+  it('say which date or time they hold once one is chosen', async () => {
+    await render(<EventComposerSheet onDismiss={onDismiss} onCreated={onCreated} onUpdated={onUpdated}
+      initialEvent={{ ...EVENT, endsAt: '2030-06-08T23:30:00.000Z' }} />);
+    const shown = [/^\w{3}, \w{3} \d+$/, /^\d+:\d\d( [AP]M)?$/].map((value) => screen.getAllByText(value).map((text) => text.props.children));
+    const [[startDate, endDate], [startTime, endTime]] = shown as [string[], string[]];
+    expect([startDate === endDate, startTime === endTime]).toEqual([false, false]);
+    for (const name of [`Start date: ${startDate}`, `Start time: ${startTime}`, `End date: ${endDate}`, `End time: ${endTime}`]) expect(button(name)).toBeTruthy();
+  });
+
   it('includes the one that updates the header', async () => {
     await mountEdit();
     await fireEvent.changeText(titleInput(), 'Rooftop dinner');
