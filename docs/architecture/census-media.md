@@ -4258,7 +4258,7 @@ poster in the background, with no image fallback, because they never had one:
 stories at `travel-buddy-standalone/src/services/stories.ts:115#attachPosterInBackground(json.path, localUri, token, { extract, postPoster })`
 and memories at `travel-buddy-standalone/src/services/memories.ts:326#attachPosterInBackground(json?.path, localUri, token)`. The postcard composer’s persistent upload pipeline uploads a poster before
 `/complete`
-(`travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts:342#thumbnailPath = await deps.uploadPoster(job.postId!, job.mediaId!, frame)`).
+(`travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts:373#thumbnailPath = await deps.uploadPoster(job.postId!, job.mediaId!, frame)`).
 
 **§37 — resumable, retried, queued transport (ships OFF).** On the server, the
 slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:219#"/postcards/:id/media/:mediaId/upload-session"`

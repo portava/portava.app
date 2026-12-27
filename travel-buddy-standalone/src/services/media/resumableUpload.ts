@@ -362,3 +362,23 @@ export function slotOwnerKey(postId: string, mediaId: string): string {
   const safe = (s: string) => String(s).replace(/[^A-Za-z0-9-]/g, '_').slice(0, 64) || '_';
   return `${safe(postId)}~${safe(mediaId)}`;
 }
+
+/**
+ * Whether the slot's whole file is already in Storage, however it was sent: the
+ * session answers `assembled` only when the slot's object has the reserved size
+ * and is the declared kind. Sends no bytes. A slot that is gone or takes no
+ * upload any more holds nothing to complete, so it is 'missing'. Without a clear
+ * answer it is 'unknown' (an outage or the emergency stop), never 'missing'.
+ */
+export async function checkSlotStored(slot: SlotRef, transport: ResumableTransport, env: ResumableEnv): Promise<'stored' | 'missing' | 'unknown'> {
+  const checked = await withRetry<'stored' | 'missing'>(async () => {
+    const r = await transport.api('POST', sessionPath(slot), {});
+    const session = r.status === 200 ? parseSession(r.body) : null;
+    if (session) return { kind: 'done', value: session.assembled ? 'stored' : 'missing' };
+    if (r.status === 409 || (r.status === 404 && errorCode(r.body) !== 'feature_disabled')) return { kind: 'done', value: 'missing' };
+    const c = classifyStatus(r.status, r.retryAfter);
+    if (c.kind === 'retry') return { kind: 'retry', reason: `slot check HTTP ${r.status}`, afterMs: c.afterMs };
+    return { kind: 'fail', reason: `slot check HTTP ${r.status}`, status: r.status };
+  }, { ...DEFAULT_RETRY, ...env.retry, sleep: env.sleep, random: env.random, isCancelled: env.isCancelled });
+  return checked.ok ? checked.value : 'unknown';
+}

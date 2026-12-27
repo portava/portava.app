@@ -8,8 +8,8 @@ import type { ComposerOutcomeEvent } from '../composerOutcome.ts';
  *   queued → shell → slot → bytes → poster → done
  *     shell   POST /postcards                       (the post row)
  *     slot    POST /postcards/:id/media/upload-url  (the reserved post_media slot)
- *     bytes   resumable parts (resumableUpload.ts), or ONE signed PUT when the
- *             server cannot run a session — each retried by uploadRetry.ts
+ *     bytes   resumable parts (resumableUpload.ts), or ONE signed PUT while that
+ *             is off or the server cannot run it — retried by uploadRetry.ts
  *     poster  a device-extracted frame for a video (fail-soft)
  *     done    POST .../complete                     (server verifies, scrubs, probes)
  *
@@ -28,7 +28,7 @@ import type { ComposerOutcomeEvent } from '../composerOutcome.ts';
  */
 import type { NormalizedAsset } from './mediaProcessing.ts';
 import type { FileLike, ResumableEnv, ResumableTransport } from './resumableUpload.ts';
-import { abandonSlotSession, uploadSlotResumable } from './resumableUpload.ts';
+import { abandonSlotSession, checkSlotStored, uploadSlotResumable } from './resumableUpload.ts';
 import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts';
 
 export type PostcardUploadStage =
@@ -280,13 +280,29 @@ export async function runPostcardUpload(
     // first and open the original file only if Storage still needs bytes.
     const size = job.fileSizeBytes;
     let file: FileLike | undefined;
+    let landed = false;
+    // An earlier run may have stored the whole file without learning it. The
+    // server compares the slot's object with the reservation, so ask it before
+    // giving the draft up. 'stopped': the job is already paused or cancelled.
+    const checkStored = async (): Promise<'stored' | 'missing' | 'stopped'> => {
+      const found = await checkSlotStored({ postId: job.postId!, mediaId: job.mediaId! }, deps.resumable.transport, { ...deps.env, isCancelled: interrupted });
+      if (deps.isCurrent?.() === false) await pause('Sign in again to resume this upload.');
+      else if (cancelled()) await cancel();
+      else if (found === 'unknown') await pause('We could not check this upload. It will be checked again.');
+      else return found;
+      return 'stopped';
+    };
     if (!(deps.resumable.enabled && job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0)) {
       try { file = await readLocal(); }
-      catch { await readFailed(); return job; }
+      catch {
+        const found = start.stage === 'slot' && !interrupted() ? await checkStored() : 'missing';
+        if (found === 'missing') await readFailed();
+        if (found !== 'stored') return job;
+        landed = true;
+      }
     }
     const slot = { postId: job.postId!, mediaId: job.mediaId! };
-    let landed = false;
-    if (deps.resumable.enabled && job.transport !== 'single') {
+    if (!landed && deps.resumable.enabled && job.transport !== 'single') {
       if (job.transport !== 'resumable') await save({ transport: 'resumable' });
       const r = await uploadSlotResumable(
         slot, file ?? { size: size!, loadForParts: readLocal }, asset.mimeType, deps.resumable.transport,
@@ -310,22 +326,37 @@ export async function runPostcardUpload(
       let whole: FileLike;
       try { whole = file ?? await readLocal(); }
       catch { await readFailed(); return job; }
-      const put = await withRetry<true>(async () => {
-        const r = await deps.putWhole(job.uploadUrl!, whole, asset.mimeType, (f) => hooks.onProgress?.(f));
-        if (r.ok) return { kind: 'done', value: true };
-        // A signed-URL PUT that got NO answer, or a 5xx/408/429, is worth another try.
-        const s = r.status ?? null;
-        if (s == null || s === 408 || s === 429 || (s >= 500 && s <= 599)) return { kind: 'retry', reason: r.message ?? 'upload failed' };
-        return { kind: 'fail', reason: r.message ?? `upload failed (HTTP ${s})`, status: s };
-      }, { ...DEFAULT_RETRY, ...deps.env.retry, sleep: deps.env.sleep, random: deps.env.random, isCancelled: interrupted });
-      if (!put.ok) {
+      let triedBefore = start.stage === 'slot'; // an earlier run may have sent to this URL
+      let renewed = false;
+      while (!landed) {
+        const put = await withRetry<true>(async () => {
+          const r = await deps.putWhole(job.uploadUrl!, whole, asset.mimeType, (f) => hooks.onProgress?.(f));
+          if (r.ok) return { kind: 'done', value: true };
+          // A signed-URL PUT that got NO answer, or a 5xx/408/429, is worth another try.
+          const s = r.status ?? null;
+          if (s == null || s === 408 || s === 429 || (s >= 500 && s <= 599)) return { kind: 'retry', reason: r.message ?? 'upload failed' };
+          return { kind: 'fail', reason: r.message ?? `upload failed (HTTP ${s})`, status: s };
+        }, { ...DEFAULT_RETRY, ...deps.env.retry, sleep: deps.env.sleep, random: deps.env.random, isCancelled: interrupted });
+        if (put.ok) break;
         if (put.cancelled) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()); return job; }
         // One PUT has no resume token: on the single transport a paused upload
         // restarts from byte 0 next run, which is exactly why the resumable
         // transport exists.
         if (put.retryable) { await pause(put.reason); return job; }
-        await fail(put.reason);
-        return job;
+        // The URL takes one file and expires. After an attempt without an answer,
+        // or in a later run, a refusal can mean "already stored" or "too late"
+        // rather than "not this file". Ask which; if nothing is stored, reserve
+        // one new URL per run. The old slot stays pending and is swept.
+        const urlSpent = [400, 401, 403, 409].includes(put.status ?? 0) && (triedBefore || put.attempts > 1);
+        const found = urlSpent ? await checkStored() : 'missing';
+        if (found === 'stopped') return job;
+        if (found === 'stored') break;
+        if (!urlSpent || renewed) { await fail(put.reason); return job; }
+        const next = await deps.reserveSlot(job.postId!, { mimeType: asset.mimeType, fileSizeBytes: whole.size });
+        if (!next.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : next.retryable ? pause(next.message) : fail(next.message)); return job; }
+        await save({ mediaId: next.data.mediaId, uploadUrl: next.data.uploadUrl, fileSizeBytes: whole.size });
+        renewed = true;
+        triedBefore = false;
       }
     }
     hooks.onProgress?.(1);
