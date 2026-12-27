@@ -29,14 +29,14 @@ Skip a file that is not installed. Each file checks what it can and refuses if i
 | 12 | [4363](../../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql) | 4434, 4432, 4391 and 4369 first. |
 | 13 | [4353](../../../db/rollback/2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql) | Mixed registration, dispatch and host admission stopped. |
 | 14 | [4348](../../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql) | 4391 first. |
-| 15 | [4346](../../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql) | Before 4343. The database test below does not cover this file. |
+| 15 | [4346](../../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql) | Before 4343. The database test below takes it back on its own, not at this place in the order. |
 | 16 | [4343](../../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql) | 4440 first. |
 | 17 | [4334](../../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql) | After 4343. |
 | 18 | [4333](../../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql) | 4431, 4369, 4348 and 4334 first. No paired request may still wait for its host. |
 
 4332, 4331, 4330 and 4323 come after 4333, in that order. To install again, apply the files in ascending order and verify each before Roam resumes.
 
-`rollbackOrderGuards.db.test.ts` takes back the files of this table, except 4346, and lets the planner install them again on a local test database. No target has been through it.
+`rollbackOrderGuards.db.test.ts` takes back the files of this table in this order, without 4346, and lets the planner install them again on a local test database. It takes 4346 back and installs it again in a case of its own. So only its place between 4348 and 4343 is untested. No target has been through any of it.
 A request for a Trail with several stops that waits for its host stops 4431 and 4333 until it is answered or withdrawn. What to do when nobody answers is not decided.
 
 ## Repair and evidence

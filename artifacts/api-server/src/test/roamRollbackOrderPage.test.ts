@@ -18,8 +18,11 @@ it("the page follows every order that a rollback file demands, and names each fi
 });
 
 it("the page names every step of the order that the database test takes back", () => {
-  const chain = readFileSync(new URL("./db/rollbackOrderGuards.db.test.ts", import.meta.url), "utf8").match(/^const DISPATCH = \[([\d, ]+)\]/m)![1]!
-    .split(",").map(Number).filter(n => n >= 4333).sort((a, b) => b - a);
-  // 4346 is not in that test. Its own file asks to come off before 4343.
+  const guards = readFileSync(new URL("./db/rollbackOrderGuards.db.test.ts", import.meta.url), "utf8");
+  const listed = (name: string) => guards.match(new RegExp(`^const ${name} = \\[([\\d, ]+)\\]`, "m"))![1]!.split(",").map(Number);
+  const chain = listed("DISPATCH").filter(n => n >= 4333).sort((a, b) => b - a);
+  // 4346 is taken back in a case of its own there and is not part of the whole order. The page says so.
+  assert.ok(listed("ALONE").includes(4346) && !chain.includes(4346));
+  assert.match(section, /^\| \d+ \| \[4346\].*on its own/m);
   assert.deepEqual(order.filter(n => n !== 4346), chain);
 });
