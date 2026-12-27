@@ -11,7 +11,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { freshWorld, openDoors, person, seatRow, thing, tripRow, type Doors, type Row } from "./helpers/tripDoorsWorld.js";
-import { syncTripChatMembers as fromLib } from "../lib/chatSync.js";
+import { syncTripChatMembers as fromLib, writeSeats } from "../lib/chatSync.js";
 import { syncTripChatMembers as fromService } from "../services/groupChatSync.js";
 
 const PEOPLE = { host: person(1), cohost: person(2), member: person(3), viewer: person(4), invited: person(5), left: person(6), stranger: person(7) };
@@ -60,6 +60,25 @@ describe("the chat of a trip", () => {
       assert.deepEqual(at.inChat(), ["host", "member", "viewer"]);
     });
   }
+
+  // A database with 4329 and without 4443 refuses a co-host and a viewer, and the whole write with them (db/tripChatEveryRole.db.test.ts).
+  it("one person the database refuses does not stop the others, and any other error does", async () => {
+    const refusal = { code: "P0001", message: "Trip chat membership changed" };
+    const write = (error: { code: string; message: string }, refused: string[], asked: string[][] = []) => ({ asked, run: async (people: string[]) => {
+      asked.push(people);
+      return people.some((p) => refused.includes(p)) ? { data: null, error } : { data: people, error: null };
+    } });
+    const some = write(refusal, ["cohost", "viewer"]);
+    assert.deepEqual(await writeSeats("t", ["host", "cohost", "member", "viewer"], some.run), { data: ["host", "member"], error: null });
+    const alone = write(refusal, ["viewer"]);
+    assert.deepEqual(await writeSeats("t", ["viewer"], alone.run), { data: [], error: null });
+    assert.equal(alone.asked.length, 1, "nobody is asked for twice");
+    for (const error of [{ code: "55P03", message: "could not obtain lock on row" }, { code: "P0001", message: "Trip chat is unavailable" }, { code: "", message: "Trip chat membership changed" }]) {
+      const down = write(error, ["host"]);
+      assert.deepEqual(await writeSeats("t", ["host", "member"], down.run), { data: [], error });
+      assert.equal(down.asked.length, 1);
+    }
+  });
 
   // The place itself decides in the chat: the second door answers 200 and says `active: false` to somebody without one.
   for (const [name, doors] of [["the door the app uses", () => mounted], ["the second one", () => second]] as const) {

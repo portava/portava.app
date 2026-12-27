@@ -210,10 +210,11 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // suites. Three mixed and retired replacement suites also require PostgreSQL.
   // Twelve additional recovery suites must survive renames and merges.
   // The Buddy booking chat suite (4405) joined on 2026-12-18, the checkout's Safe Return check-in on 2026-12-24.
-  // The end time of a location share (4450) and the release of an interrupted deletion (4455) joined on 2026-12-27.
+  // The end time of a location share (4450), the release of an interrupted deletion (4455) and the trip chat for every role (4443) joined on 2026-12-27.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 107);
+  assert.equal(databaseFiles.length, 108);
+  assert.ok(files.has("src/test/db/tripChatEveryRole.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteAccess.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteAccess.http.db.test.ts"));
   assert.ok(files.has("src/test/db/tripLeave.http.db.test.ts"));

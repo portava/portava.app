@@ -7587,8 +7587,15 @@ person left themself stays closed. **Needs** 4329; independent of 4442.
 before they ever had a chat row waits then too; before this file the next chat sync would have added them, with the
 messages of their absence. Turning the flag on opens the chats that waited, from that moment on.
 
+**It also gives co-hosts and viewers a seat in the chat.** The guard of 4329 gives one only to the organizer and to
+members. 4443 changes that one condition: every accepted role of somebody on the trip. A co-host or viewer who holds only
+the record of an ended trip gets the chat while the trip is over; for a member nothing changes. Nobody is added by the
+file itself, and a closed chat stays closed. Until 4443 is installed the server goes on without the people the guard
+refuses: the chat opens for the others, and an open seat stays open. 4442 accepts either guard.
+
 **Rollback.** `db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql`, before that of 4329, which refuses
-while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays.
+while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard
+of 4329 comes back; seats that are open stay open.
 
 **Order of the rollbacks around returning to a trip:** 4441 and 4440; 4442 and 4443 in either order;
 4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed.

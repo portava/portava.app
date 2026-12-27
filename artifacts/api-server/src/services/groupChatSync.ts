@@ -203,9 +203,9 @@ export async function syncTripChatMembers(
   if (additions.length) {
     // A concurrent insert (even one already closed) wins. Announce only
     // additions acknowledged by this write.
-    const { data: added, error } = await sc.from('message_thread_members')
-      .upsert(additions, { onConflict:'thread_id,user_id', ignoreDuplicates:true })
-      .select('user_id');
+    const { data: added, error } = await writeSeats(tripId, additions, (rows) => sc.from('message_thread_members')
+      .upsert(rows, { onConflict:'thread_id,user_id', ignoreDuplicates:true })
+      .select('user_id'));
     if (error) throw new Error(`syncTripChatMembers: member insert failed: ${error.message}`);
     const requested = new Set(additions.map(m => m.user_id));
     for (const {user_id:userId} of added ?? []) {
@@ -223,8 +223,8 @@ export async function syncTripChatMembers(
       return m?.left_at === null && m.role !== role && threadRoleOf.get(id) === role;
     });
     if (!changed.length) continue;
-    const {error} = await sc.from('message_thread_members').update({role})
-      .eq('thread_id', threadId).in('user_id', changed).is('left_at',null);
+    const {error} = await writeSeats(tripId, changed, (ids) => sc.from('message_thread_members').update({role})
+      .eq('thread_id', threadId).in('user_id', ids).is('left_at',null));
     if (error) throw new Error(`syncTripChatMembers: role update failed: ${error.message}`);
   }
 
@@ -352,4 +352,4 @@ export async function syncCircleChatMembers(
   if (!settled.ok) throw new Error(`syncCircleChatMembers: ${settled.message} (circle ${circleOwnerId})`);
   return threadId;
 }
-import { isAcceptedTripRow, settleCircleSeats, tripChatThreadRole, withTripOwner } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
+import { isAcceptedTripRow, settleCircleSeats, tripChatThreadRole, withTripOwner, writeSeats } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves

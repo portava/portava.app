@@ -182,7 +182,7 @@ export async function syncTripChatMembers(
         joined_at: now,
         left_at: null,
       }, { onConflict: 'thread_id,user_id', ignoreDuplicates: true }).select('user_id'); // its row stays as it is
-      if (insErr) {
+      if (insErr && !seatRefused(insErr, tripId)) {
         console.error(`syncTripChatMembers: member insert failed for trip ${tripId}: ${errorText(insErr)}`);
         return null;
       }
@@ -198,7 +198,7 @@ export async function syncTripChatMembers(
         .eq('thread_id', threadId)
         .eq('user_id', user_id)
         .is('left_at', null);
-      if (updErr) {
+      if (updErr && !seatRefused(updErr, tripId)) {
         console.error(`syncTripChatMembers: role update failed for trip ${tripId}: ${errorText(updErr)}`);
         return null;
       }
@@ -503,4 +503,30 @@ async function hasOpenSeat(sc: SupabaseClient, threadId: string, userId: string)
   const { data, error } = await sc.from('message_thread_members').select('user_id').eq('thread_id', threadId).eq('user_id', userId).is('left_at', null).maybeSingle();
   if (error) throw error;
   return !!data;
+}
+
+/**
+ * The database said no to this one person (guard_trip_chat_access): their place on the trip changed since the crew was
+ * read, or, until 4443 is installed, they are a co-host or a viewer. That is no failure of the sync: the others still
+ * get their seats, and an open seat stays as it is. Any other error still ends the sync.
+ */
+export function seatRefused(error: { code?: string; message?: string }, tripId: string): boolean {
+  const refused = error.code === 'P0001' && /^Trip chat (membership|organizer) changed/.test(error.message ?? '');
+  if (refused) console.warn(`syncTripChatMembers: one seat refused for trip ${tripId}: ${error.message} — going on with the others`);
+  return refused;
+}
+
+/** One write for several people. The database refuses it as a whole when it refuses one of them; then each person alone. */
+export async function writeSeats<T, R, E extends { code?: string; message: string }>(
+  tripId: string, people: T[], write: (people: T[]) => PromiseLike<{ data: R[] | null; error: E | null }>,
+): Promise<{ data: R[]; error: E | null }> {
+  const { data, error } = await write(people);
+  if (!error || !seatRefused(error, tripId)) return { data: data ?? [], error };
+  const done: R[] = [];
+  for (const one of people.length > 1 ? people : []) {
+    const alone = await write([one]);
+    if (alone.error && !seatRefused(alone.error, tripId)) return { data: done, error: alone.error };
+    done.push(...(alone.data ?? []));
+  }
+  return { data: done, error: null };
 }

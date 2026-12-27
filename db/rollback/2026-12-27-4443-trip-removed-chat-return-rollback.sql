@@ -2,6 +2,7 @@
 -- Chats it opened stay open with their interval. Marks it wrote stay, and nothing opens those chats meanwhile.
 -- Installing it again opens the ones whose traveler is back by then. A removal made meanwhile gets no mark and stays closed.
 -- The stricter direct-read function stays: a rollback must not show anybody more.
+-- The guard of 4329 comes back: co-hosts and viewers keep the seats they have, and without one they get none.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -11,7 +12,9 @@ BEGIN
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_removed_trip_chats_after_protection()'))
        IS DISTINCT FROM 'f60801f81fcda03364e5d8a37027a2d8'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_members_end_thread_membership()'))
-       IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
+       IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.guard_trip_chat_access()'))
+       IS DISTINCT FROM 'a78c5fe83bc52474688aed044f64067e' THEN
     RAISE EXCEPTION 'the trip chat return after a removal is not the 4443 one';
   END IF;
 END
@@ -63,5 +66,27 @@ BEGIN
     RAISE EXCEPTION 'the trip departure trigger is not the 4329 body';
   END IF;
 END $patch$;
+DO $seats$
+DECLARE
+  body text:=pg_get_functiondef('public.guard_trip_chat_access()'::regprocedure);
+  needle text:=$now$    -- Everybody on the trip, whatever their role. A co-host or viewer who holds only the record of a trip: while it is over.
+    PERFORM FROM public.trip_members c WHERE c.trip_id=trip AND c.user_id=NEW.user_id AND c.status='accepted'
+      AND (c.role IN ('member','owner') OR (c.role IN ('co_host','viewer')
+        AND (c.permissions->>'access' IS DISTINCT FROM 'retained_record_only' OR EXISTS (SELECT FROM public.trips t
+          WHERE t.id=trip AND t.status::text IN ('completed','archived','cancelled'))))) FOR SHARE NOWAIT;
+$now$;
+  replacement text:=$was$    PERFORM FROM public.trip_members WHERE trip_id=trip AND user_id=NEW.user_id
+      AND status='accepted' AND role IN ('member','owner') FOR SHARE NOWAIT;
+$was$;
+BEGIN
+  IF length(body)-length(replace(body,needle,''))<>length(needle) THEN
+    RAISE EXCEPTION 'unexpected trip chat guard';
+  END IF;
+  EXECUTE replace(body,needle,replacement);
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.guard_trip_chat_access()'::regprocedure)
+     IS DISTINCT FROM '0cca299b9316e5d77eb35ac4e2f7e9d3' THEN
+    RAISE EXCEPTION 'the trip chat guard is not the 4329 body';
+  END IF;
+END $seats$;
 DELETE FROM public.schema_migration_ledger WHERE filename='4443_trip_removed_chat_return.sql';
 COMMIT;

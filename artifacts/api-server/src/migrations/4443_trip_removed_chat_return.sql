@@ -27,8 +27,15 @@
 -- them; with telegraph_history_bound_enabled on, the API still limits them by the new acceptance. And a membership that
 -- was turned back into an invitation, and accepted again before this file was installed, is not opened by the switch.
 --
--- Needs 4329. Independent of 4442: either order. Undo this before 4329 is undone; the
--- 4329 rollback refuses while the changed trigger function is installed.
+-- It also lets a co-host and a viewer into the chat. 4329's guard gives a seat only to the organizer and to members, and
+-- the server asks for one for everybody on the trip. This file replaces the one condition in guard_trip_chat_access.
+-- Whoever was only invited, left or was removed stays refused, and only the organizer administers the chat. A co-host or
+-- viewer who holds only the record of an ended trip gets the chat while the trip is over; for a member nothing changes.
+-- It adds nobody itself: the next sync of the chat does. A chat that is closed stays closed. Until this file is installed
+-- the server goes on without the people the guard refuses.
+--
+-- Needs 4329. Independent of 4442: either order, 4442 accepts the guard of 4329 and the one of this file. Undo this
+-- before 4329 is undone; the 4329 rollback refuses while the changed trigger function is installed.
 -- Removals made before this file have no mark and stay closed, as 4329 says of older exits.
 -- Rollback: db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql.
 BEGIN;
@@ -95,6 +102,29 @@ BEGIN
     RAISE EXCEPTION 'the trip departure trigger is not the reviewed body';
   END IF;
 END $patch$;
+
+DO $seats$
+DECLARE
+  body text:=pg_get_functiondef('public.guard_trip_chat_access()'::regprocedure);
+  needle text:=$was$    PERFORM FROM public.trip_members WHERE trip_id=trip AND user_id=NEW.user_id
+      AND status='accepted' AND role IN ('member','owner') FOR SHARE NOWAIT;
+$was$;
+  replacement text:=$now$    -- Everybody on the trip, whatever their role. A co-host or viewer who holds only the record of a trip: while it is over.
+    PERFORM FROM public.trip_members c WHERE c.trip_id=trip AND c.user_id=NEW.user_id AND c.status='accepted'
+      AND (c.role IN ('member','owner') OR (c.role IN ('co_host','viewer')
+        AND (c.permissions->>'access' IS DISTINCT FROM 'retained_record_only' OR EXISTS (SELECT FROM public.trips t
+          WHERE t.id=trip AND t.status::text IN ('completed','archived','cancelled'))))) FOR SHARE NOWAIT;
+$now$;
+BEGIN
+  IF length(body)-length(replace(body,needle,''))<>length(needle) THEN
+    RAISE EXCEPTION 'unexpected trip chat guard';
+  END IF;
+  EXECUTE replace(body,needle,replacement);
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.guard_trip_chat_access()'::regprocedure)
+     IS DISTINCT FROM 'a78c5fe83bc52474688aed044f64067e' THEN
+    RAISE EXCEPTION 'the trip chat guard is not the reviewed body';
+  END IF;
+END $seats$;
 
 CREATE FUNCTION public.resume_trip_chat_after_removal()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$

@@ -13,6 +13,8 @@ import { bodyOf, chatsOff, md5, migration, noticesOff, orderOf, rollback } from 
 
 const LAYER = migration(4443), UNDO = rollback(4443);
 const RECOVERY = migration(4442), LEAVE = migration(4440);
+/** guard_trip_chat_access as 4443 leaves it: a seat for everybody on the trip (tripChatEveryRole.db.test.ts). */
+const SEATS = "a78c5fe83bc52474688aed044f64067e";
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
@@ -42,6 +44,14 @@ it("every pin is the md5 of the text it stands for", () => {
   assert.ok(LAYER.includes(`IS DISTINCT FROM '${md5(changed)}'`) && UNDO.includes(`IS DISTINCT FROM '${md5(changed)}'`));
   assert.deepEqual(replaced(UNDO, "new", "old"), [next, now], "the rollback puts the 4329 text back");
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(body)}'`));
+  // The guard is the one of 4329 with one condition changed. 4442 installs on either.
+  const guard = bodyOf(f4329, "guard_trip_chat_access"), [narrow, wide] = replaced(LAYER, "was", "now");
+  assert.equal(guard.split(narrow!).length, 2);
+  const widened = md5(guard.replace(narrow!, () => wide!));
+  assert.equal(widened, SEATS);
+  for (const text of [LAYER, UNDO]) assert.ok(text.includes(`IS DISTINCT FROM '${widened}'`) && text.includes(`IS DISTINCT FROM '${md5(guard)}'`));
+  assert.deepEqual(replaced(UNDO, "now", "was"), [wide, narrow], "the rollback puts the 4329 guard back");
+  assert.ok(RECOVERY.includes(`NOT IN ('${md5(guard)}','${widened}')`));
 });
 
 describe("4443: the trip chat of a traveler who was removed and came back", { skip: !HAVE_DB }, () => {
@@ -100,14 +110,19 @@ describe("4443: the trip chat of a traveler who was removed and came back", { sk
     assert.equal(open(t), false);
   });
 
-  it("installs once, keeps the 4329 guard and acceptance as they are, and is closed to clients", async () => {
+  it("installs once, changes one condition of the 4329 guard, keeps the acceptance as it is, and is closed to clients", async () => {
     const prior = await w.root.one<any>(CATALOG);
     await w.root.all("BEGIN; ALTER FUNCTION public.guard_trip_chat_access() RENAME TO guard_trip_chat_access_other");
     await refused(LAYER.replace(/^BEGIN;$/m, ""), /not the 4329 bodies/);
     assert.deepEqual(await w.root.one(CATALOG), prior);
     await w.root.all(LAYER);
     const next = await w.root.one<any>(CATALOG);
-    for (const fn of ["guard_trip_chat_access", "resume_trip_chat_after_acceptance"]) assert.equal(next.functions[fn], prior.functions[fn]);
+    assert.equal(next.functions.resume_trip_chat_after_acceptance, prior.functions.resume_trip_chat_after_acceptance);
+    const was: string = prior.functions.guard_trip_chat_access;
+    assert.equal(next.functions.guard_trip_chat_access, SEATS + was.slice(32), "the reviewed body, with the grants it had");
+    await w.root.all(UNDO);
+    assert.deepEqual(await w.root.one(CATALOG), prior, "and undone it is as it was");
+    await w.root.all(LAYER);
     assert.equal(next.triggers.length, prior.triggers.length + 2);
     for (const fn of ["resume_trip_chat_after_removal", "resume_removed_trip_chats_after_protection"]) for (const role of ["anon", "authenticated"])
       assert.equal(await w.root.one("SELECT has_function_privilege($1::name,$2::regprocedure,'EXECUTE')", [role, `public.${fn}()`]), false);
