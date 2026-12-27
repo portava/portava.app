@@ -244,3 +244,33 @@ describe('Header update suggestion', () => {
     expectNothingSaved();
   });
 });
+
+describe('Buttons that say what they do in words', () => {
+  it('are buttons on every step, and say while the event is being saved', async () => {
+    await mountCreate();
+    await fireEvent.changeText(titleInput(), 'Rooftop drinks');
+    for (const name of [PICK_COVER, 'Pick a start date', 'Pick a start time', 'Pick an end date', 'Pick an end time']) expect(button(name)).toBeTruthy();
+    await fireEvent.press(button('Next'));
+    expect(button('Pick a location…')).toBeTruthy();
+    await fireEvent.press(button('Back'));
+    expect(button(PICK_COVER)).toBeTruthy();
+    for (let i = 0; i < 3; i++) await fireEvent.press(button('Next'));
+    expect(button('Publish event').props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+
+    let finish!: (value: unknown) => void;
+    mockCreate.mockReset().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const pressed = fireEvent.press(button('Save as draft')); // settles only when the save has
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    for (const name of ['Publishing…', 'Save as draft']) expect(button(name).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    finish({ ok: true, data: EVENT });
+    await pressed;
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes the one that updates the header', async () => {
+    await mountEdit();
+    await fireEvent.changeText(titleInput(), 'Rooftop dinner');
+    await fireEvent.press(button('Update'));
+    expect(mockRegenerateTrigger).toBe(1);
+  });
+});

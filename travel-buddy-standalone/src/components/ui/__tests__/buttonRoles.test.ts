@@ -11,9 +11,7 @@ import ts from 'typescript';
 import { appSources, attribute, isTag, lastName, place, readApp, tagName, type Tag } from './appTree.ts';
 
 /** Still to do, with the number of buttons left. The number only goes down; a file without any left goes off the list. */
-const TO_DO: Record<string, number> = {
-  'src/components/EventComposerSheet.tsx': 10,
-};
+const TO_DO: Record<string, number> = {};
 /** No page draws these. A test below fails as soon as one does: then the file goes off the list and its buttons get a role. */
 const NOT_DRAWN = [
   'src/components/AttachController.tsx',

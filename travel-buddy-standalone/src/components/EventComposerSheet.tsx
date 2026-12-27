@@ -540,7 +540,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     )}
                   </View>
                 ) : (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={[s.input, s.coverPickerBtn]}
                     onPress={() => setCoverSheetOpen(true)}
                     disabled={uploadingCover}
@@ -572,7 +572,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.headerUpdateBannerText}>
                       Your details changed — update header?
                     </Text>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={s.headerUpdateBtn}
                       onPress={() => {
                         setRegenerateTriggerKey((k) => k + 1);
@@ -608,7 +608,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* Start date */}
                 <Text style={s.label}>Start date</Text>
-                <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
+                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
                   <CalendarClock size={14} color={startDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startDateStr && s.placeholder]}>
                     {startDateStr ? formatDateDisplay(startDateStr) : 'Pick a start date'}
@@ -618,7 +618,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* Start time (optional) */}
                 <Text style={s.label}>Start time (optional)</Text>
-                <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
+                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
                   <Clock size={14} color={startTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startTime && s.placeholder]}>
                     {startTime ? formatTimeDisplay(startTime) : 'Pick a start time'}
@@ -632,7 +632,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* End date (optional) */}
                 <Text style={s.label}>End date (optional)</Text>
-                <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
+                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
                   <CalendarClock size={14} color={endDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endDateStr && s.placeholder]}>
                     {endDateStr ? formatDateDisplay(endDateStr) : 'Pick an end date'}
@@ -642,7 +642,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 {/* End time (optional) */}
                 <Text style={s.label}>End time (optional)</Text>
-                <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
+                <Pressable accessibilityRole="button" style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
                   <Clock size={14} color={endTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endTime && s.placeholder]}>
                     {endTime ? formatTimeDisplay(endTime) : 'Pick an end time'}
@@ -656,7 +656,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             {step === 'location' && (
               <>
                 <Text style={s.label}>Location</Text>
-                <Pressable style={[s.input, s.locationRow]} onPress={() => setLocationPickerVisible(true)}>
+                <Pressable accessibilityRole="button" style={[s.input, s.locationRow]} onPress={() => setLocationPickerVisible(true)}>
                   <MapPin size={14} color={color.mute} />
                   <Text style={[s.locationText, !locationName && s.placeholder]} numberOfLines={1}>
                     {locationName || 'Pick a location…'}
@@ -915,7 +915,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   ) : null}
                 </View>
 
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
                   style={[s.publishBtn, (saving || uploadingCover) && { opacity: 0.6 }]}
                   onPress={() => handleSave(true)}
                   disabled={saving || uploadingCover}
@@ -928,7 +928,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 </Pressable>
 
                 {!isEditMode && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
                     style={[s.draftBtn, (saving || uploadingCover) && { opacity: 0.6 }]}
                     onPress={() => handleSave(false)}
                     disabled={saving || uploadingCover}
@@ -945,7 +945,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
           {/* Navigation */}
           <View style={s.nav}>
             {!isFirst && (
-              <Pressable style={s.navBack} onPress={prevStep}>
+              <Pressable accessibilityRole="button" style={s.navBack} onPress={prevStep}>
                 <ChevronLeft size={18} color={color.mute} />
                 <Text style={s.navBackText}>Back</Text>
               </Pressable>
