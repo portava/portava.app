@@ -16,17 +16,17 @@
  * in the root layout). It is a no-op on web.
  */
 import { useEffect, useRef } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { NotificationResponse } from 'expo-notifications';
 import { router } from 'expo-router';
 import {
   ALERT_ACCOUNT,
   getLastNotificationResponseAsync,
-  addNotificationResponseReceivedListener,
+  addNotificationResponseReceivedListener, shownAlertData,
 } from '../lib/safeNotifications.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
-import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts'; import { ensureReturnAlertChannel, serverReminderArrived } from '../components/layover/layoverReturnAlerts.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
@@ -61,6 +61,18 @@ export function useNotificationHandler(): void {
   const startup = useRef<{ account: string; handled: boolean } | null>(null);
   // The opened tap (lastOpened, below) outlives this hook, which unmounts while an account signs in.
 
+  // The server's layover reminders. Their Android channel must be there before the first one comes. One that came while
+  // the app was not open is seen when the app comes to the front, and the phone's own alert of it is taken back; one
+  // that is tapped is seen below, one that comes while the app is open in the root layout's handler.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void ensureReturnAlertChannel();
+    const look = () => { void shownAlertData().then((all) => { for (const data of all) void serverReminderArrived(data); }); };
+    look();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') look(); });
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     if (Platform.OS === 'web' || loading) return;
     const account = JSON.stringify([userId, sessionRevision]);
@@ -72,6 +84,7 @@ export function useNotificationHandler(): void {
       // An alert that somebody else had set on this phone, still lying among the phone's notifications.
       const owner = request.content.data?.[ALERT_ACCOUNT];
       if (userId && typeof owner === 'string' && owner !== userId) return;
+      void serverReminderArrived(request.content.data); // the phone's own alert of the same layover reminder need not ring too
       const route = resolveRoute(request.content.data);
       if (!route) return;
       // The native listener and launch lookup can deliver the same tap.

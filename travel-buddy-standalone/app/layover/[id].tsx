@@ -65,7 +65,7 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../src/services/pushTokenService.ts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
@@ -174,7 +174,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
   const [showExploration, setShowExploration] = useState(false);
   // §17.1 L165 — the rationale that precedes the OS notification prompt.
   const [notifRationaleOpen, setNotifRationaleOpen] = useState(false);
-  const notifIdRef = useRef<string | null>(null); const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
+  const remindMeId = `layover:${id}:remind_me`; /* one name for the "Remind me" alert, so that a later visit replaces and cancels what an earlier one set */ const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -424,12 +424,12 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
    * this lane does not own — an older server that does not publish the member
    * renders exactly what it rendered before.
    *
-   * WHY THIS IS A BANNER AND NOT A SILENT RESCHEDULE. The local notification
-   * was scheduled by whichever app session pressed the button, and its
-   * identifier lives in a `useRef` that does not survive a remount, so this
-   * screen cannot cancel a notification it did not schedule. What it CAN stop
-   * doing is asserting "Reminder set" for a warning that has drifted — which is
-   * the half of the defect a traveller actually acts on.
+   * WHY THIS IS A BANNER AND NOT A SILENT RESCHEDULE. The reminder was the
+   * traveller's own tap, possibly on another phone, which this screen cannot
+   * reach. What it CAN stop doing is asserting "Reminder set" for a warning
+   * that has drifted — which is the half of the defect a traveller actually
+   * acts on. (On this phone the alert has one name, `remindMeId`, so a new tap
+   * replaces it, also after the page was closed.)
    */
   const reminderDrift = (overview as { reminder?: {
     action: string; reason: string; driftMinutes: number; materialChange: boolean;
@@ -509,8 +509,8 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
    */
   /**
    * census L41 / L18 / L99 / L272 — return alerts at the certified RETURN_SOON
-   * and RETURN_NOW instants, by the lead's 2026-10-06 ruling on
-   * LAYOVER_RETURN_REMINDER_DELIVERY: scheduled on the phone, rescheduled when
+   * and RETURN_NOW instants (LAYOVER_RETURN_REMINDER_DELIVERY; the backup of the
+   * server's reminders where it sends them): scheduled on the phone, rescheduled when
    * the certified deadline moves materially, never behind a permission the
    * traveller has not given. `syncReturnAlerts` never asks; the "Turn on"
    * control below routes through the same rationale sheet as "Remind me".
@@ -545,27 +545,27 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
     setReminderBusy(true);
     try {
       // Replace any previously scheduled local notification — never stack them.
-      await cancelScheduledNotification(notifIdRef.current);
-      notifIdRef.current = null;
+      // An earlier visit to this page may have set it; the name finds it all the same.
+      await cancelScheduledNotification(remindMeId);
       const res = await setReturnDeadline(id, 30);
       if (!res) { showToast('Could not set the reminder'); return; }
       setOverview((prev) => prev ? { ...prev, returnReminderAt: res.reminderAt ?? prev.returnReminderAt } : prev);
       let scheduled = false;
       if (res.reminderAt) {
         const notifId = await scheduleLocalNotificationAt(new Date(res.reminderAt), {
-          title: `Time to head back to ${overview.airport.iataCode}`,
+          identifier: remindMeId, title: `Time to head back to ${overview.airport.iataCode}`,
           body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
           data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
-        if (notifId) { notifIdRef.current = notifId; scheduled = true; }
+        if (notifId) scheduled = true;
       }
       // With the traveller's permission now given, the certified alerts take
       // over: RETURN_SOON fires at this same instant, so the one-off reminder
       // is cancelled rather than doubled.
       const alerts = await syncAlerts();
       if (alerts?.state === 'scheduled') {
-        await cancelScheduledNotification(notifIdRef.current);
-        notifIdRef.current = null;
+        // Two names, so this takes back the one-off alone.
+        await cancelScheduledNotification(remindMeId);
         scheduled = true;
       }
       showToast(scheduled
@@ -574,7 +574,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
     } finally {
       setReminderBusy(false);
     }
-  }, [id, overview, showToast, syncAlerts]);
+  }, [id, remindMeId, overview, showToast, syncAlerts]);
 
   const handleReminder = useCallback(async () => {
     if (!id || !overview) return;
@@ -633,7 +633,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
     try {
       const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp });
       if (result.ok) {
-        await cancelScheduledNotification(notifIdRef.current); await cancelReturnAlerts(id); if (account.current !== layoverAccountRevision()) return; const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
+        await cancelScheduledNotification(remindMeId); await cancelReturnAlerts(id); if (account.current !== layoverAccountRevision()) return; const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
         const endToast = endLayoverToast(Boolean(choice.passportStamp && result.passportStamp && !result.passportStamp.written), memory);
         if (endToast) showToast(endToast);
         // ↑ census L19/L162 (the stamp) and L275 (the Memory): ONE sentence from both of the server's answers.
@@ -883,7 +883,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
         {describeReturnAlerts(returnAlerts, (iso) => fmtClock(iso, airport.timezone)) ? (
           <View style={styles.driftCard} testID="layover-return-alerts">
             <Text style={styles.driftBody} testID="layover-return-alerts-text">
-              {describeReturnAlerts(returnAlerts, (iso) => fmtClock(iso, airport.timezone))}
+              {describeReturnAlerts(returnAlerts, (iso) => fmtClock(iso, airport.timezone), overview?.returnAlertPolicy?.serverSends === true && getRegisteredDeviceId() !== null)}
             </Text>
             {returnAlerts?.state === 'permission_not_asked' ? (
               <Pressable

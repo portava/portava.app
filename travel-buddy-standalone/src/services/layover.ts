@@ -2620,7 +2620,7 @@ export interface LayoverSafeEnvelopeGate {
  * any field being missing or unreadable.
  */
 export interface LayoverReturnAlertPolicy {
-  materialDriftMinutes: number;
+  materialDriftMinutes: number; /** The server sends the two timed reminders itself; the phone's alerts are the backup. Absent: it does not. */ serverSends?: true;
   rungs: { RETURN_SOON: LayoverReturnAlertRung; RETURN_NOW: LayoverReturnAlertRung };
 }
 

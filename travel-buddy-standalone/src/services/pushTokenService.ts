@@ -121,6 +121,12 @@ export async function savePushToken(
      * nothing reported = ordinary delivery.
      */
     iosTimeSensitive?: boolean;
+    /**
+     * This app knows the server's timed layover reminders: its own alerts have the same name and it takes them back when
+     * the server's arrive (layoverReturnAlerts.ts). The server pushes those reminders only to a phone that said so with
+     * its last registration, so it is said with every one. Omitted = an older app, which warns by itself.
+     */
+    layoverReturnReminders?: boolean;
   },
 ): Promise<boolean> {
   const base = opts?.baseUrl ?? apiBase();
@@ -144,7 +150,8 @@ export async function savePushToken(
   const registration = await doFetch(`${base}/api/me/devices`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(await cryptoDeviceHeader(opts)) },
-    body: JSON.stringify({ pushToken, platform: 'expo', ...(typeof opts?.iosTimeSensitive === 'boolean' ? { capabilities: { iosTimeSensitive: opts.iosTimeSensitive } } : {}) }),
+    body: JSON.stringify({ pushToken, platform: 'expo', ...(typeof opts?.iosTimeSensitive === 'boolean' || typeof opts?.layoverReturnReminders === 'boolean'
+      ? { capabilities: { iosTimeSensitive: opts.iosTimeSensitive, layoverReturnReminders: opts.layoverReturnReminders } } : {}) }), // JSON leaves out what is undefined
   }).catch(() => null); await rememberRegisteredDevice(registration, owner, signIn); return (registration as { ok?: boolean } | null)?.ok === true && signIn === _signOuts; // TM-social PLAT-F20: sign-out needs this device's row id
 }
 

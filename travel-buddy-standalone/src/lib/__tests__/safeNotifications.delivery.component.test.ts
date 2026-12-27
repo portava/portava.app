@@ -107,6 +107,24 @@ describe('setNotificationChannelAsync — says whether the channel may be named'
   });
 });
 
+describe('alerts by name (roadmap line 342)', () => {
+  it('an alert that has a name is set under it, so that it replaces one waiting under the same name', async () => {
+    const { lib, mod } = load('ios');
+    await lib.scheduleLocalNotificationAt(AT, { identifier: 'layover:s1:RETURN_NOW', ...CONTENT });
+    expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ identifier: 'layover:s1:RETURN_NOW', content: { ...CONTENT, sound: true }, trigger: { type: 'date', date: AT } });
+  });
+
+  it('what the shown notifications carry can be read, and a phone that cannot say answers none', async () => {
+    const { lib, mod } = load('android');
+    expect(await lib.shownAlertData()).toEqual([]);
+    const native = mod as unknown as { getPresentedNotificationsAsync: jest.Mock };
+    native.getPresentedNotificationsAsync = jest.fn(async () => [{ request: { content: { data: { a: 1 } } } }, { request: { content: { data: null } } }, {}]);
+    expect(await lib.shownAlertData()).toEqual([{ a: 1 }]);
+    native.getPresentedNotificationsAsync.mockRejectedValueOnce(new Error('native'));
+    expect(await lib.shownAlertData()).toEqual([]);
+  });
+});
+
 describe('iosTimeSensitiveAvailable — only a build that carries the Apple entitlement', () => {
   it('false today (no entitlement in the app config), on Android, and for anything but a literal true', () => {
     expect(load('ios').lib.iosTimeSensitiveAvailable()).toBe(false);

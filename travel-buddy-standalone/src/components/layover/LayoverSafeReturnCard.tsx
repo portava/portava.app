@@ -20,9 +20,9 @@
  * beats no deadline. See layoverReturnFacts.describeDeadline.
  *
  * ── NOT DECIDED HERE ─────────────────────────────────────────────────────────
- * LAYOVER_RETURN_REMINDER_DELIVERY (server-push vs client-scheduled) is
- * untouched: this component neither schedules nor requests a notification. The
- * dashboard's existing "Remind me" owns that, unchanged.
+ * Who warns when it is time to go back (the server, and the phone as a backup;
+ * layoverReturnAlerts.ts): this component neither schedules nor requests a
+ * notification. The dashboard's return alerts and its "Remind me" own that.
  */
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';

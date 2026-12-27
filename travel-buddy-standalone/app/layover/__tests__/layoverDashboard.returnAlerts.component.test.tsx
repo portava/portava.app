@@ -14,7 +14,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LayoverDashboardScreen from '../[id].tsx';
-import { returnAlertsKey } from '../../../src/components/layover/layoverReturnAlerts';
+import { returnAlertsKey } from '../../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../../src/services/pushTokenService.ts'; /* NOTE: intentional stub — only whether this phone is registered for push; the registration has its own suites */ jest.mock('../../../src/services/pushTokenService.ts', () => ({ ...jest.requireActual('../../../src/services/pushTokenService.ts'), getRegisteredDeviceId: jest.fn(() => null) }));
 
 // NOTE: intentional stub — requireActual pulls native-module internals that are
 // not safe under jest.
@@ -343,4 +343,29 @@ describe('return alerts are as loud as the server ladder says', () => {
     expect(calls.map((c) => c.length)).toEqual([2, 2]);
     expect(notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
   });
+
+  // Roadmap line 342 — the server may send the two reminders too.
+  it.each([
+    ['the server sends them and has this phone\'s address', true, 'device-1', true],
+    ['this phone is not registered with the server', true, null, false],
+    ['the server does not send them (switched off, or an older server)', undefined, 'device-1', false],
+  ])('whether one may be heard twice is said only when it is so: %s', async (_name, serverSends, deviceId, twice) => {
+    jest.mocked(getRegisteredDeviceId).mockReturnValue(deviceId);
+    await mountWithPolicy({ materialDriftMinutes: 5, rungs: { RETURN_SOON: rung(1, 'important'), RETURN_NOW: rung(2, 'urgent') }, serverSends });
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-text')).toBeTruthy());
+    const said = String((screen.getByTestId('layover-return-alerts-text').props as { children: unknown }).children);
+    expect(said).toMatch(/^Return alerts on: /);
+    expect(said.includes('you may hear one twice')).toBe(twice);
+  });
+});
+
+it('"Remind me" has one name on the phone, so a tap on a later visit takes back what an earlier visit set', async () => {
+  await mountWith({ granted: false, status: 'undetermined' });
+  notifications.cancelScheduledNotification.mockClear();
+  layoverService.setReturnDeadline.mockResolvedValueOnce({ reminderAt: new Date(NOW + 3 * HOUR).toISOString(), hardReturnTime: HARD_RETURN });
+  await waitFor(() => expect(screen.getByTestId('layover-return-alerts-enable')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-enable')); });
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(1));
+  expect(notifications.cancelScheduledNotification).toHaveBeenCalledWith('layover:sess-1:remind_me');
+  expect(notifications.scheduleLocalNotificationAt.mock.calls[0][1]).toMatchObject({ identifier: 'layover:sess-1:remind_me' });
 });

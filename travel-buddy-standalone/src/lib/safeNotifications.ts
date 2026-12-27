@@ -204,7 +204,7 @@ export async function alertNow(content: Partial<AlertContent>): Promise<boolean>
  */
 export async function scheduleLocalNotificationAt(
   date: Date,
-  content: AlertContent,
+  { identifier, ...content }: AlertContent & { /** The name the alert gets on the phone; one that waits under it is replaced. Without it the phone makes one up. */ identifier?: string },
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
@@ -222,7 +222,7 @@ export async function scheduleLocalNotificationAt(
     // Beyond the sound and the account, only what the caller asked for is added:
     // without `delivery` it is the default channel and the default priority.
     return await mod.scheduleNotificationAsync({
-      content: {
+      ...(identifier ? { identifier } : {}), content: {
         ...heard(content, owner),
         ...(delivery.priority ? { priority: delivery.priority } : {}),
         ...(delivery.interruptionLevel ? { interruptionLevel: delivery.interruptionLevel } : {}),
@@ -348,6 +348,14 @@ export async function getScheduledNotificationIds(): Promise<Set<string> | null>
     if (__DEV__) console.warn('[safeNotifications] getAllScheduledNotificationsAsync failed', e);
     return null;
   }
+}
+
+/** What the notifications carry that this phone is showing now. Empty when that cannot be read. */
+export async function shownAlertData(): Promise<Array<Record<string, unknown>>> {
+  try {
+    const shown = (await getModule()?.getPresentedNotificationsAsync?.()) as Array<{ request?: { content?: { data?: Record<string, unknown> | null } } }> | undefined;
+    return (shown ?? []).flatMap((n) => (n?.request?.content?.data ? [n.request.content.data] : []));
+  } catch { return []; }
 }
 
 /** Only personal reminders. Never cancel a Trip, event, call or return alert

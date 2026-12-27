@@ -75,7 +75,7 @@ export function usePushToken(): void {
 
         // OD-1012-LAY-4a: report what THIS build can do; the server asks for
         // iOS time-sensitive delivery only for a device that reported true.
-        registered = await savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable() });
+        registered = await savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable(), layoverReturnReminders: true });
         // Best-effort: keep the server-side quiet-hours timezone in sync with
         // the device so quiet hours work in local time with no manual setup.
         if (registered) await saveDeviceTimezone();

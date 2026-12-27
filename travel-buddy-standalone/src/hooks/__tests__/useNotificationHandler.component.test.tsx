@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { useNotificationHandler } from '../useNotificationHandler.ts';
-import { getLastNotificationResponseAsync, addNotificationResponseReceivedListener } from '../../lib/safeNotifications.ts';
+import { AppState } from 'react-native';
+import { getLastNotificationResponseAsync, addNotificationResponseReceivedListener, shownAlertData } from '../../lib/safeNotifications.ts';
+import { ensureReturnAlertChannel, serverReminderArrived } from '../../components/layover/layoverReturnAlerts.ts';
 import type { NotificationResponse } from 'expo-notifications';
 
 const mockSession = { userId: 'owner', sessionRevision: 1, loading: false };
@@ -12,7 +14,11 @@ jest.mock('../../lib/safeNotifications.ts', () => ({
   ...jest.requireActual('../../lib/safeNotifications.ts'),
   getLastNotificationResponseAsync: jest.fn(),
   addNotificationResponseReceivedListener: jest.fn(),
+  shownAlertData: jest.fn(async () => []),
 }));
+// NOTE: intentional stub — what these two do is proven in layoverReturnAlerts.serverReminders.component.test.ts.
+jest.mock('../../components/layover/layoverReturnAlerts.ts', () => ({ ensureReturnAlertChannel: jest.fn(async () => true), serverReminderArrived: jest.fn(async () => {}) }));
+const shown = jest.mocked(shownAlertData);
 const last = jest.mocked(getLastNotificationResponseAsync);
 const listen = jest.mocked(addNotificationResponseReceivedListener);
 const remove = jest.fn();
@@ -26,6 +32,7 @@ const deliver = (notice: NotificationResponse) => listen.mock.calls.at(-1)![0](n
 beforeEach(() => {
   jest.clearAllMocks();
   last.mockReset().mockResolvedValue(null);
+  shown.mockReset().mockResolvedValue([]);
   listen.mockReturnValue({ remove });
   Object.assign(mockSession, { userId: 'owner', sessionRevision: 1, loading: false });
 });
@@ -53,6 +60,31 @@ for (const mode of ['cold', 'warm']) {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 }
+
+describe("the server's layover reminders take back the phone's own alert (roadmap line 342)", () => {
+  const reminder = { actionUrl: '/airport/sessions/s1', layoverReminder: { layoverId: 's1', rung: 'RETURN_NOW', deadline: '2026-12-27T13:00:00.000Z' } };
+
+  it('its channel is made ready, and one that came while the app was closed is seen at the start and whenever the app comes to the front', async () => {
+    shown.mockResolvedValueOnce([reminder]).mockResolvedValue([{ actionUrl: '/event/e1' }]);
+    const screen = await renderHook(useNotificationHandler);
+    await act(async () => {});
+    const onState = jest.mocked(AppState.addEventListener).mock.calls.at(-1)![1] as (state: string) => void; // React Native's own jest mock
+    expect(ensureReturnAlertChannel).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(serverReminderArrived).mock.calls).toEqual([[reminder]]);
+    await act(async () => { onState('background'); });
+    expect(shown).toHaveBeenCalledTimes(1);
+    await act(async () => { onState('active'); });
+    expect(jest.mocked(serverReminderArrived).mock.calls).toEqual([[reminder], [{ actionUrl: '/event/e1' }]]);
+    await screen.unmount();
+  });
+
+  it('a tapped one is no longer among the shown ones: the tap says it', async () => {
+    await renderHook(useNotificationHandler);
+    await act(async () => deliver(tap(reminder)));
+    expect(jest.mocked(serverReminderArrived).mock.calls).toEqual([[reminder]]);
+    expect(router.push).toHaveBeenCalledWith('/layover/s1');
+  });
+});
 
 it('an alert that another account had set on this phone opens nothing; ones of this account and unmarked ones open', async () => {
   await renderHook(useNotificationHandler);
