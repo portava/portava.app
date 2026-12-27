@@ -287,15 +287,15 @@ describe("the expiry instant", () => {
   });
 
   it("checks the caller before disclosing an ended share or attempting cleanup", async () => {
-    const initial = await app.view(STRANGER);
-    assert.equal(initial.status, 403);
+    const initial = await app.view(STRANGER); // the answer for a share that does not exist
+    assert.equal(initial.status, 404);
     for (const status of ["stopped", "expired", "active"]) {
       theShare().status = status;
       if (status === "active") clock.set(EXPIRES + 1);
       const response = await app.view(STRANGER);
       assert.deepEqual([response.status, response.body], [initial.status, initial.body]);
       assertWithheld(response);
-      assert.deepEqual(await getRecipientView(store as any, SHARE, STRANGER), { error: "forbidden" });
+      assert.deepEqual(await getRecipientView(store as any, SHARE, STRANGER), { error: "not_found" });
       assert.equal(theShare().status, status);
     }
   });

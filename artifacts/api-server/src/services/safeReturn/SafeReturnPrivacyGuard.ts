@@ -178,6 +178,13 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
+  // Strict recipient-only check — the sharer accesses their own share data
+  // through the session endpoints, not this recipient-view endpoint.
+  if (s.recipient_user_id !== auth.user.id) {
+    sendError(res, "forbidden", "You are not an authorized recipient of this share");
+    return;
+  }
+
   // The gate is about to ADMIT a live location view, and the expiry test above
   // bounded it: the share has an end time, and that is still in the future.
   //
