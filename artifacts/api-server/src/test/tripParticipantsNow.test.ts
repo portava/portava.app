@@ -21,6 +21,8 @@ import { buildTripOpportunityProjection } from "../domain/trips/projections/Trip
 import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
 import { buildTripTodayProjection } from "../domain/trips/projections/TripTodayProjection.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
+import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
+import { readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
 
 const PEOPLE = { host: person(1), crew: person(2), invited: person(3), record: person(4), left: person(5) };
@@ -87,6 +89,16 @@ describe("who takes part in a trip that goes on", () => {
     assert.deepEqual(names(s.crewIds), ON_IT);
     assert.deepEqual(names(s.plans.find((p: Row) => p.id === HIKE).participantIds), ON_IT);
     assert.deepEqual(names(s.commitments[0].participantIds), ON_IT);
+  });
+  it("the way from place to place: for how many", async () => {
+    const { client, trip } = world();
+    assert.equal((await ok(buildTripRouteChainProjection(client, trip.id, { ...NOW, viewerId: PEOPLE.host }))).partySize, ON_IT.length);
+  });
+  it("after the trip: the people one traveled with are those who came, the ones with its record too, and not who never answered", async () => {
+    const { client, trip } = world();
+    const r: any = await readPostTripInputs(client, trip.id, PEOPLE.host, NOW.now);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(names(r.inputs.crew.map((c: Row) => c.userId)), ["host", "crew", "record"]);
   });
   it("control: with a full place all of them are counted", async () => {
     const { client, tables, trip } = world();

@@ -30,7 +30,7 @@ import { memoryEditBase } from '../services/memory/memoryEditBase.js';
 import { Router } from "express";
 import { z } from "zod";
 import { parseListPage } from "../lib/moderationCounts.js";
-import { isLiveTripMember, requireUser, sendError } from "../lib/http.js";
+import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { parseMemoryPlaceScope, parseFeedCursor, formatFeedCursor, servedRowMatchesScope, rungsThatShowScope, type MemoryPlaceScope, type MemoryFeedCursor } from "../lib/memoryPlaceScope.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
 import {
@@ -475,7 +475,7 @@ router.post("/memories", async (req, res) => {
   if (!publishable.ok) {
     sendError(res, "conflict", publishable.message, { exposeDetail: true, reason: publishable.reason });
     return;
-  } if (d.tripId && !(await isLiveTripMember(sc, d.tripId, user.id))) { sendError(res, "forbidden", "You can only put a memory on a trip you are on."); return; }
+  } if (d.tripId && !(await isAcceptedTripMember(sc, d.tripId, user.id))) { /* also whoever has the record of an ended trip, whose page offers them these */ sendError(res, "forbidden", "You can only put a memory on a trip you are on, or were on until it ended."); return; }
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
 

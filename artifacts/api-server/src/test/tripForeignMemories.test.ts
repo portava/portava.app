@@ -46,6 +46,14 @@ describe("a new memory that names a trip", () => {
       assert.deepEqual(r.stored, []);
     }
   });
+  it("record: once the trip has ended, whoever has its record keeps their own memory of it, as its page offers them", async () => {
+    const at = world();
+    Object.assign(at.trip, { status: "completed", start_date: day(-9), end_date: day(-3) });
+    const r = await make(at, "record", { tripId: at.trip.id, visibility: "friends_only" });
+    assert.equal(r.status, 201, r.text);
+    assert.equal(r.stored[0]!.trip_id, at.trip.id);
+    for (const who of ["stranger", "invited", "left"] as const) assert.equal((await make(at, who, { tripId: at.trip.id })).status, 403, who);
+  });
   it("a trip that does not exist is answered the same, and a memory without a trip is nobody's concern", async () => {
     assert.equal((await make(world(), "stranger", { tripId: thing(999) })).status, 403);
     assert.equal((await make(world(), "stranger", {})).status, 201);

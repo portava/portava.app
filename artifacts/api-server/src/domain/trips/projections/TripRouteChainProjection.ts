@@ -156,10 +156,10 @@ async function buildChainInBudget(sc: any, tripId: string, opts: { now?: Date; v
   const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, opts.viewerId ?? ""))), access); /* TR425: somebody else's layover is no stop of theirs, placed or not */ if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
 
   const { data: members, error: mErr } = await sc
-    .from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer"]);
+    .from("trip_members").select("user_id, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer"]);
   if (mErr) { log.warn({ err: mErr.message, tripId }, "route chain: trip_members unreadable — refusing"); return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" }; }
   const party = new Set<string>(t.owner_id ? [String(t.owner_id)] : []);
-  for (const m of ((members ?? []) as any[])) if (m.status == null || m.status === "accepted") party.add(String(m.user_id));
+  for (const m of ((members ?? []) as any[])) if ((m.status == null || m.status === "accepted") && m.permissions?.access !== "retained_record_only") party.add(String(m.user_id));
   const partySize = party.size;
 
   // 2782's segments: read softly. Where the deployment has no such table the

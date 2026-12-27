@@ -380,7 +380,7 @@ export async function readPostTripInputs(sc: any, tripId: string, viewerId: stri
       planItems: shownItems.map((p) => // census-trips §81
  ({ id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, ...(comparesAsStored(p) ? knownMoments(p.plan_time) : { startsAt: null, endsAt: null }), locationName: p.location_name ?? null, sourceType: p.source_type ?? null, sourceId: sentCopyId(p.source_id ?? null) })),
       outcomes, checkpoints,
-      crew: ((members ?? []) as any[]).map((m) => ({ userId: String(m.user_id), role: m.role ?? null })),
+      crew: ((members ?? []) as any[]).filter((m) => m.role !== "invited").map((m) => ({ userId: String(m.user_id), role: m.role ?? null })),
       memories, stamps, unread, now,
     },
   };
