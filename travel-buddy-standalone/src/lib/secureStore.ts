@@ -15,6 +15,7 @@
  */
 
 import { Platform } from 'react-native';
+import { sha256Hex } from './sensing/commitment.ts';
 
 // ---------------------------------------------------------------------------
 // Dynamic import — expo-secure-store is a native module; avoid static import
@@ -267,38 +268,67 @@ function noteNativeFailure(op: NativeOp, key: string, err: unknown): void {
 //
 // A deletion can fail (the phone is locked), and iOS does not even say so: its
 // module ignores the answer of the keychain. The next start would then sign the
-// account in again. So the app notes in its ordinary storage that the saved login
+// account in again. So the app notes in its ordinary storage WHICH saved login
 // has ended BEFORE it deletes it, and takes the note back once the keychain says
-// that nothing is left. While the note stands, the saved value counts as gone and
-// every read tries the deletion again. The note holds no account and no secret.
+// that nothing is left. While the note stands, that saved value counts as gone
+// and every read tries the deletion again.
+//
+// The note can outlive its login: taking it back can fail, or the app can be
+// ended first. It must never end the login after it, so it holds the SHA-256 of
+// the ended value. That names no account and gives no secret away. Only when the
+// phone never said what it kept does it say ANY_LOGIN; what it kept is then
+// deleted and the note taken back before a new login is saved.
 // ---------------------------------------------------------------------------
 const isLogin = (key: string) => key.endsWith('-auth-token');
 const endedNote = (key: string) => `@travel_buddy/ended_login:${key}`;
-/** What the note says, once it has been read in this run of the app. */
-const _ended = new Map<string, boolean>();
+const ANY_LOGIN = '1';
+/** The note is still there, but its login is gone. */
+const SPENT = 'spent';
+/** What the note says, once it has been read in this run of the app; null when there is none. */
+const _note = new Map<string, string | null>();
+/** What the keychain is known to keep: the note needs it when the phone is locked by the time of the sign-out. */
+const _kept = new Map<string, string>();
+/** Ended in this run and nothing saved since, so it is known without asking the keychain. */
+const _endedHere = new Set<string>();
 
 function appStorage(): { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; removeItem(key: string): Promise<void> } {
   const storage = require('@react-native-async-storage/async-storage');
   return storage.default ?? storage;
 }
 
-async function hasEnded(key: string): Promise<boolean> {
-  if (!isLogin(key)) return false;
-  if (!_ended.has(key)) {
+async function noteOf(key: string): Promise<string | null> {
+  if (!isLogin(key)) return null;
+  if (!_note.has(key)) {
     try {
-      const noted = (await appStorage().getItem(endedNote(key))) !== null;
-      if (!_ended.has(key)) _ended.set(key, noted);
-    } catch { return false; } // a note that cannot be read never signs anybody out
+      const noted = await appStorage().getItem(endedNote(key));
+      if (!_note.has(key)) _note.set(key, noted);
+    } catch { return null; } // a note that cannot be read never signs anybody out
   }
-  return _ended.get(key) === true;
+  return _note.get(key) ?? null;
 }
 
-async function noteEnded(key: string, ended: boolean): Promise<void> {
-  _ended.set(key, ended);
+/** Notes that the login which the keychain keeps has ended. */
+async function noteEnded(store: SecureStoreModule, key: string): Promise<void> {
+  const before = await noteOf(key);
+  let kept: string | null | undefined;
+  try { kept = await store.getItemAsync(key); } catch { kept = _kept.get(key); }
+  _kept.delete(key);
+  if (kept === null) return; // there is none
+  const note = kept !== undefined ? sha256Hex(kept) : before && before !== SPENT ? before : ANY_LOGIN;
+  _note.set(key, note);
+  _endedHere.add(key);
+  try { await appStorage().setItem(endedNote(key), note); } catch { /* it still counts until the app ends */ }
+}
+
+/** Its login is gone. When the note cannot be taken back, the next read or write tries again. */
+async function takeNoteBack(key: string): Promise<void> {
+  _endedHere.delete(key);
+  if (!isLogin(key) || _note.get(key) === null) return;
+  _note.set(key, SPENT);
   try {
-    if (ended) await appStorage().setItem(endedNote(key), '1');
-    else await appStorage().removeItem(endedNote(key));
-  } catch { /* it still counts until the app ends */ }
+    await appStorage().removeItem(endedNote(key));
+    _note.set(key, null);
+  } catch { /* see above */ }
 }
 
 /** Deletes the saved value. True only when the phone then says that nothing is left. */
@@ -315,6 +345,21 @@ async function erase(store: SecureStoreModule, key: string): Promise<boolean> {
   }
 }
 
+/** Writes the value to the keychain. True when it is there; the copy that only this run held is then dropped. */
+async function save(store: SecureStoreModule, key: string, value: string): Promise<boolean> {
+  try {
+    if (await noteOf(key) === ANY_LOGIN && await erase(store, key)) await takeNoteBack(key);
+    await store.setItemAsync(key, value);
+  } catch (err) {
+    noteNativeFailure('setItem', key, err);
+    return false;
+  }
+  webRemove(key);
+  if (isLogin(key)) _kept.set(key, value);
+  await takeNoteBack(key); // the ended login is overwritten
+  return true;
+}
+
 export const SecureStoreAdapter = {
   getItem: async (key: string): Promise<string | null> => (await SecureStoreAdapter.look(key)).value,
   /** As getItem, and whether the phone could be asked: a null alone does not tell "nothing saved" from "cannot be read now". */
@@ -322,38 +367,40 @@ export const SecureStoreAdapter = {
     if (!isNative()) return { value: webGet(key), readable: true };
     const store = getStore();
     if (!store) return { value: webGet(key), readable: false };
-    if (await hasEnded(key)) {
-      if (await erase(store, key)) await noteEnded(key, false);
-      return { value: webGet(key), readable: true }; // a newer login that the keychain did not take
-    }
+    // Whatever this process wrote after the keychain broke is newer than what the
+    // keychain keeps, so a session established in THIS launch stays readable, and
+    // is saved as soon as the keychain works again. Returning null instead would
+    // make GoTrue see "no session" moments after a successful sign-in.
+    const held = webGet(key);
+    if (held !== null) return { value: held, readable: await save(store, key, held) };
+    const note = await noteOf(key);
+    let kept: string | null;
     try {
-      return { value: await store.getItemAsync(key), readable: true };
+      kept = await store.getItemAsync(key);
     } catch (err) {
       noteNativeFailure('getItem', key, err);
-      // Fall back to whatever this process wrote after the keychain broke, so a
-      // session established in THIS launch stays readable. Returning null
-      // instead would make GoTrue see "no session" moments after a successful
-      // sign-in. Null when nothing is held: a truthful "no stored session",
-      // which GoTrue handles as signed-out rather than as an exception.
-      return { value: webGet(key), readable: false };
+      // Nothing is held: a truthful "no stored session", which GoTrue handles as
+      // signed-out rather than as an exception.
+      return { value: null, readable: _endedHere.has(key) };
     }
+    if (kept && note && (note === ANY_LOGIN || note === sha256Hex(kept))) {
+      if (await erase(store, key)) await takeNoteBack(key);
+      return { value: null, readable: true };
+    }
+    if (isLogin(key)) { if (kept) _kept.set(key, kept); else _kept.delete(key); }
+    if (note) await takeNoteBack(key); // its login is gone
+    return { value: kept, readable: true };
   },
   setItem: async (key: string, value: string): Promise<void> => {
     if (!isNative()) { webSet(key, value); return; }
     const store = getStore();
     if (!store) { webSet(key, value); return; }
-    try {
-      await store.setItemAsync(key, value);
-      if (await hasEnded(key)) await noteEnded(key, false); // the ended login is overwritten
-    } catch (err) {
-      noteNativeFailure('setItem', key, err);
-      // In-process fallback only. This is NOT persistence and must never be
-      // reported as success: the health record above is the honest signal.
-      // It adds no new exposure — GoTrue already holds the live session in the
-      // JS heap regardless of what the storage adapter does — but it does not
-      // survive a relaunch, which is exactly what `degraded` says.
-      webSet(key, value);
-    }
+    // In-process fallback only. This is NOT persistence and must never be
+    // reported as success: the health record is the honest signal.
+    // It adds no new exposure — GoTrue already holds the live session in the
+    // JS heap regardless of what the storage adapter does — but it does not
+    // survive a relaunch, which is exactly what `degraded` says.
+    if (!(await save(store, key, value))) webSet(key, value);
   },
   removeItem: async (key: string): Promise<void> => {
     if (!isNative()) { webRemove(key); return; }
@@ -361,7 +408,7 @@ export const SecureStoreAdapter = {
     if (!store) { webRemove(key); return; }
     // Always clear the in-process copy, also when the keychain fails.
     webRemove(key);
-    if (isLogin(key)) await noteEnded(key, true);
-    if (await erase(store, key) && isLogin(key)) await noteEnded(key, false);
+    if (isLogin(key)) await noteEnded(store, key);
+    if (await erase(store, key)) await takeNoteBack(key);
   },
 };

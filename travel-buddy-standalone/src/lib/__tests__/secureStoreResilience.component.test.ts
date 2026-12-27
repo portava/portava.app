@@ -274,6 +274,102 @@ describe('a signed-out session that the keychain kept', () => {
     expect(await restarted().getItem(KEY)).toBe('newer');
   });
 
+  const NEWER = '{"access_token":"another","refresh_token":"another"}';
+  /** The app's storage does not take the note away: the call fails, or the app is ended before it is through. */
+  const noteStays = (times = 1) => { for (let i = 0; i < times; i += 1) jest.spyOn(AsyncStorage, 'removeItem').mockRejectedValueOnce(new Error('storage unavailable')); };
+
+  it('does not end the next session when the note about the old one could not be taken away', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    noteStays();
+    await SecureStoreAdapter.removeItem(KEY);
+    noteStays();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    const next = restarted();
+    expect(await next.look(KEY)).toEqual({ value: NEWER, readable: true });
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('does not end a session that was saved over the old one just before the app was ended', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    silentlyKept();
+    await SecureStoreAdapter.removeItem(KEY);
+    noteStays();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('does not end the next session when the phone could not say what it kept at the sign-out', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const locked = restarted();
+    refused();
+    await locked.removeItem(KEY);
+    mockNative.fail = null;
+    noteStays();
+    await locked.setItem(KEY, NEWER);
+    expect(await locked.getItem(KEY)).toBe(NEWER); // and takes the note away
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('still ends the old one after a start when the phone could not say what it kept', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const locked = restarted();
+    refused();
+    await locked.removeItem(KEY);
+    expect(await locked.look(KEY)).toEqual({ value: null, readable: true });
+    mockNative.fail = null;
+    expect(await restarted().look(KEY)).toEqual({ value: null, readable: true });
+    expect(mockNative.store.has(KEY)).toBe(false);
+  });
+
+  it('does not say after a start that nothing is saved while the phone is locked: it may be a newer session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: true }); // here it is known
+    expect(await restarted().look(KEY)).toEqual({ value: null, readable: false });
+  });
+
+  it('the note holds nothing of the session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    const noted = await AsyncStorage.getItem(`@travel_buddy/ended_login:${KEY}`);
+    expect(noted).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a newer session that only this run holds is saved as soon as the keychain works again', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    expect(mockNative.store.get(KEY)).toBe(NEWER);
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: NEWER, readable: true });
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('a refreshed session that the keychain did not take is not replaced by the older one it kept', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    expect(mockNative.store.get(KEY)).toBe(NEWER);
+  });
+
+  it('what this run held is forgotten once a later session is saved', async () => {
+    refused();
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    mockNative.fail = null;
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    refused();
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: false });
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+  });
+
   it('a note that cannot be read signs nobody out', async () => {
     mockNative.store.set(KEY, SESSION);
     const next = restarted();
