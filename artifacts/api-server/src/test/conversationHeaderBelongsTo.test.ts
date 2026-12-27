@@ -39,7 +39,7 @@ function tables(change: (t: Tables) => void = () => {}): Tables {
     trip_members: [{ trip_id: TRIP, user_id: ANA, role: "member", status: "accepted", permissions: null }],
     events: [{ id: EVENT, host_id: BEN, title: "Rooftop night", state: "open", visibility: "public", circle_id: null, trip_id: null, chat_thread_id: EVENT_CHAT }],
     event_rsvps: [{ event_id: EVENT, user_id: ANA, status: "going" }],
-    event_roles: [], blocks: [], profiles: [], profile_privacy_settings: [],
+    event_roles: [], blocks: [], profiles: [{ id: BEN, name: "Ben", handle: "ben_h" }], profile_privacy_settings: [{ user_id: BEN, show_real_name: true }],
   };
   change(t);
   return t;
@@ -63,8 +63,17 @@ describe("the conversation header names the chat and what it belongs to", () => 
   it("a trip chat: the trip and its present name, for a member and for the organizer", async () => {
     for (const who of [ANA, BEN]) assert.deepEqual(await belongs(TRIP_CHAT, who), ["Hue in spring", { kind: "trip", id: TRIP }]);
   });
-  it("a circle chat: the name in the inbox, and whose circle it is", async () => {
+  it("a circle chat: its owner's present name, and whose circle it is", async () => {
     assert.deepEqual(await belongs(CIRCLE_CHAT), ["Ben's Circle", { kind: "circle", id: BEN }]);
+    // The stored title is written once, when the chat is created.
+    const renamed = (t: Tables) => { t.profiles![0].name = "Benoit"; };
+    for (const who of [ANA, BEN]) assert.deepEqual(await belongs(CIRCLE_CHAT, who, renamed), ["Benoit's Circle", { kind: "circle", id: BEN }]);
+  });
+  it("a circle chat of an owner without a name: the handle, and without a handle the word alone", async () => {
+    const title = async (owner: object) => (await belongs(CIRCLE_CHAT, ANA, (t) => { Object.assign(t.profiles![0], { name: null, ...owner }); }))[0];
+    assert.equal(await title({ full_name: "Ben Older" }), "Ben Older's Circle");
+    assert.equal(await title({}), "ben_h's Circle");
+    assert.equal(await title({ handle: null }), "Circle's Circle");
   });
   it("a group: its name, and nothing it belongs to", async () => {
     assert.deepEqual(await belongs(GROUP_CHAT), ["Climbers", null]);
@@ -98,6 +107,26 @@ describe("who learns it", () => {
     const r = await ask(CIRCLE_CHAT, ANA, (t) => { t.blocks = [{ blocker_id: BEN, blocked_id: ANA }]; });
     assert.equal(r.status, 403);
     assert.ok(!JSON.stringify(r.body).includes("Circle"));
+  });
+  const hides = (t: Tables) => { t.profile_privacy_settings = []; };
+  it("nobody but the owner sees in a circle's title a name that the owner hides now", async () => {
+    const r = await ask(CIRCLE_CHAT, ANA, hides);
+    assert.deepEqual([r.status, r.body.title, r.body.context], [200, "ben_h's Circle", { kind: "circle", id: BEN }]);
+    assert.ok(!JSON.stringify(r.body).includes("Ben"));
+    assert.equal((await belongs(CIRCLE_CHAT, BEN, hides))[0], "Ben's Circle");
+  });
+  it("the stored title of a circle's chat stands in for an unreadable profile, unless it could show a hidden name", async () => {
+    const context = { kind: "circle", id: BEN };
+    // The first read of profiles is the sign-in's own.
+    const unread = (...names: string[]) => ({ errors: Object.fromEntries(names.map((name) => [name, { message: "unreadable", ...(name === "profiles" ? { afterOps: 1 } : {}) }])) });
+    assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, undefined, unread("profiles")), ["Ben's Circle", context]);
+    assert.deepEqual(await belongs(CIRCLE_CHAT, BEN, hides, unread("profiles")), ["Ben's Circle", context]);
+    assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, hides, unread("profiles")), [null, context]);
+    assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, undefined, unread("profiles", "profile_privacy_settings")), [null, context]);
+    // A choice that cannot be read counts as hidden. The handle is no secret.
+    assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, undefined, unread("profile_privacy_settings")), ["ben_h's Circle", context]);
+    // Gone, not unreadable.
+    assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, (t) => { t.profiles = []; }), [null, context]);
   });
 
   const closed: Array<[string, string, "trip" | "event", (t: Tables) => void]> = [
