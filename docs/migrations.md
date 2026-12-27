@@ -7497,3 +7497,24 @@ it takes, and apply, with [the owner's note](qualification/intel-promotion-conse
 **Proofs.** `src/test/intelPromotionContributorConsent.pglite.test.ts` runs 2174, 3002, 3310, 4426 and the rollback on
 PGlite and reads `intel_claims`: with 2174's body nobody's report is promoted; with 4426 those of consenting people are,
 under this week's and last week's id, and nobody else's. It also takes each condition out and shows what goes wrong.
+
+## Pending: 4462 the server's layover return reminders (December 27)
+
+`4462_layover_server_return_reminders.sql` is applied nowhere. It adds one column,
+`notification_devices.layover_return_reminders_capable` (boolean, may be NULL, no default), and one switch,
+`layover_server_return_reminders_enabled`, off. No row, grant or policy changes. **Needs** 0062 and `feature_flags`.
+
+The column is what an app reports about itself. Without it the server cannot tell an app that takes its own alert back
+from an older one, whose user would be warned twice every time.
+
+**Order.** Apply the file; release the server; release the app; switch on when enough phones have registered with it.
+Any other order is safe: a server without the file registers phones as before and sends nothing. With the switch on, a
+phone that reported nothing gets no timed push and warns by itself, as today.
+
+**Rollback.** Switch off first, then `db/rollback/2026-12-27-4462-layover-server-return-reminders-rollback.sql`. It
+refuses while the switch is on, and removes the column and the switch. What phones reported is lost; they report it again
+when they register.
+
+**Proofs.** `src/test/layoverReturnReminders.test.ts` holds the rules of the sender, and
+`src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
+rollback on PostgreSQL. No push was sent to a phone.
