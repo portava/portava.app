@@ -12,7 +12,8 @@ BEGIN
    ('public.event_menu_kernel_add(jsonb,uuid,uuid,timestamptz)'::regprocedure,'91deeab04fc1ad340f5e8c848d66b7a10fcd3182c810e1d0ffdce1596c022e3b'),
    ('public.event_menu_legacy_add(uuid,uuid,uuid,timestamptz,jsonb)'::regprocedure,'724a88529045841dde60554abe5546735018c89b96e8fb63b48b3cc8a3492bcb')
  ) AS bodies(proc,digest) LOOP
-   IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target AND NOT prosecdef)
+   IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target AND NOT prosecdef
+        AND 'search_path=pg_catalog, public'=ANY(proconfig))
       IS DISTINCT FROM expected OR has_function_privilege('anon',target,'EXECUTE')
       OR has_function_privilege('authenticated',target,'EXECUTE') THEN
      RAISE EXCEPTION 'Unexpected event menu owner %',target;

@@ -12,7 +12,7 @@ import { pairWorld, pause } from "./trailPairWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { ABOVE, bodyOf, fixture, migration, rollback } from "./proposalFixtures.ts";
+import { ABOVE, bodyOf, fixture, migration, rollback, script } from "./proposalFixtures.ts";
 import { buildApplyStatement, checksumOf, classifyMigration, planApply, type LedgerRow } from "../../../../../scripts/src/apply-migrations.ts";
 
 const resumeScript = readFileSync(new URL("../../../../../db/rollback/2026-12-16-4341-event-menu-qualified-signals-resume.sql", import.meta.url), "utf8");
@@ -399,6 +399,40 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await assert.rejects(w.script(resume), /Unexpected event menu owner/);
       await w.root.all("ROLLBACK TO SAVEPOINT s");
       assert.equal(await callable(), false);
+    });
+  });
+
+  it("the 4336 pause closes all seven event list calls, and its resume opens the reviewed ones and refuses a changed or exposed one", async () => {
+    const resume = inside(script("2026-12-16-4336-event-menu-audience-resume"))[1], check = /DO \$verify\$[^]*?END \$verify\$;/;
+    const calls = [...resume.matchAll(/\('(public\.[^']+)'::regprocedure/g)].map((m) => m[1]!);
+    assert.equal(calls.length, 7);
+    const open = () => w.root.one<number>("SELECT count(*)::int FROM unnest($1::text[]) f WHERE has_function_privilege('service_role',f::regprocedure,'EXECUTE')", [calls]);
+    await undone(async () => {
+      assert.equal(await open(), 7);
+      await w.script(statements(4336));
+      assert.equal(await open(), 0);
+      await w.script(resume);
+      assert.equal(await open(), 7);
+    });
+    const LIST = calls.find((f) => f.includes("event_menu_legacy_list"))!, SAVE = calls.find((f) => f.includes("event_menu_owned_save"))!;
+    const list = await w.root.one<string>("SELECT pg_get_functiondef($1::regprocedure)", [LIST]);
+    const minutes = list.replace("interval '5 minutes'", "interval '5 hours'");
+    assert.notEqual(minutes, list);
+    for (const drift of [
+      minutes,
+      `ALTER FUNCTION ${SAVE} SET search_path=public`,
+      `ALTER FUNCTION ${SAVE} SECURITY DEFINER`,
+      `GRANT EXECUTE ON FUNCTION ${LIST} TO authenticated`,
+    ]) await undone(async () => {
+      await w.script(statements(4336));
+      await w.script(drift);
+      await w.root.all("SAVEPOINT s");
+      await w.script(resume.replace(check, ""));
+      assert.equal(await open(), 7, "CONTROL: without the check it opens without a look");
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      await assert.rejects(w.script(resume), /Unexpected event menu owner/, drift.slice(0, 120));
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      assert.equal(await open(), 0);
     });
   });
 });
