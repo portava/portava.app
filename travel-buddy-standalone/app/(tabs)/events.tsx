@@ -136,7 +136,7 @@ function EventsTabScreen() {
   // ── Near-me location request ───────────────────────────────────────────────
   const [nearMeRequested, setNearMeRequested] = useState(false);
   const [nearMeLoading, setNearMeLoading]     = useState(false);
-  const [nearMeOutcome, setNearMeOutcome]     = useState<'idle' | 'empty' | 'failed' | 'no_location'>('idle');
+  const [nearMeOutcome, setNearMeOutcome]     = useState<'idle' | 'empty' | 'failed' | 'no_location'>('idle'); const nearMeLine = nearMeOutcome === 'empty' ? `No events within ${radiusKm} km right now. Try a wider radius, or tap to look again.` : nearMeOutcome === 'failed' ? "We couldn't load events near you. Tap to try again." : nearMeOutcome === 'no_location' ? 'Location is off for Rumazi. Turn it on in your device settings, or search by city.' : "Tap to enable location and see what's happening close by";
 
   // ── Optimistic save state ──────────────────────────────────────────────────
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
@@ -956,7 +956,7 @@ function EventsTabScreen() {
                   style={styles.nearMePrompt}
                   onPress={() => { void handleNearMeRequest(); }}
                   disabled={nearMeLoading}
-                  accessibilityLabel={nearMeLoading ? 'Looking for events nearby' : 'Find events near you'}
+                  accessibilityLabel={nearMeLoading ? 'Looking for events nearby' : 'Find events near you'} accessibilityValue={{ text: nearMeLoading ? undefined : nearMeLine }}
                   accessibilityState={{ busy: nearMeLoading, disabled: nearMeLoading }}
                   accessibilityRole="button"
                 >
@@ -970,15 +970,7 @@ function EventsTabScreen() {
                       {nearMeLoading ? 'Looking for events nearby…' : 'Find events near you'}
                     </Text>
                     {!nearMeLoading && (
-                      <Text style={styles.nearMeSubtitle}>
-                        {nearMeOutcome === 'empty'
-                          ? `No events within ${radiusKm} km right now. Try a wider radius, or tap to look again.`
-                          : nearMeOutcome === 'failed'
-                            ? "We couldn't load events near you. Tap to try again."
-                            : nearMeOutcome === 'no_location'
-                              ? 'Location is off for Rumazi. Turn it on in your device settings, or search by city.'
-                              : "Tap to enable location and see what's happening close by"}
-                      </Text>
+                      <Text style={styles.nearMeSubtitle}>{nearMeLine}</Text>
                     )}
                   </View>
                 </Pressable>

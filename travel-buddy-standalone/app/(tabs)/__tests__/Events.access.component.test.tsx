@@ -272,6 +272,17 @@ it('retires nearby cards and their pending read on permission loss', async () =>
   expect(ui.queryByText('Old GPS result')).toBeNull();
 });
 
+it('Find events near you speaks what came of the search, as it is drawn in the button', async () => {
+  mockCoords = { lat: 10, lng: 20 };
+  const ui = await render(<Events />);
+  mockLists.mockResolvedValueOnce(rows());
+  await fireEvent.press(ui.getByLabelText('Find events near you'));
+  expect(ui.getByRole('button', { name: 'Find events near you', value: { text: /^No events within \d+ km right now\./ } })).toBeTruthy();
+  mockLists.mockResolvedValueOnce({ ok: false, message: 'down' });
+  await fireEvent.press(ui.getByLabelText('Find events near you'));
+  expect(ui.getByRole('button', { name: 'Find events near you', value: { text: /couldn't load events near you/ } })).toBeTruthy();
+});
+
 it('does not submit a discard prompt after the list has been refreshed', async () => {
   mockDrafts.mockResolvedValueOnce({ ok: true, data: { drafts: [draft] } });
   const ui = await render(<Events />);
