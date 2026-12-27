@@ -56,7 +56,7 @@ import { MOST_NOTED } from "./adminOwnCases.js";
 import { UnreadableError, within } from "./boundedReads.js";
 import { isMissingColumnError } from "./capability/schemaCapability.js";
 import { parseTzOffsetParam } from "./localTime.js";
-import { storable } from "./rentBuddyDistress.js";
+import { resolveHandle } from "./publicIdentity.js"; import { storable } from "./rentBuddyDistress.js";
 import { ACCEPTED_STATUSES, UPCOMING_STATUSES, isOneOf } from "./rentBuddyBookingStatus.js";
 
 const OVER = ["completed_pending_traveler_confirmation", "completed"] as const;
@@ -185,7 +185,7 @@ export async function buddySafetyBookings(sc: any, log: Log, profileId: string, 
     const { data: people, error: namesError } = await within(NAMES_MS, "the names of the travellers", Promise.resolve(sc.from("profiles")
       .select("id, display_name, name, username, handle").in("id", [...new Set(accepted.map((b) => b.traveler_id as string))]))).catch((err: unknown) => ({ data: [], error: err })) as { data: Row[] | null; error: unknown };
     if (namesError) log?.error?.({ err: namesError }, "the Buddy's bookings: the names of the travellers could not be read — the list goes out without them");
-    for (const p of people ?? []) for (const b of accepted) { const name = p.display_name || p.name || p.handle || p.username; if (name && b.traveler_id === p.id) names.set(b.id, name); }
+    for (const p of people ?? []) for (const b of accepted) { const name = saidAs(p); if (name && b.traveler_id === p.id) names.set(b.id, name); }
   }
   return { data, error: null, names, starts };
 }
@@ -346,6 +346,8 @@ export async function answerAbout(sc: SupabaseClient, { first, certain, others, 
   });
   return { ...(first ? say(first) : { bookingId: null }), certain, ...(unread ? { unread } : {}), others: others.map(say) };
 }
+/** A handle is said with its @, so that nobody takes it for a name. */
+const saidAs = (p: Row | undefined): string | null => { const handle = resolveHandle(p); return p?.display_name || p?.name || (handle && `@${handle}`) || null; };
 /** The other person on each booking. Only a moment is spent on it, and the alert is stored before. */
 async function namesOn(sc: SupabaseClient, rows: Row[], userId: string): Promise<Map<string, string>> {
   const known = rows.filter(wasAccepted), many = async (read: PromiseLike<{ data: unknown }>) => ((await read).data ?? []) as Row[];
@@ -355,7 +357,7 @@ async function namesOn(sc: SupabaseClient, rows: Row[], userId: string): Promise
     const buddies = mine.length ? await many(sc.from("rent_buddy_profiles").select("id, user_id").in("id", [...new Set(mine.map((b) => b.buddy_id as string))])) : [];
     const other = (b: Row) => (b.traveler_id === userId ? buddies.find((p) => p.id === b.buddy_id)?.user_id : b.traveler_id) as string | undefined;
     const people = await many(sc.from("profiles").select("id, display_name, name, username, handle").in("id", [...new Set(known.map(other).filter((p): p is string => !!p))]));
-    for (const b of known) { const p = people.find((x) => x.id === other(b)), name = p?.display_name || p?.name || p?.handle || p?.username; if (name) out.set(b.id, name); }
+    for (const b of known) { const p = people.find((x) => x.id === other(b)), name = saidAs(p); if (name) out.set(b.id, name); }
     return out;
   })()).catch(() => new Map());
 }

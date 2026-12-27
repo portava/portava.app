@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
+import { render, fireEvent, waitFor, act, within } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 // NOTE: intentional stub — expo-router is mocked so the screen can mount with a bookingId.
@@ -59,6 +59,7 @@ const mockOwner = {isCurrent: jest.fn(() => true)};
 const mockActive = jest.fn();
 const mockShares = jest.fn();
 const mockStart = jest.fn();
+let mockLee = 'Lee';
 jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
   ...jest.requireActual('../../../src/services/messagingOwnerRequest.ts'),
   captureMessagingOwnerRequest: () => mockOwner,
@@ -67,7 +68,7 @@ jest.mock('../../../src/services/safeReturn', () => ({
   ...jest.requireActual('../../../src/services/safeReturn'),
   getActiveSession: async () => mockActive() ?? {session:null},
   getSessionContacts: async () => [
-    {id:'c', contactName:'Lee', contactUserId:'person', canReceiveLiveLocation:true, shareReceipts:true},
+    {id:'c', contactName:mockLee, contactUserId:'person', canReceiveLiveLocation:true, shareReceipts:true},
     {id:'b', contactName:'Unlinked', contactUserId:null, canReceiveLiveLocation:true},
   ],
   getSenderShares: async () => mockShares(),
@@ -252,10 +253,19 @@ describe('Buddy live location', () => {
     const screen = await mountSession();
     await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(1));
     await fireEvent.press(screen.getByLabelText('Choose trusted contact'));
-    const contact = await screen.findByText('Lee');
+    const contact = await screen.findByText(mockLee);
     expect(screen.queryByText('Unlinked')).toBeNull();
     return contact;
   }
+
+  it('a contact saved under their @handle has the letter of the handle in the circle, not "@" (291)', async () => {
+    mockLee = '@lab_ana';
+    try {
+      const row = within((await openPicker()).parent!);
+      expect(row.getByText('L')).toBeTruthy();
+      expect(row.queryByText('@')).toBeNull();
+    } finally { mockLee = 'Lee'; }
+  });
 
   it('binds the reviewed person and rereads shares after a lost reply without resending', async () => {
     await fireEvent.press(await openPicker());

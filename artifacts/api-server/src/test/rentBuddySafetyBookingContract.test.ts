@@ -235,6 +235,10 @@ describe("C the choice of the app over the answers of the real router", () => {
   it("the traveller is named once the Buddy has accepted, and a name that cannot be read hides no booking", async () => {
     const rows = [booking("asked", "requested", DAY), booking("running", "in_progress", 0, started(MIN))];
     assert.deepEqual((await list(rows)).map((b) => [b.id, b.travelerName]), [["running", "Tess"], ["asked", null]]);
+    const tess = db.profiles!.find((p) => p.id === TRAVELER)!;
+    Object.assign(tess, { display_name: null, handle: "tess_t" }); // a handle is no name, so it comes with its @ (291)
+    assert.deepEqual((await list(rows)).map((b) => b.travelerName), ["@tess_t", null]);
+    assert.equal((await call(BUDDY, "POST", "/safety/alert", BUTTON)).body.about.person, "@tess_t");
     const { buddySafetyBookings } = await import("../lib/rentBuddySessionNow.js"); // the router asks profiles for the account too
     for (const how of [unreadable, silent]) {
       how.add("profiles");

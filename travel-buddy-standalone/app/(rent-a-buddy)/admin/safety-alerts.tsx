@@ -18,7 +18,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, Modal, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import {
@@ -61,6 +61,8 @@ const STEP: Record<string, string> = {
   safety_alert_taken: 'Taken', safety_alert_released: 'Put back', safety_alert_resolved: 'Closed', safety_alert_reopened: 'Opened again',
 };
 const ROLE = { traveler: 'Traveller', buddy: 'Buddy' } as const;
+/** The server puts the bare handle in `name` for somebody without one. That is said as "@handle". */
+const called = (person: SafetyAlertPerson | null | undefined, nobody: string) => primaryIdentityText(person && withoutHandleAsName(person), nobody);
 
 /** What the server noted about the booking of an alert when the button was pressed (metadata.about). Its status can be another one by now. */
 function noted(item: SafetyAlert): string | null {
@@ -71,7 +73,7 @@ function noted(item: SafetyAlert): string | null {
   /** Person and date, or the id when the server gave neither. */
   const which = (id: unknown) => {
     const n = item.noted?.find((x) => x.booking_id === id);
-    return n?.booking_date ? `${n.person?.name ?? 'somebody without a name'}, ${n.booking_date}${n.start_time ? ` at ${n.start_time.slice(0, 5)}` : ''}` : String(id);
+    return n?.booking_date ? `${called(n.person, 'somebody without a name')}, ${n.booking_date}${n.start_time ? ` at ${n.start_time.slice(0, 5)}` : ''}` : String(id);
   };
   const others = (Array.isArray(about?.others) ? about.others : []).filter((o) => o?.booking_id && o.booking_id !== about?.named_booking_id)
     .map((o) => `${which(o.booking_id)}${KIND_THEN[o.kind] ? ` (${KIND_THEN[o.kind]})` : ''}`).join('; ');
@@ -124,7 +126,7 @@ function ago(iso: string): string {
 
 function Person({ label, person }: { label: string; person: SafetyAlertPerson | null }) {
   if (!person) return <Text style={c.meta}>{label}: not known</Text>;
-  const name = person.name ?? 'No name';
+  const name = called(person, 'No name');
   const who = `${name}${person.role ? ` (${ROLE[person.role]})` : ''}`;
   return (
     <View style={c.row}>
@@ -147,7 +149,7 @@ function Person({ label, person }: { label: string; person: SafetyAlertPerson | 
 
 const nameOfKind = (item: SafetyAlert) => (item.metadata?.details === BUDDY_BUTTON ? "The Buddy's emergency button" : KIND[item.event_type] ?? plain(item.event_type));
 /** Which alert a button belongs to, for someone who hears it without seeing the card. */
-const which = (item: SafetyAlert) => `${nameOfKind(item)}, reported by ${item.reporter?.name ?? 'somebody without a name'}`;
+const which = (item: SafetyAlert) => `${nameOfKind(item)}, reported by ${called(item.reporter, 'somebody without a name')}`;
 
 const stepLine = (s: SafetyAlertStep) =>
   `${STEP[s.action] ?? plain(s.action)} by ${s.by_me ? 'you' : s.by ?? 'an administrator'} · ${new Date(s.at).toLocaleString()}${s.note ? ` · ${s.note}` : ''}`;

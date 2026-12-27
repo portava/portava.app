@@ -176,6 +176,25 @@ describe('safety alerts', () => {
     expect((await card('e3')).getByText('This is an old session that was started and never closed. It is not certain that this is the right booking.')).toBeTruthy();
   });
 
+  it('S1 a handle in the place of a name is said as @handle, on the page and aloud (291)', async () => {
+    const quiet = (id: string, handle: string, role: string) => ({ id, name: handle, handle, role });
+    mockGet.mockResolvedValue(page([
+      alert('e1', { reporter: quiet('u-t', 'lab_ana', 'traveler'), other_person: { ...quiet('u-b', 'ben_b', 'buddy'), name: null },
+        noted: [{ booking_id: 'bk-a', booking_date: '2026-12-20', start_time: null, person: quiet('u-c', 'cy_c', 'traveler') }],
+        metadata: { about: { named_status: 'completed', named_booking_id: 'bk-a', kind: 'running' } } }),
+      alert('e2', { reporter: { id: 'u-x', name: null, handle: null, role: 'traveler' } }),
+    ]));
+    const ui = await render(<AdminSafetyAlerts />);
+    const card = async (id: string) => within(await ui.findByTestId(`alert-${id}`, {}, wait));
+    const e1 = await card('e1');
+    expect(e1.getByText('Reported by: @lab_ana (Traveller)')).toBeTruthy();
+    expect(e1.getByText('Other person: @ben_b (Buddy)')).toBeTruthy();
+    expect(e1.getByLabelText('Contact @lab_ana')).toBeTruthy();
+    expect(e1.getByText(/named another booking \(@cy_c, 2026-12-20\)/)).toBeTruthy();
+    expect(e1.getByLabelText(/reported by @lab_ana$/)).toBeTruthy();
+    expect((await card('e2')).getByText('Reported by: No name (Traveller)')).toBeTruthy();
+  });
+
   it('S1 says no more than is known of a booking that nobody started, and what the person chose', async () => {
     const noted = [{ booking_id: 'bk-a', booking_date: '2026-12-20', start_time: '14:00:00', person: { id: 'u-a', name: 'Ann', handle: 'ann', role: 'traveler' } }];
     const none = { booking_id: null, booking: null, other_person: null };
