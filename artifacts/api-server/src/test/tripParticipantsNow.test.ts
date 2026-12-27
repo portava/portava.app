@@ -26,6 +26,8 @@ import { buildTripRouteChainProjection } from "../domain/trips/projections/TripR
 import { readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
 import { computeReadiness } from "../domain/trips/services/tripReadiness.js";
+import { acceptedCrewSize, isSharedCrewMember } from "../domain/trips/invariants/tripMembership.js";
+import { resolveActiveCrewId } from "../lib/activeCrew.js";
 
 const PEOPLE = { host: person(1), crew: person(2), invited: person(3), record: person(4), left: person(5) };
 type Who = keyof typeof PEOPLE;
@@ -152,6 +154,27 @@ describe("whether the trip is ready", () => {
       assert.equal(r.status, 200, r.text);
       assert.deepEqual(names(r.body.board.map((b: Row) => b.userId)), ON_IT);
     } finally { doors.close(); }
+  });
+});
+
+describe("whether somebody's report about a place is one of a crew's", () => {
+  /** Whose reports count as the crew's: when the app names the trip, and when the server looks for it. */
+  const reportAsCrew = async (role: string, ...others: Who[]) => {
+    const { client, tables, trip } = hostWith(...others);
+    for (const m of tables.trip_members!) if (m.user_id === PEOPLE.crew) m.role = role;
+    const named: Who[] = [], found: Who[] = [];
+    for (const who of Object.keys(PEOPLE) as Who[]) {
+      if (await isSharedCrewMember(client, trip.id, PEOPLE[who])) named.push(who);
+      if (await resolveActiveCrewId(client, PEOPLE[who], NOW.now) === trip.id) found.push(who);
+    }
+    assert.deepEqual(found, named, "both ways say the same");
+    return { named, size: await acceptedCrewSize(client, trip.id) };
+  };
+  it("a host whose only company is an invitation, a record or somebody who left is no crew", async () => {
+    for (const who of ["invited", "record", "left"] as const) assert.deepEqual(await reportAsCrew("member", who), { named: [], size: 1 }, who);
+  });
+  it("whoever is on the trip is of its crew, in every role, and nobody else is", async () => {
+    for (const role of ["member", "co_host", "viewer"]) assert.deepEqual(await reportAsCrew(role, "crew", "invited", "record", "left"), { named: ON_IT, size: 2 }, role);
   });
 });
 
