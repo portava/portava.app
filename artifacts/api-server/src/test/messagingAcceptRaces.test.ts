@@ -230,7 +230,7 @@ describe("conversations the two already have", () => {
     assert.equal((await w.picture()).conversations.length, 2);
     const api = await w.api();
     const first = await api.accept();
-    assert.equal(first.body.threadId, OLD_THREAD);
+    assert.equal(first.body.threadId, OLD_THREAD, `${first.status} ${names(first)}`);
     await w.settle();
     await w.gw.sql(`UPDATE message_threads SET last_message_at='2027-01-01T00:00:00.000Z' WHERE id='${first.body.threadId}'`);
     const opened = await api.call(BEN, "POST", `/users/${ANA}/open-thread`);
