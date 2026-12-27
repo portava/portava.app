@@ -141,8 +141,10 @@ export function JoinRequestsList({
                     {busy ? <ActivityIndicator size="small" color={color.signal} /> : null}
                   </View>
                 )}
-                {res && res.state !== 'done' ? (
-                  <Text style={[s.detail, { color: over ? color.mute : color.signalStrong }]} testID={`join-request-failed-${r.id}`}>{writeFailureText(res)}</Text>
+                {res && res.state !== 'done' ? over ? (
+                  <Text style={s.detail} testID={`join-request-failed-${r.id}`}>{writeFailureText(res)}</Text>
+                ) : (
+                  <Text style={[s.detail, { color: color.signalStrong }]} testID={`join-request-failed-${r.id}`}>{writeFailureText(res)}</Text>
                 ) : null}
               </View>
             </View>
