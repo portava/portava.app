@@ -63,3 +63,5 @@ From `artifacts/api-server`, with `LOCAL_DB_URL` naming a disposable, fully migr
 SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
   node --import tsx/esm --test ../../docs/qualification/account-deletion-recovery/proposal.test.mts
 ```
+
+Permanent deletion is switched off in every environment. The test switches it on for its own process and sets the owner's rulings on single tables aside, as `accountDeletionRecovery.db.test.ts` does.
