@@ -716,7 +716,7 @@ describe("what shows the gem to other people stays closed to its circle", () => 
   const viewer = { viewerId: FRIEND, viewerCountry: null, viewerAge: 30, followedCreatorIds: new Set<string>(), viewerTripIds: new Set<string>() };
   const OTHERS: Array<[string, () => Promise<unknown>]> = [
     ["the share page", async () => (await fetch(`${base}/gems/${GEM}`, { headers: { connection: "close" } })).text()],
-    ["the gems a photo is tagged with", async () => (await resolveMediaEntities(clientFor(), viewer as any, { id: id(860), author_id: OWNER, canonical_place_id: PLACE, location_privacy_mode: "exact", city: "Da Nang" } as any, Date.parse(NOW))).refs.filter((r: any) => r.kind === "gem")],
+    ["the gems a photo is tagged with", async () => (await resolveMediaEntities(clientFor(), viewer as any, { id: id(860), author_id: OWNER, canonical_place_id: PLACE, location_privacy_mode: "none", city: "Da Nang" } as any, Date.parse(NOW))).refs.filter((r: any) => r.kind === "gem")],
     ["the media view of gems", () => buildGemStateProjection(clientFor(), viewer as any, { city: "Da Nang" } as any, Date.parse(NOW))],
     ["the Compass feed", () => hydrateCompassItems(clientFor(), { userId: FRIEND, currentCity: "Da Nang", blockedUserIds: [], blockerUserIds: [], mutedUserIds: [] } as any)],
     ["the Compass prompt", () => getCompassGemContext(clientFor(), "Da Nang")],

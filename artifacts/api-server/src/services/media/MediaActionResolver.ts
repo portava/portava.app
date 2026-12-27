@@ -261,14 +261,14 @@ export async function resolveMediaEntities(
   // through the gem surfaces' own predicate (mayDiscloseGemIdentity, which is
   // the `hidden_gems_public_read` RLS policy plus the owner bypass). A protected
   // / reveal-gated / non-active gem yields NO ref at all: not its id, not its
-  // name. FAIL CLOSED — a failed lookup also yields no ref.
-  let gemId: string | null = null;
-  if (rawPlaceId) {
+  // name. FAIL CLOSED — a failed lookup also yields no ref. Asked with `placeId`:
+  // a gem at a place the author withholds would tell that very place.
+  let gemId: string | null = null; if (placeId) {
     try {
       const { data } = await (sc as any)
         .from("hidden_gems")
         .select("id, name, status, sensitivity_level, visibility, moderation_status, submitted_by")
-        .eq("canonical_place_id", rawPlaceId).or(gemIdentityFilter(viewer.viewerId))
+        .eq("canonical_place_id", placeId).or(gemIdentityFilter(viewer.viewerId))
         .maybeSingle();
       const g = data as any;
       if (g && g.id && mayDiscloseGemIdentity(g, viewer.viewerId) && !(g.submitted_by && g.submitted_by !== viewer.viewerId && await isBlockedBetween(sc, viewer.viewerId, g.submitted_by))) {
