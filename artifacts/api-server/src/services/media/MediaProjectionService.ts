@@ -457,7 +457,7 @@ export async function loadEligibleCandidatesOrRefuse(
     { profilesKey: "profiles" },
   );
   const rowsForViewer = (visible as unknown as MediaCandidateRow[]).map((row) => postRowForViewer(row as PostPlaceRow, viewer.viewerId) as MediaCandidateRow); await loadViewerIntent(sc, viewer, rowsForViewer); // mode `hidden`: nothing downstream (label, reason, order, matchesDisclosedCity) has its place
-  return rowsForViewer;
+  return withShownNames(sc, rowsForViewer, viewer.viewerId);
 }
 
 /**
@@ -2047,6 +2047,14 @@ import type { CompassChoices } from "../../lib/compassChoices.js";
 import { choicesForRecommendations } from "../../lib/recommendationChoices.js";
 
 import { pageOf, readFirstByIds, type Page } from "../../lib/idParts.js";
+import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
+
+/** The rows with a real name only on those whose author shows it (publicIdentity), or who are the reader; the others keep the handle. */
+async function withShownNames(sc: SupabaseClient, rows: MediaCandidateRow[], viewerId: string): Promise<MediaCandidateRow[]> {
+  const authorOf = (row: MediaCandidateRow) => (Array.isArray(row.profiles) ? row.profiles[0] : row.profiles);
+  const named = await nameVisibilitySet(sc, rows.map((row) => authorOf(row)?.id));
+  return rows.map((row) => ({ ...row, profiles: sanitizeIdentity(authorOf(row), named, viewerId) }));
+}
 
 /** The authors a candidate read is limited to by name: everybody followed for the following lane, or `authorIds`. Null: nobody is named. */
 function authorsNamed(filter: CandidateFilter, viewer: ViewerResolved): string[] | null {

@@ -300,9 +300,9 @@ function projectContributor(row: MediaCandidateRow): MediaContributor | null {
   return {
     id: String(p.id),
     username: typeof p.username === "string" ? p.username : null,
-    // Handle-first is the platform rule; a projection stays conservative and
-    // shows the handle. Presentation-name opt-in is applied by the social lens
-    // callers, not here.
+    // Handle-first is the platform rule. The name is on the row only when its
+    // author shows it: the candidate loader takes the others off
+    // (withShownNames, services/media/MediaProjectionService).
     name:
       typeof p.name === "string"
         ? p.name

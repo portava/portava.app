@@ -121,7 +121,7 @@ describe("loadPostcardCandidates (spec §10)", () => {
   const PLACES = [{ id: "place-1", name: "Ancient Town", city: "Hoi An", country_code: "VN" }];
 
   const client = (over: Record<string, any> = {}) =>
-    tableClient({ posts: POSTS, passport_postcards: PASSPORT_POSTCARDS, post_media: POST_MEDIA, profiles: PROFILES, places: PLACES, ...over });
+    tableClient({ posts: POSTS, passport_postcards: PASSPORT_POSTCARDS, post_media: POST_MEDIA, profiles: PROFILES, profile_privacy_settings: [{ user_id: "author-1", show_real_name: true }], places: PLACES, ...over });
 
   for (const profiles of [[], [{ ...PROFILES[0], account_status: null }]]) {
     it('omits postcards with missing author eligibility and reports degraded truth', async () => {

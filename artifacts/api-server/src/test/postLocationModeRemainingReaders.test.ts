@@ -526,7 +526,7 @@ function wallWorld(opts: { posts: any[]; flags?: Record<string, boolean>; follow
       wall_compass_handoff_enabled: false, wall_rab_integration_enabled: false, rent_buddy_enabled: false,
       ...(opts.flags ?? {}),
     }),
-    profiles: WPROFILES,
+    profiles: WPROFILES, profile_privacy_settings: WPROFILES.map((p) => ({ user_id: p.id, show_real_name: true })), // the Wall names only who shows it (namesOfPeopleWhoHideThem.test.ts)
     places: WPLACES,
     posts: opts.posts,
     user_follows: follows.map(([follower_id, following_id]) => ({ follower_id, following_id })),

@@ -620,7 +620,7 @@ function locateDb(opts: { positions?: PositionRow[]; session?: SessionRow; failR
     [SESSIONS_TABLE]: [opts.session ?? session()],
     [MEMBERS_TABLE]: [member(ALICE), member(BOB)],
     [POSITIONS_TABLE]: opts.positions ?? [],
-    profiles: [{ id: BOB, display_name: "Bob" }],
+    profiles: [{ id: BOB, display_name: "Bob" }], profile_privacy_settings: [{ user_id: BOB, show_real_name: true }],
     blocks: [],
     protected_zones: [],
     map_personal_protected_places: [],

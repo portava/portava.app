@@ -235,6 +235,7 @@ describe("GET /api/me/export", () => {
     const ownParentIds = ["c-a", "sr-a"];
     for (const r of exportReads()) {
       if (r.table === "profiles" && r.select === "id, handle, name") continue; // the people lookup, X6
+      if (r.table === "profile_privacy_settings" && r.select === "user_id") continue; // and which of them show their name
       const byOwner = r.eq.some(([, v]) => v === ALICE);
       const byOwnParent = r.in.length > 0 && r.in.every(([, vs]) => vs.every((v) => ownParentIds.includes(String(v))));
       assert.ok(byOwner || byOwnParent, `unscoped read of ${r.table}: ${JSON.stringify(r)}`);
@@ -304,7 +305,8 @@ describe("GET /api/me/export", () => {
   it("X6 other people are named by handle; the caller is not listed as a stranger", async () => {
     _setTestClient(makeClient(seed()), true as any);
     const f = (await get()).body;
-    assert.deepEqual(f.people[BOB], { handle: "bob", name: "Bob" });
+    // This used to ask for the name "Bob". Bob has not chosen to show it, and no page tells it to Alice, so her file does not either.
+    assert.deepEqual(f.people[BOB], { handle: "bob", name: null });
     assert.equal(CAROL in f.people, false, "Carol has no profile row in the fixture, so she is not invented");
     assert.equal(f.people[ALICE], undefined);
   });
@@ -778,7 +780,7 @@ describe("X14 — Safe Return and emergency contacts", () => {
     assert.deepEqual(f.data.safeReturnContacts.map((r: Row) => [r.session_id, r.contact_user_id, r.contact_name, r.contact_phone, r.can_receive_live_location]).sort(), [[session.id, BOB, "Bobby", "+351 900 000 000", true], [session.id, CAROL, null, null, false]]);
     assert.deepEqual(f.data.safeReturnEvents.map((r: Row) => r.event_type).sort(), ["host_alert_incomplete", "live_share_started", "safe_confirmed", "session_created", "session_started"]);
     assert.deepEqual(f.data.safeReturnShares.map((r: Row) => [r.session_id, r.recipient_user_id, r.recipient_contact_id]), [[session.id, BOB, contact.id]]);
-    assert.deepEqual(f.people, { [BOB]: { handle: "bob", name: "Bob" }, [CAROL]: { handle: "carol", name: "Carol" } }, "those whom Alice chose are named");
+    assert.deepEqual(f.people, { [BOB]: { handle: "bob", name: null }, [CAROL]: { handle: "carol", name: null } }, "those whom Alice chose are named, by their handle as in X6");
     for (const withheld of ["notified_at", "snapshot-1", "the-host-of-the-trip", "notification_not_created"]) assert.equal(JSON.stringify(f.data.safeReturnContacts.concat(f.data.safeReturnEvents, f.data.safeReturnShares)).includes(withheld), false, withheld);
 
     // Bob is somebody else's contact: that is hers to tell him, and not in his file.

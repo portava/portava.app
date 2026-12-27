@@ -395,7 +395,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
     });
     topContributor = {
       userId:            (topContributorRows as any).user_id,
-      displayName:       (profile as any)?.display_name ?? (profile as any)?.username ?? null,
+      displayName:       (profile as any)?.display_name ?? (profile as any)?.username ?? null, handle: (profile as any)?.username ?? null, // which of the two is served: projectLivingCommunity, for each answer
       avatarUrl:         (profile as any)?.avatar_url ?? null,
       contributionCount: (topContributorRows as any).contribution_count ?? 0,
     };

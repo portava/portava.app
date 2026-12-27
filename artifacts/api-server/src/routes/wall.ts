@@ -43,7 +43,7 @@ import { isWallRabEnabled } from "../services/wall/wallRabGate.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { RankingEvent } from "../services/ranking/rankingAnalytics.js";
 import {
   projectObjects,
@@ -686,7 +686,7 @@ export async function loadCandidates(
           .select("id, display_name, username, avatar_url, account_status")
           .in("id", part)),
       );
-      for (const p of rows) profileById.set(String(p.id), p);
+      const named = await nameVisibilitySet(sc, authorIds); for (const p of rows) profileById.set(String(p.id), sanitizeIdentity(p, named, opts.viewerId)); // a name only of somebody who shows it
     }
   } catch (err) {
     profileReadFailed = true;

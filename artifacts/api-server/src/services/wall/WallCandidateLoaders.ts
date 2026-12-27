@@ -48,7 +48,7 @@ import {
 } from "../media/MediaProjectionService.js";
 import { type MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js";
-import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
 import { isWallRabEnabled } from "./wallRabGate.js";
 import { checkBookingKycGate, MARKET_DECIDED_LATER } from "../../lib/rentBuddyKycGate.js";
 // The ONE booking-creation gate (audit RAB-1/RAB-2). The RAB opportunity
@@ -177,7 +177,7 @@ interface AuthorProfile {
 
 /** Profile status is authorization evidence. Missing/unreadable evidence is
  * not an active author; callers omit affected candidates and report degradation. */
-async function batchProfiles(sc: any, ids: string[]): Promise<Map<string, AuthorProfile> & { failed: boolean }> {
+async function batchProfiles(sc: any, ids: string[], viewerId: string): Promise<Map<string, AuthorProfile> & { failed: boolean }> {
   const out = Object.assign(new Map<string, AuthorProfile>(), { failed: false });
   const unique = [...new Set(ids)].filter(Boolean);
   if (unique.length === 0) return out;
@@ -185,8 +185,8 @@ async function batchProfiles(sc: any, ids: string[]): Promise<Map<string, Author
     // Every author, in as many reads as their ids need.
     const rows = rowsOrThrow(await readByIds(unique, (part) => sc
       .from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", part),
-    ));
-    for (const p of rows) {
+    )); const named = rows.length ? await nameVisibilitySet(sc, unique) : new Set<string>(); // the name only of somebody who shows it; of the others the handle
+    for (const row of rows) { const p = sanitizeIdentity(row, named, viewerId);
       out.set(String(p.id), {
         displayName: String(p.display_name ?? p.username ?? "Traveler"),
         handle: p.username ?? null,
@@ -484,7 +484,7 @@ export async function loadPostcardCandidates(
   );
 
   const [profiles, places, nearGem] = await Promise.all([
-    batchProfiles(sc, authorIds),
+    batchProfiles(sc, authorIds, viewer.viewerId),
     batchPlaces(sc, placeIds), gemPlaceTest(sc, placeIds),
   ]);
 
@@ -747,7 +747,7 @@ export async function loadSharedMomentCandidates(
 
   const participantIds = [...membersByMoment.values()].flat();
   const [profiles, places, capturedByMomentId, nearGem] = await Promise.all([
-    batchProfiles(sc, [...ownerIds, ...participantIds]),
+    batchProfiles(sc, [...ownerIds, ...participantIds], viewerId),
     batchPlaces(sc, placeIds),
     // Experience time (spec §16): a Shared Moment is a "discovered social memory"
     // — its media's capture instant is exactly the "happened" clock, read through
@@ -1093,7 +1093,7 @@ export async function loadContextualOpportunityCandidates(
 
   // Person identity from profiles (primary); the buddy row's display_name is
   // only a fallback so the Wall never shows a blank byline.
-  const profiles = await batchProfiles(sc, admitted.map((m) => String(m.row.user_id)));
+  const profiles = await batchProfiles(sc, admitted.map((m) => String(m.row.user_id)), viewer.viewerId);
 
   const out = emptyLoaded();
   for (const m of admitted) {
@@ -1371,7 +1371,7 @@ export async function loadQuickMediaRow(
   }
 
   // 6. Owner profiles (display + account status).
-  const profiles = await batchProfiles(sc, publishedAssets.map((a) => String(a.owner_user_id)));
+  const profiles = await batchProfiles(sc, publishedAssets.map((a) => String(a.owner_user_id)), viewerId);
 
   const out: QuickMediaItem[] = [];
   for (const a of publishedAssets) {

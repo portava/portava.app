@@ -1,5 +1,5 @@
 import { filterCurrentPostAuthors } from '../postAuthorAudience.js';
-import { readBlockExclusions } from '../exclusionSet.js';
+import { readBlockExclusions } from '../exclusionSet.js'; import { nameVisibleFor } from '../publicIdentity.js';
 import { isPostPublished, canReadPost } from '../postVisibility.js';
 import { postPlaceWithheldFrom } from '../postPlaceDisclosure.js';
 import { postMediaStorageRef } from '../media/postMediaModerationHold.js';
@@ -131,7 +131,8 @@ export async function projectLivingCommunity(sc: any, payload: any, viewerId?: s
       buckets: (payload.buckets ?? []).map((b: any) => ({ ...b, posts: mapList(b.posts ?? []).map((p: any) => ({ id: p.id, mediaUrl: p.mediaUrl, thumbnailUrl: p.thumbnailUrl, caption: p.caption })), ...(lostSource ? { postCount: null } : {}) })),
       timeline: payload.timeline ? { ...payload.timeline, posts: mapList(payload.timeline.posts ?? []).map((p: any) => { const { mediaType, buckets, ...rest } = p; return rest; }) } : payload.timeline,
       aiSummary: summaryCurrent ? payload.aiSummary : null,
-      topContributor: payload.topContributor && [...current.values()].some(row => row.authorId === payload.topContributor.userId) && !lostSource ? payload.topContributor : null,
+      topContributor: payload.topContributor && [...current.values()].some(row => row.authorId === payload.topContributor.userId) && !lostSource
+        ? { ...payload.topContributor, displayName: payload.topContributor.userId === viewerId || await nameVisibleFor(sc, payload.topContributor.userId) ? payload.topContributor.displayName : payload.topContributor.handle ?? null } : null,
       rating: lostSource ? null : payload.rating };
   } catch { return empty; }
 }

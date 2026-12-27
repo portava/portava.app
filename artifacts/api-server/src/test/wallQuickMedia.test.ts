@@ -133,7 +133,7 @@ function fakeClient(f: Fixture) {
         const rows = (f.profiles ?? PROFILES_DEFAULT).filter((p) => !ins.id || ins.id.includes(p.id));
         return { data: single ? rows[0] ?? null : rows, error: null };
       }
-      if (table === "trip_members") {
+      if (table === "profile_privacy_settings") return { data: (ins.user_id ?? []).map((user_id) => ({ user_id, show_real_name: true })), error: null }; if (table === "trip_members") {
         const rows = (f.tripMembers ?? []).filter((m) => m.user_id === eqs.user_id && (!ins.role || ins.role.includes(m.role)));
         return { data: rows.map((m) => ({ trip_id: m.trip_id })), error: null };
       }

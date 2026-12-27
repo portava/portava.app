@@ -768,7 +768,7 @@ router.get('/me/message-requests', async (req, res) => {
     sendError(res, 'degraded_unavailable', 'Could not verify message request visibility');
     return;
   }
-  const requests = (listed ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
+  const named = await nameVisibilitySet(sc, senderIds); const requests = (listed ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
     const p = profileMap[r.sender_id];
     return {
       requestId: r.id, ...(unfinished.rows.includes(r) ? { acceptUnfinished: true as const } : {}), // already accepted: accepting again finishes it, declining it ends it
@@ -784,7 +784,7 @@ router.get('/me/message-requests', async (req, res) => {
         ? {
             id: p.id,
             handle: resolveHandle(p),
-            name: p.name ?? p.full_name ?? null,
+            name: named.has(p.id) ? p.name ?? p.full_name ?? null : null, // only of somebody who shows it
             avatarUrl: p.avatar_url ?? null,
             city: locationMap[p.id] ?? null,
             language: p.default_language ?? null,

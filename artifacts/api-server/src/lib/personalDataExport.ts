@@ -33,7 +33,7 @@
  * that production has them all (or the section is marked `awaitsMigration`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAbsentTableError } from "./absentTableError.js";
+import { isAbsentTableError } from "./absentTableError.js"; import { nameVisibilitySet } from "./publicIdentity.js";
 
 export interface ExportSection {
   /** Key in the export's `data` object. */
@@ -289,9 +289,9 @@ async function resolvePeople(sc: SupabaseClient, ids: string[]): Promise<Persona
   for (let i = 0; i < ids.length; i += IN_CHUNK) {
     const chunk = ids.slice(i, i + IN_CHUNK);
     const { data, error } = await sc.from("profiles").select("id, handle, name").in("id", chunk);
-    if (error) throw new ExportReadError("people", error);
+    if (error) throw new ExportReadError("people", error); const named = await nameVisibilitySet(sc, chunk); // a file is no way around "Show my real name"
     for (const p of (data ?? []) as Array<{ id: string; handle: string | null; name: string | null }>) {
-      people[p.id] = { handle: p.handle ?? null, name: p.name ?? null };
+      people[p.id] = { handle: p.handle ?? null, name: named.has(p.id) ? p.name ?? null : null };
     }
   }
   return people;

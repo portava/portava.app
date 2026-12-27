@@ -96,7 +96,7 @@ import {
   type MapObject,
   type PrivacyClass,
 } from "./mapObjects.js";
-import { fetchBlockedSet } from "./blocks.js";
+import { fetchBlockedSet } from "./blocks.js"; import { nameVisibilitySet, presentedName } from "./publicIdentity.js";
 
 // ── The flag ──────────────────────────────────────────────────────────────────
 
@@ -1442,10 +1442,10 @@ export async function readSessionForViewer(
 
   const { data: profileRows } = await db
     .from("profiles")
-    .select("id, display_name")
-    .in("id", otherIds);
-  const names = new Map<string, string | null>();
-  for (const p of ((profileRows as any[]) ?? [])) names.set(p.id, p.display_name ?? null);
+    .select("id, display_name, username")
+    .in("id", otherIds); const named = await nameVisibilitySet(db, otherIds);
+  const names = new Map<string, string | null>(); // the name of somebody who shows it, of the others the handle
+  for (const p of ((profileRows as any[]) ?? [])) names.set(p.id, presentedName(p, named.has(p.id)) ?? p.username ?? null);
 
   const sessionCeiling: LocationPrecision = isLocationPrecision(session.ceiling)
     ? session.ceiling

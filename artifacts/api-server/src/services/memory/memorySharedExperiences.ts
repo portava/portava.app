@@ -31,7 +31,7 @@
  * unreadable read is a refusal, never "no shared experience" (§28.11).
  */
 import { readFlagState } from "../../lib/capability/schemaCapability.js";
-import { blockedAmong, canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js";
+import { blockedAmong, canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js"; import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 
 export const MEMORY_SHARED_EXPERIENCES_FLAG = "memory_shared_experiences_enabled";
 export const SHARED_EXPERIENCES_TABLE = "memory_shared_experiences";
@@ -63,13 +63,13 @@ async function rpcOutcome(sc: any, fn: string, args: Record<string, unknown>): P
 
 export interface PersonCard { userId: string; name: string | null; handle: string | null; avatarUrl: string | null }
 
-async function readPeople(sc: any, ids: readonly string[]): Promise<SharedResult<Map<string, PersonCard>>> {
+async function readPeople(sc: any, ids: readonly string[], viewerId: string): Promise<SharedResult<Map<string, PersonCard>>> {
   const out = new Map<string, PersonCard>();
   if (ids.length === 0) return { ok: true, value: out };
   const { data, error } = await sc.from("profiles").select("id, name, handle, avatar_url").in("id", [...ids]);
-  if (error || !Array.isArray(data)) return fail("unavailable", `profiles: ${error?.message ?? "no row array"}`);
+  if (error || !Array.isArray(data)) return fail("unavailable", `profiles: ${error?.message ?? "no row array"}`); const named = await nameVisibilitySet(sc, ids);
   for (const p of data as any[]) {
-    if (typeof p?.id === "string") out.set(p.id, { userId: p.id, name: p.name ?? null, handle: p.handle ?? null, avatarUrl: p.avatar_url ?? null });
+    if (typeof p?.id === "string") out.set(p.id, { userId: p.id, name: p.id === viewerId || named.has(p.id) ? p.name ?? null : null, handle: p.handle ?? null, avatarUrl: p.avatar_url ?? null });
   }
   return { ok: true, value: out };
 }
@@ -268,7 +268,7 @@ export async function readSharedExperienceForMemory(
   const extraBlocks = viewerIsHost ? await blockedAmong(sc, input.viewerId, [...pendingIds, ...invitableIds]) : { ok: true as const, blocked: new Set<string>() };
   const notBlocked = (id: string) => extraBlocks.ok && !extraBlocks.blocked.has(id);
 
-  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(notBlocked), ...invitableIds.filter(notBlocked)])]);
+  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(notBlocked), ...invitableIds.filter(notBlocked)])], input.viewerId);
   if (!people.ok) return people;
   const card = (id: string): PersonCard => people.value.get(id) ?? { userId: id, name: null, handle: null, avatarUrl: null };
 
@@ -320,7 +320,7 @@ export async function listMyInvitations(sc: any, viewerId: string): Promise<Shar
   const mems = await sc.from("memories").select(MEMORY_READ_COLUMNS).in("id", kept.map((r) => String(r.host_memory_id)));
   if (mems.error || !Array.isArray(mems.data)) return fail("unavailable", `memories: ${mems.error?.message ?? "no row array"}`);
   const byId = new Map((mems.data as any[]).map((m) => [String(m.id), m]));
-  const people = await readPeople(sc, [...new Set(kept.map((r) => String(r.host_id)))]);
+  const people = await readPeople(sc, [...new Set(kept.map((r) => String(r.host_id)))], viewerId);
   if (!people.ok) return people;
   const out: InvitationView[] = []; const owners = await askOwners(sc, viewerId, (mems.data as any[]).map((m) => String(m.owner_id)), undefined, "shared experience invitations");
   for (const r of kept) {
