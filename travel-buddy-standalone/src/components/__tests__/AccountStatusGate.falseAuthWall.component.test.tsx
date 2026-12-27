@@ -260,6 +260,35 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(await screen.findByText(APP)).toBeTruthy();
   });
 
+  it('a banned or suspended account is told so, with the address to write to, and a new sign-in is not offered as the cure', async () => {
+    // The server's 403, whether its own record or the sign-in service refused the account.
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'Your account is restricted' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    for (let read = 1; read <= 2; read++) {
+      await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(read));
+      expect(await screen.findByText('Your account is restricted')).toBeTruthy();
+      expect(screen.getByText(/write to support@portava\.app/)).toBeTruthy();
+      for (const wrong of [WALL, APP, /connection/, /sign in again/i]) expect(screen.queryByText(wrong)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    }
+    // A suspension ends, and then the app opens.
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('a restriction is not carried over to the next account', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden' })
+      .mockResolvedValue({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' });
+    await renderGate();
+    expect(await screen.findByText('Your account is restricted')).toBeTruthy();
+    await act(async () => { mockAuthCallback?.('user-2'); });
+    expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+    expect(screen.queryByText('Your account is restricted')).toBeNull();
+  });
+
   it('drops a restriction on viewer replacement before the new offline check', async () => {
     mockGetAccountStatus.mockResolvedValueOnce({
       ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },
@@ -371,10 +400,10 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
   });
 });
 
-it.each(['unauthenticated', 'db_error'])('lets the person sign out while the status stays unknown after %s', async errorKind => {
+it.each([['unauthenticated', WALL], ['db_error', WALL], ['forbidden', 'Your account is restricted']])('lets the person sign out while the status stays unknown after %s', async (errorKind, heading) => {
   mockGetAccountStatus.mockResolvedValue({ ok: false, data: null, errorKind });
   await renderGate();
-  expect(await screen.findByText(WALL)).toBeTruthy();
+  expect(await screen.findByText(heading)).toBeTruthy();
   expect(screen.queryByText(APP)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
   await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));

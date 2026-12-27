@@ -108,9 +108,13 @@ function DeletedScreen() {
   );
 }
 
-/** No status. The server refused the sign-in, and only a new one helps; or it could not be asked, and asking again may. */
+/**
+ * No status. The server refused the sign-in, and only a new one helps; or it refused the account, which is banned or
+ * suspended, and only support helps; or it could not be asked, and asking again may.
+ */
 function StatusErrorScreen() {
-  const { signOut, refreshAccountStatus, signInRefused } = useSession();
+  const { signOut, refreshAccountStatus, statusRefusal } = useSession();
+  const signInRefused = statusRefusal === 'unauthenticated', restricted = statusRefusal === 'forbidden';
   const [retrying, setRetrying] = useState(false);
 
   async function handleRetry() {
@@ -123,10 +127,12 @@ function StatusErrorScreen() {
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.inner} bounces={false}>
         <Text style={styles.icon}>⚠️</Text>
-        <Text style={styles.heading}>Couldn't verify your account</Text>
-        <Text style={styles.body}>
+        <Text style={styles.heading}>{restricted ? 'Your account is restricted' : "Couldn't verify your account"}</Text>
+        <Text style={styles.body} selectable={restricted}>
           {signInRefused
             ? 'Your sign-in is no longer valid. Please sign in again.'
+            : restricted
+            ? 'You cannot use the app at the moment. If you have questions or think this is a mistake, write to support@portava.app.'
             : 'We were unable to confirm your account status. Please check your connection and try again.'}
         </Text>
         {signInRefused ? (
@@ -161,7 +167,7 @@ function StatusErrorScreen() {
  *  - Unauthenticated users pass straight through (auth stack renders normally).
  *  - Authenticated users wait behind a loading screen until the status is known
  *    so we never show the home screen before knowing the account is 'active'.
- *  - null (no status) → show a blocking screen, to try again or, after a refused sign-in, to sign in again — fail-closed: we cannot
+ *  - null (no status) → show a blocking screen, to try again, to sign in again after a refused sign-in, or to write to support when the account is restricted — fail-closed: we cannot
  *    confirm the account is active so we do not let the user through.
  *  - 'deactivated'       → show reactivation interstitial.
  *  - 'pending_deletion'  → show cancellation interstitial. Without a deadline once the deletion was claimed: recovery is closed then.

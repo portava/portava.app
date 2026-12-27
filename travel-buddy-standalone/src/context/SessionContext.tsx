@@ -116,7 +116,7 @@ interface SessionContextValue {
   role: string | null;
   roleLoaded: boolean;
   accountStatus: AccountStatus | null;
-  accountStatusLoaded: boolean; signInRefused?: boolean; // the last answer of the server refused this sign-in
+  accountStatusLoaded: boolean; statusRefusal?: 'unauthenticated' | 'forbidden' | null; // the last answer of the server refused this sign-in, or the account: it is banned or suspended
   deletionScheduledAt: string | null;
   reactivateUntil: string | null;
   selfRecoverableUntil: string | null;
@@ -131,7 +131,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<string | null>(null);
   const [roleLoaded, setRoleLoaded] = useState(false);
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
-  const [accountStatusLoaded, setAccountStatusLoaded] = useState(false); const [signInRefused, setSignInRefused] = useState(false);
+  const [accountStatusLoaded, setAccountStatusLoaded] = useState(false); const [statusRefusal, setStatusRefusal] = useState<'unauthenticated' | 'forbidden' | null>(null);
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
   const [reactivateUntil, setReactivateUntil] = useState<string | null>(null);
   const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
@@ -203,7 +203,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setRole(null);
         setRoleLoaded(false);
         setAccountStatus(null);
-        setAccountStatusLoaded(false); setSignInRefused(false);
+        setAccountStatusLoaded(false); setStatusRefusal(null);
         setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
         if (outgoingUserId) clearPostAuthRedirect();
       }
@@ -308,7 +308,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // user (or clears state on sign-out).
     if (userIdRef.current !== uid || publishedEpoch !== sessionEpoch.current || statusRequest.current !== request) return;
     if (result.ok && result.data) {
-      receivedStatus.current = true; setSignInRefused(false);
+      receivedStatus.current = true; setStatusRefusal(null);
       setAccountStatus(result.data.accountStatus);
       setDeletionScheduledAt(result.data.deletionScheduledAt);
       setReactivateUntil(result.data.reactivateUntil ?? null);
@@ -345,7 +345,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
       }, OFFLINE_STATUS_RETRY_MS);
     } else {
-      receivedStatus.current = true; setSignInRefused(result.errorKind === 'unauthenticated');
+      receivedStatus.current = true; setStatusRefusal(result.errorKind === 'unauthenticated' || result.errorKind === 'forbidden' ? result.errorKind : null);
       // Fail-closed: a real API/server response we cannot interpret as active.
       // Keep accountStatus = null (unknown) so AccountStatusGate blocks the
       // app and shows a retry screen until the status is confirmed.
@@ -511,7 +511,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       role,
       roleLoaded,
       accountStatus,
-      accountStatusLoaded, signInRefused,
+      accountStatusLoaded, statusRefusal,
       deletionScheduledAt, reactivateUntil, selfRecoverableUntil,
       refreshAccountStatus,
     }}>
