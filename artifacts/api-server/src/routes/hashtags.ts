@@ -679,14 +679,14 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
       const viewerTripIds = new Set(await tripIdsThatStand(sc, (memberRows ?? []) as any[]));
 
       const { data: trips } = await sc
-        .from('trips').select('id, title, destination_city, status, owner_id, visibility').in('id', sourceIds);
+        .from('trips').select('id, title, destination_city, show_destination_city, status, owner_id, visibility').in('id', sourceIds);
       const items = (await openToReader(res, sc, user.id, muted, (trips ?? [])
         .filter((t: any) =>
           !isExcluded(feedBlockedSet, t.owner_id) &&
           (t.visibility === 'public' || t.owner_id === user.id || viewerTripIds.has(t.id))
         ), (t: any) => t.owner_id, (t: any) => viewerTripIds.has(t.id)))
         ?.map((t: any) => ({
-          id: t.id, type: 'trip', name: t.title, destination: t.destination_city ?? null, status: t.status,
+          id: t.id, type: 'trip', name: t.title, destination: t.show_destination_city !== false || t.owner_id === user.id || viewerTripIds.has(t.id) ? t.destination_city ?? null : null, status: t.status, // the organizer's switch, as on the trip's page
         }));
       if (items) res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
@@ -715,10 +715,10 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
 
   } else if (tab === 'events') {
     try {
-      // Events are public by nature; filter out those by blocked organizers
+      // Only events whose own page is open to this reader, and none by blocked organizers
       const { data: events } = await sc
-        .from('events').select('id, title, location_name, starts_at, ends_at, host_id, location_lat, location_lng').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
-      const items = (await openToReader(res, sc, user.id, muted, (events ?? [])
+        .from('events').select('id, title, location_name, starts_at, ends_at, host_id, location_lat, location_lng, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max').in('id', sourceIds).not('host_id', 'is', null); /* without a host an event is offered to nobody new */ const { eventsStillOpenTo } = await import('../compass/CompassEventAccess.js'), open = await eventsStillOpenTo(sc, (events ?? []) as any[], user.id); if (!open) { sendError(res, 'degraded_unavailable', 'Could not check these events. Please try again.'); return; } // imported here, because it loads the event routes
+      const items = (await openToReader(res, sc, user.id, muted, open
         .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id)), (e: any) => e.host_id))
         ?.map((e: any) => ({
           id: e.id, type: 'event', name: e.title, location: e.location_name ?? null,
