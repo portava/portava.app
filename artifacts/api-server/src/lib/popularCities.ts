@@ -69,8 +69,11 @@ const ROW_LIMIT = 2000;
 /** Letters that normalizeLocationName drops: without this, all towns written in them were one town without a name. */
 const OTHER_ALPHABET = /[^\p{Script=Latin}\P{L}]/u;
 
+/** As it is shown to everybody: the normal letters (a wide "Ｏｓａｋａ" is "Osaka"), without signs that somebody put around the name. */
+const shownName = (name: string): string => name.normalize("NFKC").replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}'’‘]+|[^\p{L}\p{M}\p{N}).]+$/gu, "");
+
 function nameKey(name: string): string {
-  const plain = name.normalize("NFKC"); return OTHER_ALPHABET.test(plain) ? plain.trim().toLowerCase() : normalizeLocationName(plain); // "" for a name of signs only
+  const plain = shownName(name); return OTHER_ALPHABET.test(plain) ? plain.toLowerCase() : normalizeLocationName(plain); // "" for a name of signs only
 }
 
 /** key = normalized name | normalized country (country may be empty) */
@@ -150,11 +153,11 @@ function byTown(mentions: readonly Mention[]): Map<string, Mention[]> {
 function scoreOf(mentions: readonly Mention[]): CityScore {
   const town: CityScore = { name: "", country: null, score: 0, lat: null, lng: null };
   for (const m of mentions) {
-    const name = m.city!.trim();
+    const name = shownName(m.city!);
     town.score += m.weight;
     // Prefer the longer variant as display ("Cebu City" over "Cebu")
     if (name.length > town.name.length) town.name = name;
-    town.country ??= m.country && nameKey(m.country) ? m.country.trim() : null;
+    town.country ??= m.country && nameKey(m.country) ? shownName(m.country) : null;
     const at = townPoint(m);
     if (town.lat == null && at) { town.lat = at.lat; town.lng = at.lng; }
   }
