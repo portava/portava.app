@@ -237,7 +237,7 @@ export default function AdminAirportsScreen() {
               <Field label="Zone name" value={zoneForm.name} onChange={setZ('name')} testID="zone-name" />
               <View style={a.row}>
                 {ZONE_TYPES.map((t) => (
-                  <AdminButton key={t} label={t.replace(/_/g, ' ')} tone={zoneForm.zoneType === t ? 'primary' : 'neutral'}
+                  <AdminButton key={t} label={t.replace(/_/g, ' ')} selected={zoneForm.zoneType === t} tone={zoneForm.zoneType === t ? 'primary' : 'neutral'}
                     onPress={() => setZoneForm((z) => ({ ...z, zoneType: t }))} testID={`zone-type-${t}`} />
                 ))}
               </View>

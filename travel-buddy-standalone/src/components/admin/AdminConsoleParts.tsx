@@ -59,8 +59,8 @@ export function AdminEmpty({ message, testID }: { message: string; testID?: stri
 }
 
 export function AdminButton({
-  label, onPress, tone = 'neutral', disabled, testID, role = 'button',
-}: { label: string; onPress: () => void; tone?: 'neutral' | 'primary' | 'danger'; disabled?: boolean; testID?: string; role?: 'button' | 'link' }) {
+  label, onPress, tone = 'neutral', disabled, testID, role = 'button', selected, // `selected`: one of several to choose from; `tone` only paints it
+}: { label: string; onPress: () => void; tone?: 'neutral' | 'primary' | 'danger'; disabled?: boolean; testID?: string; role?: 'button' | 'link'; selected?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
@@ -68,7 +68,7 @@ export function AdminButton({
       testID={testID}
       accessibilityRole={role}
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!disabled, selected }}
       style={({ pressed }) => [
         s.btn,
         tone === 'primary' && s.btnPrimary,

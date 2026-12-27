@@ -28,7 +28,7 @@ export function LayoverGoogleRouteMap(props: LayoverGoogleMapProps) {
       {content.lines.map(line => <Polyline key={line.id} coordinates={line.value.geometry.coordinates.map(at)} strokeColor={line.direction === 'return' ? color.signal : color.deep} strokeWidth={4} tappable onPress={() => setSelected(line.label)} />)}
       <Marker coordinate={{ latitude: props.airport.lat, longitude: props.airport.lng }} title={`${props.airport.iataCode} airport`} description="Return destination" />
     </MapView></View>
-    <Text style={{ ...t.small, color: color.mute }}>Google Maps · orange line returns to the airport. {content.planRoute ? 'Blue lines follow the reviewed stop order.' : content.multiStop ? 'Between-stop navigation is not shown.' : 'Blue line is the outward route.'}</Text>
+    <Text style={{ ...t.small, color: color.mute }}>Google Maps · orange line returns to the airport. {content.planRoute ? 'Blue lines follow the reviewed stop order.' : content.multiStop ? 'Between-stop navigation is not shown.' : 'Blue line is the outward route.'}</Text>{content.lines.length ? <Text style={{ ...t.small, color: color.mute }}>{`Lines: ${content.lines.map(line => line.label).join(' · ')}`}</Text> : null}
     {content.coverage ? <Text style={{ ...t.small, color: color.mute }}>Walking network estimate only · {content.coverage.dwellMinutes} min visit · return time includes {content.coverage.uncertaintyMinutes} min uncertainty. A place still needs its own available recommendation.</Text> : null}
     {selected ? <Text style={{ ...t.small, color: color.ink }}>{selected}</Text> : null}
   </View>;

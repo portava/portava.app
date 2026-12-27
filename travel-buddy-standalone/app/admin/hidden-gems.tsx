@@ -102,8 +102,8 @@ export default function AdminHiddenGemsScreen() {
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Hidden gem review" subtitle="Approve submitted gems and resolve reports" />
       <View style={a.tabs}>
-        <AdminButton label="Pending" tone={tab === 'pending' ? 'primary' : 'neutral'} onPress={() => setTab('pending')} testID="gems-tab-pending" />
-        <AdminButton label="Reported" tone={tab === 'reported' ? 'primary' : 'neutral'} onPress={() => setTab('reported')} testID="gems-tab-reported" />
+        <AdminButton label="Pending" selected={tab === 'pending'} tone={tab === 'pending' ? 'primary' : 'neutral'} onPress={() => setTab('pending')} testID="gems-tab-pending" />
+        <AdminButton label="Reported" selected={tab === 'reported'} tone={tab === 'reported' ? 'primary' : 'neutral'} onPress={() => setTab('reported')} testID="gems-tab-reported" />
       </View>
       <KeyboardSafeView
         contentContainerStyle={a.body}

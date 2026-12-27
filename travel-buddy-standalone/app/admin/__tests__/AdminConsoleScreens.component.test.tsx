@@ -131,7 +131,11 @@ describe('Hidden gem review (PLAT-F39)', () => {
     m.listReportedGems.mockResolvedValue({ ok: true, data: [{ id: 'g2', name: 'Loud bar', category: null, city: 'Porto', country: 'PT', report_count: 3, status: 'active', updated_at: '2026-09-02T00:00:00.000Z' }] });
     m.resolveGemReports.mockResolvedValue({ ok: true, data: { ok: true } });
     await render(<AdminHiddenGemsScreen />);
+    const chosen = () => ['gems-tab-pending', 'gems-tab-reported'].filter((id) => screen.getByTestId(id).props.accessibilityState.selected);
+    await screen.findByTestId('gems-tab-reported');
+    expect(chosen()).toEqual(['gems-tab-pending']);
     await fireEvent.press(await screen.findByTestId('gems-tab-reported'));
+    expect(chosen()).toEqual(['gems-tab-reported']);
     await fireEvent.press(await screen.findByTestId('gem-dismiss-g2'));
     await waitFor(() => expect(screen.queryByTestId('gem-reported-g2')).toBeNull());
     expect(m.resolveGemReports).toHaveBeenCalledWith('g2', 'dismissed');
@@ -173,6 +177,17 @@ describe('Live-label scopes (SEN-F06)', () => {
     await render(<AdminLiveScopesScreen />);
     await screen.findByText(/admin surface is closed/);
     expect(screen.queryByTestId('scopes-empty')).toBeNull();
+  });
+
+  it('says which of the two lists is shown, not only by the filled button', async () => {
+    m.listLiveScopes.mockResolvedValue({ ok: true, data: [] });
+    await render(<AdminLiveScopesScreen />);
+    await screen.findByTestId('scopes-empty');
+    const chosen = () => ['scopes-active', 'scopes-all'].filter((id) => screen.getByTestId(id).props.accessibilityState.selected);
+    expect(chosen()).toEqual(['scopes-active']);
+    await fireEvent.press(screen.getByTestId('scopes-all'));
+    expect(chosen()).toEqual(['scopes-all']);
+    expect(screen.getByTestId('promote-submit').props.accessibilityState).not.toHaveProperty('selected', expect.any(Boolean));
   });
 
   it('the form refuses a promotion without a reason before any request', async () => {
@@ -278,6 +293,11 @@ describe('Airports (LAY-F16)', () => {
     await fireEvent.press(await screen.findByTestId('airport-select-LIS'));
     await screen.findByTestId('zones-empty');
     expect(m.listCautionZones).toHaveBeenCalledWith('LIS');
+    const chosen = () => screen.getAllByTestId(/^zone-type-/).filter((button) => button.props.accessibilityState.selected);
+    expect(chosen()).toHaveLength(1);
+    const other = screen.getAllByTestId(/^zone-type-/).find((button) => !button.props.accessibilityState.selected)!.props.testID;
+    await fireEvent.press(screen.getByTestId(other));
+    expect(chosen().map((button) => button.props.testID)).toEqual([other]);
   });
 });
 

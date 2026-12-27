@@ -116,8 +116,8 @@ export default function AdminLiveScopesScreen() {
         {!!notice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="scopes-notice">{notice}</Text>}
 
         <View style={a.row}>
-          <AdminButton label="In force" tone={!includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(false)} testID="scopes-active" />
-          <AdminButton label="All, with withdrawn and expired" tone={includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(true)} testID="scopes-all" />
+          <AdminButton label="In force" selected={!includeInactive} tone={!includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(false)} testID="scopes-active" />
+          <AdminButton label="All, with withdrawn and expired" selected={includeInactive} tone={includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(true)} testID="scopes-all" />
         </View>
 
         {data.state === 'loading' && <AdminLoading testID="scopes-loading" />}

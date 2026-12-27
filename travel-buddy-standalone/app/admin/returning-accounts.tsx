@@ -66,8 +66,8 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
 
   return <FormScrollView ref={list} contentContainerStyle={a.body} automaticallyAdjustKeyboardInsets>
     <View style={a.row}>
-      <AdminButton label="Waiting" tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
-      <AdminButton label="Decided" tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
+      <AdminButton label="Waiting" selected={state === 'open'} tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
+      <AdminButton label="Decided" selected={state === 'decided'} tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
     </View>
     {works !== 'yes' ? <Text style={a.formError} testID="returning-not-working">{works === 'off' ? 'This is switched off. Nobody is recognised.' : 'The key is missing on the server. Nobody new is recognised.'}</Text> : null}
     {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}

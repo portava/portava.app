@@ -43,6 +43,12 @@ const deciding = (answer: Reply | Promise<Reply>) => { reply = call => (call.met
 it('asks for nothing when somebody else than an administrator opens it', async () => {
   mockRole = 'user'; await render(<ReturningAccountsScreen />); expect(calls).toEqual([]);
 });
+it('says which of the two lists is shown, not only by the filled button', async () => {
+  await render(<ReturningAccountsScreen />); await screen.findByText('Some One');
+  const chosen = () => ['Waiting', 'Decided'].filter(label => screen.getByLabelText(label).props.accessibilityState.selected);
+  expect(chosen()).toEqual(['Waiting']);
+  await fireEvent.press(screen.getByLabelText('Decided')); await screen.findByText('Some One'); expect(chosen()).toEqual(['Decided']);
+});
 it('says what the ban was for, what fits, and what the person can do meanwhile', async () => {
   reply = () => ({ status: 200, body: list([account(), account({ id: SECOND, offence: 'scam', matched_on: 'phone', hold: 'none', display_name: null })]) });
   await render(<ReturningAccountsScreen />); await screen.findByText('Some One');
