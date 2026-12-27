@@ -78,7 +78,7 @@ export function VerifiedBadge({ badge, size = 14, testID }: VerifiedBadgeProps) 
         <ShieldCheck size={size} color={BADGE_TIER_COLOR[b.tier]} />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityLabel="Close">
+        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityHint="Closes this">
           <View style={styles.sheet} testID="verified-badge-criteria">
             <View style={styles.titleRow}>
               <ShieldCheck size={18} color={BADGE_TIER_COLOR[b.tier]} />

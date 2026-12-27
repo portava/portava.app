@@ -43,4 +43,15 @@ describe('VerifiedBadge', () => {
     expect(ui.getByText(VERIFIED_BADGE_PUBLIC_STATEMENT)).toBeTruthy();
     expect(ui.queryByText(/buy|upgrade|premium|get verified/i)).toBeNull();
   });
+
+  it('VB4. a screen reader hears the criteria on the sheet that a press closes, not only "Close"', async () => {
+    // The whole sheet is one button, so a label of its own would be read in place of the words in it.
+    const ui = await render(<VerifiedBadge badge={{ tier: 'id' }} />);
+    await act(async () => { fireEvent.press(ui.getByTestId('verified-badge-id')); });
+    const sheet = ui.getByRole('button', { name: new RegExp(VERIFIED_BADGE_PUBLIC_CRITERIA[0].slice(0, 12).replace(/[^\w ]/g, '.')) });
+    expect(sheet.props.accessibilityLabel).toBeUndefined();
+    expect(sheet.props.accessibilityHint).toBeTruthy();
+    await act(async () => { fireEvent.press(sheet); });
+    expect(ui.queryByTestId('verified-badge-criteria')).toBeNull();
+  });
 });
