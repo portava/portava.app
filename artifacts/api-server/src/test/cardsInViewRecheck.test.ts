@@ -22,6 +22,8 @@ import { clearL1Cache } from "../compass/CompassCacheEngine.js";
 import { currentCompassSources } from "../compass/CompassItemHydrator.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
+import { _setTestOpenAI } from "../lib/openai.js";
+import { _resetRateLimit } from "../lib/rateLimit.js";
 
 type Row = Record<string, any>;
 
@@ -74,18 +76,20 @@ function database(): SupabaseClient {
   } as unknown as SupabaseClient;
 }
 
-async function get(router: unknown, path: string, params: Row, query: Row): Promise<{ status: number; body: Row }> {
+/** With something `sent` it is a POST. */
+async function get(router: unknown, path: string, params: Row, query: Row, sent?: Row): Promise<{ status: number; body: Row }> {
+  const method = sent ? "post" : "get";
   const layers = (router as { stack: Array<{ route?: { path: string; methods: Row; stack: Array<{ handle: RequestHandler }> } }> }).stack;
-  const route = layers.find((layer) => layer.route?.path === path && layer.route.methods.get)?.route;
+  const route = layers.find((layer) => layer.route?.path === path && layer.route.methods[method])?.route;
   assert.ok(route, `handler for ${path}`);
   const req = {
-    method: "GET", path, params, query, headers: { authorization: "Bearer recheck-token" },
+    method: method.toUpperCase(), path, params, query, body: sent, headers: { authorization: "Bearer recheck-token" }, on() { return req; },
     log: { info() {}, warn() {}, error() {}, debug() {} },
   } as unknown as Request;
   let status = 200;
   let body: Row | undefined;
   const res = {
-    headersSent: false, locals: {},
+    headersSent: false, locals: {}, on() { return res; }, once() { return res; }, off() { return res; },
     set() { return res; }, setHeader() { return res; }, vary() { return res; }, status(code: number) { status = code; return res; },
     json(value: Row) { body = value; return res; },
   } as unknown as Response;
@@ -814,6 +818,144 @@ describe("the short event lists when one closed account has the first events of 
       tables.events = Array.from({ length: 120 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
       assert.ok((await ask())!.length > 0);
       assert.equal(reads.filter((table) => table === "events").length, asksOnce);
+    });
+
+    it(`${name}: reads on past the ordinary events to the one that is there for safety during a Safe Return session`, async () => {
+      const ordinary = Array.from({ length: 60 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
+      tables.events = [...ordinary, { ...tables.events![0]!, title: "Embassy visit", category: "medical" }];
+      tables.safe_return_sessions = [{ id: randomUUID(), user_id: viewer, status: "active" }];
+      assert.deepEqual(await ask(), [ids.event]);
+      faults.add("safe_return_sessions"); clearL1Cache();
+      if (name !== "search_events") assert.equal(await ask(), null, "a state that cannot be read is still said");
+    });
+  }
+
+  it("search_events reads no further when the person's own choices cannot be read: nothing may be suggested then", async () => {
+    tables.events = Array.from({ length: 600 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
+    const profile = await getCompassProfile(database(), viewer);
+    faults.add("compass_user_preferences"); reads = [];
+    const { candidates, info } = await executeCompassTool(database(), viewer, profile, "search_events", {}) as Row;
+    assert.deepEqual(candidates, []);
+    assert.match(info, /^There are matches, but the traveler's own Compass settings could not be read/);
+    assert.equal(reads.filter((table) => table === "events").length, 1);
+  });
+});
+
+/** The ranking leaves the same things out as the search does. The search must count and name them, whoever left them out. */
+describe("the searches of the assistant during a Safe Return session", () => {
+  const session = () => { tables.safe_return_sessions = [{ id: randomUUID(), user_id: viewer, status: "active" }]; };
+  beforeEach(() => { tables.circles = [{ id: randomUUID(), name: "Crew", owner_id: viewer }]; });
+  const searches: Array<[string, string, Row, string]> = [
+    ["search_events", "events", {}, ids.event],
+    ["search_places", "discovery_places", {}, ids.place],
+    ["get_group_recommendation", "events", { circleName: "Crew", kind: "events" }, ids.event],
+    ["get_group_recommendation", "discovery_places", { circleName: "Crew", kind: "places" }, ids.place],
+  ];
+  for (const [tool, table, args, id] of searches) {
+    const search = async (profile: any) => await executeCompassTool(database(), viewer, profile, tool, args) as Row;
+    const own = () => getCompassProfile(database(), viewer);
+    const offered = (answer: Row) => answer.candidates.map((one: Row) => one.id);
+
+    for (const when of ["before", "after"] as const) {
+      it(`${tool} (${table}) says that it withheld something, not that there is nothing; the profile was read ${when} the start`, async () => {
+        if (when === "after") session();
+        const profile = await own();
+        session();
+        const answer = await search(profile);
+        assert.deepEqual(offered(answer), []);
+        assert.match(answer.info, /^No candidates offered: 1 commercial or entertainment candidate withheld.*Safe Return/);
+        assert.deepEqual([answer.safetyAttention.suppressed, answer.safetyAttention.withheld], [true, 1]);
+      });
+    }
+
+    it(`${tool} (${table}) keeps what is there for safety, and counts the rest`, async () => {
+      tables[table]!.push({ ...tables[table]![0]!, id: randomUUID() }, { ...tables[table]![0]!, id: randomUUID() });
+      tables[table]![0]!.category = "medical";
+      session();
+      const answer = await search(await own());
+      assert.deepEqual([offered(answer), answer.safetyAttention.withheld], [[id], 2]);
+    });
+
+    it(`${tool} (${table}) offers everything again after the session ended by way of another server`, async () => {
+      session();
+      const kept = await own();
+      tables.safe_return_sessions = [];
+      const answer = await search(kept);
+      assert.deepEqual([offered(answer), answer.safetyAttention.withheld], [[id], 0]);
+    });
+
+    it(`${tool} (${table}) says that there is nothing when that is so`, async () => {
+      tables[table] = []; session();
+      const answer = await search(await own());
+      assert.deepEqual([offered(answer), answer.safetyAttention.withheld], [[], 0]);
+      assert.match(answer.info, /^No (matching|candidates satisfy)/);
+    });
+  }
+
+  it("search_events counts every event that it withheld", async () => {
+    tables.events = Array.from({ length: 60 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
+    session();
+    const answer = await executeCompassTool(database(), viewer, await getCompassProfile(database(), viewer), "search_events", {}) as Row;
+    assert.deepEqual([answer.candidates, answer.safetyAttention.withheld], [[], 60]);
+  });
+});
+
+/** Both take the profile that is kept for two minutes, and a session that starts by way of another server does not renew it. */
+describe("the cards for a chat and the suggestions in the assistant's prompt during a Safe Return session", () => {
+  const thread = randomUUID();
+  let prompt = "";
+  const session = () => { tables.safe_return_sessions = [{ id: randomUUID(), user_id: viewer, status: "active" }]; };
+  beforeEach(() => {
+    _resetRateLimit();
+    tables.feature_flags!.push({ flag: "COMPASS_TELEGRAPH", enabled: true });
+    tables.message_threads = [{ id: thread, thread_type: "direct", trip_id: null }];
+    tables.message_thread_members = [viewer, author].map((user_id) => ({ thread_id: thread, user_id, left_at: null }));
+    tables.compass_conversations = [{ id: thread, user_id: viewer, last_active_at: new Date().toISOString() }];
+    for (const other of ["posts", "discovery_places", "hidden_gems", "rent_buddy_profiles"]) tables[other] = [];
+    _setTestOpenAI({ chat: { completions: { create: async ({ messages }: Row) => {
+      prompt += JSON.stringify(messages);
+      return { choices: [{ message: { role: "assistant", content: JSON.stringify({ message: "Hello", payload: null, quickActions: [] }) } }] };
+    } } } } as any);
+  });
+  afterEach(() => { _setTestOpenAI(null); _resetRateLimit(); });
+
+  const surfaces: Array<[string, () => Promise<boolean>]> = [
+    ["GET /compass/telegraph", async () => {
+      _resetRateLimit();
+      const { status, body } = await get(compassRouter, "/compass/telegraph", {}, { threadId: thread });
+      assert.equal(status, 200);
+      return body.cards.some((one: Row) => one.id === ids.event);
+    }],
+    ["POST /compass/ask", async () => {
+      prompt = "";
+      const { status } = await get(compassRouter, "/compass/ask", {}, {}, { prompt: "Hello there", conversationId: thread });
+      assert.equal(status, 200);
+      assert.notEqual(prompt, "", "the model was asked");
+      return /Ranked app suggestions[^"]*(Morning walk|Embassy visit)/.test(prompt);
+    }],
+  ];
+  for (const [name, offersIt] of surfaces) {
+    it(`${name}: sees at once that a session started by way of another server`, async () => {
+      assert.equal(await offersIt(), true);
+      session();
+      assert.equal(await offersIt(), false);
+      tables.events![0]!.title = "Embassy visit";
+      assert.equal(await offersIt(), true, "what is there for safety stays");
+    });
+
+    it(`${name}: and that one ended`, async () => {
+      session();
+      assert.equal(await offersIt(), false);
+      tables.safe_return_sessions = [];
+      assert.equal(await offersIt(), true);
+    });
+
+    it(`${name}: offers only what holds either way while the sessions cannot be read`, async () => {
+      assert.equal(await offersIt(), true);
+      faults.add("safe_return_sessions");
+      assert.equal(await offersIt(), false);
+      tables.events![0]!.title = "Embassy visit";
+      assert.equal(await offersIt(), true);
     });
   }
 });

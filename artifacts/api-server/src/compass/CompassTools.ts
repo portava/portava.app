@@ -1098,12 +1098,12 @@ async function toolSearchEvents(
   if (typeof args["city"] === "string" && args["city"].trim()) q = q.ilike("city", sqlPattern(args["city"] as string));
   return q; };
   let whole = true, openRows = 0, chosenRows = 0; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args); const { safety, ranksFor } = await safeReturnForSearch(sc, userId, profile), judged: any[] = [], bySafety = (rows: any[]) => applySafetyAttention(rows, safety, (e) => [e.category]), forSafety = (rows: any[]) => { judged.push(...rows); return bySafety(rows).kept; };
-  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events. Once a Safe Return session is known to withhold something, the others are not asked about what it withholds.
+  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events, but not when the choices are not known: nothing may be suggested then. Once a Safe Return session is known to withhold something, the others are not asked about what it withholds.
   const { data: visible, cut } = await readUntilEnough<any>((from, to) => browse().range(from, to), async (all) => { const shown = all.filter((e) => !hidden.has(e.host_id as string)), rows = bySafety(judged).withheld > 0 ? forSafety(shown) : shown;
     const open = await inGoodStanding(sc, userId, rows, (e) => ({ type: "event", ownerId: e.host_id }));
     const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), left = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
     openRows += open.rows.length; chosenRows += chosen.length; return whole && open.unread.length === 0 ? forSafety(left) : null;
-  }, { enough: limit, window: Math.min(50, Math.max(20, limit * 5)), most: MOST_ROWS_FOR_OFFERS }); if (!visible) return { candidates: [], info: "Event search unavailable right now." };
+  }, { enough: limit, window: Math.min(50, Math.max(20, limit * 5)), most: choices === CLOSED_CHOICES ? 1 : MOST_ROWS_FOR_OFFERS }); if (!visible) return { candidates: [], info: "Event search unavailable right now." };
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
