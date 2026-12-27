@@ -284,3 +284,140 @@ it('uses the Discovery place owner after a short press or a long press and drops
   expect(screen.queryByText('View place')).toBeNull();
   expect(mentionNavigationRoute({ ...place, id: 'not/a/place' })).toBeNull();
 });
+
+describe('mention and hashtag previews', () => {
+  const trip = { type: 'trip' as const, id: 'trip', matchToken: 'River', startChar: 0, endChar: 6 };
+  const tag = { slug: 'foodwalk', startChar: 0, endChar: 9 };
+  const profile = { id: 'u', handle: 'river', name: 'Private traveler', followersCount: 3 };
+
+  it('retires a trip when access changes, even if the same annotation returns', async () => {
+    const view = await render(<RichText content="@River" tags={[trip]} />);
+    await fireEvent(screen.getByText('@River'), 'longPress');
+    expect(screen.getByText('View trip')).toBeTruthy();
+    await view.rerender(<RichText content="@River" tags={[{ ...trip, isPrivate: true }]} />);
+    expect(screen.queryByText('View trip')).toBeNull();
+    await view.rerender(<RichText content="@River" tags={[trip]} />);
+    expect(screen.queryByText('View trip')).toBeNull();
+  });
+
+  it('offers a circle preview without an inert destination', async () => {
+    await render(<RichText content="@River" tags={[{ ...trip, type: 'circle' }]} />);
+    await fireEvent(screen.getByText('@River'), 'longPress');
+    expect(screen.getByText('River')).toBeTruthy();
+    expect(screen.queryByText('View circle')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Close tag preview'));
+    expect(screen.queryByText('River')).toBeNull();
+  });
+
+  it('does not revive a withdrawn profile from its late response', async () => {
+    const pending = deferred();
+    transport.mockReturnValueOnce(pending.promise);
+    const user = { ...trip, type: 'user' as const, id: 'u', matchToken: 'river' };
+    const view = await render(<RichText content="@river" tags={[user]} />);
+    await fireEvent(screen.getByText('@river'), 'longPress');
+    await waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+    await view.rerender(<RichText content="@river" tags={[{ ...user, isBlocked: true }]} />);
+    await act(async () => pending.release(reply(profile)));
+    expect(screen.queryByText('Private traveler')).toBeNull();
+    expect(screen.queryByLabelText('Close tag preview')).toBeNull();
+  });
+
+  it('rejects a handle that now belongs to another profile', async () => {
+    transport.mockResolvedValueOnce(reply({ ...profile, id: 'other' }));
+    await render(<RichText content="@river" tags={[{ ...trip, type: 'user', id: 'u', matchToken: 'river' }]} />);
+    await fireEvent(screen.getByText('@river'), 'longPress');
+    await screen.findByText('This profile could not be loaded.');
+    expect(screen.queryByText('Private traveler')).toBeNull();
+    expect(screen.queryByText('View profile')).toBeNull();
+  });
+
+  it('never replaces the current hashtag with an earlier delayed response', async () => {
+    const pending = deferred();
+    transport.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(reply({ ...meta, slug: 'parks', usageCount: 91 }));
+    const usages = [tag, { slug: 'parks', startChar: 10, endChar: 16 }];
+    const view = await render(<RichText content="#foodwalk #parks" hashtagUsages={usages} />);
+    await fireEvent(screen.getByText('#foodwalk'), 'longPress');
+    await waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getByLabelText('Close tag preview'));
+    await fireEvent(screen.getByText('#parks'), 'longPress');
+    await screen.findByText(/91 posts/);
+    await act(async () => pending.release(reply(meta)));
+    expect(screen.getByText(/91 posts/)).toBeTruthy();
+    await view.rerender(<RichText content="#foodwalk #parks" hashtagUsages={[tag, { ...usages[1], isBlocked: true }]} />);
+    expect(screen.queryByText(/91 posts/)).toBeNull();
+  });
+
+  it('changes follow state only with a confirmed answer for the previewed tag', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    transport.mockResolvedValueOnce(reply(meta))
+      .mockResolvedValueOnce(reply({ ok: false, following: true }))
+      .mockResolvedValueOnce(reply({ ok: true, following: true }));
+    await render(<RichText content="#foodwalk" hashtagUsages={[tag]} />);
+    await fireEvent(screen.getByText('#foodwalk'), 'longPress');
+    await fireEvent.press(await screen.findByLabelText('Follow'));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    await fireEvent.press(screen.getByLabelText('Follow'));
+    await screen.findByLabelText('Following');
+    expect(calls()).toEqual([['GET', '/api/hashtags/foodwalk'], ['POST', path + '/follow'], ['POST', path + '/follow']]);
+  });
+
+  it('makes previews available from the text actions without a long press', async () => {
+    transport.mockResolvedValueOnce(reply(meta));
+    const props = { content: '@River #foodwalk', tags: [trip], hashtagUsages: [{ ...tag, startChar: 7, endChar: 16 }] };
+    const view = await render(<RichText {...props} disableNavigation />);
+    const parent = () => screen.getByText('@River').parent;
+    const names = () => parent()?.props.accessibilityActions.map((a: { label: string }) => a.label);
+    expect(names()).toEqual(['Preview @River', 'Preview #foodwalk']);
+    const activate = async (i: number) => {
+      const node = parent()!;
+      await fireEvent(node, 'accessibilityAction', { nativeEvent: { actionName: node.props.accessibilityActions[i].name } });
+    };
+    await activate(0);
+    expect(screen.getByText('View trip')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close tag preview'));
+    await activate(1);
+    await screen.findByText(/3 posts/);
+    await view.rerender(<RichText {...props} tags={[{ ...trip, isPrivate: true }]} />);
+    expect(names()).toEqual(['Preview #foodwalk']);
+  });
+
+  it('withdraws an open profile on a viewer change and accepts case-insensitive handles', async () => {
+    transport.mockResolvedValueOnce(reply(profile));
+    await render(<RichText content="@River" tags={[{ ...trip, type: 'user', id: 'u' }]} />);
+    await fireEvent(screen.getByText('@River'), 'longPress');
+    await screen.findByText('Private traveler');
+    await act(async () => setDiscoveryViewerFromSession('another'));
+    expect(screen.queryByText('Private traveler')).toBeNull();
+  });
+
+  it('uses the displayed hashtag ID for both the report and feed and retires stale reports', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.mocked(router.push).mockClear();
+    transport.mockResolvedValueOnce(reply(meta)).mockResolvedValueOnce(reply(meta)).mockResolvedValueOnce(reply({ ok: true }, 201));
+    await render(<RichText content="#foodwalk" hashtagUsages={[tag]} />);
+    const open = async () => {
+      await fireEvent(screen.getByText('#foodwalk'), 'longPress');
+      await fireEvent.press(await screen.findByLabelText('Report hashtag'));
+      return alert.mock.calls.at(-1)![2]![0]!.onPress!;
+    };
+    const stale = await open();
+    await fireEvent.press(screen.getByLabelText('Close tag preview'));
+    await act(async () => { stale(); });
+    expect(calls()).toHaveLength(1);
+    const fresh = await open();
+    await act(async () => { fresh(); });
+    expect(calls().at(-1)).toEqual(['POST', path + '/report']);
+    await fireEvent.press(screen.getByText('View feed'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/hashtag/foodwalk?savedHashtagId=' + id));
+  });
+
+  it('cancels a queued navigation when the mention becomes private during dismissal', async () => {
+    jest.mocked(router.push).mockClear();
+    const view = await render(<RichText content="@River" tags={[trip]} />);
+    await fireEvent(screen.getByText('@River'), 'longPress');
+    await fireEvent.press(screen.getByText('View trip'));
+    await view.rerender(<RichText content="@River" tags={[{ ...trip, isPrivate: true }]} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});

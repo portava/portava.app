@@ -179,6 +179,7 @@ it('whoever is blocked from the sheet is not shown any longer', async () => {
 
 it('somebody who does not show a name is called by the handle', async () => {
   await open(highlight('one', { author: { id: ANA, handle: 'ana', name: null, avatarUrl: null } }));
+  expect(sees('@ana')).toBe(true);
   await report();
   await write('again and again');
   await press('Submit report');

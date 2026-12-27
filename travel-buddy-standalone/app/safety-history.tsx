@@ -4,13 +4,14 @@
  * The Safe Return reminders open it too, so the person's open timer stands above the history with its buttons.
  * `setup=1` opens the setup at once, for a person sent here by a call for help.
  */
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
   ActivityIndicator, RefreshControl,
 } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
@@ -174,7 +175,7 @@ export default function SafetyHistoryScreen() {
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>
-        <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+        <AppHeader variant="detail" title="Safe Return History" onBack={() => returnToPreviousScreen('/')} />
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Sign in to view your Safe Return history</Text>
         </View>
@@ -183,7 +184,7 @@ export default function SafetyHistoryScreen() {
   }
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+      <AppHeader variant="detail" title="Safe Return History" onBack={() => returnToPreviousScreen('/')} />
       <OwnSafeReturnTimer timer={timer} />
       <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} answers={timer.answers} onTimerCheck={refreshTimer}
         setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />

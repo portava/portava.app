@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Image } from 'expo-image';
 import { ResizeMode, Video } from 'expo-av';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { isLoadablePlaybackUri } from '../../services/playbackUri.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import type { OpenedPage, ReportPhoto } from '../../services/reportsAdmin.ts';
 
@@ -70,7 +71,7 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
         const what = one.video ? 'video' : 'photo', same = media.filter((other) => other.video === one.video);
         const which = same.length === 1 ? `of this ${noun}` : `${same.indexOf(one) + 1} of ${same.length} of this ${noun}`;
         const shown = one.state !== 'ok' ? <Text style={s.note}>{notShown(one.state, what, sender)}</Text>
-          : broken.has(i) ? <Text style={s.note}>{`This ${what} could not be loaded. Hide and show them to try again.`}</Text>
+          : broken.has(i) || (one.video && !isLoadablePlaybackUri(one.url)) ? <Text style={s.note}>{`This ${what} could not be loaded. Hide and show them to try again.`}</Text>
           // The server signed this address for this look, so it is not hydrated, and it must not stay on the device.
           : !one.video ? <Image testID={`${of}-photo-${i}`} source={one.url} style={s.picture} contentFit="contain" cachePolicy="none"
               accessible accessibilityRole="image" accessibilityLabel={`Photo ${which}`} onError={() => breaks(i)} />

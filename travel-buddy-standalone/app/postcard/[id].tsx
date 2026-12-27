@@ -14,9 +14,10 @@
  * message with a way back, never a crash or a blank.
  */
 
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
-import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
@@ -129,7 +130,7 @@ export default function PostcardViewer() {
 
   return (
     <View style={s.root} testID="postcard-viewer">
-      <AppHeader variant="detail" title="Postcard" onBack={router.back} />
+      <AppHeader variant="detail" title="Postcard" onBack={() => returnToPreviousScreen('/')} />
       {loading ? (
         <View style={s.center} testID="postcard-loading">
           <ActivityIndicator color={color.signal} />

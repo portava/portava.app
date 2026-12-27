@@ -1,4 +1,5 @@
 import { PostReferenceCover } from '../../src/components/PostReferenceCard.tsx';
+import { ImagePressable } from '../../src/components/ui/ImagePressable.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../../src/services/postDestinations.ts';
 /**
  * Location Memory Feed — /memory/location
@@ -36,7 +37,7 @@ function formatDate(iso: string): string {
 
 function MemoryRow({ memory }: { memory: Memory }) {
   return (
-    <Pressable
+    <ImagePressable
       style={row.wrap}
       onPress={() => router.push(`/memory/${memory.id}` as any)}
     >
@@ -59,7 +60,7 @@ function MemoryRow({ memory }: { memory: Memory }) {
           <Text style={row.likes}>♥ {memory.likeCount}</Text>
         ) : null}
       </View>
-    </Pressable>
+    </ImagePressable>
   );
 }
 

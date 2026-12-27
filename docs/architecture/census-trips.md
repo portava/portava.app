@@ -629,7 +629,7 @@ ids named in that row; each id remains individually addressable.
 | TR6 | Trips owns history (immutable domain events, decisions, snapshots, replay references, durable outcomes) | **N** | No events (§4.2), no decision ledger (§21.2), no snapshots (§22.1), no replay (§22.2), no outcomes (§20.1). `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) is a best-effort audit line, not domain history — see TR58. |
 | TR7 | Trips does not become a booking engine | **C** | `0172_trip_reservations.sql:1-6` stores references and operational facts only; no payment column, no provider API, no inventory. The nearest booking system is Rent-a-Buddy and it is a separate domain. |
 | TR8 | Trips does not become a payment ledger | **C** | `trip_budget` (`0079`) holds planned amounts; `0183_budget_fx_conversion.sql` converts currency for display. No ledger, no transaction table, no settlement. |
-| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:216#openTripChat`); Trips stores no messages. |
+| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:217#openTripChat`); Trips stores no messages. |
 | TR10 | Trips does not become a global location tracker | **C** | `domain/trips/services/tripCrewLocation.ts:1-16` — all three live-share choices withhold exact coordinates even with hotel blur off (`:309#resolveExactCoords` `resolveExactCoords`); ghost mode is absolute (`:214-215#TRIP_PRESENCE_GHOST`); the whole surface is behind `trip_crew_map_enabled`, seeded false (`0041_trip_crew_location.sql:63`). |
 | TR11 | Specialist domains retain ownership of regulated or sensitive state | **C** | Safety lives in `services/safeReturn/` with its own tables (`0167_safety_ddl_reconcile.sql:21`), documents in `trip_documents`, identity in `services/identityVerification/`, payments outside Trips entirely. Trips references, it does not absorb. |
 
@@ -6224,7 +6224,7 @@ is `app/trip/[id].tsx`. No server change, no migration.
   the timeline projection's `conflicts` and `days[].conflictIds`, read for
   that one thing and rendered above the plan as the days that carry a
   conflict, the plans in each and the §7.3 kind in words
-  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:75#export function conflictedDays(`).
+  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:81#export function conflictedDays(`).
   A measured, clean timeline renders nothing — the one silence that is
   right — and an unreadable one says it is not a clean one.
 - **§20.3 asked** (`travel-buddy-standalone/src/features/trips/closeout/TripCloseoutCard.tsx:32#export function TripCloseoutCard(`):
@@ -6456,7 +6456,7 @@ production flag (`0041:63`).
   (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:148#function ExplanationHeader(`),
   each category row carries its `because`, and the trip hero's semicircle
   ring — "Trip Progress · 70 %", fed by the same number — is the headline
-  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:109#testID="trip-hero-readiness"`).
+  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:110#testID="trip-hero-readiness"`).
   An older server that sends no explanation gets the counts and the rows;
   the client does not write a sentence the server did not.
 - **Also in this commit — §53's 2795, corrected on the chain.** CI's
@@ -6629,7 +6629,7 @@ rows stay W with the reason narrowed to the gate alone.
   therefore never withheld, and returns the reading
   (`routes/compass.ts:4798#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
-  (`travel-buddy-standalone/src/components/TripPage.tsx:864#testID="compass-brief-attention"`).
+  (`travel-buddy-standalone/src/components/TripPage.tsx:865#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
   (`test/tripCompassAttention.test.ts:102#describe("search_places under the §17.2 switch"`):
   the pharmacy offered and the bar withheld under SAFETY_EVENT, both offered
@@ -9727,8 +9727,8 @@ The trip page mounts the queue for a co-host
   edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:119#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed
   requests, and spun forever on a thrown `getTrip`. It now says it could not load, with Try again
-  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:193#Couldn't load the members.`,
-  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:260#Couldn't load your friends.`).
+  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:195#Couldn't load the members.`,
+  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:262#Couldn't load your friends.`).
 - **Create trip:** a multi-city stop that did not save was ignored, and a stop request that threw
   printed a network error under the form for a trip that already existed, which invites a second tap
   and a duplicate trip. Each stop is now tried on its own; the trip opens and the unsaved stops are

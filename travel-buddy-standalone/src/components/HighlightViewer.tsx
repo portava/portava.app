@@ -619,7 +619,7 @@ export function HighlightViewer({
                   style={s.avatar}
                 />
                 <View>
-                  <Text style={s.authorName}>{current.author.name}</Text>
+                  <Text style={s.authorName}>{current.author.name ?? (current.author.handle ? '@' + current.author.handle : '')}</Text>
                   {locLabel ? <Text style={s.locText}>{locLabel}</Text> : null}
                 </View>
                 <View style={s.timeChip}>

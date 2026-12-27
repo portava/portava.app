@@ -69,7 +69,7 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
 
 function CheckAgain({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy }} disabled={busy} style={styles.button} onPress={onPress}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Check timer again" accessibilityState={{ busy, disabled: busy }} disabled={busy} style={styles.button} onPress={onPress}>
       {busy ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={styles.buttonText}>Check timer again</Text>}
     </Pressable>
   );
@@ -84,6 +84,6 @@ const styles = StyleSheet.create({
   box: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   line: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18 },
-  button: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
+  button: { minHeight: 44, justifyContent: 'center', borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
   buttonText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
 });

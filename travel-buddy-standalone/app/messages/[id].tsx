@@ -1,3 +1,4 @@
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
 import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
@@ -1494,7 +1495,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
     return (
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/messages')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
           <ArrowLeft size={20} color={palette.recvText} />
         </Pressable>
 

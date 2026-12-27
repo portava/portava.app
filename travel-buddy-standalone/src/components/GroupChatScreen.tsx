@@ -35,6 +35,7 @@ import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
+import { returnToPreviousScreen } from './ui/RouteBackButton.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft, Send, Users, Globe, Info, VolumeX, Languages, Paperclip,
@@ -603,7 +604,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   const Header = (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+      <Pressable style={styles.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/messages')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
         <ArrowLeft size={20} color={palette.recvText} />
       </Pressable>
       <View style={[styles.headerIconBadge, type === 'circle' && { backgroundColor: palette.recvText }]}>

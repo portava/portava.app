@@ -5,6 +5,7 @@
  * reminder. No auth guard is inherited from a parent layout — this screen
  * checks useSession() itself, per the reminder-system brief.
  */
+import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Alert, Platform, TextInput,
@@ -109,7 +110,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     try {
       const result = await work();
       if (!current()) return;
-      if (result === undefined) { router.back(); return; }
+      if (result === undefined) { returnToPreviousScreen('/reminders'); return; }
       if (!result) { setReminder(null); return; }
       setReminder(result);
       setEditing(false);
@@ -201,6 +202,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
+        <RouteBackButton fallback="/" />
         <Text style={styles.emptyText}>Sign in to view this reminder.</Text>
       </View>
     );
@@ -218,7 +220,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/reminders')} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={styles.headerTitle}>Reminder</Text>
@@ -234,7 +236,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/reminders')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>{reminder.title}</Text>

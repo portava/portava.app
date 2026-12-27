@@ -55,6 +55,21 @@ describe('normalizeNotificationRoute', () => {
     }
   });
 
+  it('does not open placeholder IDs left by an incomplete notification template', () => {
+    for (const root of ['trip', 'post', 'posts', 'messages', 'event', 'route-plan', 'airport/sessions', 'layover',
+      'rent-a-buddy/bookings', '(rent-a-buddy)/booking', '(rent-a-buddy)/buddy', 'circle/event']) {
+      for (const id of ['undefined', 'null']) {
+        assert.equal(normalizeNotificationRoute(`/${root}/${id}?source=notice`), null, root);
+      }
+    }
+    assert.equal(normalizeNotificationRoute('/(tabs)/discovery?compassPlaceId=undefined'), null);
+    assert.equal(normalizeNotificationRoute('/trip/undefined?show=payments'), null);
+    assert.equal(normalizeNotificationRoute('/trip/non-null'), '/trip/non-null');
+    assert.equal(normalizeNotificationRoute('/u/null'), '/u/null');
+    assert.equal(normalizeNotificationRoute('/passport/undefined'), '/passport/undefined');
+    assert.equal(normalizeNotificationRoute('/messages'), '/messages');
+  });
+
   it('answers null for no URL', () => {
     assert.equal(normalizeNotificationRoute(undefined), null);
     assert.equal(normalizeNotificationRoute(null), null);

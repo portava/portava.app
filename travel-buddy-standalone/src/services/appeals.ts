@@ -1,17 +1,17 @@
 import { supabase } from '../lib/supabase.ts'; import { storedAnswer } from './storedAnswer.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
-export type AppealTargetType =
-  | 'post'
-  | 'memory'
-  | 'highlight' | 'story' | 'shared_moment'
-  | 'account_warning'
-  | 'trust_score_event'
-  | 'no_show'
-  | 'event_membership'
-  | 'trip_membership'
-  | 'review'
-  | 'trust_restriction';
+const appealTargets = [
+  'post', 'memory', 'highlight', 'story', 'shared_moment', 'account_warning', 'trust_score_event', 'no_show',
+  'event', 'event_membership', 'trip', 'trip_membership', 'review', 'trust_restriction',
+] as const;
+export type AppealTargetType = typeof appealTargets[number];
+
+export function appealFromLink(type: unknown, id: unknown) {
+  const target = appealTargets.find(value => value === type);
+  if (!target || typeof id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+  return { type: target, id };
+}
 
 export type AppealState = 'submitted' | 'under_review' | 'approved' | 'denied';
 

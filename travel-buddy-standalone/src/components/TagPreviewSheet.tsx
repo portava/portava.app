@@ -5,7 +5,7 @@
  *   user    — fetches /api/users/by-handle/:handle; shows avatar, name, bio, followers, View CTA
  *   hashtag — fetches /api/hashtags/:slug; shows usage count, Follow/Unfollow, View feed CTA
  *   trip    — minimal card (no fetch); shows Plane icon + label + View trip CTA
- *   circle  — minimal card (no fetch); shows Users icon + label + View circle CTA
+ *   circle  — minimal card (no fetch); shows the circle label without a destination
  *   event   — minimal card (no fetch); shows Calendar icon + label + View event CTA
  *   place   — minimal card (no fetch); shows MapPin icon + label + View place CTA
  */
@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
 import {
-  getHashtag, getUserByHandle, followHashtag, unfollowHashtag, reportHashtag,
+  getHashtag, getUserByHandle, followHashtag, unfollowHashtag, reportHashtag, savedHashtagTarget,
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
@@ -39,11 +39,13 @@ interface Props {
   type: PreviewEntityType;
   /** entity id — handle for users, slug for hashtags, UUID for everything else */
   id: string;
+  /** The original mention must still belong to the returned handle. */
+  userId?: string;
   /** display text from the span (used as fallback label for minimal cards) */
   label?: string;
   onClose: () => void;
   /** called when the user wants to navigate to the entity's full screen */
-  onNavigate: () => void;
+  onNavigate: (hashtagId?: string) => void;
 }
 
 // ── Minimal entity card (for types without a quick-preview API) ────────────────
@@ -73,7 +75,7 @@ function MinimalCard({
             <Text style={s.viewBtnFullText}>{ctaLabel}</Text>
           </Pressable>
         ) : (
-          <Pressable style={s.dimBtnFull} onPress={onClose}>
+          <Pressable accessibilityRole="button" style={s.dimBtnFull} onPress={onClose}>
             <Text style={s.dimBtnText}>Close</Text>
           </Pressable>
         )}
@@ -94,6 +96,11 @@ function HashtagCard({
   onNavigate: () => void;
 }) {
   const [reportBusy, setReportBusy] = useState(false);
+  const active = React.useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   function handleReport() {
     Alert.alert(
@@ -119,10 +126,13 @@ function HashtagCard({
   }
 
   async function submitReport(reason: 'spam' | 'misleading' | 'abusive') {
+    const target = savedHashtagTarget(data.slug, data.id);
+    if (!active.current || !target) return;
     setReportBusy(true);
-    const res = await reportHashtag(data.slug, reason);
+    const res = await reportHashtag(target, reason);
+    if (!active.current) return;
     setReportBusy(false);
-    if (res.ok) {
+    if (res.ok && res.data?.ok === true) {
       Alert.alert('Report submitted', 'Thanks for helping keep Rumazi safe.');
     } else {
       Alert.alert('Could not submit report', errorCopy(res.error, 'Please try again.'));
@@ -155,7 +165,7 @@ function HashtagCard({
               </Text>
           }
         </Pressable>
-        <Pressable style={s.viewBtn} onPress={onNavigate}>
+        <Pressable accessibilityRole="button" style={s.viewBtn} onPress={onNavigate}>
           <Text style={s.viewBtnText}>View feed</Text>
         </Pressable>
       </View>
@@ -198,7 +208,7 @@ function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => v
         </View>
       </View>
       {!!data.bio && <Text style={s.userBio} numberOfLines={3}>{data.bio}</Text>}
-      <Pressable style={s.viewBtnFull} onPress={onNavigate}>
+      <Pressable accessibilityRole="button" style={s.viewBtnFull} onPress={onNavigate}>
         <Text style={s.viewBtnFullText}>View profile</Text>
       </Pressable>
     </View>
@@ -207,8 +217,13 @@ function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => v
 
 // ── Root sheet ────────────────────────────────────────────────────────────────
 
-export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate }: Props) {
-  const insets = useSafeAreaInsets();
+function PreviewContent({ type, id, userId, label, onClose, onNavigate }: Props) {
+  const active = React.useRef(false);
+  const changing = React.useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -218,7 +233,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
   const [followBusy, setFollowBusy] = useState(false);
 
   useEffect(() => {
-    if (!visible || !id) return;
+    let current = true;
     setError(null);
     setHashtagData(null);
     setUserData(null);
@@ -226,8 +241,11 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
     if (type === 'hashtag') {
       setLoading(true);
       getHashtag(id).then((res) => {
+        if (!current) return;
         setLoading(false);
-        if (res.ok && res.data) {
+        if (res.ok && res.data && res.data.slug === id.toLowerCase()
+            && savedHashtagTarget(res.data.slug, res.data.id) && typeof res.data.isFollowing === 'boolean'
+            && Number.isSafeInteger(res.data.usageCount) && res.data.usageCount >= 0) {
           setHashtagData(res.data);
           setFollowing(res.data.isFollowing);
         } else {
@@ -237,8 +255,10 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
     } else if (type === 'user') {
       setLoading(true);
       getUserByHandle(id).then((res) => {
+        if (!current) return;
         setLoading(false);
-        if (res.ok && res.data) {
+        if (res.ok && res.data && userId && res.data.id === userId && typeof res.data.handle === 'string'
+            && res.data.handle.toLowerCase() === id.toLowerCase()) {
           setUserData(res.data);
           setFollowing(res.data.isFollowing ?? false);
         } else {
@@ -246,16 +266,27 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
         }
       });
     }
-    // other types use minimal cards — no fetch required
-  }, [visible, type, id, attempt]);
+    return () => { current = false; };
+  }, [type, id, userId, attempt]);
 
   async function handleFollow() {
-    if (followBusy || type !== 'hashtag') return;
+    if (!active.current || changing.current || !hashtagData) return;
+    const target = savedHashtagTarget(hashtagData.slug, hashtagData.id);
+    if (!target) return;
+    changing.current = true;
     setFollowBusy(true);
-    const res = following ? await unfollowHashtag(id) : await followHashtag(id);
-    if (res.ok) setFollowing((v) => !v);
-    else notDone(following ? 'unfollow this tag' : 'follow this tag', res.error);
-    setFollowBusy(false);
+    try {
+      const res = following ? await unfollowHashtag(target) : await followHashtag(target);
+      if (!active.current) return;
+      if (res.ok && res.data?.ok === true && typeof res.data.following === 'boolean') {
+        setFollowing(res.data.following);
+      } else {
+        notDone(following ? 'unfollow this tag' : 'follow this tag', res.error);
+      }
+    } finally {
+      changing.current = false;
+      if (active.current) setFollowBusy(false);
+    }
   }
 
   /** Strip the @ prefix from a displayText label for plain entity names. */
@@ -289,7 +320,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             following={following}
             followBusy={followBusy}
             onFollow={handleFollow}
-            onNavigate={onNavigate}
+            onNavigate={() => onNavigate(hashtagData.id)}
           />
         ) : null;
 
@@ -320,8 +351,6 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             iconColor={color.warn}
             title={stripPrefix(label) || 'Circle'}
             subtitle="Circle"
-            ctaLabel="View circle"
-            onNavigate={onNavigate}
             onClose={onClose}
           />
         );
@@ -359,6 +388,14 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
     }
   }
 
+  return renderContent();
+}
+
+// Keep the native modal stable while retiring reads and mutations with the
+// selected annotation, including a close and reopen of the same tag.
+export function TagPreviewSheet(props: Props) {
+  const { visible, type, id, userId, onClose } = props;
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       visible={visible}
@@ -381,7 +418,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
-        {renderContent()}
+        {visible && id ? <PreviewContent key={JSON.stringify([type, id, userId])} {...props} /> : null}
       </View>
     </Modal>
   );

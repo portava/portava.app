@@ -198,3 +198,67 @@ describe('a failed first read', () => {
     expect(mockedFetchDrawer).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('incomplete conversation replies', () => {
+  it('leaves unknown counts off the tab and keeps known zero counts', async () => {
+    mockedFetchDrawer.mockResolvedValue({
+      ...drawerData, data: { ...drawerData.data, counts: { MEDIA: 0, PLACES: -1 } },
+    } as any);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    expect(await screen.findByText('MEDIA 0')).toBeTruthy();
+    for (const tab of ['PLACES', 'LINKS']) {
+      expect(screen.getByTestId('telegraph-drawer-tab-' + tab)).toHaveTextContent(tab);
+      expect(screen.getByTestId('telegraph-drawer-tab-' + tab).props.accessibilityLabel).toBe(tab);
+    }
+  });
+
+  it.each([
+    ['missing rows', undefined],
+    ['invalid links', [{ ...drawerData.data.items[0], links: null }]],
+    ['lost identifier', [{ ...drawerData.data.items[0], id: ' ' }]],
+    ['duplicate', [drawerData.data.items[0], drawerData.data.items[0]]],
+  ])('allows retry for a damaged page with %s', async (_why, items) => {
+    mockedFetchDrawer.mockResolvedValueOnce({ ...drawerData, data: { ...drawerData.data, items } } as any)
+      .mockResolvedValueOnce(drawerData as any);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    expect(screen.queryByText('Nothing shared here yet')).toBeNull();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('the rooftop')).toBeTruthy();
+  });
+
+  it('rejects a search hit without a message and can repeat the query', async () => {
+    const data = { threadId: 't1', tab: null, query: 'roof', scanned: 10 };
+    mockedFetchDrawer.mockResolvedValue(drawerData as any);
+    mockedSearch.mockResolvedValueOnce({ ok: true, data: { ...data, results: [null] } } as any)
+      .mockResolvedValueOnce({ ok: true, data: { ...data, results: [] } });
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    const input = screen.getByTestId('telegraph-drawer-search-input');
+    await fireEvent.changeText(input, 'roof');
+    await fireEvent(screen.getByTestId('telegraph-drawer-search-input'), 'submitEditing');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No matches')).toBeTruthy();
+    expect(mockedSearch.mock.calls).toEqual([['t1', 'roof', null], ['t1', 'roof', null]]);
+  });
+
+  it('shows the search result when the first page fails after the search is done', async () => {
+    let fail!: () => void;
+    mockedFetchDrawer.mockImplementationOnce(() => new Promise(resolve => {
+      fail = () => resolve({ ok: false, error: 'network' });
+    }));
+    mockedSearch.mockResolvedValue({
+      ok: true, data: { threadId: 't1', tab: null, query: 'roof', scanned: 10,
+        results: [{ ...drawerData.data.items[0], snippet: 'Roof garden' }] },
+    });
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    const input = screen.getByTestId('telegraph-drawer-search-input');
+    await fireEvent.changeText(input, 'roof');
+    await fireEvent(screen.getByTestId('telegraph-drawer-search-input'), 'submitEditing');
+    expect(await screen.findByText('Roof garden')).toBeTruthy();
+    expect(screen.queryByLabelText('Loading shared content')).toBeNull();
+    await act(async () => { fail(); });
+    expect(screen.getByText('Roof garden')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-drawer-failed')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('telegraph-drawer-search-input'), '');
+    expect(screen.getByTestId('telegraph-drawer-failed')).toBeTruthy();
+  });
+});

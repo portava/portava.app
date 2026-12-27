@@ -1,6 +1,6 @@
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react-native';
+import { AppState, Keyboard, Modal, Platform, Text as SheetText, type AppStateStatus } from 'react-native';
+import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { useNotifications, useRecentNotifications, useUnreadNotificationCount, useNotificationStream } from '../useNotifications.ts';
 import { useUnreadCounts } from '../useMessaging.ts';
@@ -28,6 +28,12 @@ jest.mock('react-native', () => {
   const real = jest.requireActual('react-native');
   return new Proxy(real, { get: (target, key) => key === 'Pressable' ? target.View : Reflect.get(target, key) });
 });
+// Record the iOS window's accessibility mode without opening a native window.
+jest.mock('react-native-screens', () => ({
+  ...jest.requireActual('react-native-screens'),
+  FullWindowOverlay: ({ children, unstable_accessibilityContainerViewIsModal: modal }: React.ComponentProps<typeof import('react-native-screens').FullWindowOverlay>) =>
+    require('react').createElement(require('react-native').View, { testID: 'toast-window', accessibilityViewIsModal: modal }, children),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
   useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0}),
@@ -421,6 +427,24 @@ it('accepts the server projection without userId, normalizes local paths and rej
   await act(async () => { pressHandler('Private valid')(); });
   expect(push).toHaveBeenCalledWith('/(tabs)');
 });
+it.each(['ios', 'android'] as const)('keeps an ordinary banner nonmodal on %s and uses the window above iPhone sheets', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  await render(<NotificationToastProvider><Modal visible><SheetText>Comments</SheetText></Modal></NotificationToastProvider>);
+  expect(screen.queryByTestId('toast-window')).toBeNull();
+  await act(async () => { showNotificationToast(row('plain')); });
+  expect(screen.getByText('Private plain')).toBeTruthy();
+  const layer = screen.queryByTestId('toast-window');
+  if (os === 'ios') {
+    expect(layer?.props.accessibilityViewIsModal).toBe(false);
+    expect(within(screen.getByTestId('toast-window')).getByText('Private plain')).toBeTruthy();
+  } else expect(layer).toBeNull();
+  expect(screen.getByText('Comments')).toBeTruthy();
+  expect(dismiss).not.toHaveBeenCalled();
+  await change('logout');
+  expect(screen.queryByTestId('toast-window')).toBeNull();
+  expect(screen.queryByText('Private plain')).toBeNull();
+});
 it('a notice the phone has already shown by push does not come a second time from the stream', async () => {
   await render(<Live />);
   phoneAlertBehavior({ notificationId: 'pushed' });
@@ -437,7 +461,8 @@ it('sounds what is urgent and what somebody writes who asks for help, once, also
   expect(alertNow.mock.calls).toEqual([[{ title: 'Private sos', body: 'Invite', data: { actionUrl: '/feed' } }]]);
   expect(phoneAlertBehavior({ notificationId: 'sos' }).shouldPlaySound).toBe(false);
   await act(async () => { s.event('notification.created', { ...row('plea'), eventType: 'telegraph.message', cause: 'SAFETY' }); });
-  expect(alertNow.mock.calls[1]).toEqual([{ data: { soundOnly: true } }]);
+  expect(alertNow.mock.calls[1]).toEqual([{ title: 'Private plea', body: 'Invite', data: { actionUrl: '/feed' } }]);
+  expect(phoneAlertBehavior({ notificationId: 'plea', cause: 'SAFETY' }).shouldShowBanner).toBe(false);
   await act(async () => { s.event('notification.created', { ...row('plain'), eventType: 'telegraph.message', cause: 'MESSAGE' }); });
   expect(screen.getByText('Private plain')).toBeTruthy();
   phoneAlertBehavior({ notificationId: 'pushed' }); // the push was quicker and has rung

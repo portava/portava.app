@@ -13,7 +13,8 @@
  * data shape, so PostcardTile is NOT imported or wrapped here.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { ImagePressable } from '../ui/ImagePressable.tsx';
+import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { MapPin, Music2 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
@@ -55,7 +56,7 @@ export function DiscoveryEventPostCard({ post, onOpen }: Props) {
   const label = post.linkedEventTitle ?? post.venueLabel ?? post.venueName ?? null;
 
   return (
-    <Pressable
+    <ImagePressable
       style={s.card}
       onPress={() => { onOpen?.(); router.push(`/post/${post.id}` as any); }}
       accessibilityRole="button"
@@ -107,7 +108,7 @@ export function DiscoveryEventPostCard({ post, onOpen }: Props) {
         </View>
 
       </View>
-    </Pressable>
+    </ImagePressable>
   );
 }
 

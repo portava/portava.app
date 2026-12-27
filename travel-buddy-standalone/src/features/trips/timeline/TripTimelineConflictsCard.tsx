@@ -8,7 +8,7 @@
  * that is the one case silence is right, because it was measured. A
  * timeline that could not be read is not a clean one, and says so.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { AlertTriangle, CloudOff } from 'lucide-react-native';
 
@@ -22,14 +22,23 @@ interface Props {
 }
 
 export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: Props) {
-  const [read, setRead] = useState<TimelineRead | undefined>(undefined);
-  const run = useCallback(async () => {
-    setRead(undefined);
-    try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+  const [answer, setAnswer] = useState<{ tripId: string; read: TimelineRead }>();
+  useEffect(() => {
+    let current = true;
+    setAnswer(undefined);
+    async function refresh() {
+      try {
+        const read = await load(tripId);
+        if (current) setAnswer({ tripId, read });
+      } catch (e) {
+        if (current) setAnswer({ tripId, read: { state: 'unavailable', detail: e instanceof Error ? e.message : '' } });
+      }
+    }
+    void refresh();
+    return () => { current = false; };
   }, [tripId, load]);
-  useEffect(() => { void run(); }, [run]);
 
+  const read = answer?.tripId === tripId ? answer.read : undefined;
   if (read === undefined) {
     return <View style={s.wrap} testID="trip-conflicts-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
   }

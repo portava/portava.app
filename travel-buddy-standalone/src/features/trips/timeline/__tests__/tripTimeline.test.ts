@@ -46,6 +46,16 @@ describe('fetchTripTimeline and conflictedDays', () => {
     assert.equal(mod.conflictKindLabel('NO_TIME_TO_TRAVEL'), 'Not enough time to travel between them');
     assert.equal(mod.conflictKindLabel('SOMETHING_NEW'), 'something new');
   });
+  it('rejects a different trip or malformed conflict details before rendering', async () => {
+    for (const broken of [
+      { tripId: 'elsewhere' }, { conflicts: [null] }, { conflicts: [{ kind: 'PLAN_OVERLAP', planIds: null }] },
+      { days: [{ iso: '2026-09-12', items: [null], conflictIds: [] }] },
+      { days: [{ iso: '2026-09-12', items: [{ id: 'a', title: {} }], conflictIds: ['a'] }] },
+    ]) {
+      respond = () => new Response(JSON.stringify(timeline(broken)), { status: 200 });
+      assert.equal((await mod.fetchTripTimeline('trip-1', { now: NOW })).state, 'unavailable');
+    }
+  });
   it('a clean timeline has no conflicted day — measured, not assumed', async () => {
     respond = () => new Response(JSON.stringify(timeline({ conflicts: [], atRiskPlanIds: [], days: [{ iso: '2026-09-12', dateLabel: 'Sat 12 Sep', dateSub: 'Day 1', items: [{ id: 'a', title: 'Arrive' }], conflictIds: [] }] })), { status: 200 });
     const r = await mod.fetchTripTimeline('trip-1', { now: NOW });

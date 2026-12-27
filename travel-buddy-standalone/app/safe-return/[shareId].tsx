@@ -8,6 +8,7 @@
  * GET /api/safe-return/live-share/:shareId — recipient-only on the server
  * (requireSafeReturnRecipient), approximate area only, never exact GPS.
  */
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -23,7 +24,7 @@ export default function SafeReturnLiveShareScreen() {
 
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
-      <AppHeader variant="detail" title="Live location" onBack={router.back} />
+      <AppHeader variant="detail" title="Live location" onBack={() => returnToPreviousScreen('/')} />
       {id ? (
         <LiveShareRecipientView shareId={id} onOpenShare={(next) => router.replace(`/safe-return/${next}`)} />
       ) : (

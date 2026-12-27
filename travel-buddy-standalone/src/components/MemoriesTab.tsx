@@ -469,13 +469,15 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
           </View>
         </Pressable>
       ) : memory.photoUrl ? (
-        <Pressable onPress={() => onEdit(memory)} style={mc.photoWrap} accessibilityRole="button" accessibilityLabel="Edit Memory photo">
-          <CachedImage source={{ uri: memory.photoUrl }} style={mc.photo} resizeMode="cover" />
-          <View style={mc.photoEditBadge}>
-            <Camera size={13} color="#fff" />
-          </View>
+        <View style={mc.photoWrap}>
+          <Pressable onPress={() => onEdit(memory)} accessibilityRole="button" accessibilityLabel="Edit Memory photo">
+            <CachedImage source={{ uri: memory.photoUrl }} style={mc.photo} resizeMode="cover" />
+            <View style={mc.photoEditBadge}>
+              <Camera size={13} color="#fff" />
+            </View>
+          </Pressable>
           <FullscreenPhoto uri={memory.photoUrl} style={{ position: 'absolute', top: 0, left: 0, width: 64, height: 64 }}>{null}</FullscreenPhoto>
-        </Pressable>
+        </View>
       ) : (
         <Pressable style={mc.addPhotoBanner} onPress={() => onEdit(memory)}>
           <Camera size={14} color={color.signal} />

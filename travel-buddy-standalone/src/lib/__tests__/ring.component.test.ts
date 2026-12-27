@@ -125,11 +125,11 @@ describe('a notice', () => {
     expect(vibrate).not.toHaveBeenCalled(); // the phone's own alert does that
   });
 
-  it('from somebody who asks for help sounds, without a text: the app shows it', async () => {
+  it('shows a help message above an open sheet even at ordinary message priority', async () => {
     soundNotice(plea);
     await pass(0);
-    expect(posted()).toEqual([{ content: { sound: true, data: { soundOnly: true } }, trigger: null }]);
-    expect(heard()).toEqual([[true, false]]);
+    expect(posted()).toEqual([{ content: { title: plea.title, body: plea.body, sound: true, data: { actionUrl: plea.actionUrl } }, trigger: null }]);
+    expect(heard()).toEqual([[true, true]]);
   });
 
   it('of any other kind makes no noise', async () => {

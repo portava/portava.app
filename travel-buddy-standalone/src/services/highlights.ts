@@ -13,7 +13,7 @@ export type HighlightVisibility = 'public' | 'travelers_nearby' | 'circle_only' 
 export interface HighlightAuthor {
   id: string;
   handle: string;
-  name: string;
+  name: string | null;
   avatarUrl: string | null;
 }
 

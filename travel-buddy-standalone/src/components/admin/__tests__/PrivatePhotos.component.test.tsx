@@ -56,6 +56,21 @@ it('loads a video only when it is asked for, one at a time, with the controls of
   expect(playing()).toEqual([]);
 });
 
+it('keeps a private video closed when given a public bucket address and still plays a signed video', async () => {
+  const path = 'post-media/fixture/clip.mp4';
+  const signed = url('storage/v1/object/sign/' + path);
+  answer({ videos: [
+    { state: 'ok', url: 'https://storage.test/storage/v1/object/public/' + path },
+    { state: 'ok', url: signed },
+  ] });
+  await show();
+  expect(screen.queryByTestId('content-play-0')).toBeNull();
+  expect(screen.getByText('This video could not be loaded. Hide and show them to try again.')).toBeTruthy();
+  expect(playing()).toEqual([]);
+  await press('Play video 2 of 2 of this memory');
+  expect(playing()).toEqual([signed]);
+});
+
 it('a video does not go on when the page is left', async () => {
   const listeners: ((state: string) => void)[] = [], real = AppState.addEventListener;
   AppState.addEventListener = ((_: string, heard: (state: string) => void) => { listeners.push(heard); return { remove: () => {} }; }) as never;

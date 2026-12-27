@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  appealFromLink,
   submitAppeal,
   getMyAppeals,
   getMyRestrictions,
@@ -82,24 +83,34 @@ export default function AppealsScreen() {
     targetId?: string;
   }>();
 
+  const linked = appealFromLink(params.targetType, params.targetId);
+  return <AppealHistory key={linked ? `${linked.type}/${linked.id}` : 'history'} linked={linked} />;
+}
+
+type Target = { type: AppealTargetType; id: string };
+
+function AppealHistory({ linked }: { linked: Target | null }) {
   const [appeals, setAppeals]         = useState<Appeal[]>([]);
   const [loading, setLoading]         = useState(true);
   const [appealsFailed, setAppealsFailed] = useState(false);
   const [submitting, setSubmitting]   = useState(false);
-  const [showForm, setShowForm]       = useState(!!params.targetType);
   // OD-TRUST-4: the person's active Trust restrictions. `null` until loaded;
   // a failed load is its own state, never shown as "no restrictions".
   const [restrictions, setRestrictions]         = useState<MyRestriction[] | null>(null);
   const [restrictionsFailed, setRestrictionsFailed] = useState(false);
-  const [formTarget, setFormTarget] = useState<{ type: AppealTargetType; id: string } | null>(null);
+  const [formTarget, setFormTarget] = useState<Target | null>(linked);
 
   const [reason, setReason]           = useState('');
   const [evidenceUrl, setEvidenceUrl] = useState('');
 
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  const targetType  = formTarget?.type ?? (params.targetType as AppealTargetType | undefined) ?? 'account_warning';
-  const targetId    = formTarget?.id ?? params.targetId ?? '';
+  const changeTarget = (next: Target | null) => {
+    if (next?.type === formTarget?.type && next?.id === formTarget?.id) return;
+    setReason('');
+    setEvidenceUrl('');
+    setFormTarget(next);
+  };
 
   const loadAppeals = useCallback(async () => {
     setLoading(true);
@@ -128,15 +139,12 @@ export default function AppealsScreen() {
   useEffect(() => { load(); }, [load]);
 
   const submit = async () => {
+    if (!formTarget || submitting) return;
+    const { type: targetType, id: targetId } = formTarget;
     if (reason.trim().length < 10) {
       Alert.alert('Too short', 'Please explain your appeal in at least 10 characters.');
       return;
     }
-    if (!targetId) {
-      Alert.alert('Error', 'No target specified. Please go back and try again.');
-      return;
-    }
-
     setSubmitting(true);
     try {
       await submitAppeal({
@@ -145,9 +153,7 @@ export default function AppealsScreen() {
         reason: reason.trim(),
         evidenceUrl: evidenceUrl.trim() || undefined,
       });
-      setReason('');
-      setEvidenceUrl('');
-      setShowForm(false);
+      changeTarget(null);
       Alert.alert('Appeal submitted', 'We will review your appeal and notify you of the outcome.');
       await load();
     } catch (e: any) {
@@ -156,7 +162,7 @@ export default function AppealsScreen() {
         Alert.alert('Not available yet', errorCopy(e, 'This cannot be appealed here yet. Please try again later.'));
       } else if (code === 'appeal_already_active') {
         Alert.alert('Already appealed', 'You already have an active appeal for this. Check below for its status.');
-        setShowForm(false);
+        changeTarget(null);
         await load();
       } else {
         Alert.alert('Error', errorCopy(e, 'Could not submit appeal. Please try again.'));
@@ -182,11 +188,11 @@ export default function AppealsScreen() {
       </View>
 
       {/* New appeal form */}
-      {showForm ? (
+      {formTarget ? (
         <View style={s.form}>
           <Text style={s.formTitle}>
             Submit Appeal
-            {targetType ? ` · ${targetType.replace(/_/g, ' ')}` : ''}
+            {` · ${formTarget.type.replace(/_/g, ' ')}`}
           </Text>
 
           <Text style={s.fieldLabel}>Explanation *</Text>
@@ -229,15 +235,15 @@ export default function AppealsScreen() {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity style={s.cancelFormBtn} onPress={() => setShowForm(false)}>
+          <TouchableOpacity style={s.cancelFormBtn} disabled={submitting} onPress={() => changeTarget(null)}>
             <Text style={s.cancelFormText}>Cancel</Text>
           </TouchableOpacity>
         </View>
-      ) : (
-        <TouchableOpacity style={s.newAppealBtn} onPress={() => setShowForm(true)}>
+      ) : linked ? (
+        <TouchableOpacity style={s.newAppealBtn} accessibilityRole="button" onPress={() => changeTarget(linked)}>
           <Text style={s.newAppealBtnText}>+ New Appeal</Text>
         </TouchableOpacity>
-      )}
+      ) : null}
 
       {/* Active Trust restrictions: what is restricted, for how long, and how to appeal (OD-TRUST-4) */}
       {restrictionsFailed ? (
@@ -254,7 +260,9 @@ export default function AppealsScreen() {
               <Text style={s.cardDate}>{restrictionUntilLabel(r.until)}</Text>
               <TouchableOpacity
                 style={[s.newAppealBtn, { marginTop: 10, marginBottom: 0 }]}
-                onPress={() => { setFormTarget({ type: 'trust_restriction', id: r.id }); setShowForm(true); }}
+                disabled={submitting}
+                accessibilityRole="button"
+                onPress={() => changeTarget({ type: 'trust_restriction', id: r.id })}
                 accessibilityLabel="Appeal this restriction"
               >
                 <Text style={s.newAppealBtnText}>Appeal this restriction</Text>
@@ -282,7 +290,7 @@ export default function AppealsScreen() {
             <Text style={s.emptyIcon}>📋</Text>
             <Text style={s.emptyTitle}>No appeals yet</Text>
             <Text style={s.emptyBody}>
-              If you believe a moderation action was made in error, you can submit an appeal above.
+              To appeal a decision, open its notification or choose an active restriction.
             </Text>
           </View>
         ) : (

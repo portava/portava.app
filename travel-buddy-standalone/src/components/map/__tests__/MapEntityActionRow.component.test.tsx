@@ -99,6 +99,7 @@ jest.mock('../../ReportSheet.tsx', () => {
 
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
+import { router } from 'expo-router';
 import { MapEntityActionRow } from '../MapEntityActionRow.tsx';
 import { useFollow } from '../../../hooks/useFollow.ts';
 import { useBlockUser } from '../../../hooks/useBlockUser.ts';
@@ -249,9 +250,17 @@ describe('MapEntityActionRow', () => {
     expect(screen.getByTestId('map-action-follow')).toBeTruthy();
   });
 
-  it('shows Book button when book capability present', async () => {
-    await render(<MapEntityActionRow entity={makeBuddyEntity()} />);
-    expect(screen.getByTestId('map-action-book')).toBeTruthy();
+  it('opens the Buddy listing from Book using the listing ID, separate from the user and map IDs', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const close = jest.fn();
+    try {
+      await render(<MapEntityActionRow entity={makeBuddyEntity()} onBeforeNavigate={close} />);
+      await fireEvent.press(screen.getByTestId('map-action-book'));
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledWith('/(rent-a-buddy)/buddy/buddy-1');
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('shows Message button when message capability present', async () => {

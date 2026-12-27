@@ -49,6 +49,33 @@ export interface ContentDrawerSheetProps {
   initialDrawer?: DrawerResponse | null; /** §21 "Ask this conversation" (WP-08 / TEL-F16): a row under the search box hands off to the caller, which closes this sheet and opens the ask sheet — stacked Modals are unreliable on iOS. */ onAsk?: () => void;
 }
 
+// A successful HTTP status does not guarantee usable message links.
+// Keep a damaged page retryable, without presenting it as an empty index.
+function validRows<T extends DrawerItem | SearchResult>(
+  rows: T[], tab: DrawerTab | null, validContent: (row: T) => boolean,
+): boolean {
+  if (!Array.isArray(rows)) return false;
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (typeof row?.id !== 'string' || !row.id.trim() || ids.has(row.id)) return false;
+    if (tab !== null && row.tab !== tab) return false;
+    if (row.tab !== null && !DRAWER_TABS.includes(row.tab)) return false;
+    if (!validContent(row)) return false;
+    ids.add(row.id);
+  }
+  return true;
+}
+
+function validItem(row: DrawerItem) {
+  return row.tab !== null && typeof row.msgType === 'string'
+    && (row.title === null || typeof row.title === 'string')
+    && Array.isArray(row.links) && row.links.every(link => typeof link === 'string');
+}
+
+function displayCount(count: number | undefined): number | null {
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
 export function ContentDrawerSheet({
   visible,
   threadId,
@@ -84,7 +111,9 @@ export function ContentDrawerSheet({
       setDrawer(null);
       const r = await fetchDrawer(threadId, nextTab);
       if (request !== latestLoad.current) return;
-      if (r.ok && r.data?.threadId === threadId && r.data.tab === nextTab) {
+      if (r.ok && r.data?.threadId === threadId && r.data.tab === nextTab
+          && validRows(r.data.items, nextTab, validItem)
+          && (!r.data.truncated || displayCount(r.data.scanned) !== null)) {
         setDrawer(r.data);
         setFailed(false);
       } else {
@@ -116,7 +145,8 @@ export function ContentDrawerSheet({
     setSearching(true);
     const r = await searchThread(threadId, q, tab);
     if (request !== latestSearch.current) return;
-    if (r.ok && r.data?.threadId === threadId && r.data.query === q && r.data.tab === tab && Array.isArray(r.data.results)) {
+    if (r.ok && r.data?.threadId === threadId && r.data.query === q && r.data.tab === tab
+        && validRows(r.data.results, tab, row => typeof row.snippet === 'string')) {
       setResults(r.data.results);
     } else {
       setSearchFailed(true);
@@ -173,14 +203,14 @@ export function ContentDrawerSheet({
                 key={name}
                 label={name}
                 active={tab === name}
-                count={counts ? counts[name] : null}
+                count={displayCount(counts?.[name])}
                 onPress={() => { setTab(name); resetSearch(); }}
                 styles={styles}
               />
             ))}
           </View>
 
-          {loading || searching ? (
+          {searching || (loading && results === null && !searchFailed) ? (
             <View style={styles.center} accessibilityLabel="Loading shared content">
               <ActivityIndicator size="small" color={palette.operational} />
             </View>
