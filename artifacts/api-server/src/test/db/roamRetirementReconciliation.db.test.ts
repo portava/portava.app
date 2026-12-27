@@ -188,14 +188,14 @@ describe("4428: reviews that a missed withdrawal should have ended", { skip: !HA
   });
 });
 
-it("the handover step writes only through the installed owner", () => {
-  const sql = fixture("roamFreshHandoverProposal").replace(/--.*$/gm, "");
+it("4432 writes only through the installed owner", () => {
+  const sql = migration(4432).replace(/--.*$/gm, "");
   assert.doesNotMatch(sql, /\b(UPDATE|DELETE|INSERT|TRUNCATE|ALTER|DROP|CREATE)\b/);
   assert.match(sql, /roam_coordinate\(pending\.booker,pending\.id,'undelegate','\{\}'\)/);
 });
 
-describe("PROPOSED: every unsent handover from before the cutover is given again (D8-1, D13-1)", { skip: !HAVE_DB }, () => {
-  const STEP = fixture("roamFreshHandoverProposal");
+describe("4432: every unsent handover from before the cutover is given again (D8-1, D13-1)", { skip: !HAVE_DB }, () => {
+  const STEP = migration(4432), UNDO = rollback(4432);
   let w: World, r: RoamWorld;
   before(async () => { w = await bookingOwnerWorld("roam_handover"); r = await roamWorld(w); });
   afterEach(async () => { await w?.sweep(); });
@@ -245,7 +245,37 @@ describe("PROPOSED: every unsent handover from before the cutover is given again
     try {
       const busy = await w.hold("UPDATE public.roam_trip_links SET receipt=receipt WHERE id=$1", [s.link]);
       try { await refused(/lock timeout/); } finally { await busy.release(); }
+      await w.root.all("ALTER TABLE public.roam_approval_restarts RENAME TO held_back");
+      try { await refused(/Install 4430/); } finally { await w.root.all("ALTER TABLE public.held_back RENAME TO roam_approval_restarts"); }
     } finally { await pause(w, false); }
     assert.deepEqual(await s.durable(), before);
+  });
+
+  it("runs once: with its receipt a handover made since is left alone, and the rollback gives the receipt back", async () => {
+    const s = await r.stop(), before = await s.durable();
+    await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ('4432_roam_fresh_handover.sql',md5('synthetic'),'ci')");
+    await w.root.all(STEP);
+    await step();
+    assert.deepEqual(await s.durable(), before);
+    await assert.rejects(w.root.all(UNDO), /Pause the Roam owner/);
+    await w.root.all("ROLLBACK");
+    await pause(w);
+    try { await w.root.all(UNDO); } finally { await pause(w, false); }
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.schema_migration_ledger WHERE filename='4432_roam_fresh_handover.sql'"), 0);
+    assert.deepEqual(await s.durable(), before, "the rollback ends and restores nothing");
+    await step();
+    assert.equal((await s.durable()).delegations, 0);
+  });
+
+  it("lets only a database without the switch and without a review run it unpaused", async () => {
+    await r.stop();
+    await w.root.all("BEGIN");
+    try {
+      const body = bare(STEP);
+      await w.root.all("DELETE FROM public.feature_flags WHERE flag='shared_moments_enabled'; SAVEPOINT s");
+      await assert.rejects(w.root.all(body), /Pause the Roam owner/);
+      await w.root.all("ROLLBACK TO SAVEPOINT s; TRUNCATE public.roam_trip_links CASCADE");
+      await w.root.all(body);
+    } finally { await w.root.all("ROLLBACK"); }
   });
 });

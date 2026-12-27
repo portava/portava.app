@@ -11,7 +11,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
-import { bodyOf, fixture, guardOf, headerOf, md5, migration, rollback } from "./proposalFixtures.ts";
+import { bodyOf, guardOf, headerOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const FN = "trail_mixed_register";
@@ -31,8 +31,8 @@ it("4429 only adds to 4283's body, and its rollback is 4283's exact text", () =>
   assert.equal(by4391.length, 2);
   const installed = turned(bodyOf(migration(4369), "trail_retire_unsubmitted"), by4391), changed = turned(installed, edits(LAYER));
   assert.equal(edits(LAYER).length, 2);
-  const known = /position\('([^']+)' IN prosrc\)/.exec(fixture("roamFreshHandoverProposal"))![1]!;
-  assert.deepEqual([next.includes(known), prior.includes(known)], [true, false], "the fresh handover step recognises this text and no earlier one");
+  const known = /position\('([^']+)' IN prosrc\)/.exec(migration(4432))![1]!;
+  assert.deepEqual([next.includes(known), prior.includes(known)], [true, false], "4432 recognises this text and no earlier one");
   assert.deepEqual(digests(LAYER), [sha256(installed), sha256(changed)]);
   assert.deepEqual(digests(UNDO), [sha256(changed), sha256(installed)]);
   assert.equal(turned(changed, edits(UNDO)), installed);
@@ -79,11 +79,11 @@ describe("4429: a paired stop is dispatched again after a withdrawal and a new a
     assert.equal(await p.s.request(p.link), null);
   });
 
-  const HANDOVER = fixture("roamFreshHandoverProposal");
-  it("the fresh handover step refuses to end a paired stop while this is missing", async () => {
+  const HANDOVER = migration(4432);
+  it("4432 refuses to end a paired stop while this is missing", async () => {
     const { p } = await dispatched("queued"), before = await p.s.durable();
     await pause(w);
-    try { await refused(HANDOVER, /Install the paired reapproval/); } finally { await pause(w, false); }
+    try { await refused(HANDOVER, /Install 4429 before/); } finally { await pause(w, false); }
     assert.deepEqual(await p.s.durable(), before);
     await x.submit(p);
   });
@@ -125,7 +125,7 @@ describe("4429: a paired stop is dispatched again after a withdrawal and a new a
       assert.equal((await x.approve(p)).outcome, "approved");
     });
 
-  it("a paired stop whose handover the fresh handover step ended is dispatched again, once", async () => {
+  it("a paired stop whose handover 4432 ended is dispatched again, once", async () => {
     const { p, old } = await dispatched("queued");
     await pause(w);
     try { await w.root.all(HANDOVER); } finally { await pause(w, false); }

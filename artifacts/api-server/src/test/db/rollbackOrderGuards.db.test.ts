@@ -59,7 +59,7 @@ const ORDER: [number, string[], string[]][] = [
 ];
 
 /** Script, and the later file whose receipt it refuses to leave behind. */
-const ONCE: [number, number][] = [[4330, 4428]];
+const ONCE: [number, number][] = [[4330, 4428], [4363, 4432]];
 
 it("each guard checks an object the later file creates and its rollback removes", () => {
   for (const [n, laters, objects] of ORDER) {
@@ -79,7 +79,7 @@ const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384]
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -134,6 +134,11 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   // These two change rows once and leave nothing in the catalog. Their receipt says that they ran.
   for (const [n, later] of ONCE) it(`${n} refuses while the receipt of ${later} is there`, async () => {
     await undone(async () => {
+      if (n === 4363) {
+        await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+          ON CONFLICT(flag) DO UPDATE SET enabled=false`);
+        for (const above of [4429, 4391, 4369]) await w.script(statements(above));
+      }
       await w.script(part(n));
       await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,md5('synthetic'),'ci')", [fileOf(later)]);
       await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
@@ -354,7 +359,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432];
 const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
 const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
@@ -421,12 +426,12 @@ it("related proposals install, reverse and reapply together in a paused database
       ON CONFLICT(flag) DO UPDATE SET enabled=false`);
     // Numbers are migrations, which the clone has already. Names are proposals.
     const steps: (number | string)[] = [
-      4428, 4429, 4430, 4431, "roamFreshHandover",
+      4428, 4429, 4430, 4431, 4432,
       "tripReturnChatRecovery", "tripRemovedChatReturn", "tripChatReturnFloor", "telegraphCardOncePlan",
       "safeReturnShareReplacement", "safeReturnShareReceipt", "postcardShellDraft", "eventAudience",
     ];
     // A rollback must never resurrect approvals, grants or expired access.
-    const oneWay = new Set<number | string>(["roamFreshHandover", "tripChatReturnFloor"]);
+    const oneWay = new Set<number | string>(["tripChatReturnFloor"]);
     const forward = (step: number | string) => typeof step === "number" ? migration(step) : fixture(step + "Proposal");
     const back = (step: number | string) => typeof step === "number" ? rollback(step) : fixture(step + "RollbackProposal");
     async function install() {

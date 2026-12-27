@@ -7497,6 +7497,30 @@ it takes, and apply, with [the owner's note](qualification/intel-promotion-conse
 **Proofs.** `src/test/intelPromotionContributorConsent.pglite.test.ts` runs 2174, 3002, 3310, 4426 and the rollback on
 PGlite and reads `intel_claims`: with 2174's body nobody's report is promoted; with 4426 those of consenting people are,
 under this week's and last week's id, and nobody else's. It also takes each condition out and shows what goes wrong.
+## Pending: 4428 to 4432 the Roam steps of the rollout window (December 27)
+
+Applied nowhere. They end what was approved or handed over under the rules before 4343, 4363 and 4391, once, and let a
+paired Trail stop go on after a withdrawal. 4428, 4430 and 4432 change rows and refuse unless Roam is paused. 4429, 4430
+and 4431 replace function bodies, each checked by its digest. 4430 adds `roam_approval_restarts`, one row per restarted
+review, which no API role can read.
+
+- **4428** ends unsent reviews that a closed request should have ended (4330 missed two kinds).
+- **4429** lets a paired stop be sent again after a guest withdrew and everyone approved again.
+- **4430** makes everyone on an unsent request approve again and tells them.
+- **4431** leaves the uncovered amount out of the dispatch digest, so a host can approve the first of two paired stops.
+- **4432** ends the unsent handovers that are left.
+
+**Needs** 4343, 4363, 4369 and 4391, and this order: 4430 and 4432 refuse without 4429 where a paired stop is affected,
+and 4432 refuses without 4430. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal
+means are in [the run document](qualification/roam/apply-4428-4432.md).
+
+**Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first and before those of 4391, 4369, 4363, 4333 and
+4330, which refuse otherwise. What was ended stays ended. 4430 keeps its table on purpose: it is the mark that the
+approvals were ended once.
+
+**Proofs.** `roamRetirementReconciliation`, `trailPairedReapproval`, `trailRetiredReplacement`, `roamApprovalRestart`,
+`trailTwoStopAdmission` and `rollbackOrderGuards` in `src/test/db`.
+
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 
 `4460_trail_departure_after_lost_dispute.sql` is applied nowhere. Owner decision of 27 December 2026: a traveler whose
@@ -7515,6 +7539,7 @@ can depart.
 **Rollback.** `db/rollback/2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql` puts 4305's body back.
 
 **Proofs.** `src/test/db/trailDepartureLostDispute.db.test.ts` and `src/test/db/trailPaidInterruptions.db.test.ts` (I9).
+
 ## Pending: 4461 assigning people to local communities (December 27)
 
 `4461_event_community_assignment.sql` is applied nowhere. Owner decision of 27 December 2026: only administrators assign

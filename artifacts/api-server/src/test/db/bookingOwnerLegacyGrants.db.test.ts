@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
-import { rollbackAbove } from "./proposalFixtures.ts";
+import { migration, rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
@@ -182,10 +182,10 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
   });
 
   // Last: the step ends every unsent grant in this database.
-  it("PROPOSED: with the fresh handover step after 4363, the revived grant sends nothing and every approval is kept (D8-1, D13-1)", async () => {
+  it("with 4432 after 4363, the revived grant sends nothing and every approval is kept (D8-1, D13-1)", async () => {
     assert.equal((await stepped.durable()).delegations, 1, "4363 skipped it");
     const made = await s.submitted.durable();
-    await paused(file("artifacts/api-server/src/test/db/fixtures/roamFreshHandoverProposal.sql"));
+    await paused(migration(4432));
     assert.equal(await (await r.worker(stepped)).run(), "needs_review");
     assert.equal(await stepped.request(), null);
     const row = await stored(stepped);

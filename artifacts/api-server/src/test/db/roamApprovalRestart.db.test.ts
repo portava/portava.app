@@ -117,10 +117,17 @@ describe("4430: approvals start again at the rollout", { skip: !HAVE_DB }, () =>
     assert.ok(await s.request());
   });
 
-  it("CONTROL: the fresh handover step alone leaves the booker able to send on the old approvals", async () => {
+  it("CONTROL: 4432 alone leaves the booker able to send on the old approvals", async () => {
     const s = await r.stop();
     await lostAndBack(s);
-    await paused(() => w.root.all(fixture("roamFreshHandoverProposal")));
+    // 4432 refuses without the mark of 4430. An empty one shows what 4432 does by itself.
+    await pause(w);
+    try {
+      await assert.rejects(w.root.all(migration(4432)), /Install 4430/);
+      await w.root.all("ROLLBACK; CREATE TABLE public.roam_approval_restarts(link uuid)");
+      await w.root.all(migration(4432));
+      await w.root.all("DROP TABLE public.roam_approval_restarts");
+    } finally { await pause(w, false); }
     assert.equal((await s.action(s.booker, "submit")).receipt?.outcome, "pending");
     assert.ok(await s.request());
   });
