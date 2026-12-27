@@ -1,0 +1,6 @@
+# pnpm run -s check:test-registration on f79f234e18 + review follow-up working tree; exit=0
+✅ check-test-registration: 2776 test file(s) on disk under src/
+     2743 registered  → 2590 in npm test; 153 in separately required CI gates
+     33 not registered → NEVER RUN (allowlisted)
+     2743 + 33 = 2776
+   allowlist has 151 entr(y/ies): 33 actually exclude, 118 are redundant (also registered, so they run).

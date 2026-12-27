@@ -1,0 +1,63 @@
+# PERF-003 candidate: f79f234e18 + working tree  run 3  2026-12-26T15:08:08Z  load: 49.24 45.91 33.11
+# cmd: WALL_BENCH_LEDGER=<file> WALL_BENCH_DIAG=1 node --import tsx/esm --test src/test/wallPerformance.test.ts
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall first-page performance (spec §33 / TABLE 4)
+  ✔ the benchmark measures a REAL first page, not an error path (81.28825ms)
+[bench] GET /wall?mode=for_you (first page, 150-post corpus): n=20 min=4.0ms p50=8.0ms p95=47.4ms max=50.3ms mean=15.8ms
+[bench] headroom on this machine: p50 37x, p95 11x
+  ✔ For You first page stays inside the p50/p95 ceiling (378.436667ms)
+[bench] GET /wall?mode=following (first page, 150-post corpus): n=12 min=2.8ms p50=3.3ms p95=56.5ms max=56.5ms mean=8.4ms
+  ✔ Following first page stays inside the same ceiling (115.388667ms)
+[diag] rank_events=151 feature_flags=45 posts=12 hidden_gems=11 trips=10 passport_memories=8 profiles=7 blocks=5 places=4 user_follows=3 trip_members=2 events=2 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 269 supabase calls (ratchet 375)
+  ✔ one first page stays inside its recorded read ratchet (31.072458ms)
+[bench] supabase calls: limit=5 → 221, limit=40 → 317 (2.7/item, ratchet 9)
+  ✔ the per-item read slope stays at its recorded ratchet (26.079125ms)
+[bench] first page modelled at 4ms/round-trip: 228ms (cpu 3.8ms + 56 serialized round trips, counted; ratchet 110) — implies a per-round-trip budget of 8.9ms to hold 500ms. [119 calls released over the 56 rounds]
+  ✔ the first page's serialized round-trip depth stays inside its ratchet (929.2175ms)
+[perf000] uncached fake: 269 calls = 119 reads + 150 writes (0 issued after the response); writes {"rank_events":150}; threads on 8/20 items
+  ✔ PERF-000: one first page, reads counted apart from writes (34.391166ms)
+[perf000] flag cache: cold 244 calls (20 flag reads), warm 224 calls (1 flag reads); 8 pages together on an empty cache: 160 flag reads (20.0/page — 20 would mean no page shared another's read)
+  ✔ PERF-000: the flag-row cache, cold, warm and under concurrent identical misses (424.633667ms)
+[perf000] round  1: user_follows trip_members profiles trips compass_user_preferences
+[perf000] round  2: user_follows
+[perf000] round  3: wall_session_intents
+[perf000] round  4: posts
+[perf000] round  5: posts
+[perf000] round  6: profiles
+[perf000] round  7: places
+[perf000] round  8: hidden_gems
+[perf000] round  9: hidden_gems
+[perf000] round 10: profiles×2 passport_postcards identity_verifications user_follows trip_members trips
+[perf000] round 11: posts
+[perf000] round 12: places
+[perf000] round 13: blocks×2
+[perf000] round 14: user_mutes
+[perf000] round 15: profiles
+[perf000] round 16: post_hides
+[perf000] round 17: post_saves rank_events
+[perf000] round 18: blocks×2 places profiles
+[perf000] round 19: feature_flags
+[perf000] round 20: creator_activity_scores viewer_creator_fatigue
+[perf000] round 21: rank_events×150 hidden_gems posts blocks
+[perf000] round 22: places
+[perf000] round 23: events×2
+[perf000] round 24: trips posts hidden_gems passport_memories
+[perf000] round 25: trips posts hidden_gems passport_memories
+[perf000] round 26: trips posts hidden_gems passport_memories
+[perf000] round 27: trips posts hidden_gems passport_memories
+[perf000] round 28: trips posts hidden_gems passport_memories
+[perf000] round 29: trips posts hidden_gems passport_memories
+[perf000] round 30: trips posts hidden_gems passport_memories
+[perf000] round 31: trips posts hidden_gems passport_memories
+[perf000] depth, flags warm: 20-item page 31 rounds with context threads, 23 without (the stage owns 8); by limit 5/20/40 on: 25/31/37, off: 23/23/23
+  ✔ PERF-000: serialized depth with the flag cache warm, context threads on and off (2597.260833ms)
+✔ Wall first-page performance (spec §33 / TABLE 4) (4629.92925ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7466.717333

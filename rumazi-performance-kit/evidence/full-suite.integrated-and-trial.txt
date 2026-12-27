@@ -1,0 +1,27 @@
+# perf-program-20261226: the api-server package.json "test" script, run directly; raw output not committed
+ℹ tests 53420
+ℹ suites 10699
+ℹ pass 53420
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 457377.102459
+# perf-trial: the api-server package.json "test" script, run directly; raw output not committed
+ℹ tests 53457
+ℹ suites 10705
+ℹ pass 53457
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 456000.3405
+# final integrated commit 470548ec55
+ℹ tests 53458
+ℹ suites 10705
+ℹ pass 53458
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 463568.204208

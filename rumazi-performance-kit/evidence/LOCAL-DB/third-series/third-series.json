@@ -1,0 +1,139 @@
+{
+ "runs_not_16_of_16": [],
+ "arms": {
+  "delay10/baseline": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 739.6,
+   "p95": 771.64,
+   "requests": [
+    275
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/baseline": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 106.43,
+   "p95": 121.09,
+   "requests": [
+    275
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "delay10/now": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 381.83,
+   "p95": 400.34,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/now": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 41.91,
+   "p95": 49.06,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "delay10/perf004": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 506.77,
+   "p95": 524.51,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  },
+  "loopback/perf004": {
+   "rounds": 8,
+   "n": 160,
+   "p50": 51.07,
+   "p95": 80.03,
+   "requests": [
+    79
+   ],
+   "rows": [
+    150
+   ]
+  }
+ },
+ "pairs": {
+  "loopback: baseline -> now": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.394,
+    0.374,
+    0.407
+   ],
+   "p95": [
+    0.405,
+    0.376,
+    0.42
+   ],
+   "p50_reduction_claimed": true
+  },
+  "loopback: perf004 -> now": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.821,
+    0.768,
+    0.876
+   ],
+   "p95": [
+    0.613,
+    0.547,
+    0.872
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: baseline -> now": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.516,
+    0.502,
+    0.535
+   ],
+   "p95": [
+    0.519,
+    0.496,
+    0.528
+   ],
+   "p50_reduction_claimed": true
+  },
+  "delay10: perf004 -> now": {
+   "rounds": 8,
+   "faster_rounds": 8,
+   "p50": [
+    0.753,
+    0.74,
+    0.766
+   ],
+   "p95": [
+    0.763,
+    0.751,
+    0.766
+   ],
+   "p50_reduction_claimed": true
+  }
+ }
+}

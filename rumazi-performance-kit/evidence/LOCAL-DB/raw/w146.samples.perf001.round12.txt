@@ -1,0 +1,13 @@
+# perf001  condition=warmflags  commit=1fd01879ec  round=12  2026-12-26T16:01:10Z  load: 28.01 23.42 25.11
+[bench] GET /wall?mode=for_you (first page, 150-post corpus, REAL Postgres): n=20 min=132.1ms p50=157.7ms p95=170.2ms max=175.1ms mean=154.9ms
+[samples] [159.26,159.09,157.38,139.25,149.8,132.07,168.9,141.5,148.43,148.81,165.14,160.71,170.23,159.61,159.92,157.69,145.93,175.13,158.23,139.99]
+[diag] rank_events=151 posts=12 hidden_gems=12 trips=10 passport_memories=8 profiles=6 places=5 blocks=5 user_follows=3 trip_members=2 events=2 auth=1 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 feature_flags=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 227 real HTTP calls to the database edge
+[W146] measured: p50=157.7ms p95=170.2ms reads=227 corpus={"authUsers":25,"profiles":25,"places":30,"posts":150,"userFollows":24,"featureFlags":12}
+[rows] rank_events rows landed by one page: 150
+[W146] target=http://127.0.0.1:4000 loopback=true guard=not applicable (no project ref to allowlist) live=true
+ℹ tests 16
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0

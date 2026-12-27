@@ -1,0 +1,27 @@
+# commit 1f98dfd5fc4f0a9547b027f3bd2b72dcd5b129e1  date 2026-12-26T14:42:45Z  node v24.16.0  load: 19.67 18.78 21.83
+# cmd: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy WALL_BENCH_DIAG=1 node --import tsx/esm --test src/test/wallPerformance.test.ts
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall first-page performance (spec §33 / TABLE 4)
+  ✔ the benchmark measures a REAL first page, not an error path (27.546792ms)
+[bench] GET /wall?mode=for_you (first page, 150-post corpus): n=20 min=3.2ms p50=3.5ms p95=4.0ms max=8.1ms mean=3.8ms
+[bench] headroom on this machine: p50 85x, p95 124x
+  ✔ For You first page stays inside the p50/p95 ceiling (106.169083ms)
+[bench] GET /wall?mode=following (first page, 150-post corpus): n=12 min=2.4ms p50=2.5ms p95=2.8ms max=2.8ms mean=2.5ms
+  ✔ Following first page stays inside the same ceiling (42.734541ms)
+[diag] rank_events=151 feature_flags=81 posts=24 hidden_gems=23 trips=22 passport_memories=20 profiles=7 blocks=5 places=4 user_follows=3 trip_members=2 events=2 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 353 supabase calls (ratchet 375)
+  ✔ one first page stays inside its recorded read ratchet (7.275167ms)
+[bench] supabase calls: limit=5 → 242, limit=40 → 499 (7.3/item, ratchet 9)
+  ✔ the per-item read slope stays at its recorded ratchet (14.073916ms)
+[bench] first page modelled at 4ms/round-trip: 387ms (cpu 3.0ms + 96 serialized round trips, counted; ratchet 110) — implies a per-round-trip budget of 5.2ms to hold 500ms. [203 calls released over the 96 rounds]
+  ✔ the first page's serialized round-trip depth stays inside its ratchet (772.284333ms)
+✔ Wall first-page performance (spec §33 / TABLE 4) (974.933459ms)
+ℹ tests 6
+ℹ suites 1
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3066.682708
+exit=0

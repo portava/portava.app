@@ -1,0 +1,41 @@
+# pnpm run -s check:doc-citations on f79f234e18 + review follow-up working tree; exit=0
+       docs/architecture/trust-unproduced-vocabulary.md:53  routes/events.ts:4134#event_no_show
+         candidates: artifacts/api-server/src/routes/events.ts=8266L, files/artifacts/api-server/src/routes/events.ts=5672L, portava-stamp-wave2-files/artifacts/api-server/src/routes/events.ts=5641L
+       docs/architecture/trust-unproduced-vocabulary.md:54  services/passport/StampAwardEngine.ts:611-642 (inherited)
+         candidates: artifacts/api-server/src/services/passport/StampAwardEngine.ts=1243L, portava-stamp-wave3-files/artifacts/api-server/src/services/passport/StampAwardEngine.ts=796L
+       docs/architecture/trust-unproduced-vocabulary.md:54  services/passport/StampAwardEngine.ts:31 (inherited)
+         candidates: artifacts/api-server/src/services/passport/StampAwardEngine.ts=1243L, portava-stamp-wave3-files/artifacts/api-server/src/services/passport/StampAwardEngine.ts=796L
+       docs/architecture/trust-unproduced-vocabulary.md:54  services/passport/StampAwardEngine.ts:628-634 (inherited)
+         candidates: artifacts/api-server/src/services/passport/StampAwardEngine.ts=1243L, portava-stamp-wave3-files/artifacts/api-server/src/services/passport/StampAwardEngine.ts=796L
+       docs/architecture/trust-unproduced-vocabulary.md:55  reports.ts:161-186
+         candidates: artifacts/api-server/src/lib/deletion/proposals/reports.ts=286L, artifacts/api-server/src/routes/reports.ts=299L, travel-buddy-standalone/.qa/menu-focus/stubs/reports.ts=17L, travel-buddy-standalone/src/services/reports.ts=141L
+       docs/architecture/trust-unproduced-vocabulary.md:56  routes/events.ts:6379
+         candidates: artifacts/api-server/src/routes/events.ts=8266L, files/artifacts/api-server/src/routes/events.ts=5672L, portava-stamp-wave2-files/artifacts/api-server/src/routes/events.ts=5641L
+       docs/architecture/trust-unproduced-vocabulary.md:57  geofence.ts:57
+         candidates: artifacts/api-server/src/routes/geofence.ts=1202L, travel-buddy-standalone/src/services/geofence.ts=190L
+       docs/architecture/trust-unproduced-vocabulary.md:57  geofence.ts:134
+         candidates: artifacts/api-server/src/routes/geofence.ts=1202L, travel-buddy-standalone/src/services/geofence.ts=190L
+       docs/architecture/trust-unproduced-vocabulary.md:57  geofence.ts:339 (inherited)
+         candidates: artifacts/api-server/src/routes/geofence.ts=1202L, travel-buddy-standalone/src/services/geofence.ts=190L
+       docs/architecture/trust-unproduced-vocabulary.md:57  geofence.ts:409 (inherited)
+         candidates: artifacts/api-server/src/routes/geofence.ts=1202L, travel-buddy-standalone/src/services/geofence.ts=190L
+       docs/architecture/trust-unproduced-vocabulary.md:58  geofence.ts:33
+         candidates: artifacts/api-server/src/routes/geofence.ts=1202L, travel-buddy-standalone/src/services/geofence.ts=190L
+       docs/architecture/trust-unproduced-vocabulary.md:59  reviews.ts:569 (inherited)
+         candidates: artifacts/api-server/src/lib/deletion/proposals/reviews.ts=76L, artifacts/api-server/src/routes/reviews.ts=1132L, travel-buddy-standalone/src/services/reviews.ts=305L
+       docs/architecture/trust-unproduced-vocabulary.md:61  rentABuddy.ts:1054
+         candidates: artifacts/api-server/src/routes/rentABuddy.ts=10039L, travel-buddy-standalone/src/services/rentABuddy.ts=2473L
+       docs/architecture/trust-unproduced-vocabulary.md:63  reports.ts:161-186
+         candidates: artifacts/api-server/src/lib/deletion/proposals/reports.ts=286L, artifacts/api-server/src/routes/reports.ts=299L, travel-buddy-standalone/.qa/menu-focus/stubs/reports.ts=17L, travel-buddy-standalone/src/services/reports.ts=141L
+       docs/architecture/trust-unproduced-vocabulary.md:94  services/passport/StampAwardEngine.ts:636 (inherited)
+         candidates: artifacts/api-server/src/services/passport/StampAwardEngine.ts=1243L, portava-stamp-wave3-files/artifacts/api-server/src/services/passport/StampAwardEngine.ts=796L
+       docs/architecture/trust-unproduced-vocabulary.md:94  services/passport/StampAwardEngine.ts:637 (inherited)
+         candidates: artifacts/api-server/src/services/passport/StampAwardEngine.ts=1243L, portava-stamp-wave3-files/artifacts/api-server/src/services/passport/StampAwardEngine.ts=796L
+       docs/architecture/trust-unproduced-vocabulary.md:145  routes/events.ts:3564
+         candidates: artifacts/api-server/src/routes/events.ts=8266L, files/artifacts/api-server/src/routes/events.ts=5672L, portava-stamp-wave2-files/artifacts/api-server/src/routes/events.ts=5641L
+       docs/deployment-readiness.md:161  artifacts/api-server/package.json:257#check:migration-ledger
+         candidates: artifacts/api-server/package.json=371L, files/artifacts/api-server/package.json=80L, portava-stamp-wave1-files/artifacts/api-server/package.json=80L, portava-stamp-wave2-files/artifacts/api-server/package.json=80L, portava-stamp-wave3-files/artifacts/api-server/package.json=80L
+       docs/deployment-readiness.md:317  docs/migrations.md:25#live
+         candidates: artifacts/api-server/docs/migrations.md=576L, docs/migrations.md=7482L, files/docs/migrations.md=767L, portava-stamp-wave1-files/docs/migrations.md=760L, portava-stamp-wave2-files/docs/migrations.md=761L, portava-stamp-wave3-files/docs/migrations.md=762L
+
+RESULT clean

@@ -353,7 +353,7 @@ export async function rankForYou(
       opts.rankOverrides ?? {},
       {
         nowMs: evaluatedAtMs,
-        batchScoredAnalytics: opts.fullSlate,
+        batchScoredAnalytics: true, // PERF-004: one statement per 128 scored candidates, not one per candidate — on every For You ranking, not only the Roam catalog (wallRankAnalyticsBatch.test.ts)
         // …and the persisted label, which the database constrains separately.
         // Without this the rows are written on the profile name and rejected.
         analyticsSurface: FOR_YOU_ANALYTICS_SURFACE,

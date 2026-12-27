@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "measurement_status": "NOT_RUN",
+  "data_origin": "uncollected",
+  "contract": {
+    "id": "REPLACE_WITH_FROZEN_CONTRACT_ID",
+    "version": "1",
+    "confidence": 0.95,
+    "sampling": {
+      "design": "independent_iid",
+      "analysis_unit": "attempt",
+      "justification": "REPLACE with independently reviewed evidence that attempts are independent and identically distributed. Do not relabel correlated or paired runs.",
+      "independence_evidence": "REPLACE_WITH_ARTIFACT_REFERENCE"
+    },
+    "metrics": [
+      {
+        "id": "discovery-cold",
+        "role": "primary",
+        "scenario": "discovery",
+        "cohort": "cold",
+        "semantic_endpoint": "REPLACE_WITH_EXACT_IDENTICAL_START_END_AND_RESULT_VALIDATION",
+        "unit": "ms",
+        "timeout_ms": 10000,
+        "planned_attempts": 250,
+        "min_successes": 200,
+        "min_improvement_fraction": 0.1,
+        "max_regression_fraction": 0.05,
+        "max_failure_rate": 0,
+        "max_failure_rate_increase": 0
+      }
+    ]
+  },
+  "environment": {
+    "platform": "api",
+    "runner_id": "REPLACE",
+    "runner_description": "REPLACE_WITH_DEVICE_OR_API_RUNNER_DESCRIPTION",
+    "os_version": "REPLACE",
+    "build_mode": "release",
+    "network_profile": "REPLACE",
+    "dataset_id": "REPLACE_WITH_IMMUTABLE_FIXTURE_SNAPSHOT_ID",
+    "server_region": "REPLACE",
+    "load_profile": "REPLACE_WITH_FIXED_OFFERED_LOAD_PROFILE",
+    "toolchain_profile": "REPLACE_WITH_MEASUREMENT_TOOLCHAIN_VERSIONS",
+    "auth_profile": "REPLACE_WITH_NONSECRET_ROLE_AND_PERMISSION_PROFILE"
+  },
+  "provenance": {
+    "run_id": "REPLACE",
+    "commit": "REPLACE_WITH_FULL_GIT_COMMIT_ID",
+    "build_id": "REPLACE",
+    "started_at_utc": "REPLACE_WITH_ISO_8601_UTC_TIMESTAMP",
+    "ended_at_utc": "REPLACE_WITH_ISO_8601_UTC_TIMESTAMP",
+    "collector_name": "REPLACE",
+    "collector_version": "REPLACE",
+    "raw_artifact": "REPLACE_WITH_IMMUTABLE_RAW_EVIDENCE_REFERENCE",
+    "measurement_command": "REPLACE_WITH_ACTUAL_REPRODUCIBLE_COMMAND_WITHOUT_SECRETS"
+  },
+  "metrics": []
+}

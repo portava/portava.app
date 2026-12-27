@@ -1,0 +1,8 @@
+# PERF-004 type checks, 2026-12-26T15:53:44Z, on 9ab87ed60e + working tree
+# pnpm run -s typecheck  (= tsc -b ../../lib/api-zod ../../lib/db && tsc -p tsconfig.json --noEmit; product sources, src/test is excluded by this config): exit=0, diagnostics: 0
+#   (a first run of the second half alone reported 3 x TS6305 in files this change does not touch: this fresh worktree had not built lib/api-zod yet. The package's own script builds it first.)
+# src/test/wallRankAnalyticsBatch.test.ts compiled with tsconfig.test.json settings together with the package's sources and declarations: diagnostics: 0
+# src/test/rankEventsSurfaceContract.test.ts compiled with tsconfig.test.json settings together with the package's sources and declarations: diagnostics: 0
+# src/test/wallPerformance.test.ts compiled with tsconfig.test.json settings together with the package's sources and declarations: diagnostics: 0
+# exits: new test 0, surface-contract test 0, benchmark 0
+# pnpm run -s typecheck:tests reports '0 diagnostics across 0 files' in this setup, so it checks nothing here
