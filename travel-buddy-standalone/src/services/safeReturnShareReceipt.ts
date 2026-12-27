@@ -73,16 +73,17 @@ function drop(ownerId: string, sessionId: string, contactId: string): Promise<vo
  * confirms the return, the arrival on the Safe Return card or a cancellation, for that session only.
  * A session that ends elsewhere, also by the layover's own airport check-in, clears nothing. What it
  * leaves is never used for another session.
- * A failed delete is not reported or repeated.
+ * Answers whether that worked; a login that has ended is cleared again until it did (lib/endedLogins.ts).
  */
-export function forgetShareStarts(ownerId: string, sessionId?: string): Promise<void> {
+export function forgetShareStarts(ownerId: string, sessionId?: string): Promise<boolean> {
   return inOrder(async () => {
     if (sessionId !== undefined) {
       const starts = await readStarts(ownerId, sessionId);
-      if (!starts || !Object.keys(starts).length) return;
+      if (!starts || !Object.keys(starts).length) return true;
     }
     await deleteSecure(slot(ownerId));
-  }).catch(() => {});
+    return (await getSecure(slot(ownerId))) === null; // an iPhone does not report a deletion that failed
+  }).catch(() => false);
 }
 
 /** Only a fresh, explicit selection can retry. Never send in the background.

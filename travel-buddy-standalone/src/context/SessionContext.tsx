@@ -70,20 +70,6 @@ async function clearLegacySuggestions(): Promise<void> {
   }
 }
 
-/**
- * Pending Safe Return share starts and route check-ins of a login that ended without signOut
- * below: another sign-out, a rejected refresh token or an account switch. Never awaited.
- */
-async function clearEndedLogin(userId: string, next: string | null): Promise<void> {
-  if (!next) {
-    // An event without an account can also be a refresh that failed. The SDK then
-    // answers with an error and keeps the saved login, so nothing has ended.
-    const { data, error } = await supabase.auth.getSession();
-    if (error || data.session?.user.id === userId) return;
-  }
-  await Promise.allSettled([forgetShareStarts(userId), clearPrivateAsyncKeys(), dropAlertsOfEndedLogin(userId)]);
-}
-
 // AsyncStorage keys that may hold private entity data and must be wiped on logout.
 // Using lazy require to avoid circular-dependency issues and to preserve native-only import.
 const PRIVATE_ASYNC_KEYS = [
@@ -93,7 +79,7 @@ const PRIVATE_ASYNC_KEYS = [
 
 async function clearPrivateAsyncKeys(): Promise<void> {
   const storage = sessionStorageAdapter();
-  await Promise.allSettled(PRIVATE_ASYNC_KEYS.map(key => storage.removeItem(key)));
+  await Promise.all(PRIVATE_ASYNC_KEYS.map(key => storage.removeItem(key)));
 }
 
 // E2EE identity/device key material that must be wiped on logout so the next
@@ -167,14 +153,39 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let savedUid: string | null = null;
     // While nobody is signed in: what does the phone keep? At the start, and at every return to the front, for a phone
     // that was locked gives a remembered login only later. Nothing else would read it again.
-    const nobodySignedIn = async (front: boolean) => {
+    // Only a phone that says it keeps none means that every login before has ended.
+    const signedIn = () => lastUid ?? null;
+    const nobodySignedIn = async (front: boolean, endedUid: string | null = null) => {
+      if (endedUid) {
+        // An event without an account can also be a refresh that failed. The SDK then
+        // answers with an error and keeps the saved login, so nothing has ended.
+        const { data, error } = await supabase.auth.getSession();
+        if (error || data.session?.user.id === endedUid) return;
+      }
       const saved = await savedLogin();
-      if (!active || lastUid || typeof saved === 'string') return;
+      if (!active || lastUid || saved === 'unreadable') return;
+      if (saved === 'none' || (saved === 'unknown' && endedUid)) return clearForNobody(signedIn, endedUid, clearPrivateAsyncKeys);
+      if (saved === 'unknown') return;
       savedUid = saved.userId;
       if (front) await readLoginAgain(() => active && !lastUid);
     };
-    const toFront = AppState.addEventListener('change', state => { if (state === 'active' && !lastUid) void nobodySignedIn(true); });
-    getSessionUserId().then((uid) => { if (!uid) void nobodySignedIn(false); if (active && authEpoch === 0) { lastUid = uid; setDiscoveryViewerFromSession(uid); telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } });
+    // What an earlier login left and names no account must be gone before `uid` is published and can read it. The rest
+    // of its things is never waited for.
+    const enter = (uid: string, before: string | null, atStart: boolean) => {
+      const begun = beginLogin(uid, before, atStart, clearPrivateAsyncKeys);
+      void begun.then(others => clearEndedLogins(signedIn, before, others)).catch(() => {});
+      return begun;
+    };
+    const toFront = AppState.addEventListener('change', state => { if (state === 'active' && !lastUid) void nobodySignedIn(true).catch(() => {}); });
+    getSessionUserId().then((uid) => {
+      if (!uid) void nobodySignedIn(false).catch(() => {});
+      if (!active || authEpoch !== 0) return;
+      lastUid = uid;
+      setDiscoveryViewerFromSession(uid);
+      const publish = () => { if (active && authEpoch === 0) { cleanup = undefined; telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } };
+      if (uid) void (cleanup = enter(uid, null, true).catch(() => {})).then(publish);
+      else publish();
+    });
     // The Discovery device caches follow the auth event itself, BEFORE any screen
     // re-renders: a synchronous cache read at mount must never paint the previous
     // account's page (services/discoveryViewerScope.ts).
@@ -198,7 +209,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       lastUid = uid;
       setDiscoveryViewerFromSession(uid);
       const before = outgoingUserId || savedUid;
-      const endedUid = before && before !== uid ? before : null;
       savedUid = uid ? null : before;
       if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
       const publish = () => {
@@ -209,14 +219,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setPublishedEpoch(sessionEpoch.current);
         setLoading(false);
       };
-      if (endedUid) void clearEndedLogin(endedUid, uid).catch(() => {});
+      if (!uid && before) void nobodySignedIn(false, before).catch(() => {});
+      if (uid && uid !== outgoingUserId) cleanup = Promise.allSettled([cleanup, enter(uid, before ?? null, outgoingUserId === undefined)]);
       if (changed) {
         // Invalidate pending writes immediately; await storage erasure before
         // mounting the replacement account. A cleanup failure cannot prevent logout.
         const outbox = outgoingUserId ? clearTelegraphOutboxForOwner(outgoingUserId) : Promise.resolve();
-        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), clearLegacySuggestions(), outbox,
-          // The queue names no account, so it must be gone before the next one reads it.
-          endedUid && uid ? clearPrivateAsyncKeys() : undefined]);
+        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), clearLegacySuggestions(), outbox]);
       }
       // An ended login is known at once; only whoever signs in next waits for the erasure. While the old account was
       // still published without a status, the account gate drew its waiting screen in the place of every page. Pages that
@@ -531,5 +540,5 @@ export function useSession(): SessionContextValue {
 }
 
 import { clearLayoverOfflineStorage } from '../lib/layoverOfflineStorage.ts';
-import { dropAlertsOfEndedLogin } from '../lib/endedLoginAlerts.ts';
+import { beginLogin, clearEndedLogins, clearForNobody } from '../lib/endedLogins.ts';
 import { readLoginAgain, savedLogin } from '../lib/savedLogin.ts';

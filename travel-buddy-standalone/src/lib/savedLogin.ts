@@ -15,11 +15,13 @@ type ClientParts = {
   _recoverAndRefresh(): Promise<void>;
 };
 
-export type SavedLogin = 'none' | 'unreadable' | { userId: string | null };
+/** 'unknown': this client does not let its store be asked. */
+export type SavedLogin = 'none' | 'unreadable' | 'unknown' | { userId: string | null };
 
 export async function savedLogin(): Promise<SavedLogin> {
   try {
-    const { storage, storageKey } = supabase.auth as unknown as ClientParts;
+    const { storage, storageKey } = supabase.auth as unknown as Partial<ClientParts>;
+    if (!storage || !storageKey) return 'unknown';
     const { value, readable } = await storage.look(storageKey);
     if (!value) return readable ? 'none' : 'unreadable';
     const id: unknown = JSON.parse(value)?.user?.id;

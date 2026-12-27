@@ -81,6 +81,7 @@ beforeEach(async () => {
   jest.mocked(dropAlertsOfEndedLogin).mockClear();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   network = 'offline';
+  await AsyncStorage.clear(); // each case is a phone of its own: who signed in here before is kept there too
   for (const id of ['first', 'second']) await SecureStore.setItemAsync(slot(id), 'pending');
   await AsyncStorage.setItem(ARRIVALS, '["stop-1"]');
 });

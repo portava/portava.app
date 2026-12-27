@@ -367,6 +367,7 @@ describe('pending Safe Return share starts and route check-ins when a login ends
   const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
   beforeEach(async () => {
     for (const key of [mine, anothers]) await SecureStore.setItemAsync(key, 'pending');
+    await AsyncStorage.removeItem('@travel_buddy/logins_to_clear_v1'); // the logins of the case before are not of this phone
     await AsyncStorage.setItem(arrivals, '["stop-1"]');
   });
   afterEach(async () => {

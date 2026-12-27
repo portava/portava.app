@@ -159,13 +159,13 @@ export async function cancelAlertsOf(userId: string): Promise<Set<string>> {
   return gone;
 }
 
-/** Takes this account's notices off the lock screen: a message there shows who wrote and what. One without an account came for it too. */
-export async function clearShownAlertsOf(userId: string): Promise<void> {
+/** Takes this account's notices off the lock screen: a message there shows who wrote and what. One without an account came for it too, unless `unnamed` is false: somebody else has been signed in since. */
+export async function clearShownAlertsOf(userId: string, unnamed = true): Promise<void> {
   const mod = getModule();
   if (!mod?.getPresentedNotificationsAsync) return;
   try {
     for (const { request } of (await mod.getPresentedNotificationsAsync()) ?? []) {
-      if ((request?.content?.data?.[ALERT_ACCOUNT] ?? userId) === userId) await mod.dismissNotificationAsync(request.identifier);
+      if ((request?.content?.data?.[ALERT_ACCOUNT] ?? (unnamed ? userId : null)) === userId) await mod.dismissNotificationAsync(request.identifier);
     }
   } catch { /* the phone keeps showing them */ }
 }
@@ -372,4 +372,15 @@ export async function pendingPersonalReminders(): Promise<Map<string, string> | 
     }
     return result;
   } catch { return null; }
+}
+
+/** Whether an alert of this account still waits or shows here; also true when the phone does not say. */
+export async function alertsRemainOf(userId: string): Promise<boolean> {
+  const mod = getModule();
+  try {
+    const waiting = (await mod?.getAllScheduledNotificationsAsync?.()) ?? [];
+    const showing = (await mod?.getPresentedNotificationsAsync?.()) ?? [];
+    const named = (request: { content?: { data?: Record<string, unknown> | null } } | undefined) => request?.content?.data?.[ALERT_ACCOUNT] === userId;
+    return waiting.some(named) || showing.some((notice: { request?: Parameters<typeof named>[0] }) => named(notice.request));
+  } catch { return true; }
 }

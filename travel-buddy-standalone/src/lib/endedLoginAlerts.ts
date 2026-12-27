@@ -6,12 +6,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { EVENT_ALERTS_KEY, type KeptAlert } from './eventReminderAlerts.ts';
-import { cancelAlertsOf, clearShownAlertsOf } from './safeNotifications.ts';
+import { alertsRemainOf, cancelAlertsOf, clearShownAlertsOf } from './safeNotifications.ts';
 import { TRIP_ALERTS_KEY } from '../features/trips/sharedContent/tripSharedContent.ts';
 
-export async function dropAlertsOfEndedLogin(userId: string): Promise<void> {
-  const [gone] = await Promise.all([cancelAlertsOf(userId), clearShownAlertsOf(userId)]);
-  if (!gone.size) return;
+/** `unnamed`: also the shown notices that name no account. Answers whether nothing of this account rings or shows any more. */
+export async function dropAlertsOfEndedLogin(userId: string, unnamed = true): Promise<boolean> {
+  const [gone] = await Promise.all([cancelAlertsOf(userId), unnamed ? clearShownAlertsOf(userId) : clearShownAlertsOf(userId, false)]);
+  if (gone.size) await forgetIds(gone);
+  return !(await alertsRemainOf(userId));
+}
+
+async function forgetIds(gone: Set<string>): Promise<void> {
   for (const key of [EVENT_ALERTS_KEY, TRIP_ALERTS_KEY]) {
     try {
       const kept = Object.entries(JSON.parse((await AsyncStorage.getItem(key)) ?? '{}') as Record<string, string | KeptAlert>);
