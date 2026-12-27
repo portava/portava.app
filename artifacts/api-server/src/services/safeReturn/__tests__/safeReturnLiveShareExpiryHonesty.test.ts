@@ -42,14 +42,14 @@ import { expireShareSettled, stopShareSettled } from "../SafeReturnLiveShareServ
 
 /**
  * The minimum of the supabase builder these two functions use:
- * `.from().update().eq().eq().lt().select().single()` and `.from().insert()`.
+ * `.from().update().eq().eq().lte().select().single()` and `.from().insert()`.
  */
 function fakeDb(onUpdate: { data: any; error: any }) {
   const inserts: any[] = [];
   const builder: any = {
     update() { return builder; },
     eq() { return builder; },
-    lt() { return builder; },
+    lte() { return builder; },
     select() { return builder; },
     then(resolve: any) { return Promise.resolve(onUpdate).then(resolve); },
     single() { return Promise.resolve(onUpdate); },
