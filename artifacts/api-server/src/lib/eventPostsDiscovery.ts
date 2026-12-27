@@ -668,8 +668,12 @@ async function readEventVenuesByOsmId(
 async function openToReader(params: FetchEventPostsParams, posts: RawPost[]): Promise<RawPost[]> {
   if (posts.length === 0) return posts;
   try {
-    const open = await filterCurrentPostAuthors(params.db, params.viewerId ?? ANYBODY, posts.map((post) => ({ author_id: post.authorId, post })), { throwOnUnavailable: true });
-    return await fromOpenEvents(params, open.map(({ post }) => post));
+    // Event access can involve several reads. Check the author's current audience
+    // last so an unfollow during those reads applies even to a cached list.
+    const eligible = await fromOpenEvents(params, posts);
+    const open = await filterCurrentPostAuthors(params.db, params.viewerId ?? ANYBODY,
+      eligible.map((post) => ({ author_id: post.authorId, post })), { throwOnUnavailable: true });
+    return open.map(({ post }) => post);
   } catch {
     if (params.readStatus) params.readStatus.readFailed = true;
     return [];

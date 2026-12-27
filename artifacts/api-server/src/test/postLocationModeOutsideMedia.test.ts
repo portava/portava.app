@@ -403,7 +403,7 @@ const EVENT_WITH_VENUE = {
 const EVENT_NO_VENUE = { ...EVENT_WITH_VENUE, id: "event-novenue", title: "Pop-up", location_name: null };
 const EVENT_PLACE = { name: "Hotel Alfama", primary_category: "events", city: "Lisbon", lat: 38.711, lng: -9.13 };
 const EVENT_VENUES = new Map<string, Row>(); // census-discovery wave 5: the discovery_places ROWS placeRow() puts a post at, served by discoveryDb (Path B reads them by osm_id)
-const PER_READER = ["profiles", "events", "blocks", "event_rsvps", "event_roles"]; /* asked for each reader over the cached posts: the authors' accounts and whether the event's page opens, never `posts` or `post_event_links` */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
+const PER_READER = ["events", "blocks", "event_rsvps", "event_roles", "profiles"]; /* asked for each reader over the cached posts: the authors' accounts and whether the event's page opens, never `posts` or `post_event_links` */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
 const placeRow = (post: Row) => (EVENT_VENUES.set(post.location_place_id, { osm_id: post.location_place_id, ...EVENT_PLACE }), { ...post }); // was a pretend `discovery_places` embed on the post: production refused it (PGRST200)
 
 /** Restated from the pre-change module (5956c6233): Path A's served object. */
