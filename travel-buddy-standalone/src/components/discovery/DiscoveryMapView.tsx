@@ -160,7 +160,7 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * `center` is in {lat, lng}, not MapLibre's [lng, lat], because every
    * consumer of this callback is Portava code that speaks the former.
    */
-  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
+  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }, /** Only where the map is expected to open; nothing has come to rest yet. */ opening?: boolean) => void;
   /** An explicit center picker must invalidate an old target as soon as motion starts. */
   onCameraUnsettled?: () => void;
   /**
@@ -456,7 +456,7 @@ export function DiscoveryMapView({
   useEffect(() => { if (!vp && allowWorldView) reportedInitialCamera.current = true; // it opened on the world: a place known only later is not where the camera is
     if (reportedInitialCamera.current || !vp || !onCameraChange) return;
     reportedInitialCamera.current = true;
-    onCameraChange({ zoom: vp.zoom, center: { lat: vp.center[1], lng: vp.center[0] } });
+    onCameraChange({ zoom: vp.zoom, center: { lat: vp.center[1], lng: vp.center[0] } }, true);
   }, [vp, onCameraChange, allowWorldView]);
 
   // Throttled camera tracking (250ms): zoom feeds cluster bucketing, centre
@@ -853,7 +853,7 @@ export function DiscoveryMapView({
       )}
 
       {/* ── Traveler preview card ───────────────────────────────────────────── */}
-      {travelersOn && selectedTraveler && (
+      {travelersOn && selectedTraveler && !onCameraUnsettled /* that point has to be seen */ && (
         <TravelerPreviewCard
           traveler={selectedTraveler}
           onClose={() => setSelectedTraveler(null)}

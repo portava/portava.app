@@ -906,8 +906,10 @@ describe('Protected places on the map', () => {
     expect(mockProtect).toHaveBeenCalledWith(category, center);
     expect(back).toHaveBeenCalledTimes(1);
   });
-  it('protects the settled center after panning away from a selected event', async () => {
-    await selectAndGetAction('event:e1');
+  it('protects the settled center, not an event that is tapped; and that brings no buttons of its own over the dot', async () => {
+    await render(<FullScreenMapScreen />);
+    await act(async () => { map().onSelectEntity!(mockEntities.find(e => e.id === 'event:e1')); });
+    expect(screen.queryByTestId('map-bottom-actions')).toBeNull();
     await settle();
     const save = await confirm();
     await act(async () => { save(); });

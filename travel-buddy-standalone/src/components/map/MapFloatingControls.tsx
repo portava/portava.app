@@ -56,6 +56,8 @@ export interface MapFloatingControlsProps {
   zoom: number;
   /** Bottom offset so the stack clears the carousel / action rail. */
   bottomInset?: number;
+  /** One row at the right, in the flow of what it stands in, instead of a stack laid over the page. */
+  inRow?: boolean;
   /** Telemetry / test hooks — fired only when the control actually acted. */
   onZoomIn?: () => void;
   onZoomOut?: () => void;
@@ -66,6 +68,7 @@ export function MapFloatingControls({
   cameraRef,
   zoom,
   bottomInset = 0,
+  inRow = false,
   onZoomIn,
   onZoomOut,
   onOrientationReset,
@@ -96,8 +99,8 @@ export function MapFloatingControls({
   };
 
   return (
-    <View style={[s.container, { bottom: bottomInset }]} pointerEvents="box-none">
-      <View style={s.card}>
+    <View style={[s.container, inRow ? s.inRow : { bottom: bottomInset }]} pointerEvents="box-none">
+      <View style={[s.card, inRow && s.row]}>
         <Pressable
           style={s.btn}
           onPress={() => stepZoom(ZOOM_STEP, onZoomIn)}
@@ -107,7 +110,7 @@ export function MapFloatingControls({
         >
           <Plus size={icon.s18} color={mapChrome.textOnDark} />
         </Pressable>
-        <View style={s.divider} />
+        <View style={inRow ? s.dividerInRow : s.divider} />
         <Pressable
           style={s.btn}
           onPress={() => stepZoom(-ZOOM_STEP, onZoomOut)}
@@ -140,6 +143,9 @@ const s = StyleSheet.create({
     gap: space.sm,
     zIndex: 20,
   },
+  row: { flexDirection: 'row' },
+  inRow: { position: 'relative', flexDirection: 'row', alignSelf: 'flex-end', flexShrink: 0 },
+  dividerInRow: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: mapChrome.hairline },
   card: {
     backgroundColor: mapChrome.surfaceTranslucent,
     borderRadius: radius.md,

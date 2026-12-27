@@ -38,10 +38,10 @@ test('a panel that the map opens lies in front of its card and its zoom buttons'
   const behind = Math.max(layer(page, card), ...drawnBy(buttons).map(t => t.layer));
   assert.equal(behind, 20);
 
-  const panels = tags.filter(n => /^(MeetHereSheet|OptimizeTodaySheet|LocateFriendsPanel|LivePlaceSheet|MapSearchSheet)$/.test(lastName(n)));
-  assert.equal(panels.length, 5);
-  const own = tags.filter(n => /\bs2\.ttlChooser\b/.test(attribute(n, 'style')?.getText() ?? '')); // "Protect your … area", and how long to locate friends
-  assert.equal(own.length, 2);
+  const panels = tags.filter(n => /^(MeetHereSheet|OptimizeTodaySheet|LocateFriendsPanel|LivePlaceSheet|MapSearchSheet|ProtectAreaPanel)$/.test(lastName(n))); // the last one is "Protect your … area"
+  assert.equal(panels.length, 6);
+  const own = tags.filter(n => /\bs2\.ttlChooser\b/.test(attribute(n, 'style')?.getText() ?? '')); // how long to locate friends
+  assert.equal(own.length, 1);
   const low = [...panels.flatMap(drawnBy), ...own.map(n => ({ at: place(page, n), layer: layer(page, n) }))].filter(t => t.layer <= behind);
   assert.deepEqual(low, [], 'Give the outermost box of the panel a zIndex above the zoom buttons.');
 });

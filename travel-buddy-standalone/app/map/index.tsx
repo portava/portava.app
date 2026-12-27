@@ -15,8 +15,8 @@
  * inline via Platform.OS checks so we avoid a separate .web.tsx route file.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { contributeNavigationIntent, saveProtectedPlace, type ProtectedCategory } from '../../src/services/mapPrivacy.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser } from '../../src/services/discoveryViewerScope.ts';
+import { contributeNavigationIntent, type ProtectedCategory } from '../../src/services/mapPrivacy.ts';
+import { useProtectArea } from '../../src/hooks/useProtectArea.ts'; import { ProtectAreaPanel } from '../../src/components/map/ProtectAreaPanel.tsx';
 import { useIsFocused } from '@react-navigation/native';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
@@ -840,17 +840,17 @@ function FullScreenMapScreenInner() {
   const areaParam = firstParam(params.protectArea);
   const protectArea: ProtectedCategory | null =
     areaParam === 'home' || areaParam === 'work' || areaParam === 'school' ? areaParam : null; const choosing = !!protectArea && !!userId; // then the map belongs to the dot and its panel
-  const privacyEpoch = useRef(0);
-  const savingArea = useRef(false);
-  const [protectBusy, setProtectBusy] = useState(false);
-  const [moving, setMoving] = useState(false);
-  React.useLayoutEffect(() => () => {
-    privacyEpoch.current++;
-  }, [screenFocused, protectArea, userId]);
-  const invalidateCenter = useCallback(() => {
-    privacyEpoch.current++;
-    setMoving(true);
-  }, []);
+  // While an area is chosen no card, shelf, sheet or notice may lie over the dot, no pin
+  // can be chosen, and the map goes nowhere by itself: only `choosing` decides that, here
+  // in the page. Which point is under the dot, whether it can be saved, and the save with
+  // its answer belong to the hook; the dot, the zoom buttons and the panel to
+  // ProtectAreaPanel.
+  const protect = useProtectArea({
+    category: protectArea,
+    userId,
+    inFront: screenFocused,
+  });
+  const settleArea = protect.settle;
 
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
@@ -1057,47 +1057,42 @@ function FullScreenMapScreenInner() {
   // exactly once. It still also drives §17 bands and the §31 collision viewport
   // (activeZoom / zoomBand, below).
   const [liveCamera, setLiveCamera] =
-    useState<{ zoom: number; lat: number; lng: number } | null>(null); const area = useMapCity({ live: liveCamera, title, destination: destinationPoint, opened: origin && !destinationPoint ? { name: resolvedLocation.place?.city, at: origin } : null, camera: cameraRef, me: position ?? (granted && String(resolvedLocation.source).startsWith('gps') ? origin : null) /* an approximate one will do */, zoom: paramZoom });
+    useState<{ zoom: number; lat: number; lng: number } | null>(null);
+  const area = useMapCity({
+    live: liveCamera,
+    title,
+    destination: destinationPoint,
+    opened: origin && !destinationPoint
+      ? { name: resolvedLocation.place?.city, at: origin }
+      : null,
+    camera: cameraRef,
+    // For "Show my location" an approximate position will do, too.
+    me: position ?? (granted && String(resolvedLocation.source).startsWith('gps') ? origin : null),
+    zoom: paramZoom,
+  });
+
   const handleCameraChange = useCallback(
-    (cam: { zoom: number; center: { lat: number; lng: number } }) => {
-      if (protectArea) {
-        if (!Number.isFinite(cam.center.lat) || !Number.isFinite(cam.center.lng) ||
-            Math.abs(cam.center.lat) > 90 || Math.abs(cam.center.lng) > 180) {
-          invalidateCenter();
-          return;
-        }
-        privacyEpoch.current++;
-        setMoving(false);
-      }
+    (
+      cam: { zoom: number; center: { lat: number; lng: number } },
+      opening = false, // only where the map is expected to open
+    ) => {
+      // While an area is chosen, the dot has to know where the map stands.
+      if (protectArea && !settleArea(cam, opening)) return; // no point on earth
       setLiveCamera((prev) =>
-        prev && prev.zoom === cam.zoom && prev.lat === cam.center.lat && prev.lng === cam.center.lng
+        prev &&
+        prev.zoom === cam.zoom &&
+        prev.lat === cam.center.lat &&
+        prev.lng === cam.center.lng
           ? prev
-          : { zoom: cam.zoom, lat: cam.center.lat, lng: cam.center.lng },
+          : {
+              zoom: cam.zoom,
+              lat: cam.center.lat,
+              lng: cam.center.lng,
+            },
       );
     },
-    [protectArea, invalidateCenter],
+    [protectArea, settleArea],
   );
-
-  const areaNeeds = !liveCamera ? (origin || position ? 'Waiting for map…' : 'Move the map first') : moving ? 'Waiting for map…' : liveCamera.zoom < 10 ? 'Zoom in closer' : null; // 10: the 1.5 km circle can still be told from the town
-  function confirmProtectedArea() { if (areaNeeds || !liveCamera || !screenFocused || !protectArea || savingArea.current || !userId) return;
-    const owner = currentDiscoveryScope();
-    if (owner.viewer !== viewerKeyForUser(userId)) return;
-    const epoch = privacyEpoch.current;
-    const point = { lat: liveCamera.lat, lng: liveCamera.lng };
-    const current = () => epoch === privacyEpoch.current && isCurrentDiscoveryScope(owner);
-    Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Protect', onPress: () => {
-        if (!current() || savingArea.current) return;
-        savingArea.current = true;
-        setProtectBusy(true);
-        void saveProtectedPlace(protectArea, point)
-          .then(() => { if (current()) returnToPreviousScreen('/(tabs)/discovery'); })
-          .catch(() => { if (current()) Alert.alert('Protection not confirmed', 'Please try again.'); })
-          .finally(() => { savingArea.current = false; setProtectBusy(false); });
-      } },
-    ]);
-  }
 
   /**
    * §36 Phase 7 World Intelligence through the gateway.
@@ -1128,7 +1123,12 @@ function FullScreenMapScreenInner() {
    * never rides a default-on load and turning the world view on can never turn
    * it on.
    */
-  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on'; /* Hidden from suggestions, but asked for here: a tab's category, the Gems chip or "View on map" of the gems, a link, a search result. */ const hiddenCards = useHiddenChoices(); const [searchedIds, setSearchedIds] = useState<string[]>([]); const askedIds = focusId ? [focusId, ...searchedIds] : searchedIds; const askedCategories = [...(category === 'for_you' ? [] : [category]), ...(homeFilter === 'gems' || entityTypes === 'gems' ? ['hidden_gem'] : [])];
+  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on';
+  /* Hidden from suggestions, but asked for here: a tab's category, the Gems chip or "View on map" of the gems, a link, a search result. */
+  const hiddenCards = useHiddenChoices();
+  const [searchedIds, setSearchedIds] = useState<string[]>([]);
+  const askedIds = focusId ? [focusId, ...searchedIds] : searchedIds;
+  const askedCategories = [...(category === 'for_you' ? [] : [category]), ...(homeFilter === 'gems' || entityTypes === 'gems' ? ['hidden_gem'] : [])];
 
   // passportEntities — React hooks cannot be called conditionally.
   const {
@@ -1976,7 +1976,7 @@ function FullScreenMapScreenInner() {
     carouselRef.current?.scrollToIndex(bestIndex);
     // Pan the camera to the selected entity.
     const entity = entities[bestIndex];
-    if (entity && cameraRef.current && live?.mayGoToPin(entity.id, compassFound ?? mode ?? null) !== false) { // not away from where a hand, a link or "centre on me" put the map
+    if (!choosing && entity && cameraRef.current && live?.mayGoToPin(entity.id, compassFound ?? mode ?? null) !== false) { // not away from where a hand, a link or "centre on me" put the map
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         cameraRef.current.easeTo({
           center: [entity.lng, entity.lat],
@@ -2593,7 +2593,7 @@ function FullScreenMapScreenInner() {
   const handleSelectEntity = useCallback(
     (entity: MapEntity) => {
       const index = shownEntities.findIndex((e) => e.id === entity.id);
-      if (index < 0) return;
+      if (index < 0 || choosing) return;
       setActiveIndex(index);
       chosenCard.current = entity.id;
       setSelectedEntityId(entity.id);
@@ -2602,7 +2602,7 @@ function FullScreenMapScreenInner() {
       setCameraZoom(zoomForEntity(entity.type));
       carouselRef.current?.scrollToIndex(index); const layover = layoverMarker(entity); if (layover && !pushedToDetailRef.current) { pushedToDetailRef.current = true; router.push(layover.route as never); } // TR425: this marker says which layover it is, so a tap opens it, and a double tap opens it once; coming back restores the map as from a card
     },
-    [shownEntities, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
+    [shownEntities, choosing, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
   );
 
   /**
@@ -2714,14 +2714,14 @@ function FullScreenMapScreenInner() {
 
   // Permission denied but we have city/destination coords — show an inline banner
   // instead of blocking the map entirely.
-  const showCityLocationBanner = permDenied && !hasNoCoords;
+  const showCityLocationBanner = permDenied && !hasNoCoords && !choosing;
 
   // Below open cards, and on a small phone, the bar is only its text field: with everything there would be no map left between them and the header.
   const barCompact = (previewDetent !== 'collapsed' || windowHeight < 700) && !asking;
   // The lines below the controls: how many stand there before the one about what was not read, which is only away while another hour is chosen.
-  const placesAreFew = legacyPlacesActive && placesPartial && places.length > 0;
+  const placesAreFew = legacyPlacesActive && placesPartial && places.length > 0 && !choosing;
   const noticesAbove = mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(placesAreFew);
-  const mapUnread = !!entitiesError || !!unreadLayers?.length || layoverPins.unread; const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
+  const mapUnread = !choosing && (!!entitiesError || !!unreadLayers?.length || layoverPins.unread); const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
     noticesBottom: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)),
@@ -2760,13 +2760,13 @@ function FullScreenMapScreenInner() {
         onSelectEntity={handleSelectEntity}
         selectedEntityId={selectedEntityId}
         onCameraChange={handleCameraChange}
-        onCameraUnsettled={protectArea ? invalidateCenter : undefined}
+        onCameraUnsettled={protectArea ? protect.unsettle : undefined}
         // §30: a user drag/pinch hands the camera to the machine (FREE_EXPLORE).
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a
         // programmatic easeTo (recenter, carousel, focus) never lands here.
         onUserPan={() => { area.leave(); dispatchMapEvent({ type: 'USER_PANNED' }); }} onRecenter={area.goToMe /* its own button */}
         filterRowOffset={mapTopControlsBottom(insets.top) /* the free space starts under MapTopControls' card, not under the chips: at chips + 8 the All / Picks / Venues row drew at 180pt, behind the card (166–218pt) */} topInset={mapTopControlsBottom(insets.top) /* and the map's legend and travelers buttons with it: with no topInset they sat at 14 / 58pt, behind the status bar and MapHeader */}
-        onLongPressMap={handleMapLongPress}
+        onLongPressMap={choosing ? undefined : handleMapLongPress}
       />
 
       {/* ── §3 header: menu · city/area · search · layers ─────────────────── */}
@@ -2807,8 +2807,8 @@ function FullScreenMapScreenInner() {
 
       {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
           tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on
-          "Send", and another layer for the bar would move its text field, which closes the keyboard. */}
-      {asking || bottom.zoom === null ? null : <MapFloatingControls
+          "Send", and another layer for the bar would move its text field, which closes the keyboard. ProtectAreaPanel has its own. */}
+      {asking || choosing || bottom.zoom === null ? null : <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
         bottomInset={bottom.zoom}
@@ -2921,7 +2921,7 @@ function FullScreenMapScreenInner() {
 
       {/* The shelf: what comes and goes above the card of nearby places, one below the other. Not while somebody asks
           Compass: the keyboard lifts the bar to this place. */}
-      {asking || bottom.shelf === null ? null : (
+      {asking || choosing || bottom.shelf === null ? null : (
         <View style={[s.shelf, { bottom: bottom.shelf }]} pointerEvents="box-none" onLayout={(e) => setShelfHeight(e.nativeEvent.layout.height)}>
           <View style={s.shelfChips} pointerEvents="box-none" onLayout={measured('chips')}>
             {/* ── §11 Optimize Today ──────────────────────────────────────────────
@@ -3100,12 +3100,12 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * noticesAbove} />}
+      ) : null}{atTemporalOffset || choosing || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * noticesAbove} />}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they
           open a sheet. The map stays visible behind Peek and Half (§32). */}
-      {selectedObject?.interaction?.opensSheet ? (
+      {selectedObject?.interaction?.opensSheet && !choosing ? (
         <LivePlaceSheet
           object={selectedObject}
           openSource={compassPickObjects !== null ? 'compass_pick' : 'marker'}
@@ -3335,20 +3335,20 @@ function FullScreenMapScreenInner() {
         }}
       />
 
+      {/* ── The area to protect ─────────────────────────────────────────────
+          The dot in the middle of the map; below it the zoom buttons and the
+          panel. Their column ends under the dot, however large the text is,
+          and nothing else is drawn there meanwhile. */}
       {protectArea && screenFocused && userId ? (
-        <>
-          <View pointerEvents="none" style={s2.protectCenter} />
-          <View style={[s2.ttlChooser, s2.protectPanel, { bottom: insets.bottom + 80 }]}>
-            <Text style={s2.ttlChooserTitle}>Protect your {protectArea} area</Text>
-            <Text style={s2.optimizeChipText}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Protect this area"
-              accessibilityState={{ busy: protectBusy, disabled: protectBusy || !!areaNeeds }} accessibilityHint={areaNeeds ?? undefined}
-              disabled={protectBusy || !!areaNeeds}
-              style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
-              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : areaNeeds ?? 'Protect this area'}</Text>
-            </Pressable>
-          </View>
-        </>
+        <ProtectAreaPanel
+          category={protectArea}
+          needs={protect.needs}
+          placeKnown={!!(origin || position)}
+          busy={protect.busy}
+          onProtect={protect.confirm}
+          cameraRef={cameraRef}
+          zoom={activeZoom}
+        />
       ) : null}
 
       {/* ── §12 Locate My Friends ───────────────────────────────────────────
@@ -3565,14 +3565,6 @@ const s2 = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(14,18,22,0.88)',
   },
-  protectCenter: {
-    position: 'absolute', left: '50%', top: '50%',
-    marginLeft: -icon.s16 / 2, marginTop: -icon.s16 / 2,
-    width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 3,
-    borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
-  },
-  protectPanel: { width: '90%', maxWidth: 360 },
-  protectButton: { minHeight: 44, justifyContent: 'center' },
   optimizeChip: {
     paddingHorizontal: 14,
     paddingVertical: 9,
