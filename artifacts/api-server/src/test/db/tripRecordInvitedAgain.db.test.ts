@@ -318,7 +318,7 @@ describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB 
 
   it("goes in before or after the member limit draft, and comes off before 4328", async () => {
     asService("SELECT count(public.trip_close_return_invite(trip_id,user_id)) FROM public.trip_members WHERE role='invited' AND status='invited'"); // what earlier cases left open
-    await refused(rollback(4328), /4328: unexpected/);
+    await refused(rollback(4328), /Roll back 4427 before 4328/);
     await w.root.all(LIMIT);
     const t = record();
     exec(`UPDATE public.trips SET max_members=2 WHERE id='${t.trip}'`);

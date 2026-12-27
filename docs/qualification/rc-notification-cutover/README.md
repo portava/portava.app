@@ -147,9 +147,16 @@ worker before a server with the new rules dispatches.
    next worker takes them after two minutes: an ordinary push among them is
    ended as "outcome unknown" and **is not sent again** (decision G); a safety
    push is sent again.
-5. Only then run the rollback. Its script refuses while a handoff is waiting
-   or started and unreconciled. **It does not look at `push_retry_queue`:**
-   exit code 0 with `"emptied":true` in step 4 is the check for retries.
+5. Check [live push claims](reconcile-live-push-claims.sql) as well as
+   [started deliveries](reconcile-started-deliveries.sql). An early claim can
+   precede its notice. A queue ID cannot be used to resolve a dispatch.
+   Leave every live queue row to the current worker and repeat step 4 until
+   both reports are empty. Never clear a claim to replay it.
+6. With intake, workers and migration jobs stopped, reverse 4400 if installed
+   before reversing 4362. The latter refuses any queued or processing retry,
+   waiting handoff or unresolved started send. If it refuses, restore the
+   missing protections before resuming the drain. For a forward recovery,
+   restore 4362, 4387 and then 4400 with their receipts before restarting.
    Decision A stands: rolling back past 4387 needs a database restore, the
    unguarded writer does not come back, and no server and no worker is started
    against the rolled-back database (the worker refuses by itself; see step 2).
@@ -541,7 +548,7 @@ migration. All of it is in how a worker treats an early claim it finds
 | N3 (medium) | One lost reply to the renewal left a healthy server waiting two minutes for the worker | The renewal is made up to three times. It changes the row only while this dispatch holds it, so repeating it is safe | K3, step 5; `notificationRouterCredentials.test.ts` now expects three writes when none is answered |
 | N4 (low) | A notice stored more than two minutes after its claim was never pushed: the worker had deleted the claim, and the server took "claim gone" for "a worker has it" | A claim whose notice is not there waits in the queue, with no attempt counted, and is looked at every two minutes until the alert's lifetime is over; then it is removed. The server's "a worker has it" is now true | K3, step 7; K2, step 3 |
 | N5 (low) | The lifetime was checked before the outcome, so a delivered alert whose spare claim was found late was recorded as lost | The outcome is asked first | K3, step 6 |
-| N6 (low) | The reconciliation report (4387, 4400) cannot see early claims | Not changed here: it needs a migration, which is Codex's | None |
+| N6 (low) | The reconciliation report (4387, 4400) cannot see early claims | A separate, read-only queue report covers claims before their notification exists and after the notice is stored | Database case K2 |
 | N7 (low) | No test covered two claims | K3 | |
 
 What this costs, and what stays open:

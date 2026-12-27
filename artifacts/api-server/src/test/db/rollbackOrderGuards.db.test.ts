@@ -1,31 +1,40 @@
-/**
- * PROPOSED: rollback scripts that refuse while a later file still needs what they remove, and a 4341 resume that
- * checks what it opens (fixtures/rollbackOrderGuardsProposal.sql), in a throwaway clone.
- *
- * Every script runs without its own BEGIN and COMMIT, inside a transaction that is undone.
+/** Exercise the actual recovery scripts in transactions that are always undone.
+ * The negative controls deliberately omit only the guard under test.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
+import { randomUUID } from "node:crypto";
+import { roamWorld } from "./bookingOwnerRoamWorld.ts";
+import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { bodyOf, fixture, migration, rollback } from "./proposalFixtures.ts";
+import { buildApplyStatement, checksumOf, classifyMigration, planApply, type LedgerRow } from "../../../../../scripts/src/apply-migrations.ts";
 
-const script = (file: string) => readFileSync(new URL(`../../../../../db/rollback/${file}`, import.meta.url), "utf8");
-const PARTS = new Map(fixture("rollbackOrderGuardsProposal").split(/^-- @@ /m).slice(1).map((p) => [p.slice(0, p.indexOf("\n")), p.slice(p.indexOf("\n") + 1)] as const));
-const fileOf = (n: number) => { const found = [...PARTS.keys()].filter((f) => f.includes(`-${n}-`)); assert.equal(found.length, 1, String(n)); return found[0]!; };
-const part = (n: number) => PARTS.get(fileOf(n))!;
+const resumeScript = readFileSync(new URL("../../../../../db/rollback/2026-12-16-4341-event-menu-qualified-signals-resume.sql", import.meta.url), "utf8");
 /** The statements of a script between its own BEGIN and COMMIT. Two scripts have a header before BEGIN. */
 function inside(sql: string) {
   const from = /^BEGIN;$/m.exec(sql)!, to = sql.lastIndexOf("COMMIT;");
   assert.ok(from && to > from.index);
   return [sql.slice(0, from.index), sql.slice(from.index + 6, to), sql.slice(to + 7)] as const;
 }
+const fileOf = (n: number) => {
+  const found = readdirSync(new URL("../../migrations/", import.meta.url)).filter(f => f.startsWith(`${n}_`));
+  assert.equal(found.length, 1, `one migration ${n}`);
+  return found[0]!;
+};
 const statements = (n: number) => inside(rollback(n))[1];
-/** The script as it would be with its part. */
-const guarded = (n: number) => part(n) + statements(n);
+function part(n: number) {
+  const sql = n === 4341 ? inside(resumeScript)[1] : statements(n);
+  const guard = n === 4341 ? /DO \$verify\$[^]*?END \$verify\$;/ : /DO \$order\$[^]*?END \$order\$;/;
+  const match = sql.match(guard);
+  assert.ok(match, `missing dependency check in ${n}`);
+  return match[0];
+}
+const unguarded = (n: number) => statements(n).replace(part(n), "");
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Script, the refusals it owes, and what stands for "the later files were undone" where their own scripts are not run. */
@@ -33,6 +42,7 @@ const ORDER: [number, string[], string[]][] = [
   [4325, ["4327"], ["trip_invitation_response_once(jsonb,boolean)"]],
   [4326, ["4328", "4327"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)", "trip_invitation_response_once(jsonb,boolean)"]],
   [4327, ["4328"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)"]],
+  [4328, ["4427"], ["trip_return_unanswered_records()"]],
   [4331, ["4348"], ["trail_host_admission_current(public.roam_parties)"]],
   [4333, ["4369", "4348"], ["trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "trail_host_admission_current(public.roam_parties)"]],
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
@@ -41,9 +51,7 @@ const ORDER: [number, string[], string[]][] = [
   [4402, ["4403"], ["account_deletion_checks_ready()"]],
 ];
 
-it("every part names one existing script and looks for something the later file creates and its rollback removes", () => {
-  assert.equal(PARTS.size, 12);
-  for (const file of PARTS.keys()) assert.equal(script(file).split(/^BEGIN;$/m).length, 2, file);
+it("each guard checks an object the later file creates and its rollback removes", () => {
   for (const [n, laters, objects] of ORDER) {
     laters.forEach((later, i) => {
       const name = objects[i]!.slice(0, objects[i]!.indexOf("(")), text = part(n);
@@ -52,6 +60,13 @@ it("every part names one existing script and looks for something the later file 
       assert.match(migration(Number(later)), new RegExp(`CREATE (OR REPLACE )?FUNCTION public\\.${name}\\(`));
       assert.match(rollback(Number(later)), new RegExp(`DROP FUNCTION (IF EXISTS )?[^;]*public\\.${name}\\(`), `${later} removes ${name}`);
     });
+  }
+});
+
+// These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
+it("a script that undoes a whole file also takes its receipt back", () => {
+  for (const n of [4325, 4326, 4327, 4328, 4329, 4427]) {
+    assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
 
@@ -72,7 +87,7 @@ it("the digests are those of the files, and 4400 is recognised by the status its
   assert.match(part(4362), /conname='push_retry_queue_status_check'/);
 });
 
-describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () => {
+describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   let w: World;
   before(async () => { w = await bookingOwnerWorld("rollback_order"); });
   after(async () => { await w?.close(); });
@@ -83,9 +98,9 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
   }
   const refuses = (sql: string, why: RegExp) => undone(() => assert.rejects(w.script(sql), why));
 
-  for (const [n, laters, objects] of ORDER) it(`${n} refuses while ${laters.join(" or ")} is installed, and its part passes once they are gone`, async () => {
+  for (const [n, laters, objects] of ORDER) it(`${n} refuses while ${laters.join(" or ")} is installed, and its guard passes once they are gone`, async () => {
     for (const o of objects) assert.equal(await exists(o), true, o);
-    await refuses(guarded(n), new RegExp(`Roll back ${laters[0]} before ${n}`));
+    await refuses(statements(n), new RegExp(`Roll back ${laters[0]} before ${n}`));
     await undone(async () => {
       for (const [i, o] of objects.entries()) {
         await w.script(`DROP FUNCTION public.${o} CASCADE`);
@@ -99,42 +114,42 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
     });
   });
 
-  it("CONTROL: today 4340, 4326 and 4372 run in the wrong order and leave a broken caller", async () => {
+  it("CONTROL: without the checks 4340, 4326 and 4372 run in the wrong order and leave a broken caller", async () => {
     await undone(async () => {
-      await w.script(statements(4340));
+      await w.script(unguarded(4340));
       assert.equal(await exists("reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"), true);
       assert.equal(await exists("reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)"), false);
     });
     await undone(async () => {
-      await w.script(statements(4326));
+      await w.script(unguarded(4326));
       assert.equal(await exists("trip_invitation_response_once(jsonb,boolean)"), true);
     });
     await undone(async () => {
-      await w.script(statements(4372));
+      await w.script(unguarded(4372));
       assert.equal(await exists("rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)"), false);
     });
   });
 
   it("4342 then 4340 goes through", () => undone(async () => {
     await w.script(statements(4342));
-    await w.script(guarded(4340));
+    await w.script(statements(4340));
     assert.equal(await exists("reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)"), false);
   }));
 
   it("4372 refuses the body of 4374, and drops its own", async () => {
-    await refuses(guarded(4372), /Roll back 4374 before 4372/);
+    await refuses(statements(4372), /Roll back 4374 before 4372/);
     await undone(async () => {
       const body = await w.root.one<string>("SELECT pg_get_functiondef('public.rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)'::regprocedure)");
       const now = bodyOf(migration(4374), "rab_answer_open_request");
       assert.equal(body.split(now).length, 2, "fixture check: 4374's body is installed");
       await w.script(body.replace(now, () => bodyOf(migration(4372), "rab_answer_open_request")));
-      await w.script(guarded(4372));
+      await w.script(statements(4372));
       assert.equal(await exists("rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)"), false);
     });
   });
 
   it("4362 refuses while 4400 is installed or a push waits for its retry", async () => {
-    await refuses(guarded(4362), /Roll back 4400 before 4362/);
+    await refuses(statements(4362), /Roll back 4400 before 4362/);
     const user = seedUser("rollback_retry");
     await undone(async () => {
       await w.script(statements(4400));
@@ -147,14 +162,39 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
       }
       await w.root.all("INSERT INTO public.push_retry_queue(user_id,status) VALUES ($1,'sent')", [user]);
       assert.equal(await exists("notification_insert_unless_duplicate(jsonb,jsonb,jsonb)"), true);
-      await w.script(guarded(4362));
+      await w.script(statements(4362));
       assert.equal(await exists("notification_insert_unless_duplicate(jsonb,jsonb,jsonb)"), false, "the whole guarded rollback goes through after the real 4400 rollback");
     });
   });
 
+  it("4341 preserves reviewed non-event exposure at the emerging cutoff", async () => {
+    // Run the actual retrieval clauses against the same six canonical inputs.
+    // The old 4265 reader was renamed in 4288. Compare it with the installed owner.
+    const earlier = bodyOf(migration(4265), "read_discovery_menu_shadow");
+    const installed = await w.root.one<string>(`SELECT prosrc FROM pg_proc WHERE oid=
+      'public.read_discovery_menu_catalog(uuid,uuid,text,uuid,text,bigint,integer,integer)'::regprocedure`);
+    const candidates = ["place", "trail", "roam"].flatMap(kind => [19, 20].map(n => ({ kind, id: randomUUID(), n })));
+    async function emerging(body: string) {
+      const from = body.indexOf("), ", body.indexOf("FROM jsonb_each_text(c.interests)) weights"));
+      const to = body.indexOf("), ordered AS (", from);
+      assert.ok(from > 0 && to > from);
+      return w.root.all(`WITH canonical AS (
+          SELECT id, kind, n AS exposures, ARRAY['emerging']::text[] channels,
+            0 AS total, 0 AS affinity, 1 AS quality_bp, id::text AS tie
+          FROM jsonb_to_recordset($1) AS candidate(id uuid,kind text,n int)
+        ${body.slice(from, to).replaceAll("p_now", "1800000000::bigint")})
+        SELECT kind,exposures FROM hits JOIN canonical USING(id) ORDER BY kind`, [JSON.stringify(candidates)]);
+    }
+    assert.match(installed, /event_menu_qualified_signals/);
+    const expected = ["place", "roam", "trail"].map(kind => ({ kind, exposures: 19 }));
+    assert.deepEqual(await emerging(earlier), expected);
+    assert.deepEqual(await emerging(installed), expected);
+  });
+
   it("the 4341 resume opens the reviewed function, and refuses a changed or exposed one", async () => {
     const SIGNALS = "public.event_menu_qualified_signals(uuid[],bigint,bigint)";
-    const [, today] = inside(script(fileOf(4341))), resume = today + part(4341);
+    const [, resume] = inside(resumeScript);
+    const unchecked = resume.replace(part(4341), "");
     const callable = () => w.root.one<boolean>("SELECT has_function_privilege('service_role',$1::regprocedure,'EXECUTE')", [SIGNALS]);
     await undone(async () => {
       await w.script(statements(4341));
@@ -170,12 +210,175 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
       await w.script(statements(4341));
       await w.script(drift);
       await w.root.all("SAVEPOINT s");
-      await w.script(today);
-      assert.equal(await callable(), true, "CONTROL: today it opens without a look");
+      await w.script(unchecked);
+      assert.equal(await callable(), true, "CONTROL: without the checks it opens without a look");
       await w.root.all("ROLLBACK TO SAVEPOINT s");
       await assert.rejects(w.script(resume), /Unexpected event menu owner/);
       await w.root.all("ROLLBACK TO SAVEPOINT s");
       assert.equal(await callable(), false);
     });
   });
+});
+
+const DISPATCH = [4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391];
+const DEADLINES = [4372, 4373, 4374];
+const FILING = [4350, 4351, 4390];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
+const TIMERS = [4360, 4361];
+
+for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS]) {
+  it(`the planner restores every reversed protection starting at ${chain[0]} before work resumes`, { skip: !HAVE_DB }, async () => {
+    const w = await bookingOwnerWorld("restore");
+    try {
+      const disk = chain.map(n => {
+        const filename = fileOf(n);
+        return { filename, sql: migration(n) };
+      });
+      const files = disk.map(m => m.filename);
+      const plan = async () => planApply(disk, await w.root.all<LedgerRow>(
+        "SELECT filename, checksum, applied_by FROM public.schema_migration_ledger WHERE filename=ANY($1)", [files]));
+      for (const { filename, sql } of disk) {
+        await w.root.all(`INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by)
+          VALUES ($1,$2,'ci') ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by='ci'`,
+          [filename, checksumOf(sql)]);
+      }
+      await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+        ON CONFLICT(flag) DO UPDATE SET enabled=false`);
+      const before = await plan();
+      assert.deepEqual(before.pending, []);
+      assert.deepEqual(before.drifted, []);
+      const [refused, reason] = chain === DISPATCH ? [4333, /Roll back 4369 before 4333/] as const
+        : chain === FILING ? [4350, /Roll back 4390 before 4350/] as const
+        : chain === INVITATIONS ? [4327, /Roll back 4328 before 4327/] as const
+        : chain === TIMERS ? [4360, /Roll back 4361 before removing/] as const
+        : [4373, /Roll back 4374 before 4373/] as const;
+      await assert.rejects(w.script(rollback(refused)), reason);
+      await w.script("ROLLBACK");
+      assert.deepEqual(await plan(), before, "a refusal preserves every receipt");
+
+      for (let i = chain.length - 1; i >= 0; i--) {
+        await w.script(rollback(chain[i]!));
+        assert.deepEqual((await plan()).pending, files.slice(i), `after reversing ${chain[i]}`);
+      }
+      for (const [i, { filename, sql }] of disk.entries()) {
+        const step = classifyMigration(sql, filename);
+        if (step.kind === "refuse") assert.fail(`planner refused ${filename}`);
+        await w.script(buildApplyStatement({ filename, body: step.body, checksum: checksumOf(sql), appliedBy: "ci", notes: "synthetic" }));
+        if (step.postconditions) await w.script(step.postconditions);
+        assert.deepEqual((await plan()).pending, files.slice(i + 1));
+        assert.equal(await w.root.one("SELECT enabled FROM public.feature_flags WHERE flag='shared_moments_enabled'"), false);
+      }
+      assert.deepEqual(await plan(), before);
+    } finally { await w.close(); }
+  });
+}
+
+it("related proposals install, reverse and reapply together in a paused database", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("combined");
+  try {
+    await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+      ON CONFLICT(flag) DO UPDATE SET enabled=false`);
+    const steps = [
+      "roamRetirementReconciliation", "trailPairedReapproval", "roamApprovalRestart", "roamFreshHandover",
+      "tripReturnChatRecovery", "tripRemovedChatReturn", "tripChatReturnFloor", "telegraphCardOncePlan",
+      "safeReturnShareReplacement", "safeReturnShareReceipt", "postcardShellDraft", "eventAudience",
+    ];
+    // A rollback must never resurrect approvals, grants or expired access.
+    const oneWay = new Set(["roamRetirementReconciliation", "roamFreshHandover", "tripChatReturnFloor"]);
+    async function install() {
+      for (const name of steps) await w.script(fixture(name + "Proposal"));
+      assert.equal(await w.root.one("SELECT to_regclass('public.trip_plan_items_telegraph_card_once') IS NOT NULL"), true);
+      assert.equal(await w.root.one("SELECT count(*)::int FROM pg_enum WHERE enumtypid='public.event_visibility'::regtype AND enumlabel IN ('circle','trip')"), 2);
+      assert.equal(await w.root.one("SELECT enabled FROM public.feature_flags WHERE flag='shared_moments_enabled'"), false);
+    }
+    await install();
+    for (const name of [...steps].reverse()) if (!oneWay.has(name)) await w.script(fixture(name + "RollbackProposal"));
+    assert.equal(await w.root.one("SELECT to_regclass('public.trip_plan_items_telegraph_card_once') IS NULL"), true);
+    await install();
+  } finally { await w.close(); }
+});
+
+it("queued and leased requests survive a refused dispatch rollback", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("request_drain");
+  try {
+    const r = await roamWorld(w);
+    const s = await r.stop();
+    const pause = () => w.root.all("UPDATE public.feature_flags SET enabled=false WHERE flag='shared_moments_enabled'");
+    for (const leased of [false, true]) {
+      if (leased) {
+        await w.root.all("UPDATE public.feature_flags SET enabled=true WHERE flag='shared_moments_enabled'");
+        const claimed = await r.service.one<{ operation: string }>("SELECT public.roam_core_claim($1,$2)", [s.principal, randomUUID()]);
+        assert.equal(claimed.operation, s.operation);
+      }
+      const before = await s.durable();
+      await pause();
+      for (const n of [4332, 4331]) {
+        await w.root.all("BEGIN");
+        try {
+          await w.script(statements(4348));
+          await assert.rejects(w.script(statements(n)), new RegExp("Drain dispatch .* " + n));
+        } finally { await w.root.all("ROLLBACK"); }
+        assert.deepEqual(await s.durable(), before);
+      }
+    }
+  } finally { await w.close(); }
+});
+
+it("inbox receipts and filing status survive a paused rollback with a claimed job", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("filing");
+  try {
+    const r = await releaseWorld(w);
+    const b = await r.backup({ parties: [1, 1], unfiled: 1 });
+    const viewer = b.travelers[0]!, token = b.tokens[0]!, worker = randomUUID();
+    const step = (op: string, proof: string | null = null) => r.service.one<Record<string, unknown>>(
+      "SELECT public.roam_delivery_step($1,$2,$3,$4)", [op, token, worker, proof]);
+    const inbox = (op: string, who: string) => r.service.one<{ error?: string; receipt?: string | null }>(
+      "SELECT public.roam_inbox_delivery($1,$2,$3)", [op, token, who]);
+    assert.deepEqual(await b.status(0), { token, party: 1, outcome: "filed", current: "filed" });
+    assert.deepEqual(await b.status(1), { error: "offer_unavailable" });
+    assert.ok((await b.recovery(b.outsider, "status", { token })).error);
+    await w.root.all(`INSERT INTO public.roam_delivery_jobs(token,viewer,source,denial,city)
+      VALUES ($1,$2,$3,$4,$5)`, [token, viewer, b.source, b.denials[0], b.city]);
+    assert.deepEqual(await step("claim_app_inbox"), { token, recipient: viewer });
+    assert.deepEqual(await inbox("settle", b.outsider), { error: "claim_lost" });
+    const settled = await inbox("settle", viewer);
+    assert.ok(Object.hasOwn(settled, "receipt"));
+    assert.deepEqual(await step("accepted", randomUUID()), { error: "invalid_resolution" });
+    const job = () => w.root.all("SELECT state,channel,claim,lease_until FROM public.roam_delivery_jobs WHERE token=$1", [token]);
+    const saved = await job();
+    for (const n of [4390, 4351, 4350]) await w.script(rollback(n));
+    assert.deepEqual(await job(), saved);
+    for (const n of [4350, 4351, 4390]) await w.script(migration(n));
+    assert.deepEqual(await job(), saved);
+    assert.deepEqual(await inbox("lookup", b.outsider), { error: "receipt_conflict" });
+    assert.deepEqual(await inbox("settle", viewer), settled);
+    const state = settled.receipt ? "accepted" : "suppressed";
+    assert.deepEqual(await step(state, settled.receipt), { state });
+    assert.deepEqual(await b.status(0), { token, party: 1, outcome: "filed", current: "filed" });
+  } finally { await w.close(); }
+});
+
+it("timer rollback waits for publication and reapplication keeps the original event", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("start_receipt");
+  try {
+    const user = seedUser("start_receipt");
+    const id = await w.root.one<string>(`INSERT INTO public.safe_return_sessions(user_id,status,timer_end_at)
+      VALUES ($1,'pending',now()+interval '1 hour') RETURNING id`, [user]);
+    await w.root.all("UPDATE public.safe_return_sessions SET status='active',timer_start_at=now() WHERE id=$1", [id]);
+    await w.script(rollback(4361));
+    await assert.rejects(w.script(rollback(4360)), /Publish pending Safe Return starts/);
+    await w.script("ROLLBACK");
+    const publish = () => w.root.one("SELECT public.publish_safe_return_starts()");
+    assert.deepEqual(await publish(), { published: 1, failed: 0 });
+    const receipt = () => w.root.all(`SELECT r.*,e.id FROM public.safe_return_start_receipts r
+      JOIN public.safe_return_events e ON e.id=r.published_event_id AND e.session_id=r.session_id
+      WHERE r.session_id=$1 AND e.event_type='session_started'`, [id]);
+    const saved = await receipt();
+    assert.equal(saved.length, 1);
+    await w.script(rollback(4360));
+    assert.deepEqual(await receipt(), saved);
+    for (const n of TIMERS) await w.script(migration(n));
+    assert.deepEqual(await publish(), { published: 0, failed: 0 });
+    assert.deepEqual(await receipt(), saved);
+  } finally { await w.close(); }
 });

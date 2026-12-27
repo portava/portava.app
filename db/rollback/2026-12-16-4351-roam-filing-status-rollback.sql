@@ -37,4 +37,5 @@ BEGIN
    RAISE EXCEPTION 'Roam recovery owner failed verification';
  END IF;
 END $migration$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4351_roam_filing_status.sql';
 COMMIT;

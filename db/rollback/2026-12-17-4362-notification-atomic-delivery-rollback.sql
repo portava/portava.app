@@ -27,6 +27,18 @@ SET LOCAL lock_timeout = '5s';
 -- Handoffs insert, claims update and cleanups delete: all wait behind this.
 LOCK TABLE public.notification_dispatch_pending IN SHARE ROW EXCLUSIVE MODE;
 
+-- applying 4362 and 4387 again would put 4387's function over 4400's. An alert waiting for its retry is
+-- sent by neither worker afterwards.
+DO $order$
+DECLARE waiting bigint;
+BEGIN
+ LOCK TABLE public.push_retry_queue IN SHARE ROW EXCLUSIVE MODE;
+ IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.push_retry_queue'::regclass AND conname='push_retry_queue_status_check'
+     AND position('accepted_unconfirmed' IN pg_get_constraintdef(oid))>0) THEN RAISE EXCEPTION 'Roll back 4400 before 4362' USING ERRCODE = '55000'; END IF;
+ SELECT count(*) INTO waiting FROM public.push_retry_queue WHERE status IN ('queued','processing');
+ IF waiting>0 THEN RAISE EXCEPTION 'rollback 4362 refused: % push retry(ies) still queued or processing',waiting USING ERRCODE = '55000'; END IF;
+END $order$;
+
 DO $preflight$
 DECLARE
   v_waiting bigint;

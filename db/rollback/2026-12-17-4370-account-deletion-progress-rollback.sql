@@ -1,6 +1,11 @@
 -- Drain writers. Never downgrade an interrupted receipt to a writer that
 -- would replace the counters on retry. Completed evidence stays in place.
 BEGIN;
+-- 4376 and 4378 add to these counters.
+DO $order$ BEGIN
+ IF to_regprocedure('public.erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4378 before 4370'; END IF;
+ IF to_regprocedure('public.remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4376 before 4370'; END IF;
+END $order$;
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.user_deletion_requests IN SHARE ROW EXCLUSIVE MODE;
 DO $rollback$

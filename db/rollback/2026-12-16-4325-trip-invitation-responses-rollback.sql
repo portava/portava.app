@@ -1,4 +1,10 @@
 BEGIN;
+-- 4327 checks invitations through this kernel branch.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_invitation_response_once(jsonb,boolean)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4327 before 4325'; END IF;
+END $order$;
+-- Refuse an in-flight membership writer. Keep writers paused between scripts.
+LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 -- 4325. Drain invitation writers and roll back the app first. Preserve all membership, cooldown and receipt history.
 -- Refuse a drifted kernel. Change only the four participant branches and retain grants.
 DO $patch$
@@ -94,4 +100,5 @@ BEGIN
   END LOOP;
   EXECUTE body;
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4325_trip_invitation_responses.sql';
 COMMIT;

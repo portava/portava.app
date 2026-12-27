@@ -77,4 +77,5 @@ $old$)
     END IF;
   END LOOP;
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4427_trip_record_invited_again.sql';
 COMMIT;

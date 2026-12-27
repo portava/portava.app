@@ -64,4 +64,6 @@ BEGIN
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=owner_oid AND prosecdef)
     IS DISTINCT FROM 'cd7274bdea72096022ebbf8d73cf91715a0bfe56be85627fe47eeaf4c7427a30' THEN RAISE EXCEPTION 'Unexpected roam_trip_action body'; END IF;
 END $patch$;
+-- Keep the planner and the installed protections in the same transaction.
+DELETE FROM public.schema_migration_ledger WHERE filename='4334_trail_dispatch_owner.sql';
 COMMIT;

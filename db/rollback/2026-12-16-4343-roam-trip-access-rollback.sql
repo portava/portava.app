@@ -20,4 +20,6 @@ BEGIN
  THEN RAISE EXCEPTION 'Could not restore the previous coordinator'; END IF;
 END $pause$;
 -- Reapply 4343 and verify before allowing new work.
+-- Keep the planner and the installed protections in the same transaction.
+DELETE FROM public.schema_migration_ledger WHERE filename='4343_roam_trip_access.sql';
 COMMIT;

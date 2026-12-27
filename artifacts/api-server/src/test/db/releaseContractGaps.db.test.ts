@@ -74,6 +74,31 @@ describe("Rollbacks refuse or pause as their headers say", { skip }, () => {
 });
 
 describe("Two people save one community place at the same time (D30-1)", { skip }, () => {
+  it("uses the last wishlist copy, even when the save callback arrives after removal", () => {
+    const who = seedUser("place_saver");
+    const osm = "node/" + BigInt("0x" + randomUUID().slice(0, 8)).toString();
+    const sync = () => asService(`SELECT public.sync_discovery_osm_bookmark('${who}','${osm}','{"name":"Park"}',NULL)`);
+    const facts = () => scalar(`SELECT saved_count::text||'/'||(
+      SELECT count(*) FROM public.discovery_place_saves WHERE place_id=p.id)
+      FROM public.discovery_places p WHERE osm_id='${osm}'`);
+    try {
+      exec(`INSERT INTO public.wishlist_places(user_id,place_id,list_id,place_data) VALUES
+        ('${who}','${osm}','first','{}'),('${who}','osm/${osm}','second','{}')`);
+      assert.equal(sync(), "1");
+      assert.equal(sync(), "1");
+      assert.equal(facts(), "1/1");
+      exec(`DELETE FROM public.wishlist_places WHERE user_id='${who}' AND list_id='first'`);
+      assert.equal(facts(), "1/1");
+      exec(`DELETE FROM public.wishlist_places WHERE user_id='${who}'`);
+      assert.equal(facts(), "0/0");
+      assert.equal(sync(), "0");
+      assert.equal(facts(), "0/0");
+    } finally {
+      deleteUser(who);
+      exec(`DELETE FROM public.discovery_places WHERE osm_id='${osm}'`);
+    }
+  });
+
   it("counts both, and counts a repeated save once", async () => {
     const [author, first, second] = ["author", "first", "second"].map((label) => seedUser(`rcg_${label}`));
     const place = randomUUID();

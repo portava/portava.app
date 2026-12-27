@@ -1,4 +1,9 @@
 BEGIN;
+-- Order 4391, 4369, 4363.
+DO $order$ BEGIN
+ IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4391 before 4363'; END IF;
+ IF to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4369 before 4363'; END IF;
+END $order$;
 -- Drain workers first. Rollback never restores a grant or a cancelled operation.
 LOCK TABLE public.roam_trip_links IN SHARE ROW EXCLUSIVE MODE;
 DO $patch$
@@ -54,4 +59,6 @@ BEGIN
 END $patch$;
 DROP FUNCTION public.roam_fence_delegation(uuid);
 -- Reapply 4363 and verify both owners before resuming new work.
+-- Keep the planner and the installed protections in the same transaction.
+DELETE FROM public.schema_migration_ledger WHERE filename='4363_roam_dispatch_withdrawal.sql';
 COMMIT;
