@@ -130,3 +130,66 @@ describe("money of a Trail payment after a backup was restored", () => {
     } finally { await damaged.close(); await empty.close(); }
   });
 });
+
+// Finance settles refunds of Buddy bookings by hand as well (4393). They hang on no Trail payment, so the tables above leave them out.
+describe("money of a Buddy booking after a backup was restored", () => {
+  const compareBuddy = () => existsSync(page("compare-buddy-after-restore.sql")) ? readFileSync(page("compare-buddy-after-restore.sql"), "utf8") : "";
+  const ROOTS = ["rent_buddy_payment_refunds", "rent_buddy_monthly_payouts"];
+  /** A refund, a payout, every table that names one of them, and the payment a refund belongs to. */
+  const settled = () => tables.filter(t => ROOTS.includes(t.name) || t.parents.some(p => ROOTS.includes(p)));
+
+  it("the rule says that its first steps are about Trails, and has a step for Buddy payments before the processes start", () => {
+    const rule = readFileSync(page("DRAIN.md"), "utf8").split("\n### Money returned by hand\n")[1]!.split(/\n##+ /)[0]!;
+    assert.match(rule.split("\n1. ")[0]!, /Trail payments only/);
+    const steps = [...rule.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map(m => [Number(m[1]), m[2]!] as const);
+    const buddy = steps.find(([, title]) => /Buddy/.test(title)), start = steps.find(([, title]) => title.startsWith("Then start the processes"));
+    assert.ok(buddy && start && buddy[0] < start[0], JSON.stringify(steps));
+    assert.ok(rule.includes("](compare-buddy-after-restore.sql)"));
+    for (const column of ["not_repeated_by", "given_up_minor", "paid_outside_minor", "given_up_by_hand_minor"]) assert.ok(rule.includes(`\`${column}\``), column);
+  });
+
+  it("the comparison names every table that a refund or a payout is settled in", () => {
+    const names = settled().map(t => t.name).sort();
+    assert.ok(names.includes("rab_finance_decisions") && names.includes("rab_refund_reconciliations"), names.join());
+    assert.deepEqual([...compareBuddy().matchAll(/FROM public\.(\w+)/g)].map(m => m[1]).sort(), names);
+  });
+
+  it("the comparison finds a refund that Finance gave up after the backup because the traveler was paid by bank transfer", async () => {
+    const own = settled(), names = own.map(t => t.name);
+    const PAYMENT = "40000000-0000-4000-8000-000000000001", REFUND = "50000000-0000-4000-8000-000000000001", DECISION = "60000000-0000-4000-8000-000000000001";
+    const world = async () => {
+      const db = new PGlite();
+      for (const parent of new Set(own.flatMap(t => t.parents))) if (!names.includes(parent)) {
+        const key = parent === "rab_served_segments" ? "booking_id" : "id";
+        await db.exec(`CREATE TABLE public.${parent} (${key} uuid PRIMARY KEY); INSERT INTO public.${parent} VALUES ('${WHO}')`);
+      }
+      const waiting = [...own];
+      while (waiting.length) {
+        const next = waiting.findIndex(t => !t.parents.some(p => p !== t.name && waiting.some(w => w.name === p)));
+        assert.notEqual(next, -1, "a table waits for itself");
+        await db.exec(waiting.splice(next, 1)[0]!.text);
+      }
+      for (const text of sql) for (const m of text.matchAll(/ALTER TABLE public\.(\w+)\s+ADD COLUMN[\s\S]*?;/g)) if (names.includes(m[1]!)) await db.exec(m[0]);
+      await db.query(`INSERT INTO rent_buddy_booking_payments (id, booking_id, attempt_no, provider, idempotency_key, recipient_ref, recipient_party_id, charge_model, state, currency, amount_minor, service_minor,
+          payer_fee_minor, tip_minor, tax_minor, commission_minor, platform_payer_fee_minor, platform_tax_minor, commission_bps, commission_rule_version, tax_provider, buyer_market, seller_market, amount_captured_minor, created_at, updated_at)
+        VALUES ($1, $2, 1, 'fake', 'pay', 'acct', $2, 'direct', 'succeeded', 'USD', 1100, 1100, 0, 0, 0, 0, 0, 0, 0, 'v1', 'none', 'US', 'US', 1100, $3, $3)`, [PAYMENT, WHO, T]);
+      await db.query(`INSERT INTO rent_buddy_payment_refunds (id, booking_payment_id, provider, idempotency_key, refund_ref, state, reason, amount_minor, currency, refund_platform_fee, requested_by_role, created_at, updated_at)
+        VALUES ($1, $2, 'fake', 'refund', 're_1', 'failed', 'support_decision', 1100, 'USD', false, 'admin', $3, $3)`, [REFUND, PAYMENT, T]);
+      return db;
+    };
+    const lines = async (db: PGlite) => new Map((((await db.exec(compareBuddy())).find(r => r.fields.length === 4)?.rows ?? []) as Line[]).map(r => [`${r.name} ${r.key} ${r.field}`, r.checksum]));
+    const [damaged, restored] = [await world(), await world()];
+    try {
+      const same = await lines(damaged);
+      assert.ok(same.size > 40, String(same.size));
+      assert.deepEqual(same, await lines(restored));
+      await damaged.query(`INSERT INTO rab_finance_decisions (id, kind, payment_id, refund_id, currency, amount_minor, operator_id, reason, evidence, previous, recorded_at)
+        VALUES ($1, 'refund_not_repeated', $2, $3, 'USD', 0, $4, 'Paid by bank transfer', '{"owedMinor":1100,"paidOutsideMinor":1100}', '{"state":"failed"}', $5)`, [DECISION, PAYMENT, REFUND, WHO, T]);
+      await damaged.query(`UPDATE rent_buddy_payment_refunds SET not_repeated_by = $1, given_up_minor = 1100, paid_outside_minor = 1100, given_up_by_hand_minor = 0 WHERE id = $2`, [DECISION, REFUND]);
+      const [now, before] = [await lines(damaged), await lines(restored)];
+      const differs = [...now.keys()].filter(k => now.get(k) !== before.get(k));
+      assert.deepEqual(differs.filter(k => k.startsWith("rent_buddy_payment_refunds ")).map(k => k.split(" ").at(-1)).sort(), ["given_up_by_hand_minor", "given_up_minor", "not_repeated_by", "paid_outside_minor"]);
+      assert.ok(differs.some(k => k.startsWith("rab_finance_decisions ") && k.includes(DECISION)));
+    } finally { await damaged.close(); await restored.close(); }
+  });
+});

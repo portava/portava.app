@@ -214,6 +214,8 @@ So no process that offers, sends or sweeps refunds, places holds or captures may
 
 ### Money returned by hand
 
+Steps 1 to 7 are for Trail payments only. Finance settles refunds of Buddy bookings by hand as well, and step 8 is about those. No API process starts before both are done.
+
 1. **Keep the damaged database.** Stop everything that writes to it, and use it read-only from here on. If it cannot be read any more, stop here: the owner of Payments decides, payment by payment, from the processor's records and the cases.
 2. **Install 4395 on the restored database**, if its ledger does not have it. The table and the columns come with it. The damaged database needs it too.
 3. **Compare whole rows** with [compare-after-restore.sql](compare-after-restore.sql). It only reads, and prints a checksum for every value of every row, no value itself.
@@ -242,10 +244,14 @@ So no process that offers, sends or sweeps refunds, places holds or captures may
 6. **Compare again.** Only movements that step 4 left out may still differ.
 7. **Ask the processor** about every payment that [preflight.sql](preflight.sql) lists, and about every payment with a change between the backup and the fault. What it accepted after the last record of the damaged database is in neither database.
    Deliver its webhooks from that time again once the API runs.
-8. **Then start the processes.** Lost disputes whose journal entry is missing are listed and posted by [recoverTrailChargebacks.ts](../../../artifacts/api-server/src/scripts/recoverTrailChargebacks.ts).
+8. **Buddy payments: compare, and let the owner of Payments decide.** Compare as in step 3, with [compare-buddy-after-restore.sql](compare-buddy-after-restore.sql).
+   When a refund failed and the traveler was paid outside the provider, only a row in `rab_finance_decisions` and four columns of `rent_buddy_payment_refunds` say so
+   (`not_repeated_by`, `given_up_minor`, `paid_outside_minor`, `given_up_by_hand_minor`). Without them the refund is failed and still owed. If somebody asks for it again it is sent, because the provider does not know about a bank transfer, and the money goes back twice.
+   There is no tested order for taking these rows over, as there is for a Trail in step 4. So start nothing until the owner of Payments has decided about every row that differs, with both databases and the provider's records in hand.
+9. **Then start the processes.** Lost disputes whose journal entry is missing are listed and posted by [recoverTrailChargebacks.ts](../../../artifacts/api-server/src/scripts/recoverTrailChargebacks.ts).
    As it stands that script accepts only the CI project; a run on production needs its own approved way.
 
-This was rehearsed with invented rows in two empty databases that have only these tables (`trailMoneyAfterRestore.test.ts`): the comparison found every change, the order was accepted, and afterwards nothing differed. It has not been rehearsed with a real backup.
+This was rehearsed with invented rows in empty databases that have only these tables (`trailMoneyAfterRestore.test.ts`). For Trails the comparison found every change, the order was accepted, and afterwards nothing differed. For Buddy bookings only the comparison was tried: it found a refund that was given up after the backup. Neither has been rehearsed with a real backup.
 
 ## Rolling back 4385
 
