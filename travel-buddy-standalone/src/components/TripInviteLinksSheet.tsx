@@ -32,7 +32,7 @@ function Avatar({ user, size = 30, onPress }: { user: InviteLinkJoiner; size?: n
   const inner = (
     <SharedAvatar
       uri={user.avatarUrl}
-      name={user.name ?? user.handle}
+      name={knownIdentityText(user)}
       size={size}
       style={{ opacity: user.removed ? 0.4 : 1 }}
     />

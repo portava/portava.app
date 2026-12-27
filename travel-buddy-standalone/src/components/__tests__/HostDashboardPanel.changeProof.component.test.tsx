@@ -380,7 +380,7 @@ describe('taking a role back from somebody who is not in the list of the going',
   test('every moderator and co-host is offered, once, also when nobody is going', async () => {
     const view = await open('Attendees', event);
     expect(view.getByText('Mo · moderator')).toBeTruthy();
-    expect(buttons(view)).toEqual(['Remove Ari as moderator', 'Remove Mo as moderator', 'Remove co as co-host', 'Remove Traveler 4 as moderator']);
+    expect(buttons(view)).toEqual(['Remove Ari as moderator', 'Remove Mo as moderator', 'Remove @co as co-host', 'Remove Traveler 4 as moderator']);
     await view.unmount();
     expect(buttons(await open('Attendees', { ...event, goingAttendees: [] }))).toHaveLength(4);
   });
@@ -389,7 +389,7 @@ describe('taking a role back from somebody who is not in the list of the going',
     replies['DELETE /api/events/ev-1/roles/mo'] = ok(NAMED('mo'));
     replies['DELETE /api/events/ev-1/cohosts/co'] = ok(NAMED('co'));
     const view = await open('Attendees', event);
-    for (const name of ['Remove Mo as moderator', 'Remove co as co-host']) {
+    for (const name of ['Remove Mo as moderator', 'Remove @co as co-host']) {
       await act(async () => { fireEvent.press(view.getByRole('button', { name })); });
       await settle();
     }

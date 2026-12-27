@@ -21,7 +21,7 @@ import {
 } from '../../services/events.ts';
 import { attendanceMark, attendanceMarkingOpen, type AttendanceMark } from '../../lib/eventCheckIn.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
@@ -124,7 +124,7 @@ function AttendanceRoster({ event }: Props) {
             <Avatar uri={r.avatarUrl ?? ''} user={r} size={36} />
             <View style={{ flex: 1 }}>
               <UserIdentityLink groupIdentityText userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : 'Traveler')}</Text>
+                <Text style={s.name} numberOfLines={1}>{primaryIdentityText(r)}</Text>
                 <VerifiedBadge badge={r.identityBadge} size={12} />
               </UserIdentityLink>
               <View style={s.markRow}>
@@ -135,14 +135,14 @@ function AttendanceRoster({ event }: Props) {
               </View>
               {rowError?.userId === r.userId && <Text style={s.error}>{rowError.message}</Text>}
             </View>
-            {open && (busy ? <ActivityIndicator accessible accessibilityLabel={`Saving attendance of ${r.handle ?? 'attendee'}`} size="small" color={color.signal} /> : (
+            {open && (busy ? <ActivityIndicator accessible accessibilityLabel={`Saving attendance of ${primaryIdentityText(r)}`} size="small" color={color.signal} /> : (
               <View style={s.actions}>
                 <Pressable
                   accessibilityState={{ selected: Boolean(m === 'confirmed') }}
                   style={[s.actBtn, m === 'confirmed' && s.actBtnOn]}
                   onPress={() => mark(r, 'confirm')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Confirm ${r.handle ?? 'attendee'} attended`}
+                  accessibilityLabel={`Confirm ${primaryIdentityText(r)} attended`}
                   hitSlop={{ top: 7, right: 2, bottom: 7, left: 11 }}
                 >
                   <UserCheck size={15} color={m === 'confirmed' ? color.onInk : color.success} />
@@ -152,7 +152,7 @@ function AttendanceRoster({ event }: Props) {
                   style={[s.actBtn, m === 'no_show' && s.actBtnNoShow]}
                   onPress={() => mark(r, 'no_show')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Mark ${r.handle ?? 'attendee'} as a no-show`}
+                  accessibilityLabel={`Mark ${primaryIdentityText(r)} as a no-show`}
                   hitSlop={{ top: 7, right: 11, bottom: 7, left: 2 }}
                 >
                   <UserX size={15} color={m === 'no_show' ? color.onInk : '#DC2626'} />

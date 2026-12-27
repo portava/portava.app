@@ -102,7 +102,7 @@ test('exposes the event tabs, member-specific role actions, waitlist and close s
   expect(button('Ban Ari from this event')).toBeTruthy();
   expect(view.queryByRole('button', {name: /Owner/})).toBeNull();
   await fireEvent.press(view.getByRole('tab', {name: 'Waitlist'}));
-  expect(await view.findByRole('button', {name: 'Ban Lou from this event'})).toBeTruthy();
+  expect(await view.findByRole('button', {name: 'Ban @Lou from this event'})).toBeTruthy();
   await fireEvent.press(button('Close host dashboard'));
   expect(onDismiss).toHaveBeenCalledTimes(1);
   expect(mockApi.assignEventRole).not.toHaveBeenCalled();

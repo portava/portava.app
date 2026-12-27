@@ -25,7 +25,7 @@ import {
 import { intentKey } from '../features/trips/shared/tripApi.ts';
 import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
 import { showNotificationToast } from './NotificationToast.tsx';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 
 interface Props {
@@ -43,7 +43,7 @@ interface CircleMember extends FriendUser {
 }
 
 function Avatar({ user, size = 38 }: { user: FriendUser; size?: number }) {
-  return <SharedAvatar uri={user.avatarUrl} name={user.name || user.handle} size={size} />;
+  return <SharedAvatar uri={user.avatarUrl} name={primaryIdentityText(user)} size={size} />;
 }
 
 const EMPTY_MEMBERS: CircleMember[] = [];
@@ -146,7 +146,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         userId: owner.ownerId,
         eventType: 'trip_invite_sent',
         title: 'Invite sent ✈️',
-        body: `${user.name || user.handle || 'Your friend'} has been invited to your trip`,
+        body: `${primaryIdentityText(user, 'Your friend')} has been invited to your trip`,
         priority: 'normal',
         category: 'trips',
         actionUrl: null,
@@ -276,11 +276,11 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                     <Avatar user={user} />
                     <View style={s.rowMeta}>
                       <Text style={s.rowName} numberOfLines={1}>
-                        {user.name || user.handle}
+                        {primaryIdentityText(user)}
                       </Text>
-                      {user.handle ? (
+                      {handleUnderName(user) ? (
                         <Text style={s.rowHandle} numberOfLines={1}>
-                          @{user.handle}
+                          {handleUnderName(user)}
                         </Text>
                       ) : null}
                     </View>
@@ -291,7 +291,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                       ]}
                       onPress={() => handleInvite(user)}
                       disabled={!!invitingId}
-                      accessibilityLabel={`Invite ${user.name || user.handle}`}
+                      accessibilityLabel={`Invite ${primaryIdentityText(user)}`}
                     >
                       {invitingId === user.id ? (
                         <ActivityIndicator size="small" color={color.onInk} />
@@ -316,11 +316,11 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                     <Avatar user={user} />
                     <View style={s.rowMeta}>
                       <Text style={s.rowName} numberOfLines={1}>
-                        {user.name || user.handle}
+                        {primaryIdentityText(user)}
                       </Text>
-                      {user.handle ? (
+                      {handleUnderName(user) ? (
                         <Text style={s.rowHandle} numberOfLines={1}>
-                          @{user.handle}
+                          {handleUnderName(user)}
                         </Text>
                       ) : null}
                     </View>
@@ -342,11 +342,11 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                     <Avatar user={user} />
                     <View style={s.rowMeta}>
                       <Text style={s.rowName} numberOfLines={1}>
-                        {user.name || user.handle}
+                        {primaryIdentityText(user)}
                       </Text>
-                      {user.handle ? (
+                      {handleUnderName(user) ? (
                         <Text style={s.rowHandle} numberOfLines={1}>
-                          @{user.handle}
+                          {handleUnderName(user)}
                         </Text>
                       ) : null}
                     </View>

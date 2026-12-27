@@ -56,10 +56,10 @@ describe('EventAttendancePanel', () => {
     mockApi.markNoShow.mockResolvedValue({ ok: true, data: { ok: true, eventId: 'ev-1', userId: 'u-1', noShowAt: '2026-10-01T19:30:00Z' } });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'started' }} />);
     await waitFor(() => expect(view.getByText(/1 going · 1 checked in/)).toBeTruthy());
-    fireEvent.press(view.getByLabelText('Confirm ana attended'));
+    fireEvent.press(view.getByLabelText('Confirm @ana attended'));
     await waitFor(() => expect(view.getByText(/^Attended/)).toBeTruthy());
     expect(mockApi.confirmAttendance).toHaveBeenCalledWith('ev-1', 'u-1');
-    fireEvent.press(view.getByLabelText('Mark ana as a no-show'));
+    fireEvent.press(view.getByLabelText('Mark @ana as a no-show'));
     await waitFor(() => expect(view.getByText(/^No-show/)).toBeTruthy());
     expect(mockApi.markNoShow).toHaveBeenCalledWith('ev-1', 'u-1');
   });
@@ -68,8 +68,8 @@ describe('EventAttendancePanel', () => {
     mockApi.getEventAttendees.mockResolvedValue({ ok: true, data: { attendees: [row()] } });
     mockApi.confirmAttendance.mockResolvedValue({ ok: false, message: 'User does not have a Going RSVP for this event' });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'completed' }} />);
-    await waitFor(() => expect(view.getByLabelText('Confirm ana attended')).toBeTruthy());
-    fireEvent.press(view.getByLabelText('Confirm ana attended'));
+    await waitFor(() => expect(view.getByLabelText('Confirm @ana attended')).toBeTruthy());
+    fireEvent.press(view.getByLabelText('Confirm @ana attended'));
     await waitFor(() => expect(view.getByText('User does not have a Going RSVP for this event')).toBeTruthy());
     expect(view.queryByText(/^Attended/)).toBeNull();
     expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(1);
@@ -86,16 +86,16 @@ describe('EventAttendancePanel', () => {
     mockApi.getEventAttendees.mockResolvedValue({ ok: true, data: { attendees: [row()] } });
     mockApi.confirmAttendance.mockResolvedValue({ ok: true, data });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'started' }} />);
-    await waitFor(() => expect(view.getByLabelText('Confirm ana attended')).toBeTruthy());
-    fireEvent.press(view.getByLabelText('Confirm ana attended'));
+    await waitFor(() => expect(view.getByLabelText('Confirm @ana attended')).toBeTruthy());
+    fireEvent.press(view.getByLabelText('Confirm @ana attended'));
     await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
     expect(view.queryByText(/^Attended/)).toBeNull();
     expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(2);
   });
 
   test.each([
-    ['Confirm ana attended', mockApi.confirmAttendance, { confirmedAt: '2026-10-01T19:00:00Z' }, /^Attended/],
-    ['Mark ana as a no-show', mockApi.markNoShow, { noShowAt: '2026-10-01T19:30:00Z' }, /^No-show/],
+    ['Confirm @ana attended', mockApi.confirmAttendance, { confirmedAt: '2026-10-01T19:00:00Z' }, /^Attended/],
+    ['Mark @ana as a no-show', mockApi.markNoShow, { noShowAt: '2026-10-01T19:30:00Z' }, /^No-show/],
   ])('%s, stored but without an answer: the list is read again and shows the mark', async (label, call, stored, shown) => {
     mockApi.getEventAttendees.mockResolvedValueOnce({ ok: true, data: { attendees: [row()] } });
     mockApi.getEventAttendees.mockResolvedValueOnce({ ok: true, data: { attendees: [row(stored)] } });
@@ -114,7 +114,7 @@ describe('EventAttendancePanel', () => {
       ok: true, eventId: 'ev-1', userId: 'u-2', noShowAt: '2026-10-01T19:00:00Z',
     } });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'started' }} />);
-    fireEvent.press(await view.findByLabelText('Mark ana as a no-show'));
+    fireEvent.press(await view.findByLabelText('Mark @ana as a no-show'));
     await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
     expect(view.queryByText(/^No-show/)).toBeNull();
     expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(2);
@@ -125,7 +125,7 @@ describe('EventAttendancePanel', () => {
     mockApi.getEventAttendees.mockResolvedValue({ ok: true, data: { attendees: [row()] } });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'open' }} />);
     await waitFor(() => expect(view.getByTestId('attendance-not-open')).toBeTruthy());
-    expect(view.queryByLabelText('Confirm ana attended')).toBeNull();
+    expect(view.queryByLabelText('Confirm @ana attended')).toBeNull();
     expect(view.getByText(/Checked in/)).toBeTruthy();
   });
 });

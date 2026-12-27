@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { fromISODate, toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -73,7 +73,7 @@ interface Props {
 
 function PersonAvatar({ user }: { user: FriendUser }) {
   return (
-    <Avatar uri={user.avatarUrl} name={user.name || user.handle} size={32} />
+    <Avatar uri={user.avatarUrl} name={primaryIdentityText(user)} size={32} />
   );
 }
 
@@ -89,12 +89,12 @@ function SelectedChips({
           <View key={u.id} style={[sub.chip, locked && sub.chipLocked]}>
             <PersonAvatar user={u} />
             <Text style={[sub.chipName, locked && sub.chipNameLocked]} numberOfLines={1}>
-              {u.name || u.handle}
+              {primaryIdentityText(u)}
             </Text>
             {locked ? (
               <Check size={11} color={color.signal} />
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${u.name || u.handle || 'guest'} from invitees`} onPress={() => onRemove(u.id)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${primaryIdentityText(u)} from invitees`} onPress={() => onRemove(u.id)} hitSlop={8}>
                 <X size={12} color={color.mute} />
               </Pressable>
             )}
@@ -522,9 +522,9 @@ export function MeetupCreationSheet({
                           >
                             <PersonAvatar user={c} />
                             <View style={{ flex: 1 }}>
-                              <Text style={s.candidateName} numberOfLines={1}>{c.name || c.handle}</Text>
-                              {c.name && c.handle
-                                ? <Text style={s.candidateHandle} numberOfLines={1}>@{c.handle}</Text>
+                              <Text style={s.candidateName} numberOfLines={1}>{primaryIdentityText(c)}</Text>
+                              {handleUnderName(c)
+                                ? <Text style={s.candidateHandle} numberOfLines={1}>{handleUnderName(c)}</Text>
                                 : null}
                             </View>
                             {locked ? (
@@ -586,9 +586,9 @@ export function MeetupCreationSheet({
                             <View key={c.id} style={[s.candidateRow, s.candidateRowLocked]}>
                               <PersonAvatar user={c} />
                               <View style={{ flex: 1 }}>
-                                <Text style={s.candidateName} numberOfLines={1}>{c.name || c.handle}</Text>
-                                {c.name && c.handle
-                                  ? <Text style={s.candidateHandle} numberOfLines={1}>@{c.handle}</Text>
+                                <Text style={s.candidateName} numberOfLines={1}>{primaryIdentityText(c)}</Text>
+                                {handleUnderName(c)
+                                  ? <Text style={s.candidateHandle} numberOfLines={1}>{handleUnderName(c)}</Text>
                                   : null}
                               </View>
                               <View style={s.checkboxLocked}>
@@ -616,10 +616,10 @@ export function MeetupCreationSheet({
                               <PersonAvatar user={c} />
                               <View style={{ flex: 1 }}>
                                 <Text style={s.candidateName} numberOfLines={1}>
-                                  {c.name || c.handle}
+                                  {primaryIdentityText(c)}
                                 </Text>
-                                {c.name && c.handle
-                                  ? <Text style={s.candidateHandle} numberOfLines={1}>@{c.handle}</Text>
+                                {handleUnderName(c)
+                                  ? <Text style={s.candidateHandle} numberOfLines={1}>{handleUnderName(c)}</Text>
                                   : null}
                               </View>
                               <View style={[s.checkbox, selected && s.checkboxActive]}>

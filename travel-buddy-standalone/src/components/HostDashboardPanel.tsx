@@ -22,7 +22,7 @@ import {
 } from '../services/events.ts';
 import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { changeFailure, confirmsChange } from '../lib/hostChange.ts';
 import { SmallButton } from './ui/SmallButton.tsx';
@@ -40,7 +40,7 @@ type Tab = 'requests' | 'attendees' | 'attendance' | 'cohosts' | 'waitlist' | 'i
 const ROLE_NAME = { co_host: 'co-host', moderator: 'moderator' } as const;
 
 function travelerLabel(person: {displayName: string | null; handle: string | null} | null, index: number) {
-  return person?.displayName?.trim() || person?.handle?.trim() || `Traveler ${index + 1}`;
+  return primaryIdentityText(person, `Traveler ${index + 1}`);
 }
 
 export function HostDashboardPanel(props: Props) {
@@ -512,8 +512,8 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   <View key={u.id} style={s.attendeeRow}>
                     <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                     <View style={{ flex: 1 }}>
-                      <Text style={s.attendeeName} numberOfLines={1}>{u.displayName ?? u.username}</Text>
-                      {u.username ? <Text style={s.requestMsg}>@{u.username}</Text> : null}
+                      <Text style={s.attendeeName} numberOfLines={1}>{primaryIdentityText(u)}</Text>
+                      {handleUnderName(u) ? <Text style={s.requestMsg}>{handleUnderName(u)}</Text> : null}
                     </View>
                     <Pressable
                       accessibilityRole="button"

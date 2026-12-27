@@ -91,7 +91,7 @@ function AttendeeRow({
         <View style={[ar.statusChip, { backgroundColor: cfg.bg }]}>
           <Text style={[ar.statusText, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
-        <Pressable hitSlop={12} accessibilityRole="button" accessibilityLabel={`Attendance options for ${attendee.name || attendee.handle || 'traveler'}`} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
+        <Pressable hitSlop={12} accessibilityRole="button" accessibilityLabel={`Attendance options for ${primaryIdentityText(attendee, 'traveler')}`} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
           <ChevronDown size={13} color={color.mute} />
         </Pressable>
       </View>

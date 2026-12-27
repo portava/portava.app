@@ -147,7 +147,7 @@ const NO_ROOM: Record<string, string> = {
   "src/components/DiscoveryWall.tsx reported ? 'Pick reported' : 'Report pick'": '42x42: in a row of buttons, 8 apart',
   'src/components/HighlightComposer.tsx Clear location': '44x29: high enough: the row stretches it to its own height, which is not read here',
   'src/components/LivePulseCard.tsx `Dismiss ${item.title}`': '32x32: 8 from the hide menu beside it and 8 from the edge of the card',
-  "src/components/MeetupCreationSheet.tsx `Remove ${u.name || u.handle || 'guest'} from invitees`": '28x28: in a chip of a row that wraps',
+  "src/components/MeetupCreationSheet.tsx `Remove ${primaryIdentityText(u)} from invitees`": '28x28: in a chip of a row that wraps',
   'src/components/PassportHero.tsx Edit profile photo or highlight': '27x27: lies on the ring around the photo, which is a button too',
   'src/components/PeopleYouMayKnow.tsx `Dismiss ${displayName}`': '36x36: lies on the corner of the person, who is a button too',
   'src/components/PostcardComposer.tsx `Move stamp, ${c.label}`': '34x34: 26 wide and 8 from the next corner',
