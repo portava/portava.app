@@ -42,14 +42,18 @@ In production today the saving is close to nothing: the Wall has 15 posts there.
 | PERF-005 | Callers that miss a flag together share one read | **HELD**, `claude/perf-005-share-cold-misses` |
 | PERF-002 A, first attempt | Gathers two context items at a time | REJECTED: one extra read on 149 of 400 test pages |
 | PERF-002 A, on PERF-005 | The same, with misses shared | **HELD**, `claude/perf-002-a-after-005` |
+| PERF-006 | Reads posts, authors, places and gems side by side, not one by one | **HELD**, `claude/perf-006-candidate-load` |
 | PERF-002 B | Reads the viewer's trips once a page | Not attempted |
 
 Each had an independent review. No review found a page-content or privacy defect.
 
-**Why two are held.** Each breaks one line of the rule frozen before its result, and neither rule was changed:
+**Why three are held.** Each breaks one line of the rule frozen before its result, and none of the rules was changed:
 
 - PERF-005: a lone cold page was to issue identical reads. It issues 3 fewer, all true duplicates. Review also found that its 250 ms wait applies per flag read, so a request that asks for several flags in turn slows by up to that much for each while the database is failing or very slow. Eight cold pages together go from 160 flag reads to 24.
 - PERF-002 A: at most 8 reads in flight per page. Review measured 13 to 14. With both, the page takes 0.88 [0.84, 0.93] of the integrated time on loopback and 0.81 [0.79, 0.86] with the 10 ms delay.
+- PERF-006: at most 4 lookups in flight. It adds up to 3 to what was there, which is 5 to 6 on small pages and up to 19 on one with 150 places. The clause was badly written: the old code already reached 16 there. The page takes 0.86 [0.85, 0.88] of the integrated time on loopback and 0.93 [0.88, 0.97] with the 10 ms delay.
+
+**The three together** are merged and tested on `claude/perf-all-held-trial`. For a warm 20-item page: 23 sequential steps (31 integrated, 47 originally), the same 76 database calls, the same page. Their combined latency was not measured; the separate ratios must not be multiplied. They were also reviewed only separately.
 
 Changed harness assertions: `rankEventsSurfaceContract.test.ts` accepted one row per insert and now accepts many, refusing the whole statement if the database's check would refuse any row of it. Benchmark ratchets were only lowered. Both still fail when the batching, the saturation skip or the parallel checks are undone (mutants are listed in each evidence folder).
 
@@ -58,10 +62,10 @@ Changed harness assertions: `rankEventsSurfaceContract.test.ts` accepted one row
 Critical path now, 31 sequential steps for 20 items:
 
 - 8 are context gathering, one per open item (PERF-002 A halves this).
-- 6 are the candidate load (posts, authors, places, hidden gems), one after another.
+- 6 are the candidate load (posts, authors, places, hidden gems), one after another (PERF-006 makes this 2).
 - 6 are the visibility gates between them and ranking, each alone or nearly so.
 
-The last two are flat in page size and are the largest untouched opportunity. They carry blocks, mutes and hides, so each needs its own card and review.
+The gates are flat in page size and are the largest opportunity nobody has worked on. They carry blocks, mutes and hides, so they need their own card and review.
 
 Missing evidence and what it needs:
 
