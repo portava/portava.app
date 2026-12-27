@@ -4,7 +4,7 @@
  * Integrates with the existing /api/feature-flags endpoint.
  * Returns true only when the flag is explicitly enabled server-side.
  */
-import { useEffect, useState } from 'react'; import { answerWithin, READ_ANSWER_MS } from '../lib/answerWithin.ts';
+import { useEffect, useState } from 'react'; import { answerWithin, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -43,7 +43,7 @@ export async function _resolveFlag(apiBase: string, nowMs = Date.now()): Promise
   }
 
   try {
-    const r = await readFlags(apiBase);
+    const r = await readFlags(apiBase); if (!r.ok) return false; // an error is no answer to keep
     const body = await r.json() as { flags?: Record<string, boolean> };
     const val = body?.flags?.['rent_buddy_enabled'] ?? false;
     _cachedEnabled = val;
@@ -69,18 +69,18 @@ export function useRentABuddyFlag(): { enabled: boolean; loading: boolean } {
     let cancelled = false;
     setLoading(true);
 
-    _resolveFlag(API_BASE, now)
-      .then((val) => {
-        if (!cancelled) setEnabled(val);
-      })
-      .catch(() => {
-        if (!cancelled) setEnabled(false);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    // Tabs stay open as long as the app runs, so a read that failed, as after a
+    // start without a server, would hide the feature until the next start.
+    const stop = askUntilRead(async () => {
+      const state = await _resolveFlagState(API_BASE);
+      if (!cancelled) {
+        setEnabled(state === 'on');
+        setLoading(false);
+      }
+      return state !== 'unknown';
+    });
 
-    return () => { cancelled = true; };
+    return () => { cancelled = true; stop(); };
   }, []);
 
   return { enabled, loading };
@@ -147,7 +147,7 @@ export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; t
 
 type FlagsReply = { ok: boolean; json: () => Promise<unknown> };
 /** Without an answer it fails as a broken connection does: every booking screen waits behind this read. */
-async function readFlags(apiBase: string): Promise<FlagsReply> {
+export async function readFlags(apiBase: string): Promise<FlagsReply> {
   const reply = await answerWithin(READ_ANSWER_MS, async (signal): Promise<FlagsReply> => {
     const r = await fetch(`${apiBase}/api/feature-flags`, { signal });
     const body: Promise<unknown> = r.json();

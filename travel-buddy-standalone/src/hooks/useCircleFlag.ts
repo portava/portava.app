@@ -2,10 +2,12 @@
  * useCircleFlag — reads the `find_your_circle_enabled` feature flag.
  *
  * Follows the same caching + fail-safe pattern as useRentABuddyFlag.
- * Returns { enabled: false } when the flag is missing, the API is unreachable,
- * or the Supabase client is not configured.
+ * Returns { enabled: false } while the flag is missing or could not be read. A
+ * read that failed is not kept: it is asked again while the app is in front.
  */
 import { useEffect, useState } from 'react';
+import { askUntilRead } from '../lib/askUntilRead.ts';
+import { readFlags } from './useRentABuddyFlag.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -18,20 +20,17 @@ export function _resetCircleFlagCache(): void {
   _cacheTs = 0;
 }
 
-export async function _resolveCircleFlag(apiBase: string, nowMs = Date.now()): Promise<boolean> {
-  if (_cachedEnabled !== null && nowMs - _cacheTs < CACHE_TTL_MS) {
-    return _cachedEnabled;
-  }
-
+/** Null: it could not be read. */
+async function readCircleFlag(): Promise<boolean | null> {
   try {
-    const r = await fetch(`${apiBase}/api/feature-flags`);
-    const body = await r.json() as { flags?: Record<string, boolean> };
-    const val = body?.flags?.['find_your_circle_enabled'] ?? false;
-    _cachedEnabled = val;
-    _cacheTs = nowMs;
-    return val;
+    const r = await readFlags(API_BASE);
+    const body = r.ok ? await r.json() as { flags?: Record<string, boolean> } | null : null;
+    if (!body?.flags || typeof body.flags !== 'object') return null;
+    _cachedEnabled = body.flags['find_your_circle_enabled'] === true;
+    _cacheTs = Date.now();
+    return _cachedEnabled;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -40,8 +39,7 @@ export function useCircleFlag(): { enabled: boolean; loading: boolean } {
   const [loading, setLoading] = useState<boolean>(_cachedEnabled === null);
 
   useEffect(() => {
-    const now = Date.now();
-    if (_cachedEnabled !== null && now - _cacheTs < CACHE_TTL_MS) {
+    if (_cachedEnabled !== null && Date.now() - _cacheTs < CACHE_TTL_MS) {
       setEnabled(_cachedEnabled);
       setLoading(false);
       return;
@@ -50,18 +48,15 @@ export function useCircleFlag(): { enabled: boolean; loading: boolean } {
     let cancelled = false;
     setLoading(true);
 
-    _resolveCircleFlag(API_BASE, now)
-      .then((val) => {
-        if (!cancelled) setEnabled(val);
-      })
-      .catch(() => {
-        if (!cancelled) setEnabled(false);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => { cancelled = true; };
+    const stop = askUntilRead(async () => {
+      const read = await readCircleFlag();
+      if (!cancelled) {
+        setEnabled(read === true);
+        setLoading(false);
+      }
+      return read !== null;
+    });
+    return () => { cancelled = true; stop(); };
   }, []);
 
   return { enabled, loading };
