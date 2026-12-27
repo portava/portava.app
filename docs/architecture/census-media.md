@@ -18403,7 +18403,7 @@ other mode keep the town. (2) Such a post earns no stamp of its town.
   post is on. Media's page of an event still shows the posts that were linked to it.
 - `passport_stamps` holds no source, so a town stamp that an older server gave for a `hidden` post cannot be told from
   one that was earned otherwise. It stays. `hashtags/trending` and the suggestions count uses of 48 hours, so a town
-  that was written before this change is out of them two days after the deploy.
+  that was written before this change is out of them two days after the deploy. Since 27 December 2026 both also ask the post, or the trip, whether this reader may know its town, and leave the use out if not.
 - "Make private" on a waiting post uses the same mode and closes the post altogether; nothing changes there.
 
 ### 59.5 Evidence
