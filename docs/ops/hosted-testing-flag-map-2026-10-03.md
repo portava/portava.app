@@ -1295,7 +1295,7 @@ interaction must be on the record:
   does not.
 - **Gate sites I found**: `lib/mediaPipeline.ts:115` inside `guardUploadRequest`
   — *"Gate that must pass before ANY upload is accepted or any signed upload URL is
-  minted"* (`:102-106`) — whose callers are `routes/postcards.ts:422`,
+  minted"* (`:102-106`) — whose callers are `routes/postcards.ts:424`,
   `routes/mediaVideoPoster.ts:57` and `routes/telegraphVoice.ts:145`; plus direct
   reads at `routes/events.ts:5930`, `routes/messaging.ts:3253`,
   `routes/postcardMediaTransport.ts:122`, and `routes/profile.ts:1171` and `:1244`.
