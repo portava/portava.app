@@ -297,7 +297,7 @@ phone verification is not the subject under test.
 
 Server-side, immediately: `isFlagEnabled` is an uncached per-request read
 (`lib/featureFlags.ts:14`). On the device, the app fetches `GET /api/feature-flags`
-on mount and on every return to the foreground (`FeatureFlagsContext.tsx:72-84`)
+on mount and on every return to the foreground (`FeatureFlagsContext.tsx:72-88`)
 with no polling and no TTL, so the worst case for a running app is **the next
 time the tester backgrounds and reopens it**. No rebuild is needed. Two flags
 lag a further five minutes behind a module-level cache: `rent_buddy_enabled`
@@ -466,7 +466,7 @@ The store's default mode is `watch`, so the tab opens on Watch
 > `MEDIA_TAB_ENABLED` = true.** `FLAG FLIP ONLY`. No migration (the row exists,
 > seeded by `2037_media_tab_flags.sql:7`), no code, no config. The flag is served
 > by `GET /api/feature-flags` and the app re-fetches on foreground
-> (`src/context/FeatureFlagsContext.tsx:52-84`), so no new client build is
+> (`src/context/FeatureFlagsContext.tsx:54-88`), so no new client build is
 > needed — the shipped bundle already contains the tab, the three feeds and the
 > quick-create sheet.
 
@@ -4984,13 +4984,13 @@ Shared facts for this half: every flag below is a **CAPABILITY** flag — `true`
 available, and the failure polarity is **fail-closed** (`false` on error, `false`
 on absent row). Mobile reads the same values via `GET /api/feature-flags`
 (`routes/featureFlags.ts:14-60`) through `FeatureFlagsContext`
-(`travel-buddy-standalone/src/context/FeatureFlagsContext.tsx:37,61`), which is
+(`travel-buddy-standalone/src/context/FeatureFlagsContext.tsx:37,63`), which is
 also fail-closed (default `isEnabled: () => false`, fetch `catch` leaves `{}`).
 
 One structural note worth having: `routes/featureFlags.ts:59` returns
 `resolveFeatureFlags(flags)`, so **the Live Places parent hierarchy is applied
 server-side before the client ever sees it** — which is why
-`FeatureFlagsContext.tsx:101` can safely alias
+`FeatureFlagsContext.tsx:105` can safely alias
 `isLivePlacesEnabled: isEnabled`. The client does not re-derive the hierarchy
 and cannot get it wrong.
 
@@ -5578,7 +5578,7 @@ values from exactly one public endpoint:
   `flag, enabled, description` from `feature_flags` (:19-22), filters a
   hardcoded `INERT_FLAGS` set (:38-53), and returns
   `{ flags: resolveFeatureFlags(flags) }` (:60).
-* **Client**: `travel-buddy-standalone/src/context/FeatureFlagsContext.tsx:55`
+* **Client**: `travel-buddy-standalone/src/context/FeatureFlagsContext.tsx:57`
   fetches it; the provider is mounted once at the app root,
   `travel-buddy-standalone/app/_layout.tsx:372` (import :52, closes :443).
 * **Two extra, independent clients for two single flags**:
@@ -5601,8 +5601,8 @@ The question matters because of the Live Places parent hierarchy.
   `artifacts/api-server/src/lib/featureFlags.ts:109-117`: for every flag named
   in `LIVE_PLACES_REQUIREMENTS` (`:98-107`) that is present in the raw map, the
   value becomes `raw[flag] === true && every parent === true`.
-* Client: `FeatureFlagsContext.tsx:86-98` re-applies the **same** hierarchy from
-  its own inline copy of the table (`:87-96`).
+* Client: `FeatureFlagsContext.tsx:90-102` re-applies the **same** hierarchy from
+  its own inline copy of the table (`:91-100`).
 
 **So the mobile client gets RESOLVED values, and the resolution is enforced
 twice.** Consequence for hosted testing: flipping a Live Places child flag
@@ -5616,7 +5616,7 @@ chain, before any of `shared_moments_compass_suggestions_enabled`,
 child being off — there is no "blocked by parent" signal on the wire.)
 
 Note the duplication risk: the client's copy of the table at
-`FeatureFlagsContext.tsx:87-96` is a hand copy of
+`FeatureFlagsContext.tsx:91-100` is a hand copy of
 `lib/featureFlags.ts:98-107`. They agree today (compared key by key). Nothing
 in the build checks that they stay in agreement. Because the server resolves
 first, a client copy that drifted could only make a flag *more* dark, never
@@ -5625,12 +5625,12 @@ less.
 #### 1.3 Client-side cache — YES, three of them, and one server-side filter
 
 **(a) `FeatureFlagsContext` — no TTL, but refresh only on two events.**
-`FeatureFlagsContext.tsx:72-74` fetches on mount; `:77-84` re-fetches on
+`FeatureFlagsContext.tsx:72-78` fetches on mount; `:81-88` re-fetches on
 `AppState` transition to `'active'`. There is **no polling and no timer**. On a
-failed fetch it keeps the previous map (`:56` returns early on `!res.ok`, `:61`
+failed fetch it keeps the previous map (`:58` returns early on `!res.ok`, `:63`
 swallows network errors) — fail-soft, so a stale map can persist indefinitely
 across outages. Initial default is `{}` and `isEnabled` answers `false` for an
-unknown key (`:97`), i.e. fail-closed for an unread flag, which is also the
+unknown key (`:101`), i.e. fail-closed for an unread flag, which is also the
 context default outside the provider (`:36-40`, relied on at
 `src/features/media/hooks/useMediaSurfaceDecisions.ts:7-9`).
 
