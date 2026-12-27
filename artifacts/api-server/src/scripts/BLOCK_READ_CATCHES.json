@@ -563,9 +563,9 @@
       "reads": [
         "readPairExclusion"
       ],
-      "fingerprint": "1530330fad46c45e",
+      "fingerprint": "7d78d9673476338f",
       "closedBy": "denies",
-      "why": "Any throw answers 'not_event_eligible'. All three callers (canJoin and canUserModerateCall in callPermissionEngine, and the event room-state route) treat a non-null answer as a denial, so nobody enters or sees a room while the block state with its host is unknown."
+      "why": "Any throw answers 'not_event_eligible'. All three callers (canJoin and canUserModerateCall in callPermissionEngine, and the event room-state route) treat a non-null answer as a denial, so nobody enters or sees a room while the block state with its host is unknown. The handler also marks the answer as unread. Only readEventPlaces looks at that: it throws, so the sweep and the join webhook take nobody out of a room on an unknown answer, and still let nobody in."
     },
     {
       "key": "lib/discoveryCacheEligibility.ts::communityPlaceAccess::catch#1",
