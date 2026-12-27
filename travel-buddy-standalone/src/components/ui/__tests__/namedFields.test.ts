@@ -11,7 +11,8 @@ import { appSources, attribute, isTag, place, readApp, tagName, upwards, type Ma
 
 const NAME = ['accessibilityLabel', 'aria-label', 'accessibilityLabelledBy', 'aria-labelledby'];
 const written = (n: Tag) => (ts.isJsxElement(n) ? n.openingElement : n).attributes.properties;
-const given = (a: ts.JsxAttribute | undefined) => a?.initializer?.getText().replace(/^\{\s*|\s*\}$/g, '').replace(/^(['"`])\s*\1$/, '') ?? '';
+/** What the attribute is given, without braces and without a comment beside it; an empty text is nothing. */
+const given = (a: ts.JsxAttribute | undefined) => ((i) => (i && ts.isJsxExpression(i) ? i.expression : i))(a?.initializer)?.getText().replace(/^(['"`])\s*\1$/, '') ?? '';
 
 export function namelessFields(sources: Map<string, string>): string[] {
   const app = readApp(sources), found: string[] = [], asked = new Map<ts.Node, string[]>();
@@ -63,15 +64,16 @@ export function namelessFields(sources: Map<string, string>): string[] {
 }
 
 const page = (field: string) => namelessFields(new Map(Object.entries({
-  'app/page.tsx': `import { TextInput } from 'react-native'; import * as RN from 'react-native'; import { Box, Labelled, Search } from '../src/fields.tsx';\nexport default function Page({ city }) { return ${field}; }`,
+  'app/page.tsx': `import { TextInput } from 'react-native'; import * as RN from 'react-native'; import { Box, Labelled, Search, Mention } from '../src/fields.tsx';\nexport default function Page({ city }) { return ${field}; }`,
   'src/fields.tsx': `import { TextInput } from 'react-native';
     export function Box({ style, ...rest }) { return <TextInput {...rest} style={style} />; }
     export function Labelled({ label, value }) { return <TextInput accessibilityLabel={label} value={value} />; }
-    export function Search({ placeholder }) { return <TextInput accessibilityLabel={placeholder ?? 'Search'} placeholder={placeholder} />; }`,
+    export function Search({ placeholder }) { return <TextInput accessibilityLabel={placeholder ?? 'Search'} placeholder={placeholder} />; }
+    export function Mention({ value, ...rest }) { return <TextInput value={value} accessibilityLabel={rest.placeholder /* it stays */} {...rest} />; }`,
 })));
-for (const field of ['<TextInput placeholder="City" />', '<RN.TextInput value={city} />', '<TextInput accessibilityLabel="" />', '<TextInput accessibilityLabel={undefined} />', '<Box placeholder="City" />', '<Labelled value={city} />'])
+for (const field of ['<TextInput placeholder="City" />', '<RN.TextInput value={city} />', '<TextInput accessibilityLabel="" />', '<TextInput accessibilityLabel={undefined} />', '<Box placeholder="City" />', '<Labelled value={city} />', '<Mention value={city} />'])
   test(`finds ${field}`, () => assert.deepEqual(page(field).map(l => l.split(' ')[0]), ['app/page.tsx:2']));
-for (const field of ['<TextInput accessibilityLabel="City" />', '<TextInput accessibilityLabel={`Stop ${city}`} />', '<Box accessibilityLabel="City" />', '<Labelled label="City" />', '<Search />'])
+for (const field of ['<TextInput accessibilityLabel="City" />', '<TextInput accessibilityLabel={`Stop ${city}`} />', '<Box accessibilityLabel="City" />', '<Labelled label="City" />', '<Search />', '<Mention placeholder="City" />'])
   test(`accepts ${field}`, () => assert.deepEqual(page(field), []));
 
 test('every text field of the app has a name that stays when it is filled', () => {
