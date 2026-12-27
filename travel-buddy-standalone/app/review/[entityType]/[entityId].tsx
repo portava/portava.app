@@ -436,7 +436,7 @@ export default function ReviewComposerScreen() {
 
       {/* Anonymous toggle */}
       <View style={s.section}>
-        <Pressable accessibilityRole="switch" accessibilityState={{ checked: anonymous }} style={s.toggleRow} onPress={() => setAnonymous((v) => !v)}>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Post anonymously" accessibilityHint={anonymous && entityType !== 'event' ? "Your name won't appear on the review or its photos. What a photo shows can still give you away." : "Your name won't appear on the review"} accessibilityState={{ checked: anonymous }} style={s.toggleRow} onPress={() => setAnonymous((v) => !v)}>
           <View style={[s.toggle, anonymous && s.toggleOn]}>
             <View style={[s.toggleThumb, anonymous && s.toggleThumbOn]} />
           </View>

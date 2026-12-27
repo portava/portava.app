@@ -451,7 +451,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                 ? 'Couldn’t read story progress. Unlock your device or reopen after signing in.'
                 : posting ? 'Checking story progress…' : notice || 'Your story may already be shared. Check without sharing again.'}
             </Text>
-            {restore === 'reading' || posting ? <ActivityIndicator /> :
+            {restore === 'reading' || posting ? <ActivityIndicator accessibilityLabel="Checking story progress" /> :
               <Pressable accessibilityRole="button" style={s.postBtn} onPress={() => restore === 'failed' ? readProgress() : recover()}>
                 <Text style={s.postBtnText}>{restore === 'failed' ? 'Retry saved check' : retryStamp ? 'Retry stamp' : 'Check status'}</Text>
               </Pressable>}
@@ -581,7 +581,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           </Pressable>
 
           {/* Hide viewer list toggle */}
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: hideViewerList }} disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Hide viewer list" accessibilityHint="Only you can see who viewed this story" accessibilityState={{ checked: hideViewerList }} disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
             <View style={{ flex: 1 }}>
               <Text style={s.toggleLabel}>Hide viewer list</Text>
               <Text style={s.toggleSub}>Only you can see who viewed this story</Text>
