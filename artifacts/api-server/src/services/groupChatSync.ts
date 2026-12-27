@@ -204,7 +204,7 @@ export async function syncTripChatMembers(
     // A concurrent insert (even one already closed) wins. Announce only
     // additions acknowledged by this write.
     const { data: added, error } = await writeSeats(tripId, additions, (rows) => sc.from('message_thread_members')
-      .upsert(rows, { onConflict:'thread_id,user_id', ignoreDuplicates:true })
+      .upsert(rows.map(m => ({ thread_id: m.thread_id, user_id: m.user_id, role: m.role, joined_at: m.joined_at, left_at: m.left_at })), { onConflict:'thread_id,user_id', ignoreDuplicates:true })
       .select('user_id'));
     if (error) throw new Error(`syncTripChatMembers: member insert failed: ${error.message}`);
     const requested = new Set(additions.map(m => m.user_id));
