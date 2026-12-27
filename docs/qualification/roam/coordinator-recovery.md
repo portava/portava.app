@@ -17,7 +17,7 @@ These run without a warning: 4434, 4432, 4431, 4430, 4428, 4346.
 
 | | Take back | What it asks for |
 | --- | --- | --- |
-| 1 | [4441](../../../db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql) | No departure notice may be left: let the worker send them first. |
+| 1 | [4441](../../../db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql) | No departure notice may be left: let the worker send them first. It runs only in a server with `TRIP_DEPARTURE_NOTICE_WORKER=1`; start the server without that setting afterwards. |
 | 2 | [4440](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) | Nobody who left may have an unfinished Trail payment. An older server may need the [optional step](../../../db/rollback/2026-12-27-4440-return-to-previous-server.sql) after it. |
 | 3 | [4434](../../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql) | Roam workers stopped for 30 seconds. A request that was sent has to be recorded on its job. It also refuses while the function `roam_notice_unsent_job` exists. |
 | 4 | [4432](../../../db/rollback/2026-12-27-4432-roam-fresh-handover-rollback.sql) | Roam stays paused from here until it is installed again. |

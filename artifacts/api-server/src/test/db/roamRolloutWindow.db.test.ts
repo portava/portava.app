@@ -44,6 +44,8 @@ const BY_HAND = sqlWith("Locks", "SET lock_timeout"), SETTINGS = BY_HAND.split("
 const UNANSWERED = sqlWith("Rollback", "roam_dispatch_digest"), UNRECORDED = sqlWith("Rollback", "roam_coord_operations");
 const WITHDRAWN = sqlWith("Rollback", "w.person"), HOLDS = sqlWith("Rollback", "p.state='reconfirm'");
 const QUESTIONS = [UNANSWERED, UNRECORDED, WITHDRAWN, HOLDS];
+/** What the first two files refuse on, which is not about Roam. */
+const NOTICES = sqlWith("Rollback", "trip_departure_notices"), PAYMENTS = sqlWith("Rollback", "trail_fare_instructions");
 /** Step 2, and the two checks before 4343: how many reviews it has to read, and who has been in a transaction for long. */
 const WAIT = Number(/^2\. .*\*\*Wait (\d+) seconds\*\*/m.exec(section("The window"))![1]);
 const [, REVIEWS, LIMIT] = /^1\. `(SELECT count[^`]+)` Up to about ([\d,]+),/m.exec(section("Locks"))!;
@@ -64,8 +66,9 @@ it("the page names one order for the way in and one for the way back", () => {
 });
 
 it("this suite runs every SQL block of the page, and two questions are what the 4391 rollback itself looks for", () => {
-  assert.deepEqual(blocks(page), [RECEIPT, PAIRED, BY_HAND, OLD_TRANSACTIONS, ...QUESTIONS]);
+  assert.deepEqual(blocks(page), [RECEIPT, PAIRED, BY_HAND, OLD_TRANSACTIONS, ...QUESTIONS, NOTICES, PAYMENTS]);
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  assert.ok(flat(rollback(4440)).includes(flat(PAYMENTS).replace(/^SELECT .*? FROM /, "SELECT FROM ").replace(/;$/, "")), "what 4440 itself looks for");
   for (const [question, message] of [[WITHDRAWN, COUNTED], [HOLDS, RUNNING]] as const) assert.ok(flat(question).endsWith(`${flat(lookedFor(4391, message))};`), message);
 });
 
@@ -327,6 +330,21 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
     assert.equal((await guest.command(guest.booker, { action: "withdraw", requestId: guest.link })).outcome, "withdrawn");
     assert.equal((await booker.action(booker.booker, "consent", { checkpoint: 1 })).myConsent, true);
     for (const question of QUESTIONS) assert.deepEqual(await w.root.all(question), []);
+  });
+
+  it("before the way back: somebody left a trip, which only the check for 4441 finds, and a worker clears it", async () => {
+    const at = await r.stop();
+    const joined = await w.root.one<string>("SELECT created_at::text FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [at.trip, at.guest]);
+    await w.root.all("SELECT public.trip_apply_departure($1,$2,$3::timestamptz)", [at.trip, at.guest, joined]);
+    for (const question of [...QUESTIONS, PAYMENTS]) assert.deepEqual(await w.root.all(question), []);
+    assert.equal(await w.root.one(NOTICES), "1");
+    await assert.rejects(w.root.all(rollback(4441)), /Drain departure notices before rollback/);
+    await w.root.all("ROLLBACK");
+    // What the worker of a server with TRIP_DEPARTURE_NOTICE_WORKER=1 asks for.
+    const taken = (await w.root.one<Json>("SELECT public.claim_trip_departure_notice(NULL,NULL,NULL)"))!;
+    assert.equal(taken.person, at.guest);
+    assert.equal(await w.root.one("SELECT public.finish_trip_departure_notice($1,$2,$3::timestamptz,$4)", [at.trip, at.guest, joined, taken.lease]), true);
+    assert.equal(await w.root.one(NOTICES), "0");
   });
 
   it("the way back in the written order: every file goes through, and what ended stays ended", async () => {
