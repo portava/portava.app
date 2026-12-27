@@ -488,8 +488,9 @@ function ScopedAvatar({ uri, user, size, style, bg, testID, priority, thumbnailW
     <View
       style={[
         av.wrap,
-        { width: size, height: size, borderRadius: size / 2, backgroundColor: bgColor },
+        { width: size, height: size, borderRadius: size / 2 },
         style,
+        { backgroundColor: bgColor }, // last: the initials are white, a caller's pale placeholder made them unreadable
       ]}
       testID={testID}
     >
