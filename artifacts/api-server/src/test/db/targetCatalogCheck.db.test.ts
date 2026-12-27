@@ -19,6 +19,7 @@ import { bare, rollback } from "./proposalFixtures.ts";
 
 const FOLDER = new URL("../../../../../docs/qualification/migration-crosswalk-dec18/", import.meta.url);
 const CHECK = readFileSync(new URL("verify-target-catalog.sql", FOLDER), "utf8");
+const RECEIPTS = readFileSync(new URL("verify-target.sql", FOLDER), "utf8");
 const BEGIN = "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;";
 
 /** What the check prints, as an operator sees it, and how psql ends. */
@@ -212,4 +213,37 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
   it("a copy of the file that lost its read-only transaction does not pass", () => stops(inside("", ""),
     [/^STOP \| the transaction is not read only \| /]));
+});
+
+// verify-target.sql compares receipts, and what each recorded file must have left behind. up.sh records nothing and the files of
+// PR 827 are not here, so the release receipts are written first, and only the lines that a change adds are looked at.
+describe("the receipt check of a target, on the four functions that hand a Roam request over", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
+  const rows = /WITH expected\(part, filename, sha256\) AS \(VALUES\n([\s\S]*?)\n\)/.exec(RECEIPTS)![1]!.split("\n").filter((l) => l.startsWith("  ('release "));
+  const followups = /'(release 4407-\d+)'/.exec(rows.join())![1]!;
+  const receipts = `INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) SELECT filename, CASE WHEN left_out THEN 'backfill' ELSE sha256 END, CASE WHEN left_out THEN 'backfill' ELSE 'ci' END
+    FROM (SELECT *, filename LIKE '4383%' AS left_out FROM (VALUES\n${rows.join("\n").replace(/,$/, "")}) v(part,filename,sha256)) e ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by=excluded.applied_by;`;
+  const stopsAfter = (change: string) => {
+    const run = report(`BEGIN;\n${receipts}\n${change}\n${RECEIPTS.replace(BEGIN, "SET TRANSACTION READ ONLY;")}`);
+    assert.match(run.result, /^RESULT \| STOP \| \d+ stop, /, run.stderr);
+    return run.stops;
+  };
+  const plain = HAVE_DB ? stopsAfter("") : [];
+  const added = (change: string) => stopsAfter(change).filter((l) => !plain.includes(l));
+  const names = ["roam_coordinate(uuid, uuid, text, jsonb)", "roam_trip_action(uuid, uuid, text, jsonb)", "roam_core_claim(uuid, uuid)", "roam_core_enqueue(uuid, uuid, jsonb)"];
+
+  it("CONTROL: with the receipts in place none of the four is reported", () => {
+    assert.ok(plain.length > 0 && rows.length > 200);
+    assert.deepEqual(plain.filter((l) => /roam_/.test(l)), []);
+  });
+
+  for (const name of names) it(`a changed body of ${name}`, () => assert.deepEqual(
+    added(`DO $edit$ DECLARE body text := pg_get_functiondef('public.${name}'::regprocedure); BEGIN EXECUTE regexp_replace(body, '\\mBEGIN\\M', 'BEGIN /* changed */'); END $edit$;`),
+    [`STOP | function body is not the expected one | public.${name} (expected from ${/core_/.test(name) ? followups : "release 4075, 4076, 4318-4406"})`]));
+
+  for (const [name, args, file] of [["roam_coordinate", "actor uuid, link_key uuid, op text, args jsonb", "4240_roam_coordinator.sql"], ["roam_trip_action", "actor uuid, link_key uuid, op text, terms jsonb", "4235_roam_trip_coordination.sql"]] as const)
+    it(`a changed grant of ${name}: given to people, given to everybody, and taken from the server`, () => {
+      const line = (what: string, role: string) => [`STOP | ${what} | grant-function public.${name}(${args}) TO ${role} (${file})`], on = `ON FUNCTION public.${name}(uuid,uuid,text,jsonb)`;
+      for (const role of ["authenticated", "anon", "PUBLIC"]) assert.deepEqual(added(`GRANT EXECUTE ${on} TO ${role};`), line("object present, but the receipts say it should not be", role));
+      assert.deepEqual(added(`REVOKE EXECUTE ${on} FROM service_role;`), line("object missing", "service_role"));
+    });
 });

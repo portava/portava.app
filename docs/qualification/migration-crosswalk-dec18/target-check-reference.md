@@ -20,7 +20,9 @@ The line of `verify-target-catalog.sql` comes from a second database, which `up.
 
 The list of that check became longer after the replay. It held 399 facts of the 86 objects that the roadmap rows name, and the replay and a copy of the schema on PostgreSQL 17.11 had no difference in them. The other 194 objects are what those use. Neither the replay nor PostgreSQL 17 has been read with the longer list. 4383, which the replay leaves out, changes none of the 280 objects.
 
-**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 396 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 295 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
+`verify-target.sql` also became longer after the replay: it now checks the bodies of `roam_coordinate` and `roam_trip_action` and who may call them. Their expected values come from the migration files and a local database that has all of them, not from a replay. The next crosswalk run in CI makes the file again from its replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body and a changed grant are reported.
+
+**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 398 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 295 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
 
 ## The whole output of verify-target.sql
 

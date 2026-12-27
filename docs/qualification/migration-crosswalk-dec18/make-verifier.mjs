@@ -27,7 +27,7 @@ const base = catalogOf('release', 'base');
 // Several functions are replaced more than once inside the release history, so the body
 // to expect depends on how far that history got. Every group's end is recorded here.
 const ends = [['release 4200-4317', catalogOf('shared-ci', '1-release')], [group('4318'), catalogOf('release', '1-release')], ['PR 827', catalogOf('pr827', '1-pr827')]];
-const WATCH = /\.(roam_calendar|roam_upcoming_panel|roam_consume_review|roam_issue_last_call|roam_inbox_delivery|roam_unscoped_delivery_step|rab_payout_balance|rab_dispatch_guard|rab_payout_credits|notification_insert_unless_duplicate|notification_require_guarded_writer|notification_require_retry_claim|resolve_notification_dispatch|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip|trail_fare_instruction_internal|trail_fare_instruction_unfenced|trail_fare_capture_pending|trail_review_action_4097)\(/;
+const WATCH = /\.(roam_calendar|roam_upcoming_panel|roam_consume_review|roam_coordinate|roam_trip_action|roam_issue_last_call|roam_inbox_delivery|roam_unscoped_delivery_step|rab_payout_balance|rab_dispatch_guard|rab_payout_credits|notification_insert_unless_duplicate|notification_require_guarded_writer|notification_require_retry_claim|resolve_notification_dispatch|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip|trail_fare_instruction_internal|trail_fare_instruction_unfenced|trail_fare_capture_pending|trail_review_action_4097)\(/;
 const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def ?? ''); return m ? createHash('md5').update(m[2]).digest('hex') : ''; };
 const joint = filesOf('merged').filter((f) => f.filename >= FOLLOWUPS);
 if (joint.some((f) => f.status !== 'applied') || JSON.stringify(joint.map((f) => f.filename)) !== JSON.stringify(followups)) throw new Error('the merged replay must apply every file that follows both histories, in order');
@@ -66,6 +66,12 @@ const CATALOG = catalogSource.replace(facts, 'facts(kind, key, def) AS MATERIALI
 const CLIENTS = ['PUBLIC', 'anon', 'authenticated', 'service_role'];
 const factHash = (k) => (latest.has(k) ? createHash('md5').update(k.startsWith('grant-') ? latest.get(k).replace(/,?MAINTAIN\*?/, '') : latest.get(k)).digest('hex') : '');
 const lastFile = new Map();
+// Nothing after 4406 touches the rights on these, so they are looked up in the release history.
+const WATCH_RIGHTS = /^public\.(roam_coordinate|roam_trip_action)\(/;
+for (const f of filesOf('release')) for (const { kind, key, op } of f.changes) if (WATCH_RIGHTS.test(key)) {
+  if (kind === 'function' && op === 'add') for (const role of CLIENTS) lastFile.set(`grant-function\t${key} TO ${role}`, f.filename);
+  if (kind === 'grant-function' && CLIENTS.some((role) => key.endsWith(` TO ${role}`))) lastFile.set(`${kind}\t${key}`, f.filename);
+}
 for (const f of joint) for (const { kind, key, op } of f.changes) {
   if (/^(table|view|sequence|column|constraint|index|policy|rls|enum)$/.test(kind) || (kind.startsWith('grant-') && CLIENTS.some((role) => key.endsWith(` TO ${role}`)))) lastFile.set(`${kind}\t${key}`, f.filename);
   // Nobody else may use what these files created, whatever the target grants by default.
