@@ -19,7 +19,7 @@ import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { getCurrentGps, reverseGeocodeToPlace, checkLocationPermission } from '../services/location.ts';
 import type { Place } from '../lib/location/placeTypes.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { onAuthChange } from '../services/auth.ts';
+import { onAuthChange } from '../services/auth.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 import { buildManualCityState, buildManualCityPayload, buildGpsState, buildGpsRevokedState, shouldRestorePersistedState, savedPlaceFromApi, buildGpsSavePayload } from './activeLocation.state';
 import {
   DEVICE_ID_HEADER,
@@ -160,7 +160,7 @@ interface SavedLocation {
 
 interface LocationRead {
   owner: MessagingOwnerRequest | null; /** Whose decision it is, also while a failed token refresh leaves no owner to send it. */ account: string | null;
-  isCurrent: () => boolean;
+  isCurrent: () => boolean; /** It could not be read, which does not mean that nothing is saved. */ unread?: boolean;
 }
 
 /** Whether the server has it. What it did not hear stays kept for this account alone (activeLocation.unsent.ts). */
@@ -177,10 +177,10 @@ async function loadLocationFromApi(read: LocationRead): Promise<ServerReading<Sa
   if (!isSupabaseConfigured || !read.owner || !read.isCurrent()) return null;
   try {
     const res = await fetchOwnedApi('/api/me/location-state', { owner: read.owner, isCurrent: read.isCurrent, headers: await deviceIdHeaders() });
-    if (!res.ok) return null;
+    if (!res.ok) { read.unread = res.status >= 500; return null; }
     const { locationState } = await res.json() as { locationState?: SavedLocation | null };
     return { row: locationState ?? null, aheadMs: clockLead(res.headers?.get('date')) };
-  } catch { return null; }
+  } catch { read.unread = true; return null; }
 }
 
 function savedLocation(d: SavedLocation | null): ActiveLocationState | null {
@@ -267,45 +267,45 @@ export function useActiveLocation(): UseActiveLocationResult {
 
   useEffect(() => {
     mountedRef.current = true;
-    let previous: { userId: string | null; sessionId?: string } | undefined;
+    let previous: { userId: string | null; sessionId?: string } | undefined; let stop = () => {};
     const unsubscribe = onAuthChange((userId, sessionId) => {
       if (!mountedRef.current) return;
       if (previous && !accountChanged(previous.userId, userId) && previous.sessionId === sessionId) return;
       if (previous) setLocationState(buildAccountChangeState);
       previous = { userId, sessionId };
-      const login = ++revision.current;
-      acquiring.current = false;
+      let newest = ++revision.current; const login = newest;
+      acquiring.current = false; stop();
       setIsLoading(false);
-
-      // Wait for the other session listeners to publish the matching viewer.
-      void Promise.resolve().then(async () => {
-        if (!mountedRef.current || revision.current !== login) return;
-        const read = begin();
+      // Wait for the other session listeners to publish the matching viewer. A failed read is repeated, as after a start
+      // without a server, until it worked or something newer came: a chosen city, a position or another login.
+      const superseded = () => !mountedRef.current || revision.current !== newest;
+      const restore = async (): Promise<boolean> => { if (superseded()) return true;
+        const read = begin(); newest = revision.current;
         const owned = read.owner && read.owner.ownerId === userId && read.owner.sessionId === sessionId;
         const [permission, reading, kept] = await Promise.all([
           checkLocationPermission(),
           owned ? loadLocationFromApi(read) : null,
           owned && read.account ? readUnsent(read.account) : {},
         ]);
-        if (!read.isCurrent()) return;
+        if (!read.isCurrent()) return superseded();
         const unsent: UnsentLocation = reading ? stillUnsent(kept, reading, permission) : kept;
         // The permission can also go while the app is closed. The server is precise only about a position of this phone.
         if (permission === 'denied' && reading?.row?.coords && reading.row.coordsPrecision === 'precise' && !unsent.withdrawnAt) void keepUnsent(read.account, { withdrawnAt: unsent.withdrawnAt = Date.now() });
         void sendUnsent(read, kept, unsent, reading, permission);
         const saved = restored(withUnsent(reading?.row ?? null, unsent), permission);
-        if (saved) { setLocationState(saved); return; }
+        if (saved) { setLocationState(saved); return !read.unread; }
         const home = owned && read.owner ? await _loadHomeFromProfile(permission, {
-          isConfigured: isSupabaseConfigured,
-          getToken: () => messagingOwnerToken(read.owner!),
+          isConfigured: isSupabaseConfigured, onUnread: () => { read.unread = true; },
+          getToken: () => messagingOwnerToken(read.owner!, { keepWithoutToken: true }),
           getBase: apiBase,
         }) : null;
-        if (!read.isCurrent()) return;
-        if (home) setLocationState(home);
-        else setLocationState(prev => ({ ...prev, permissionStatus: permission }));
-      });
+        if (!read.isCurrent()) return superseded();
+        setLocationState(prev => (!home || (prev.source === 'home' && prev.place.id === home.place.id) ? { ...prev, permissionStatus: permission } : home));
+        return !userId || (!!owned && !read.unread);
+      }; void Promise.resolve().then(() => { if (mountedRef.current && revision.current === login) stop = askUntilRead(restore); });
     });
     return () => {
-      mountedRef.current = false;
+      mountedRef.current = false; stop();
       revision.current++;
       acquiring.current = false;
       unsubscribe();

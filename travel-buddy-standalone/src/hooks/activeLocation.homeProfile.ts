@@ -19,7 +19,7 @@ export interface HomeProfileDeps {
   /** Resolve the bearer token (production calls freshToken()). */
   getToken?: () => Promise<string | null>;
   /** Resolve the API base URL (production reads EXPO_PUBLIC_API_BASE_URL). */
-  getBase?: () => Promise<string>;
+  getBase?: () => Promise<string>; /** Told when the answer is null because it could not be read, not because no city is set. */ onUnread?: () => void;
 }
 
 const EMPTY_PLACE: Place = {
@@ -54,21 +54,21 @@ export async function _loadHomeFromProfile(
     fetchFn = fetch,
     isConfigured = true,
     getToken,
-    getBase,
+    getBase, onUnread,
   } = deps;
 
   if (!isConfigured) return null;
 
   try {
     const token = getToken ? await getToken() : null;
-    if (!token) return null;
+    if (!token) { onUnread?.(); return null; }
 
     const base = getBase ? await getBase() : '';
 
     const res = await fetchFn(`${base}/api/me/profile`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return null;
+    if (!res.ok) { if (res.status >= 500) onUnread?.(); return null; }
 
     const profile = await res.json();
     const homeCity: string | null = profile.homeCity ?? null;
@@ -94,6 +94,6 @@ export async function _loadHomeFromProfile(
       userMessage: null,
     };
   } catch {
-    return null;
+    onUnread?.(); return null;
   }
 }

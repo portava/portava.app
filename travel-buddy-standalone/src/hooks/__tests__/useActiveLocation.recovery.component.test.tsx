@@ -228,6 +228,61 @@ it('discards a late location read after another owner has restored their city', 
   expect(hook.result.current.locationState.coords).toBeNull();
 });
 
+describe('after a start without a server', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const reads = () => jest.mocked(fetch).mock.calls.filter(([url, options]) => String(url).endsWith('/location-state') && options?.method !== 'POST').length;
+  const start = async () => {
+    const hook = await renderHook(() => useActiveLocation());
+    await act(async () => { emitObservedAuthEvent('INITIAL_SESSION', observedOwnerSession('first', 'one')); });
+    await wait(1_000);
+    return hook;
+  };
+
+  it.each([
+    ['the server cannot be reached', () => { jest.mocked(fetch).mockRejectedValue(new TypeError('Network request failed')); }],
+    ['the login cannot be renewed', () => { token.mockResolvedValue(null); }],
+    ['another page answers in place of the server', () => { jest.mocked(fetch).mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('<html>'); } } as unknown as Response); }],
+  ])('restores the saved city by itself, although at first %s', async (_what, fail) => {
+    const works = jest.mocked(fetch).getMockImplementation()!;
+    fail();
+    const hook = await start();
+    expect(hook.result.current.locationState).toMatchObject({ source: 'none', permissionStatus: 'granted' });
+    stored = { manualCity: 'Kyoto' };
+    jest.mocked(fetch).mockImplementation(works);
+    token.mockResolvedValue(observedOwnerSession('first', 'one').access_token);
+    await wait(1_000);
+    expect(hook.result.current.locationState).toMatchObject({ source: 'manual_city', place: { city: 'Kyoto' } });
+    const settled = reads();
+    await wait(300_000);
+    expect(reads()).toBe(settled);
+    expect(gps).not.toHaveBeenCalled();
+  });
+
+  it('does not put the saved city over one that was picked meanwhile', async () => {
+    const works = jest.mocked(fetch).getMockImplementation()!;
+    jest.mocked(fetch).mockRejectedValue(new TypeError('Network request failed'));
+    const hook = await start();
+    await act(async () => { await hook.result.current.setManualCity(city); });
+    stored = { manualCity: 'Kyoto' };
+    jest.mocked(fetch).mockImplementation(works);
+    const before = reads();
+    await wait(300_000);
+    expect(hook.result.current.locationState.place.city).toBe('Test City');
+    expect(reads()).toBe(before);
+  });
+
+  it('asks nothing more once the person has signed out', async () => {
+    jest.mocked(fetch).mockRejectedValue(new TypeError('Network request failed'));
+    await start();
+    await act(async () => { setDiscoveryViewerFromSession(null); emitObservedAuthEvent('SIGNED_OUT', null); });
+    const before = jest.mocked(fetch).mock.calls.length;
+    await wait(300_000);
+    expect(fetch).toHaveBeenCalledTimes(before);
+  });
+});
+
 it('preserves the actual observation time on a cached reading and on restore after a later metadata edit', async () => {
   const observed = new Date(Date.now() - 90 * 60 * 1000).toISOString();
   stored = { coords: fix, coordsPrecision: 'precise', lastKnownAt: observed, updatedAt: new Date().toISOString() };
