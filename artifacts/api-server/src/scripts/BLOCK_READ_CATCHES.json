@@ -176,6 +176,36 @@
       "why": "The empty catch falls through to step 4 'Nothing references it → DENY (fail-closed)': the generated visual is not served."
     },
     {
+      "key": "lib/buddyOfferAudience.ts::offerAudience::catch#1",
+      "kind": "catch",
+      "reads": [
+        "fetchBlockedSet"
+      ],
+      "fingerprint": "813da59d872ec6f0",
+      "closedBy": "answers-unreadable",
+      "why": "Answers \"unavailable\", never one of the open audiences. Every caller (the pages, days, reviews, packages, add-ons, services and bookings of an offer) refuses with degraded_unavailable or shows no Buddy."
+    },
+    {
+      "key": "routes/compass.ts::get /compass/telegraph::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "e92cfcea6a021d8b",
+      "closedBy": "refuses",
+      "why": "Answers no cards and no town: nobody's home town becomes the context. A block list that says it was not read never reaches this catch: the read of the towns is then asked for nobody."
+    },
+    {
+      "key": "routes/telegraphSharedContext.ts::get /threads/:threadId/discover-together::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "faac2b729911ce22",
+      "closedBy": "withholds",
+      "why": "Drops the availability half: availabilityEntitled is false and no participant is named as free. An answer that says the blocks could not be read is thrown into this catch on purpose."
+    },
+    {
       "key": "lib/postReadAccess.ts::readPostAccess::catch#1",
       "kind": "catch",
       "reads": [

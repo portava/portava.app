@@ -74,7 +74,7 @@ const buddy = (over: Record<string, any> = {}) => ({
   cover_photo_url: null,
   buddy_level: "seasoned",
   available_now: true,
-  status: "active",
+  status: "active", admin_status: "active", risk_hold: false,
   ...over,
 });
 
