@@ -1,12 +1,17 @@
-authors not awaited                  FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (50.073667ms)
-places not awaited                   FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (72.347917ms)
-permitted not awaited                FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (20.393333ms)
+authors not awaited                  FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (52.394416ms)
+places not awaited                   FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (71.549375ms)
+permitted not awaited                FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (21.445333ms)
 gem positions serial                 FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
-authors serial                       FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
+authors serial                       FAILS  both post reads are issued before either answers, then all four lookups before any answers (2
 places serial                        FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
-posts serial                         FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.482208ms)
-spine failure swallowed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (8.720125ms)
-spine not awaited without outside    FAILS  For You without discovery: 729 combinations of answered, refused and thrown reads (2.37375ms)
-spine not awaited with outside       FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (10.185541ms)
-outside before followed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.649292ms)
+posts serial                         FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.748ms)
+spine failure swallowed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (9.492375ms)
+spine not awaited without outside    FAILS  For You without discovery: 729 combinations of answered, refused and thrown reads (5.243791ms
+spine not awaited with outside       FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (13.098416ms)
+outside before followed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (8.449417ms)
 no catch on spine                    FAILS  a second query that cannot even be built leaves no unhandled rejection behind the failed firs
+reachedEnd always false              FAILS  Following: 729 combinations of answered, refused and thrown reads (2.133542ms)
+reachedEnd never set                 FAILS  Following: 729 combinations of answered, refused and thrown reads (2.476208ms)
+reachedEnd set in For You too        FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (6.514542ms)
+failure waits for the other read     FAILS  a failed followed read is reported at once, not after the outside read that hangs (1.798584ms
+outside ignores the snapshot         FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.121916ms)

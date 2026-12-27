@@ -663,8 +663,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   // item, depth 110) are left standing as they were and still hold.
   /** READS (not writes) for one 20-item first page on the uncached fake. Recorded 119. */
   const FIRST_PAGE_READS_ONLY_RATCHET = 125;
-  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 31 (35 before the viewer's opening reads were issued together). */
-  const WARM_ROUND_TRIP_DEPTH_RATCHET = 29;
+  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 27 (35 before the viewer's opening reads were issued together, 31 before the candidate load's were). */
+  const WARM_ROUND_TRIP_DEPTH_RATCHET = 27;
   /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
   const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
   /** WRITE statements for one 20-item first page. Recorded 2 (150 before PERF-004: one per scored candidate). */

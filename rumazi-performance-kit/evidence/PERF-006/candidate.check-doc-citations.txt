@@ -7,13 +7,11 @@ scope actually scanned
   of those, anchored ....... 16625 (floor 3381)
   whole-anchor checkable ... 16426 (floor 3193) — backticked, so the anchor has an unambiguous end
   UNANCHORED ............... 6212 (ceiling 6434) — a bare path:line; nothing here can tell you it is wrong
-  repo files indexed ....... 14332
+  repo files indexed ....... 14338
 
 OK   citations whose file or line range does not resolve: 0
-FAIL anchored citations whose anchor is NOT at the cited lines: 1
-       docs/architecture/census-wall.md:2050  artifacts/api-server/src/routes/wall.ts:629#const  -- "const" does not appear at artifacts/api-server/src/routes/wall.ts:629
-FAIL BACKTICKED citations whose WHOLE anchor is not at the cited line: 1
-       docs/architecture/census-wall.md:2050  artifacts/api-server/src/routes/wall.ts:629#const spine = await readFollowedSpine(followed, spineChunk);…  -- the WHOLE anchor appears NOWHERE in artifacts/api-server/src/routes/wall.ts — the anchor text itself is wrong
+OK   anchored citations whose anchor is NOT at the cited lines: 0
+OK   BACKTICKED citations whose WHOLE anchor is not at the cited line: 0
 OK   citations written in a shape NO pass can check: 0
 OK   citations whose anchor holds in MORE THAN ONE candidate file: 0
 
@@ -3347,7 +3345,4 @@ INFO citations whose path matches multiple repo files: 820
        docs/deployment-readiness.md:317  docs/migrations.md:25#live
          candidates: artifacts/api-server/docs/migrations.md=576L, docs/migrations.md=7482L, files/docs/migrations.md=767L, portava-stamp-wave1-files/docs/migrations.md=760L, portava-stamp-wave2-files/docs/migrations.md=761L, portava-stamp-wave3-files/docs/migrations.md=762L
 
-RESULT failed
-  unresolvable citations ... 0
-  broken anchors ........... 1
-  total findings ........... 2
+RESULT clean

@@ -47,7 +47,7 @@ const CITY = new Map([[5, "Oslo"], [9, "Oslo"]]);
 const WORLD: Record<ReadName, any[]> = {
   followed: FOLLOWED,
   outside: OUTSIDE,
-  authors: ["friend", "far", "mutual"].map((id) => ({ id, display_name: id, username: id, avatar_url: null, account_status: "active" })),
+  authors: ["friend", "nobody", "far", "mutual"].map((id) => ({ id, display_name: id, username: id, avatar_url: null, account_status: "active" })),
   places: [1, 2, 4, 5, 6, 9].map((n) => ({ id: place(n), name: `Place ${n}`, city: CITY.get(n) ?? "Bangkok", country_code: "TH" })),
   permitted: [{ canonical_place_id: place(5), sensitivity_level: "public", visibility: "public", status: "active" }],
   // post-2's place sits on a gem that may not be shown: its place must be marked withheld.
@@ -55,7 +55,7 @@ const WORLD: Record<ReadName, any[]> = {
 };
 
 /** A client that classifies each query, answers by plan after a varied number of turns, and records what is in flight. */
-function client(plan: Plan, seed = 0, world = WORLD) {
+function client(plan: Plan, seed = 0, world = WORLD, slow: Partial<Record<ReadName, number>> = {}) {
   const issued: string[] = [], held = new Set<object>();
   let peak = 0, x = seed * 7919 + 13;
   const turns = () => (seed === 0 ? 0 : ((x = (x * 1103515245 + 12345) & 0x7fffffff) >> 8) % 6);
@@ -69,12 +69,13 @@ function client(plan: Plan, seed = 0, world = WORLD) {
             const me = {};
             issued.push(`${name} ${table} ${JSON.stringify(steps)}`);
             held.add(me); peak = Math.max(peak, held.size);
-            for (let i = turns(); i >= 0; i--) await new Promise((r) => setImmediate(r));
+            if (slow[name] === Number.POSITIVE_INFINITY) await new Promise(() => {});
+            for (let i = turns() + (slow[name] ?? 0); i >= 0; i--) await new Promise((r) => setImmediate(r));
             held.delete(me);
             if (plan[name] === "throw") throw new Error(`${name} threw`);
             if (plan[name] === "error") return { data: null, error: { message: `${name} refused`, code: "57014" } };
             if (table === "places" && name === "positions") {
-              return { data: world.places.map((p: any) => ({ id: p.id, latitude: p.id === place(2) ? 13.75 : 48 + Number(p.id.slice(-3)) / 10, longitude: p.id === place(2) ? 100.5 : 2 })), error: null };
+              return { data: world.places.map((p: any) => ({ id: p.id, latitude: p.id === place(2) ? 13.75 : -60 + (Number(p.id.slice(-3)) * 7) % 120, longitude: p.id === place(2) ? 100.5 : -170 + Number(p.id.slice(-3)) * 2 })), error: null };
             }
             return { data: world[name], error: null, count: world[name].length };
           })().then(ok, no);
@@ -105,29 +106,40 @@ const viewer = (follows: string[]): WallViewerContext => ({
   preferredCities: new Set<string>(), interests: new Set<string>(),
 } as unknown as WallViewerContext);
 
-type Page = [name: string, mode: "for_you" | "following", follows: string[], opts: any];
+/** The same page when one followed author's profile is missing: that post goes, and the spine is marked failed. */
+const NO_PROFILE = { ...WORLD, authors: WORLD.authors.filter((a) => a.id !== "nobody") };
+
+type Page = [name: string, mode: "for_you" | "following", follows: string[], opts: any, world?: Record<ReadName, any[]>];
 const PAGES: Page[] = [
-  ["For You with discovery", "for_you", ["friend", "nobody"], { discoveryEnabled: true, viewerId: "me" }],
-  ["For You without discovery", "for_you", ["friend", "nobody"], { discoveryEnabled: false, viewerId: "me", snapshotAtIso: "2026-09-02T00:00:00.000Z" }],
+  ["For You with discovery", "for_you", ["friend", "nobody"], { discoveryEnabled: true, viewerId: "me", snapshotAtIso: "2026-09-02T00:00:00.000Z" }],
+  ["For You without discovery", "for_you", ["friend", "nobody"], { discoveryEnabled: false, viewerId: "me" }],
   ["Following", "following", ["friend", "nobody"], { discoveryEnabled: true, viewerId: "me", followingCursorPublishedAt: "2026-09-02T00:00:00.000Z" }],
   ["a wanted page", "for_you", ["friend"], { discoveryEnabled: true, viewerId: "me", wanted: ["post-1", "post-2"] }],
   ["For You, following nobody", "for_you", [], { discoveryEnabled: true }],
+  ["For You, an author without a profile", "for_you", ["friend", "nobody"], { discoveryEnabled: true, viewerId: "me" }, NO_PROFILE],
+  ["Following, an author without a profile", "following", ["friend", "nobody"], { discoveryEnabled: true, viewerId: "me" }, NO_PROFILE],
 ];
 
 /** 1 when the place is marked withheld: the mark is a symbol key, so JSON does not show it. */
 const marks = (ref: object | null | undefined) => (ref ? Object.getOwnPropertySymbols(ref).length : 0);
 
 describe("loadCandidates — the same answer as one read at a time", () => {
-  for (const [name, mode, follows, opts] of PAGES) {
+  for (const [name, mode, follows, opts, world = WORLD] of PAGES) {
     it(`${name}: 729 combinations of answered, refused and thrown reads`, async () => {
       const seen = new Set<string>();
       for (let n = 0; n < 3 ** READS.length; n++) {
         const plan = Object.fromEntries(READS.map((r, i) => [r, MODES[Math.floor(n / 3 ** i) % 3]!])) as Plan;
-        const now = client(plan, n + 1), before = client(plan);
+        const now = client(plan, n + 1, world), before = client(plan, 0, world);
         const got = await loadCandidates(now.sc, mode, viewer(follows), opts);
         const left = now.inFlight();
         const want = await loadCandidatesSequentially(before.sc, mode, viewer(follows), opts);
         const at = JSON.stringify(plan);
+        // The page everything answered must be a HEALTHY one, or the other 728 are compared with a failure.
+        if (n === 0 && world === WORLD) {
+          assert.equal(got.spineFailed, undefined);
+          assert.ok(got.candidates.length > 0);
+          assert.equal(got.followingReachedEnd, mode === "following" || opts.wanted ? true : undefined);
+        } else if (n === 0) assert.equal(got.spineFailed, true);
         assert.deepStrictEqual(got, want, at);
         assert.deepEqual([...got.placeByObject.keys()], [...want.placeByObject.keys()], at);
         const extra = [...now.issued];
@@ -144,9 +156,9 @@ describe("loadCandidates — the same answer as one read at a time", () => {
 
   it("the page is worth comparing: followed first, one copy each, explanations, and a withheld place", async () => {
     const { candidates, placeByObject } = await loadCandidates(client(ALL_OK, 3).sc, "for_you", viewer(["friend", "nobody"]), PAGES[0]![3]);
-    assert.deepEqual(candidates.map((c) => c.canonicalObjectId), ["post-1", "post-2", "post-3", "post-5", "post-6", "post-9"]);
+    assert.deepEqual(candidates.map((c) => c.canonicalObjectId), ["post-1", "post-2", "post-3", "post-4", "post-5", "post-6", "post-9"]);
     assert.notEqual(candidates[0]!.objectType, "discovery", "a followed post found by both reads was served as outside");
-    assert.equal(candidates[3]!.objectType, "discovery");
+    assert.equal(candidates[4]!.objectType, "discovery");
     assert.equal(marks(placeByObject.get("post-2")), 1, "the place on a hidden gem is not marked withheld");
     assert.equal(marks(placeByObject.get("post-1")), 0);
   });
@@ -164,6 +176,15 @@ describe("loadCandidates — what waits for what", () => {
     await done;
   });
 
+  it("a failed followed read is reported at once, not after the outside read that hangs", async () => {
+    // (The other way round it waits, as it always did: a refusal arrives as a value.)
+    const c = client({ ...ALL_OK, followed: "error" }, 0, WORLD, { outside: Number.POSITIVE_INFINITY });
+    let got: any;
+    void loadCandidates(c.sc, "for_you", viewer(["friend"]), PAGES[0]![3]).then((v) => { got = v; });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual([got?.spineFailed, got?.candidates], [true, []]);
+  });
+
   it("a second query that cannot even be built leaves no unhandled rejection behind the failed first", async () => {
     const c = client({ ...ALL_OK, followed: "error" }), stray: unknown[] = [];
     const note = (e: unknown) => { stray.push(e); };
@@ -178,24 +199,32 @@ describe("loadCandidates — what waits for what", () => {
     } finally { process.off("unhandledRejection", note); }
   });
 
-  it("four waits fewer, and what that costs in reads in flight, for real place ids", async () => {
-    // Every query takes one turn, so the turns until the answer are the waits. A
-    // page of 150 places: the gem positions alone are several reads at once.
-    const many = Array.from({ length: 150 }, (_, i) => post(i + 100, "friend", { canonical_place_id: place(i + 1), created_at: "2026-09-01T12:00:00.000Z" }));
-    const wide = { ...WORLD, followed: many, outside: [], places: many.map((p) => ({ id: p.canonical_place_id, name: "P", city: "Bangkok", country_code: "TH" })) };
-    const measure = async (load: any, world: any) => {
-      const c = client(ALL_OK, 0, world);
+  it("four waits fewer, and at most three more reads in flight, whatever the number of places", async () => {
+    // Every query takes one turn, so the turns until the answer are the waits. The
+    // gem positions alone are several reads at once when a page has many places.
+    // The three plain lookups run beside them, so the most in flight can grow by
+    // three and by no more; `slow` holds those three open while the gems are read.
+    const pageOf = (count: number) => {
+      const many = Array.from({ length: count }, (_, i) => post(i + 100, "friend", { canonical_place_id: place(i + 1), created_at: "2026-09-01T12:00:00.000Z" }));
+      return { ...WORLD, followed: many, outside: [], places: many.map((p) => ({ id: p.canonical_place_id, name: "P", city: "Bangkok", country_code: "TH" })) };
+    };
+    const measure = async (load: any, world: any, slow = {}) => {
+      const c = client(ALL_OK, 0, world, slow);
       let waves = 0, finished = false;
       const done = load(c.sc, "for_you", viewer(["friend"]), PAGES[0]![3]).then(() => { finished = true; });
       while (!finished) { await new Promise((r) => setImmediate(r)); waves += 1; }
       await done;
       return { waves, peak: c.peak(), queries: c.issued.length };
     };
-    const small = { now: await measure(loadCandidates, WORLD), before: await measure(loadCandidatesSequentially, WORLD) };
-    const large = { now: await measure(loadCandidates, wide), before: await measure(loadCandidatesSequentially, wide) };
-    if (process.env.WALL_BENCH_DIAG) console.log("[load]", JSON.stringify({ small, large }));
-    for (const { now, before } of [small, large]) { assert.equal(before.waves - now.waves, 4); assert.equal(now.queries, before.queries); }
-    // Three plain lookups beside one read of positions per 100 places; the gem reads that follow are as wide as they were.
-    assert.ok(small.now.peak <= 4 && large.now.peak <= Math.max(large.before.peak, 3 + 2), JSON.stringify({ small, large }));
+    const seen: unknown[] = [];
+    for (const places of [1, 20, 100, 150]) {
+      const now = await measure(loadCandidates, pageOf(places)), before = await measure(loadCandidatesSequentially, pageOf(places));
+      const held = await measure(loadCandidates, pageOf(places), { authors: 5, places: 5, permitted: 5 });
+      seen.push({ places, before: before.peak, now: now.peak, held: held.peak });
+      assert.equal(before.waves - now.waves, 4, `${places} places`);
+      assert.equal(now.queries, before.queries);
+      assert.ok(Math.max(now.peak, held.peak) <= before.peak + 3, JSON.stringify(seen));
+    }
+    if (process.env.WALL_BENCH_DIAG) console.log("[load]", JSON.stringify(seen));
   });
 });

@@ -1,6 +1,6 @@
 # PERF-006 — the candidate load stops waiting for reads it does not need
 
-Status: PLANNED (committed before any product code for it changes)
+Status: **HELD (2026-12-26): faster, same page, but clause 5 of the frozen rule is not met. The owner decides.** Everything down to "Rollback" was committed in `f83c286620`, before any product code for it changed, and has not been edited since except this line.
 
 ## Why now
 
@@ -44,3 +44,46 @@ Oracle and combination test; mutants (each lookup or post read made serial, one 
 ## Rollback
 
 One commit in one function. `git revert`.
+
+---
+
+## Result (2026-12-26)
+
+| Rule | Result | Met |
+|---|---|---|
+| 1. Depth 5 / 20 / 40 items | 25 / 31 / 37 → 21 / 27 / 33; threads off 23 → 19 | yes |
+| 2. Benchmark otherwise identical | only depth and the round trace differ; three ledgers identical | yes |
+| 3. Same result in every combination | seven kinds of page × 729 combinations equal; reviewer: 2,500 further random pages equal | yes |
+| 4. Same queries; one more only when the followed read fails | yes | yes |
+| 5. **At most 4 reads in flight in the lookups** | **5 to 6 on small pages, up to 19 with 150 places** | **no** |
+| 5b. Widest round of the benchmark page | 7, unchanged | yes |
+| 6. Nothing left running after a successful return | one exception, the same as before: another position chunk after one chunk throws | yes, as before |
+
+**About the missed clause.** It was written without looking inside the gem-position lookup, which issues several reads at once by itself. The old loader broke the same limit: 11 in flight at 100 places, 16 at 150. What is true instead: **at most 3 more than before, whatever the page.** The clause is not reworded; that is for the owner.
+
+| Distinct places | Before | Now | Now, if the three plain lookups are slow |
+|---|---|---|---|
+| 1 | 2 | 4 | 5 |
+| 20 | 3 | 4 | 6 |
+| 100 | 11 | 11 | 14 |
+| 150 | 16 | 16 | 19 |
+
+Latency (LOCAL-DB, eight interleaved rounds, 160 samples a version, all runs 16 of 16; `evidence/PERF-006/local-db/`):
+
+| Condition | Before p50 / p95 ms | Now | p50 ratio [95%] |
+|---|---|---|---|
+| Loopback | 51.1 / 59.5 | 44.1 / 51.6 | 0.86 [0.85, 0.88] |
+| 10 ms added per database answer (chosen) | 437.9 / 494.1 | 408.3 / 437.9 | 0.93 [0.88, 0.97] |
+
+Faster in all 16 round-by-round comparisons. "Before" is the integrated code (PERF-001, 003, 004).
+
+## Independent review
+
+No blocker; the result could not be made to differ from the old loader's.
+
+1. **Major: the comparison test was weak.** One fixture author had no profile, so four of five page types compared only degraded pages. Fixed: every all-answered page must now be healthy, and the missing profile has pages of its own. The three mutants this let through now fail.
+2. **Major: clause 5**, above.
+3. Minor: two untested behaviours (a failure is reported without waiting; the outside query keeps its snapshot). Cases added.
+4. Nit: the depth ratchet left slack. Now 27, the recorded value.
+
+All 17 mutants fail (`evidence/PERF-006/mutants.txt`). One census document quoted a changed line; the quote was updated, and the reviewer confirmed its sentence is still true.
