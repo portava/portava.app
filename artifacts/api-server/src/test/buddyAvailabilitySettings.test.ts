@@ -171,30 +171,18 @@ describe("a Buddy's availability settings", () => {
     assert.ok(!(await call("POST", "/rent-a-buddy/me/profile/submit", {})).body.missing.includes("availability"));
   });
 
-  it("keep vacation where bookings look for it, and change only what changed", async () => {
-    const kept = { id: "kept", buddy_id: BUDDY, exception_type: "vacation", exception_date: `${year}-03-01`, end_date: `${year}-03-05` };
-    const over = { id: "over", buddy_id: BUDDY, exception_type: "vacation", exception_date: "2020-01-01", end_date: "2020-01-02" };
-    const blocked = { id: "blocked", buddy_id: BUDDY, exception_type: "blocked", exception_date: `${year}-07-01`, end_date: null };
-    const ended = { id: "ended", buddy_id: BUDDY, exception_type: "vacation", exception_date: `${year}-04-01`, end_date: null };
-    tables.buddy_availability_exceptions = [kept, over, blocked, ended];
-    const shown = (await call("GET", SETTINGS)).body.settings.vacationDates;
-    assert.deepEqual(shown, [{ from: `${year}-03-01`, to: `${year}-03-05` }, { from: `${year}-04-01`, to: `${year}-04-01` }]);
-
-    writes = [];
-    assert.equal((await call("PATCH", SETTINGS, { vacationDates: shown })).status, 200);
-    assert.deepEqual(writes, [], "the same list again writes nothing");
-
-    const next = await call("PATCH", SETTINGS, { vacationDates: [shown[0], `${year}-08-09`] });
-    assert.equal(next.status, 200, JSON.stringify(next.body));
-    const held = tables.buddy_availability_exceptions!;
-    assert.deepEqual(held.map((e) => `${e.exception_type} ${e.exception_date}`).sort(), [
-      "blocked " + `${year}-07-01`, "vacation 2020-01-01", `vacation ${year}-03-01`, `vacation ${year}-08-09`,
-    ]);
-    assert.equal(tables.rent_buddy_availability!.length, 0);
+  it("leave vacation alone: a released app that was open for a while sends its whole older page back", async () => {
+    const older = (await call("GET", SETTINGS)).body.settings;
+    const vacation = { id: "v", buddy_id: BUDDY, exception_type: "vacation", exception_date: `${year}-03-01`, end_date: `${year}-03-10` };
+    tables.buddy_availability_exceptions = [vacation]; // made on the dashboard meanwhile
+    const r = await call("PATCH", SETTINGS, { ...older, bufferMinutes: 15 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(tables.buddy_availability_exceptions, [vacation]);
+    assert.equal(tables.rent_buddy_profiles![0]!.buffer_minutes, 15);
   });
 
   it("refuse what cannot be stored, and store nothing of it", async () => {
-    for (const bad of [{ minNoticeHours: 1.5 }, { bufferMinutes: -1 }, { nightlifeAvailable: "yes" }, { weeklyBlocks: {} }, { vacationDates: ["2027-02-30"] }, { vacationDates: "soon" }]) {
+    for (const bad of [{ minNoticeHours: 1.5 }, { bufferMinutes: -1 }, { nightlifeAvailable: "yes" }, { weeklyBlocks: {} }, { vacationDates: [`${year}-08-09`] }, { vacationDates: "soon" }]) {
       const r = await call("PATCH", SETTINGS, { arrivalAvailable: true, ...bad });
       assert.equal(r.status, 400, JSON.stringify(bad));
       assert.deepEqual(writes, []);
@@ -202,11 +190,9 @@ describe("a Buddy's availability settings", () => {
   });
 
   it("say so when they cannot be read", async () => {
-    for (const table of ["rent_buddy_availability", "buddy_availability_exceptions"]) {
-      unreadable = new Set([table]);
-      const r = await call("GET", SETTINGS);
-      assert.equal(r.body.error, "db_error", table);
-      assert.equal(r.body.settings, undefined);
-    }
+    unreadable = new Set(["rent_buddy_availability"]);
+    const r = await call("GET", SETTINGS);
+    assert.equal(r.body.error, "db_error");
+    assert.equal(r.body.settings, undefined);
   });
 });

@@ -1013,10 +1013,10 @@ router.get("/rent-a-buddy/cities/:city/top", async (req, res) => {
 
 // ── Availability settings ─────────────────────────────────────────────────────
 //
-// They live in three places (lib/buddyAvailabilitySettings.ts). The notice, the buffer
+// They live in two places (lib/buddyAvailabilitySettings.ts). The notice, the buffer
 // and the limit are on the profile, so this page and the dashboard cannot give two
-// answers. Vacation is in buddy_availability_exceptions, where a booking looks for it.
-// The rest is one row that is no day, and every reader of days leaves it out.
+// answers. The rest is one row that is no day, and every reader of days leaves it out.
+// Vacation is not among them: it is set on the dashboard, where a booking looks for it.
 
 router.get("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1028,13 +1028,13 @@ router.get("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const read = await readAvailabilitySettings(svc, buddyProfile.id);
   if (!read.ok) return sendError(res, read.kind, read.message);
 
-  const { row, vacationDates } = read;
+  const { row } = read;
   res.json({
     settings: {
       minNoticeHours: buddyProfile.min_notice_hours ?? null,
       bufferMinutes: buddyProfile.buffer_minutes ?? null,
       maxBookingsPerDay: buddyProfile.max_bookings_per_day ?? null,
-      vacationDates,
+      vacationDates: [], // for older apps; see lib/buddyAvailabilitySettings.ts
       weeklyBlocks: row?.weekly_blocks ?? [],
       oneTimeBlocks: row?.one_time_blocks ?? [],
       // Before the first save: what the columns say for a new row.
