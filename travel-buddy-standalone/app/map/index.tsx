@@ -3394,7 +3394,7 @@ function FullScreenMapScreenInner() {
             disabled={locateStarting}
             onPress={() => void startLocateFriends({ kind: 'trip', id: tripId }, locateTtlMinutes)}
             accessibilityRole="button"
-            accessibilityLabel="Start locating friends"
+            accessibilityLabel="Start locating friends" accessibilityState={{ disabled: locateStarting, busy: locateStarting }}
           >
             <Text style={s2.optimizeChipText}>
               {locateStarting ? 'Starting…' : 'Start'}

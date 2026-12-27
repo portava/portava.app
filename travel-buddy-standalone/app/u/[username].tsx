@@ -134,7 +134,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   if (status === 'outgoing_pending') {
     return (
-      <Pressable style={[st.actionBtn, st.pendingBtnStyle]} accessibilityRole="button" accessibilityLabel="Friend request sent. Cancel request" onPress={() => run(cancel)} disabled={busy}>
+      <Pressable style={[st.actionBtn, st.pendingBtnStyle]} accessibilityRole="button" accessibilityLabel="Friend request sent. Cancel request" accessibilityState={{ disabled: busy, busy }} onPress={() => run(cancel)} disabled={busy}>
         <Clock size={15} color={color.mute} />
         <Text style={[st.btnText, { color: color.mute }]}>{busy ? 'Cancelling…' : 'Friend Request Sent'}</Text>
       </Pressable>
@@ -144,10 +144,10 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
   if (status === 'incoming_pending') {
     return (
       <View style={st.incomingRow}>
-        <Pressable style={[st.actionBtn, st.acceptBtnStyle, { flex: 1 }]} accessibilityRole="button" onPress={() => run(accept)} disabled={busy}>
+        <Pressable style={[st.actionBtn, st.acceptBtnStyle, { flex: 1 }]} accessibilityRole="button" accessibilityLabel="Accept" accessibilityState={{ disabled: busy, busy }} onPress={() => run(accept)} disabled={busy}>
           <Text style={[st.btnText, { color: '#fff' }]}>{busy ? '…' : 'Accept'}</Text>
         </Pressable>
-        <Pressable style={[st.actionBtn, st.declineBtnStyle, { flex: 1 }]} accessibilityRole="button" onPress={() => run(decline)} disabled={busy}>
+        <Pressable style={[st.actionBtn, st.declineBtnStyle, { flex: 1 }]} accessibilityRole="button" accessibilityLabel="Decline" accessibilityState={{ disabled: busy, busy }} onPress={() => run(decline)} disabled={busy}>
           <Text style={[st.btnText, { color: color.ink }]}>{busy ? '…' : 'Decline'}</Text>
         </Pressable>
       </View>
@@ -156,7 +156,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   return (
     <View>
-    <Pressable style={[st.actionBtn, st.addFriendBtnStyle]} accessibilityRole="button" onPress={() => run(send)} disabled={busy}>
+    <Pressable style={[st.actionBtn, st.addFriendBtnStyle]} accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} onPress={() => run(send)} disabled={busy}>
       <UserPlus size={15} color="#fff" />
       <Text style={[st.btnText, { color: '#fff' }]}>{busy ? 'Sending…' : 'Send Friend Request'}</Text>
     </Pressable>

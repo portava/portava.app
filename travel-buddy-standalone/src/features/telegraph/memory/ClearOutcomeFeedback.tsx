@@ -20,7 +20,7 @@ function OwnedClear(){
  }
  if(!activity.active||!owner?.isCurrent())return null;
  return <View style={{padding:16,gap:8}}><Text style={{color:PP.inkMuted}}>Remove all optional answers about whether you met up, including plans you no longer have access to.</Text>
- <Pressable accessibilityRole="button" accessibilityLabel={confirm?'Remove all my answers':'Clear my coordination feedback'} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>confirm?void remove():setConfirm(true)} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:PP.ink,fontWeight:'600'}}>{busy?'Removing…':confirm?'Remove all my answers':'Clear my coordination feedback'}</Text></Pressable>
+ <Pressable accessibilityRole="button" accessibilityLabel={confirm?'Remove all my answers':'Clear my coordination feedback'} accessibilityState={{disabled:busy,busy}} disabled={busy} onPress={()=>confirm?void remove():setConfirm(true)} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:PP.ink,fontWeight:'600'}}>{busy?'Removing…':confirm?'Remove all my answers':'Clear my coordination feedback'}</Text></Pressable>
  {confirm&&!busy&&<Pressable accessibilityRole="button" onPress={()=>setConfirm(false)} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:PP.ink}}>Cancel</Text></Pressable>}
  {Boolean(message)&&<Text accessibilityLiveRegion="polite" style={{color:PP.inkMuted}}>{message}</Text>}</View>;
 }

@@ -42,7 +42,7 @@ function Share({ share }: { share: CrewShareInView }) {
         {`The people you chose ${where} can see your location share again until ${untilText(share.expiresAt)}.`}
       </Text>
       {stop === 'unsure' && <Text style={s.text} accessibilityRole="alert">Could not confirm that sharing stopped. It may still be on. Try again.</Text>}
-      <Pressable style={s.button} accessibilityRole="button" accessibilityLabel={`Stop sharing ${where}`} disabled={stop === 'sent'} onPress={() => { void press(); }}>
+      <Pressable style={s.button} accessibilityRole="button" accessibilityLabel={`Stop sharing ${where}`} accessibilityState={{ disabled: stop === 'sent', busy: stop === 'sent' }} disabled={stop === 'sent'} onPress={() => { void press(); }}>
         <Text style={s.buttonText}>{stop === 'sent' ? 'Stopping…' : 'Stop sharing'}</Text>
       </Pressable>
     </View>

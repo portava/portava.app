@@ -242,7 +242,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         </View>
 
         {/* Uploaded media and external references remain distinct in storage. */}
-        <Pressable accessibilityRole="button" accessibilityLabel="Add official post media" disabled={uploading || submitting || uploadedUrls.length>=10} onPress={() => {void addMedia();}} style={s.input}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Add official post media" accessibilityState={{ disabled: uploading || submitting || uploadedUrls.length>=10, busy: uploading }} disabled={uploading || submitting || uploadedUrls.length>=10} onPress={() => {void addMedia();}} style={s.input}>
           <Text>{uploading ? 'Uploading…' : 'Add photos or videos'}</Text>
         </Pressable>
         {uploadedUrls.map((url,index)=><View key={url} style={s.scheduleRow}>
@@ -293,7 +293,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         {/* Submit */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Publish official post"
+          accessibilityLabel={scheduleEnabled ? 'Schedule official post' : 'Publish official post'}
           accessibilityState={{ disabled: submitting || uploading, busy: submitting }}
           style={[s.submitBtn, submitting && s.submitBtnDisabled]}
           onPress={() => {void onSubmit();}}

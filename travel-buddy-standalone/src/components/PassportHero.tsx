@@ -151,7 +151,7 @@ export function PassportHero({
               disabled={followLoading}
               style={styles.followStatusBadge}
               accessibilityRole="button"
-              accessibilityLabel="Send follow request"
+              accessibilityLabel="Send follow request" accessibilityState={{ disabled: Boolean(followLoading), busy: Boolean(followLoading) }}
             >
               <Text style={styles.followStatusText}>
                 {followLoading ? '…' : '+ Follow'}
@@ -172,7 +172,7 @@ export function PassportHero({
               disabled={followLoading}
               style={[styles.followBtn, isFollowing && styles.followBtnActive]}
               accessibilityRole="button"
-              accessibilityLabel={isFollowing ? 'Following. Unfollow traveler' : 'Follow traveler'}
+              accessibilityLabel={isFollowing ? 'Following. Unfollow traveler' : 'Follow traveler'} accessibilityState={{ disabled: Boolean(followLoading), busy: Boolean(followLoading) }}
             >
               <Text style={[styles.followText, isFollowing && styles.followTextActive]}>
                 {followLoading ? '…' : isFollowing ? 'Following' : '+ Follow'}
@@ -198,7 +198,7 @@ export function PassportHero({
             size={72}
             ringWidth={3}
             gap={3}
-            onPress={onHighlightRingPress ?? (isOwner && onAvatarPress ? onAvatarPress : undefined)}
+            onPress={onHighlightRingPress ?? (isOwner && onAvatarPress ? onAvatarPress : undefined)} accessibilityLabel={!hasHighlights ? undefined : isOwner ? 'Open your highlights' : `Open highlights for ${resolvedName}`}
           >
             <View style={styles.photoFrame}>
               {avatarUrl ? (

@@ -133,7 +133,7 @@ function MyBookings() {
               <Text style={s.about}>{item.about}</Text>
               <Text style={s.about}>{item.status}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Leave the waitlist for ${item.title}`} disabled={leaving === item.id} onPress={item.leave} style={s.leave}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Leave the waitlist for ${item.title}`} accessibilityState={{ disabled: leaving === item.id, busy: leaving === item.id }} disabled={leaving === item.id} onPress={item.leave} style={s.leave}>
               <Text style={s.status}>{leaving === item.id ? 'Leaving…' : 'Leave'}</Text>
             </Pressable>
           </View>
