@@ -1142,6 +1142,21 @@ describe('submit success — the server holds the post', () => {
     });
     assert.deepEqual(calls, ['close']);
   });
+
+  // Every other value of the enum delayed_post_status, and every other status: only the author can see the post, or nobody.
+  it('a post that others cannot see is announced as that, whoever it was for', async () => {
+    const states: Array<[NonNullable<Parameters<typeof handleSubmitResult>[0]['data']>, string]> = [
+      ...['draft', 'private', 'canceled', 'expired'].map((postStatus): [{ postStatus: string }, string] => [{ postStatus }, postStatus]),
+      [{ status: 'deleted', postStatus: 'published' }, 'deleted'], [{ status: 'deleted', postStatus: 'pending_delay' }, 'deleted'],
+      [{ status: 'hidden', postStatus: 'published' }, 'hidden'], [{ status: 'reported', postStatus: 'published' }, 'hidden'],
+    ];
+    for (const [data, state] of states) for (const visibility of ['public', 'trip_only'] as const) {
+      const b = base();
+      await handleSubmitResult({ ok: true, data: { status: 'active', visibility, ...data } },
+        { ...b.handlers, sentFor: 'trip_only', onEarlier: v => { b.calls.push(`earlier:${v}`); }, onUnseen: s => { b.calls.push(`unseen:${s}`); } });
+      assert.deepEqual(b.calls, ['success', 'close', `unseen:${state}`], JSON.stringify(data));
+    }
+  });
 });
 
 // ── 2026-10-23: the upload's poster rides along to the post ─────────────────────

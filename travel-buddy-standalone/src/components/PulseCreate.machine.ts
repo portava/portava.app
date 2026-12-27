@@ -165,7 +165,7 @@ export interface CreateResult {
  */
 export interface SubmitResultHandlers {
   /** Called before onClose() when the post was created successfully. */
-  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void;
+  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void; /** The server answered with an earlier post that others cannot see, whoever it is for: 'deleted', 'hidden', or its post_status. */ onUnseen?: (state: string) => void;
   /** Closes the composer sheet. Called on success AND on unauthenticated error. */
   onClose: () => void;
   /** Clears the session when the server returns unauthenticated. */
@@ -217,7 +217,7 @@ export async function handleSubmitResult(
 ): Promise<void> {
   if (result.ok) {
     handlers.onSuccess?.();
-    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor); if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier);
+    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor), unseen = unseenState(result.data); if (unseen) handlers.onUnseen?.(unseen); else if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier);
     return;
   }
 
@@ -533,6 +533,13 @@ export function handleFilterApplyResult(
   return { continue: true };
 }
 
-/** A retry is answered with the post that an earlier request made, as it is now. Who can see it, when that is not what was sent; a deleted post is seen by nobody. */
+/** A retry is answered with the post that an earlier request made, as it is now. Who it is for, when that is not what was sent. Whether anybody can see it: `unseenState`. */
 const earlierAudience = (post: CreateResult['data'], sentFor?: PostVisibility): PostVisibility | undefined =>
-  sentFor && post?.visibility && post.visibility !== sentFor && (post.status ?? 'active') === 'active' ? post.visibility : undefined;
+  sentFor && post?.visibility && post.visibility !== sentFor ? post.visibility : undefined;
+
+/** The server shows a post to others only while it is active and published. One that waits is told as held; any other is seen by its author at most, whatever its visibility says. */
+function unseenState(post: CreateResult['data']): string | undefined {
+  const status = post?.status ?? 'active', published = post?.postStatus ?? 'published';
+  if (status !== 'active') return status === 'deleted' ? 'deleted' : 'hidden';
+  return published === 'published' || published.startsWith('pending_') ? undefined : published;
+}

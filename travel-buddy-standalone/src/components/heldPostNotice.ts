@@ -21,3 +21,22 @@ export function notifyEarlierPost(postId: string, visibility: string, whoSeesIt:
     { text: 'OK', style: 'cancel' },
   ]);
 }
+
+/**
+ * The post had already arrived with another request, and others cannot see it: say why, and open what its author can
+ * still open. `state` is 'deleted', 'hidden', or the post_status: 'private' is what a moderator's rejection writes.
+ */
+export function notifyUnseenPost(postId: string, state: string): void {
+  const [title, why] =
+    state === 'deleted' ? ['This post was deleted', 'It had already arrived, and it has been deleted since. Nobody can see it, and nothing new was posted.']
+    : state === 'hidden' ? ['This post is hidden', 'It had already arrived, and it has been hidden since. Other people cannot see it, and nothing new was posted.']
+    : state === 'canceled' ? ['This post was cancelled', 'It had already arrived, and it was cancelled before it went live. Only you can see it. You can post it again from Pending posts.']
+    : state === 'private' ? ['This post was taken down', 'It had already arrived, and a moderator took it down. Only you can see it.']
+    : ['This post is not live', 'It had already arrived, but it is not live. Only you can see it.'];
+  Alert.alert(title!, why, [
+    ...(state === 'deleted' || state === 'hidden' ? [] // the server opens neither, not even for its author
+      : state === 'canceled' ? [{ text: 'View pending posts', onPress: () => router.push('/pending-posts' as never) }]
+      : [{ text: 'View post', onPress: () => router.push(`/post/${postId}` as never) }]),
+    { text: 'OK', style: 'cancel' as const },
+  ]);
+}

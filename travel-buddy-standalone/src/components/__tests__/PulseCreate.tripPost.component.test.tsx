@@ -234,11 +234,31 @@ describe('a trip draft that is still on the phone', () => {
       expect(notices[0]![1]).toContain('It was already sent as Public, not as Trip only.');
     });
 
+    it('control: says nothing about a post that is for those it was sent for', async () => {
+      expect(await answered('trip-quiet', { visibility: 'trip_only' })).toEqual([]);
+    });
+
+    // Its visibility still says "public", or what was asked for, but nobody else can see it: closing without a word said that it was posted.
     it.each([
-      ['is for those it was sent for', { visibility: 'trip_only' }],
-      ['is deleted by now, so that nobody can see it', { visibility: 'public', status: 'deleted' }],
-    ])('control: says nothing about a post that %s', async (_what, post) => {
-      expect(await answered(`trip-quiet-${post.visibility}`, post)).toEqual([]);
+      ['deleted', { status: 'deleted' }, 'This post was deleted', 'Nobody can see it, and nothing new was posted.', []],
+      ['deleted while it waited', { status: 'deleted', postStatus: 'pending_location_exit' }, 'This post was deleted', 'Nobody can see it, and nothing new was posted.', []],
+      ['hidden', { status: 'hidden' }, 'This post is hidden', 'Other people cannot see it, and nothing new was posted.', []],
+      ['cancelled', { postStatus: 'canceled' }, 'This post was cancelled', 'Only you can see it.', ['View pending posts', '/pending-posts']],
+      ['taken down by a moderator', { postStatus: 'private' }, 'This post was taken down', 'a moderator took it down. Only you can see it.', ['View post', '/post/post-old']],
+      ['a draft', { postStatus: 'draft' }, 'This post is not live', 'Only you can see it.', ['View post', '/post/post-old']],
+      ['past its time', { postStatus: 'expired' }, 'This post is not live', 'Only you can see it.', ['View post', '/post/post-old']],
+    ])('says that others cannot see a post that is %s', async (what, state, title, words, [opens, page]) => {
+      for (const visibility of ['public', 'trip_only']) {
+        mockCreate.mockClear();
+        const notices = await answered(`trip-unseen-${what}-${visibility}`, { visibility, postStatus: 'published', ...state });
+        expect(notices.map(([said]) => said)).toEqual([title]);
+        expect(notices[0]![1]).toContain(words);
+        expect(notices[0]![1]).not.toContain('Everybody');
+        expect(notices[0]![2]!.map((b) => b.text)).toEqual([...(opens ? [opens] : []), 'OK']);
+        if (!opens) continue;
+        const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+        try { notices[0]![2]![0]!.onPress!(); expect(push).toHaveBeenCalledWith(page); } finally { push.mockRestore(); }
+      }
     });
   });
 
