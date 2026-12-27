@@ -5,7 +5,8 @@
 -- newer request (D16-1), and a request closed while the 4330 triggers were rolled back, because applying 4330 again
 -- skips its first backfill (D16-2). Both are repaired by calling 4330's own function for every closed linked request.
 --
--- Only an unsent review gets a mark. Requests, parties, receipts and jobs stay as they are.
+-- Only an unsent review gets a mark. Requests, parties, receipts and jobs stay as they are. Everybody who had approved
+-- such a review gets one notice of the kind 4430 writes: 4430 comes after this and passes over ended reviews.
 --
 -- Order: 4343, 4363, 4369, 4391, then 4428, 4429, 4430, 4431, 4432, all in one pause of Roam. Pause Roam
 -- (shared_moments_enabled off), stop the Roam workers, wait 30 seconds for their last lease, install all five, then
@@ -28,6 +29,8 @@ DECLARE
   closed integer:=0;
   already bigint;
   ended bigint;
+  counted uuid[];
+  told integer:=0;
 BEGIN
   IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
     IF EXISTS (SELECT FROM public.schema_migration_ledger WHERE filename='4428_roam_retirement_reconciliation.sql') THEN
@@ -52,6 +55,10 @@ BEGIN
   -- The order of 4330's own backfill. Nothing can close or be sent meanwhile.
   LOCK TABLE public.roam_occurrences, public.roam_parties, public.roam_trip_links IN SHARE ROW EXCLUSIVE MODE;
   SELECT count(*) INTO already FROM public.roam_trip_links WHERE retired_by_request IS NOT NULL;
+  -- The reviews with an approval that its travelers can still open. An ended one cannot be opened, so ask before.
+  counted:=ARRAY(SELECT l.id FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
+    WHERE l.receipt IS NULL AND l.retired_by_request IS NULL AND cardinality(l.consented)>0
+      AND o.active AND o.ends_at>clock_timestamp() AND public.roam_trip_scope(l));
   FOR prior IN
     SELECT l.id,l.outing_id,l.booker FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
       LEFT JOIN public.roam_parties p ON p.outing_id=l.outing_id AND p.booker_id=l.booker AND p.request_id=l.id
@@ -69,7 +76,20 @@ BEGIN
   IF ended>1000 THEN
     RAISE EXCEPTION 'Would end % reviews. Look at them before running this',ended;
   END IF;
-  RAISE NOTICE 'closed linked requests: %, reviews ended: %',closed,ended;
+  -- 4430 looks only at reviews that have not ended, so these people hear it here. As there: a row in the app's own list
+  -- and no push, and none for somebody who turned those off.
+  INSERT INTO public.notifications(user_id,category,event_type,priority,title,body,action_url,source_type,source_id,created_at,metadata)
+  SELECT p.id,'plans','roam.approval_ended','normal','Please confirm your place again',
+    format('Earlier approvals for "%s" no longer count, because another request for that stop was closed. The outing has to be chosen again before you can confirm your place.',s.title)
+      ||CASE WHEN p.id=l.booker THEN ' You chose it, so please choose it again in the trip if you still want to join.' ELSE '' END,
+    '/trip/'||s.trip_id,'trip',s.trip_id::text,clock_timestamp(),jsonb_build_object('tripId',s.trip_id,'reviewId',l.id)
+  FROM public.roam_trip_links l JOIN public.trip_plan_items s ON s.id=l.stop_id CROSS JOIN public.profiles p
+  WHERE l.id=ANY(counted) AND l.retired_by_request IS NOT NULL AND p.id=ANY(l.consented) AND p.id=ANY(l.people)
+    AND NOT EXISTS (SELECT FROM public.notification_preferences n WHERE n.user_id=p.id AND NOT n.in_app_enabled)
+    AND NOT EXISTS (SELECT FROM public.notification_category_preferences n WHERE n.user_id=p.id AND n.category='plans' AND NOT n.in_app_enabled)
+  FOR KEY SHARE OF p SKIP LOCKED;
+  GET DIAGNOSTICS told=ROW_COUNT;
+  RAISE NOTICE 'closed linked requests: %, reviews ended: %, notices: %',closed,ended,told;
 END
 $reconcile$;
 COMMIT;

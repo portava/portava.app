@@ -26,7 +26,9 @@ it("the reconciliation calls the body 4391 leaves, computed from the two files",
   let body = bodyOf(migration(4330), FN);
   for (const [from, to] of changes) { assert.equal(body.split(from).length, 2); body = body.replace(from, () => to); }
   assert.equal(guardOf(SCRIPT), md5(body));
-  assert.doesNotMatch(SCRIPT, /\b(UPDATE|DELETE FROM|INSERT INTO)\s+public\./, "it writes only through 4330's own function");
+  // Reviews are ended only through 4330's own function. The one thing the file writes itself is the notice to their travelers:
+  // until 2026-12-27 it wrote nothing, and an approved, handed-over review ended without anybody being told.
+  assert.deepEqual(SCRIPT.match(/\b(UPDATE|DELETE FROM|INSERT INTO|TRUNCATE)\s+public\.\w+/g), ["INSERT INTO public.notifications"]);
 });
 
 describe("4428: reviews that a missed withdrawal should have ended", { skip: !HAVE_DB }, () => {
@@ -110,6 +112,39 @@ describe("4428: reviews that a missed withdrawal should have ended", { skip: !HA
       assert.ok(await s.request(fresh));
     });
   }
+
+  const told = (who: string) => w.root.all<Json>("SELECT title,body,action_url,category,event_type,metadata FROM public.notifications WHERE user_id=$1 AND source_type='trip' ORDER BY created_at", [who]);
+  it("tells everybody whose approval ended, once, and nobody else", async () => {
+    const { s, b } = await missed(false), partly = await missed(false), quiet = await missed(false), muted = await missed(false), other = await r.stop();
+    // Only the booker had approved this one.
+    assert.equal((await partly.s.action(partly.s.guest, "revoke", {}, partly.b)).myConsent, false);
+    await w.root.all("INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES ($1,false) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=false", [quiet.s.guest]);
+    await w.root.all("INSERT INTO public.notification_category_preferences(user_id,category,in_app_enabled) VALUES ($1,'plans',false) ON CONFLICT(user_id,category) DO UPDATE SET in_app_enabled=false", [muted.s.guest]);
+    const everybody = [...new Set([s, partly.s, quiet.s, muted.s, other].flatMap((x) => [...x.people, x.host, x.principal]))];
+    const before = new Map<string, number>();
+    for (const who of everybody) before.set(who, (await told(who)).length);
+    const added = async (who: string) => (await told(who)).slice(before.get(who));
+
+    assert.equal(await reconcile(), 4);
+    assert.match(notices.join("\n"), /notices: 5$/m);
+    const text = `Earlier approvals for "Park" no longer count, because another request for that stop was closed. The outing has to be chosen again before you can confirm your place.`;
+    const notice = (body: string) => [{ title: "Please confirm your place again", body, action_url: `/trip/${s.trip}`, category: "plans", event_type: "roam.approval_ended", metadata: { tripId: s.trip, reviewId: b } }];
+    assert.deepEqual(await added(s.guest), notice(text), "REPAIR: an approved and handed-over review ended and nobody was told");
+    assert.deepEqual(await added(s.booker), notice(`${text} You chose it, so please choose it again in the trip if you still want to join.`));
+    for (const x of [partly, quiet, muted]) assert.deepEqual((await added(x.s.booker)).map((n) => n.metadata.reviewId), [x.b]);
+    for (const who of [partly.s.guest, quiet.s.guest, muted.s.guest, ...other.people, ...[s, partly.s, quiet.s, muted.s, other].flatMap((x) => [x.host, x.principal])]) assert.deepEqual(await added(who), []);
+
+    assert.equal(await reconcile(), 0);
+    assert.match(notices.join("\n"), /notices: 0$/m);
+    assert.equal((await added(s.guest)).length, 1);
+  });
+
+  it("writes no notice for a review its travelers could not open any more", async () => {
+    const { s, b } = await missed(false), before = await told(s.guest);
+    await w.root.all("UPDATE public.trip_plan_items SET version=version+1 WHERE id=(SELECT stop_id FROM public.roam_trip_links WHERE id=$1)", [b]);
+    assert.equal(await reconcile(), 1);
+    assert.deepEqual(await told(s.guest), before);
+  });
 
   it("does not touch a review whose competitor still waits, was only passed by its limit, or is unrelated", async () => {
     const waiting = await competing(), lapsed = await competing(), other = await r.stop();

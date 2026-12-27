@@ -7504,7 +7504,7 @@ paired Trail stop go on after a withdrawal. 4428, 4430, 4432 and 4434 change row
 4431 and 4434 replace function bodies, each checked by its digest. 4430 adds `roam_approval_restarts`, one row per restarted
 review, which no API role can read.
 
-- **4428** ends unsent reviews that a closed request should have ended (4330 missed two kinds).
+- **4428** ends unsent reviews that a closed request should have ended (4330 missed two kinds), and tells who had approved them.
 - **4429** lets a paired stop be sent again after a guest withdrew and everyone approved again.
 - **4430** makes everyone on an unsent request approve again and tells them.
 - **4431** leaves the uncovered amount out of the dispatch digest, so a host can approve the first of two paired stops.
