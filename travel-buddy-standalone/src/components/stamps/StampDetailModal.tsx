@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { X, Link, Route, Globe } from 'lucide-react-native';
 import { journeysHref, myWorldHref } from '../../features/passport/passportNav.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
+import { cityDesign } from '../../lib/cityStamps/catalog.ts';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
@@ -105,7 +106,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
           >
             {/* Artwork */}
             <View style={styles.artworkWrap}>
-              <StampArtwork stamp={legacy} size={120} />
+              <StampArtwork stamp={legacy} size={cityDesign(legacy) ? 180 : 120} />
             </View>
 
             {/* Name + rarity */}

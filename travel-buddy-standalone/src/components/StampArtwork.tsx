@@ -1,7 +1,7 @@
 /**
  * StampArtwork — master stamp component.
  *
- * Routes to the right sub-component based on `size`:
+ * City stamps use an illustrated plate. Other awards use the category artwork:
  *   size < 56   → StampIcon    (compact badge for lists/chips)
  *   56–119      → StampCard    (medium badge for grids/strips)
  *   120+        → StampDetailArtwork  (full artwork for modals)
@@ -17,6 +17,8 @@ import React, { useState } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import type { PassportStamp } from '../types/models.ts';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
+import { CityStampArtwork } from './stamps/CityStampArtwork.tsx';
 import { StampIcon } from './StampIcon.tsx';
 import { StampCard } from './StampCard.tsx';
 import { StampDetailArtwork } from './StampDetailArtwork.tsx';
@@ -35,7 +37,9 @@ export interface StampArtworkProps {
 }
 
 export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArtworkProps) {
-  const [artFailed, setArtFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const artFailed = failedUrl === stamp.universalArtworkUrl;
+  const city = cityDesign(stamp);
   let child: React.ReactElement;
 
   if (stamp.universalArtworkUrl && !artFailed) {
@@ -60,11 +64,13 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
           style={{ width: '100%', height: '100%' }}
           contentFit="contain"
           cachePolicy="memory-disk"
-          onError={() => setArtFailed(true)}
+          onError={() => setFailedUrl(stamp.universalArtworkUrl)}
           accessibilityIgnoresInvertColors
         />
       </View>
     );
+  } else if (city) {
+    child = <CityStampArtwork design={city} size={size} rotate={rotate} label={`${stamp.label}, ${city.city} stamp`} />;
   } else if (size < 56) {
     child = <StampIcon stamp={stamp} size={size} />;
   } else if (size < 120) {
@@ -75,7 +81,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
 
   if (onPress) {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={stamp.universalArtworkUrl && !artFailed ? stamp.label : undefined} onPress={onPress} hitSlop={4}>
+      <Pressable accessibilityRole="button" accessibilityLabel={stamp.label} onPress={onPress} hitSlop={4}>
         {child}
       </Pressable>
     );

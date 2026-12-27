@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Link } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
+import { cityDesign } from '../../src/lib/cityStamps/catalog.ts';
 import { StampArtwork } from '../../src/components/StampArtwork';
 import { StampShareCard } from '../../src/components/StampShareCard';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
@@ -57,6 +58,7 @@ function StampDetailContent({
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
+  const city = cityDesign(legacy);
   const verification = VERIFICATION_META[deriveStampVerification(stamp.sourceType, stamp.verificationLevel)];
   const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
   const rarityColor = rarity ? RARITY_COLORS[rarity] : null;
@@ -78,7 +80,7 @@ function StampDetailContent({
         scrollEventThrottle={16}
       >
         <View style={styles.artworkWrap}>
-          <StampArtwork stamp={legacy} size={120} />
+          <StampArtwork stamp={legacy} size={city ? 180 : 120} />
         </View>
 
         <Text style={styles.name} numberOfLines={3}>
@@ -86,7 +88,7 @@ function StampDetailContent({
         </Text>
 
         {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
-        {legacy.universalArtworkUrl && rarity && rarityColor && (
+        {(legacy.universalArtworkUrl || city) && rarity && rarityColor && (
           <View style={[styles.rarityBadge, { backgroundColor: rarityColor.ring + '25' }]}>
             <Text style={[styles.rarityText, { color: rarityColor.text }]}>
               {rarity.toUpperCase()}

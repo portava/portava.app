@@ -20,6 +20,8 @@ import type { ComponentType } from 'react';
 import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_LABELS, STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
+import { CityStampArtwork } from './stamps/CityStampArtwork.tsx';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
 import { dot } from '../theme/tokens.ts';
 
@@ -60,7 +62,9 @@ export function StampShareCard({
   const art = resolveArtwork(stamp);
   const Icon = resolveIcon(art.iconKey);
   const [artFailed, setArtFailed] = useState(false);
-  const hasRemoteArtwork = Boolean(stamp.universalArtworkUrl);
+  const isPublic = visibility === 'public';
+  const city = isPublic ? cityDesign(stamp) : null;
+  const hasRemoteArtwork = isPublic && Boolean(stamp.universalArtworkUrl);
   const showAiArtwork = hasRemoteArtwork && !artFailed;
 
   const settledRef = React.useRef(false);
@@ -77,7 +81,6 @@ export function StampShareCard({
   React.useEffect(() => {
     if (!hasRemoteArtwork || artFailed) settle();
   }, [hasRemoteArtwork, artFailed, settle]);
-  const isPublic = visibility === 'public';
   const stampSize = Math.round(width * 0.42);
   const iconSize = Math.round(stampSize * 0.28);
   const rarityColor = STAMP_RARITY_COLORS[art.rarity];
@@ -124,6 +127,8 @@ export function StampShareCard({
               accessibilityLabel={`${art.categoryLabel} stamp artwork`}
             />
           </View>
+        ) : city ? (
+          <CityStampArtwork design={city} size={stampSize} />
         ) : (
         <View style={{ width: stampSize, height: stampSize, overflow: 'hidden' }}>
           <StampSvgFrame

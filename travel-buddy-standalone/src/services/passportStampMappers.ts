@@ -101,10 +101,11 @@ export function toLegacyStamp(s: PassportStampNew): PassportStamp {
     earnedAt: s.earnedAt,
     locked: s.isRevoked,
     verification: deriveStampVerification(s.sourceType, s.verificationLevel),
-    universalArtworkUrl: s.definition?.universalArtworkUrl ?? undefined,
+    universalArtworkUrl: s.definition?.universalArtworkUrl ?? s.activeArtworkUrl ?? undefined,
     ...(s.chipArtwork && s.chipArtwork.full === s.definition?.universalArtworkUrl
       ? { chipArtwork: s.chipArtwork } : {}),
     city: s.city ?? null,
+    country: s.country ?? null,
   };
 }
 

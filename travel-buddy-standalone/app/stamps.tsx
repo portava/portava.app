@@ -170,6 +170,9 @@ function StampList() {
             </Pressable>
             {selected && (
               <ScrollView contentContainerStyle={{ gap: space.md }}>
+                <View style={{ alignItems: 'center' }}>
+                  <StampArtwork stamp={toLegacy(selected)} size={168} />
+                </View>
                 {/* Name + rarity */}
                 <View style={{ alignItems: 'center', gap: space.xs }}>
                   <Text style={styles.detailName}>

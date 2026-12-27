@@ -43,7 +43,8 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,
     universalArtworkUrl: item.definition?.artworkUrl ?? undefined,
-    city: item.city,
+    city: item.city ?? null,
+    country: item.country ?? null,
     rarity: normalizeRarity(item.definition?.rarity),
   };
 }
@@ -74,6 +75,7 @@ function ShowcaseCard({ item, onPress }: { item: ShowcaseStamp; onPress: () => v
           accessibilityLabel={`${rarity} rarity`}
         />
       </View>
+      <Text style={styles.cardLabel} numberOfLines={2}>{label}</Text>
     </Pressable>
   );
 }
@@ -159,7 +161,7 @@ const styles = StyleSheet.create({
   },
   rarityDot: {
     position: 'absolute',
-    bottom: 4,
+    top: 4,
     right: 4,
     width: dot.s8,
     height: dot.s8,

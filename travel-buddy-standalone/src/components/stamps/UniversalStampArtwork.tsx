@@ -95,10 +95,13 @@ export function UniversalStampArtwork({
     );
   }
 
-  // Procedural fallback — always renders something.
+  // A definition can point back to the same failed catalog image. Skip a
+  // duplicate request so the city illustration appears as soon as both fail.
+  const fallback = stamp.universalArtworkUrl && uniqueUrls.includes(stamp.universalArtworkUrl)
+    ? { ...stamp, universalArtworkUrl: undefined } : stamp;
   return (
     <View style={{ alignItems: 'center' }}>
-      <StampArtwork stamp={stamp} size={size} rotate={rotate} />
+      <StampArtwork stamp={fallback} size={size} rotate={rotate} />
       {showPendingLabel && !stamp.locked && (
         <Text style={[styles.pendingLabel, { fontSize: Math.max(8, Math.round(size * 0.1)) }]}>
           ✦ artwork being prepared
