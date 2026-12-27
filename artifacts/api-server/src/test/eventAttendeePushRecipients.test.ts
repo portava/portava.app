@@ -311,6 +311,17 @@ describe("D. the answer to a request reaches nobody the event may not tell", () 
   const DENIED = { ok: true, eventId: EVENT, userId: person(1), action: "deny" };
   const circle = { visibility: "circle", circle_id: OWNER };
   const inside = [{ user_id: OWNER, other_id: person(1), status: "accepted", created_at: at(1) }];
+  it("RED before: a denial after an approval, or after a denial, tells nobody anything", async () => {
+    for (const [status, expected] of [["approved", [409, "Request is already approved"]], ["denied", [200, undefined]]] as const) {
+      pushes = [];
+      const s = one(); s.event_join_requests = [{ ...s.event_join_requests![0], status }];
+      const { seed } = installModerationDouble(s, { tokens: TOKENS }), late = await DENY();
+      assert.deepEqual([late.status, late.body.message], expected);
+      if (status === "denied") assert.deepEqual(late.body, DENIED);
+      await sleep(80);
+      assert.deepEqual([pushes, seed.event_join_requests![0]!.status], [[], status]);
+    }
+  });
   it("RED before: somebody who is out of the circle is not told, and the host gets the same answer", async () => {
     const s = one(circle); s.circle_memberships = inside;
     installModerationDouble(s, { tokens: TOKENS });

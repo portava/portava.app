@@ -346,6 +346,15 @@ describe("the released app's join requests and invitations, answered by today's 
     assert.deepEqual([approved.ok, approved.ok ? [approved.data.ok, approved.data.action] : approved], [true, [true, "approve"]]);
     const denied = await released(host).review(id, no, "deny");
     assert.deepEqual([denied.ok, denied.ok ? [denied.data.ok, denied.data.action] : denied], [true, [true, "deny"]]);
+    // A second host with an older list, or the same one on another phone, denies who was approved: the answer stands, and so does the seat.
+    const second = await person("second");
+    await w.root.all("INSERT INTO public.event_roles(event_id,user_id,role) VALUES ($1,$2,'moderator')", [id, second]);
+    for (const late of [second, host]) assert.deepEqual(await released(late).review(id, yes, "deny"), { ok: false, message: "Request is already approved" });
+    assert.deepEqual([await going(), await request(yes)], [[yes], "approved"]);
+    // A denial that is sent again, after a reply that never came, is confirmed again.
+    assert.equal((await released(second).review(id, no, "deny")).ok, true);
+    assert.deepEqual(await w.root.all("SELECT reviewed_by FROM public.event_join_requests WHERE event_id=$1 AND user_id=$2", [id, no]), [{ reviewed_by: host }]);
+    assert.deepEqual(await released(host).review(id, nobody, "deny"), { ok: false, message: "No pending join request from this user" });
     assert.deepEqual(await released(host).review(id, nobody, "approve"), { ok: false, message: "No pending join request from this user" });
     // The one seat is taken: the request is approved, and nobody is seated over the limit.
     const full = await released(host).review(id, late, "approve");

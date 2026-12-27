@@ -3865,11 +3865,11 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       status: "denied",
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
-    }).eq("event_id", id).eq("user_id", userId).select("user_id");
+    }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
     if (denyErr) { sendAdmissionFailure(res, denyErr); return; }
     if (affectedRows(deniedReq) === 0) {
-      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no join request");
-      sendError(res, "not_found", "No pending join request from this user"); return;
+      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no open join request");
+      await answerLateDenial(res, sc, id, userId); return; // an approval stands, with its seat
     }
   }
 
@@ -8314,3 +8314,12 @@ async function takesPart(sc: any, eventId: string, userId: string, roles: readon
 
 import { readFirstByIds } from "../lib/idParts.js";
 import { chosenCoverFields } from "../lib/visuals/priority.js";
+
+/** A denial that found no open request. One that was denied already is confirmed again, and nobody is told twice. */
+async function answerLateDenial(res: any, sc: any, eventId: string, userId: string): Promise<void> {
+  const { data, error } = await sc.from("event_join_requests").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_join_requests", error);
+  if (data?.status === "denied") { res.json({ ok: true, eventId, userId, action: "deny" }); return; }
+  if (!data || data.status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return; }
+  sendError(res, "invalid_state_transition", `Request is already ${data.status}`);
+}
