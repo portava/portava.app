@@ -1,8 +1,8 @@
--- PROPOSAL for review (D18-2): optional, and only before a server is started that asks for the role of a traveler and not
+-- An optional step after the 4440 rollback, only before a server is started that asks for the role of a traveler and not
 -- for the accepted status (older than commits 0baec10df and 1d72c0f8c). To that server a 'left' row is a traveler on the
 -- trip. An ordinary rollback does not need this: with the newer server running, the rows stay where they are.
 --
--- Order: tripLeaveRollbackProposal.sql, then this, then the older server. Run it once more when the older server alone is
+-- Order: 2026-12-27-4440-trip-leave-rollback.sql, then this, then the older server. Run it once more when the older server alone is
 -- running: a return invitation declined in between leaves a 'left' row too. Repeating it is safe.
 --
 -- Each 'left' row moves, unchanged, to public.trip_left_members. Meanwhile the trip looks as if the person had been
@@ -13,13 +13,13 @@
 -- The right to edit the plan (plan_editors) is kept with the row and not on the trip. An ordinary invitation does not
 -- look at it, so it would come back unasked; after a return invitation (4328) it does not come back either.
 --
--- To put the rows back: start the newer server, then run tripLeaveOlderServerUndoProposal.sql, before the departure is
--- installed again. The new table ends with the account or the trip of each row.
+-- To put the rows back: start the newer server, then run 2026-12-27-4440-rows-back-after-previous-server.sql, before
+-- 4440 is installed again. The new table ends with the account or the trip of each row.
 BEGIN;
 SET LOCAL lock_timeout = '100ms';
 DO $guard$ BEGIN
   IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN
-    RAISE EXCEPTION 'Run tripLeaveRollbackProposal.sql first: people can still leave a trip'; END IF;
+    RAISE EXCEPTION 'Roll back 4440 first: people can still leave a trip'; END IF;
 END $guard$;
 -- A server is running. No fixed order suits every writer: the kernel takes trips before trip_members, a member inserted
 -- directly takes them the other way round (enforce_trip_max_members). So this takes all of them or none, and gives them

@@ -43,10 +43,12 @@ const ORDER: [number, string[], string[]][] = [
   [4325, ["4327"], ["trip_invitation_response_once(jsonb,boolean)"]],
   [4326, ["4328", "4327"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)", "trip_invitation_response_once(jsonb,boolean)"]],
   [4327, ["4328"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)"]],
-  [4328, ["4427", "4329"], ["trip_return_unanswered_records()", "guard_trip_chat_access()"]],
+  [4328, ["4427", "4440", "4329"], ["trip_return_unanswered_records()", "trip_apply_departure(uuid,uuid,timestamptz)", "guard_trip_chat_access()"]],
+  [4329, ["4440"], ["trip_apply_departure(uuid,uuid,timestamptz)"]],
   [4331, ["4348"], ["trail_host_admission_current(public.roam_parties)"]],
   [4333, ["4369", "4348"], ["trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "trail_host_admission_current(public.roam_parties)"]],
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
+  [4343, ["4440"], ["trip_apply_departure(uuid,uuid,timestamptz)"]],
   [4348, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4359, ["4364"], ["event_claim_offer_withdrawal_pushes(uuid)"]],
   [4363, ["4434", "4391", "4369"], ["roam_end_unsubmitted(uuid,text)", "roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
@@ -79,7 +81,7 @@ const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384,
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434, 4450, 4451, 4452, 4453, 4454, 4455]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434, 4440, 4450, 4451, 4452, 4453, 4454, 4455]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -151,7 +153,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
         ON CONFLICT(flag) DO UPDATE SET enabled=false`);
       // 4333 checks its other successors first.
-      if (n === 4333) for (const above of [4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334]) await w.script(statements(above));
+      if (n === 4333) for (const above of [4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334]) await w.script(statements(above));
       for (const later of [...laters].reverse()) {
         await w.root.all("SAVEPOINT s");
         await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
@@ -358,10 +360,10 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440];
 const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
-const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440];
 const TIMERS = [4360, 4361];
 const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
 const OPTIONS = [4319, 4335, 4340, 4342];

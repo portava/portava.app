@@ -196,6 +196,7 @@ describe("v2 migration checks on the service client", () => {
     ['4419', ['rpc/account_booking_records_ready']],
     ['4420', ['rpc/account_table_rulings_ready','rpc/apply_account_table_ruling']],
     ['4421', ['rpc/account_table_doors_ready']],
+    ['4440', ['rpc/trip_apply_departure']],
     ['4452', ['rpc/safe_return_start_live_share']],
     ['4455', ['rpc/release_interrupted_account_deletion']],
     ['4460', ['rpc/trail_departure_facts']],
@@ -397,6 +398,15 @@ describe("v2 migration checks on the service client", () => {
     ];
     for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
     assert.equal(probes, 1);
+  });
+  it("asks for 4440 before the kernel ends a traveler's own place, and for no other plain command", async () => {
+    for (const mode of ["missing", "wrong", "present"]) {
+      const guarded = withV2SchemaCapability(base, async (input) => String(input instanceof Request ? input.url : input).includes("schema_migration_ledger")
+        ? Response.json(ledger.flatMap((row) => row.filename.startsWith("4440_") && mode !== "present" ? mode === "missing" ? [] : [{ ...row, checksum: "old" }] : [row]))
+        : Response.json({}));
+      const kernel = async (type: string) => (await guarded(new Request(url + "rpc/trip_kernel_execute", { method: "POST", body: JSON.stringify({ p_command: { type, payload: {} } }) }))).status;
+      assert.deepEqual([await kernel("LEAVE_TRIP"), await kernel("UPDATE_TRIP"), await kernel("REMOVE_PARTICIPANT")], [mode === "present" ? 200 : 503, 200, 200], mode);
+    }
   });
   it("guards invitation decisions and return history while leaving unrelated requests alone", async () => {
     for (const prefix of ["4325_","4326_","4327_","4328_","4329_"]) {

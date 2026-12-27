@@ -1,5 +1,5 @@
--- PROPOSAL for review (D18-2). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by tripLeave.db.test.ts.
+-- A traveler leaves a trip (D18-2). Installing this file is what makes it possible: there is no other switch. Without it
+-- GET /api/trips/:tripId/leave says that leaving is not possible, the app shows no button, and nothing changes.
 --
 -- A traveler ends their own place on a trip. The row stays, with its role, permissions and plan editor entry: 4328
 -- records them when the organizer invites the person again. Triggers withdraw the rest in the same transaction: the
@@ -14,13 +14,14 @@
 -- row. It now asks for an accepted place, so a payment of somebody who left stands as one of somebody removed does.
 --
 -- The server that filters on the accepted status (commit 1d72c0f8c or later) must be running before this is installed,
--- and no older one may run while a 'left' row exists: tripLeaveOlderServerProposal.sql. 4399 must be installed: the
--- older policy on trips asks only for the role and would show a private trip to somebody who left.
--- Undo this before 4395, 4343, 4329 or 4328 is undone.
+-- and no older one may run while a 'left' row exists: db/rollback/2026-12-27-4440-return-to-previous-server.sql.
+-- 4399 must be installed: the older policy on trips asks only for the role and would show a private trip to somebody who left.
+-- Undo this before 4395, 4343, 4329 or 4328 is undone. Each of their rollbacks refuses while this is installed.
+-- Rollback: db/rollback/2026-12-27-4440-trip-leave-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
-DO $guard$
+DO $pre$
 DECLARE missing text;
 BEGIN
   IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN
@@ -52,7 +53,7 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid='public.trips'::regclass AND polname='trips_client_scope' AND NOT polpermissive) THEN
     RAISE EXCEPTION 'Install 4399 first: without it somebody who left still reads a private trip'; END IF;
 END
-$guard$;
+$pre$;
 
 CREATE FUNCTION public.trip_apply_departure(p_trip uuid,p_person uuid,p_joined timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
@@ -204,6 +205,12 @@ BEGIN
   IF has_function_privilege('anon','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE')
      OR has_function_privilege('authenticated','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION 'trip_apply_departure must not be callable by a client'; END IF;
+  IF NOT has_function_privilege('service_role','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE') THEN
+    RAISE EXCEPTION 'The server cannot call trip_apply_departure'; END IF;
+  IF position('v_result := public.trip_apply_departure(' IN pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure))=0 THEN
+    RAISE EXCEPTION 'The Trips kernel does not know LEAVE_TRIP'; END IF;
+  IF position('m.status = ''accepted''' IN pg_get_functiondef('public.trail_fare_over(uuid)'::regprocedure))=0 THEN
+    RAISE EXCEPTION 'trail_fare_over still counts somebody who left as a traveler'; END IF;
 END
 $post$;
 COMMIT;

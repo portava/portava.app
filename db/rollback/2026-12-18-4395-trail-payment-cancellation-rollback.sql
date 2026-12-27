@@ -51,6 +51,11 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: 4403 is installed and still needs trail_fare_settled(uuid)'
       USING HINT = 'Roll back 4403 first.';
   END IF;
+  -- 4440 lets a traveler leave a trip. Its rollback puts back the trail_fare_over(uuid) that it changed, which goes with this file.
+  IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN
+    RAISE EXCEPTION '4395 rollback: 4440 is installed and has changed trail_fare_over(uuid)'
+      USING HINT = 'Roll back 4440 before 4395.';
+  END IF;
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),

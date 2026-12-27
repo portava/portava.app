@@ -19,6 +19,14 @@ export const rollback = (n: number) => only(ROLLBACKS, new RegExp(`-${n}-.*-roll
 export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4333: [4431], 4369: [4391, 4429], 4391: [4429] };
 /** The rollbacks that have to run before the one of `n`, in their order. */
 export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollback);
+/** A script beside the rollbacks that is a step of its own, by its full name. */
+export const script = (name: string) => readFileSync(new URL(`${name}.sql`, ROLLBACKS), "utf8");
+/** The check at the start of a rollback that refuses while a later migration is installed. */
+export const orderOf = (n: number) => {
+  const found = /DO \$order\$[^]*?END \$order\$;/.exec(rollback(n));
+  assert.ok(found, `${n} asks for the later files`);
+  return found[0];
+};
 
 /** pg_proc.prosrc as this file would store it: the text between the dollar quotes of the one definition of `fn`. */
 export function bodyOf(sql: string, fn: string) {

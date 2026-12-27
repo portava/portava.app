@@ -1,8 +1,10 @@
 BEGIN;
 -- 4427 rewrote these functions. Its rollback gives the 4328 texts back. 4329 opens a returned traveler's chat only for
 -- the invitation that these functions record. Without them it would keep everybody who comes back out of the chat.
+-- 4440 keeps the place of somebody who leaves for the return invitation of this file, the only way back.
 DO $order$ BEGIN
  IF to_regprocedure('public.trip_return_unanswered_records()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4427 before 4328'; END IF;
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4440 before 4328'; END IF;
  IF to_regprocedure('public.guard_trip_chat_access()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4329 before 4328'; END IF;
 END $order$;
 -- Pause invitations and responses first. Never downgrade with a pending

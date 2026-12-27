@@ -995,10 +995,6 @@ export function provenance(): Provenance {
     if (!incidentFunctions.has(fn)) throw new Error("Missing incident declaration: " + fn);
     note(out.functions, fn, incident);
   }
-  // D18-2: leaving a trip waits for a migration number. Until then only the reviewed proposal declares its function.
-  const leave = "src/test/db/fixtures/tripLeaveProposal.sql";
-  if (!declarationsIn(fs.readFileSync(path.join(API_ROOT, leave), "utf8")).functions.has("trip_apply_departure")) throw new Error("Missing leave-trip declaration");
-  note(out.functions, "trip_apply_departure", leave);
   // The opt-in departure worker is a separate proposal with its own undo.
   const notices = "src/test/db/fixtures/tripDepartureNoticesProposal.sql";
   const noticeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, notices), "utf8")).functions;

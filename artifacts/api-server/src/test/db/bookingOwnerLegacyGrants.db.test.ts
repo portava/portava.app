@@ -28,6 +28,8 @@ const RETIRE_ROLLBACK = file("db/rollback/2026-12-17-4369-trail-retired-replacem
 const RETIRE_MIGRATION = file("artifacts/api-server/src/migrations/4369_trail_retired_replacement.sql");
 const HOLD_ROLLBACK = file("db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
 const HOLD_MIGRATION = file("artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql");
+const LEAVE_ROLLBACK = file("db/rollback/2026-12-27-4440-trip-leave-rollback.sql");
+const LEAVE_MIGRATION = file("artifacts/api-server/src/migrations/4440_trip_leave.sql");
 const REPORT = file("docs/qualification/booking-recovery/roam-pending-grants.sql");
 
 describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
@@ -254,6 +256,10 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     const sentBefore = await sent.durable(), queuedBefore = await queued.durable();
     assert.ok(sentBefore.jobs[0]!.receipt);
     assert.equal(queuedBefore.jobs[0]!.state,"queued");
+    // Leaving a trip (4440) counts on 4343, so it comes off first and goes back last.
+    await assert.rejects(w.script(down), /Roll back 4440 before 4343/);
+    await w.script("ROLLBACK");
+    await w.script(LEAVE_ROLLBACK);
     await assert.rejects(w.script(down), /Pause the Roam owner/);
     await w.script("ROLLBACK");
     await pause(true);
@@ -287,6 +293,7 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     await w.script(MIGRATION);
     await w.script(RETIRE_MIGRATION);
     await w.script(HOLD_MIGRATION);
+    await w.script(LEAVE_MIGRATION);
     await verifyPrivateHelpers();
     await pause(false);
     assert.deepEqual(await sent.durable(),sentBefore);

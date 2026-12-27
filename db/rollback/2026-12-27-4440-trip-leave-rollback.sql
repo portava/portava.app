@@ -1,11 +1,12 @@
--- PROPOSAL for review (D18-2): undo of tripLeaveProposal.sql. Loaded only into disposable databases.
+-- Undoes 4440_trip_leave.sql. Run it before the rollbacks of 4395, 4343, 4329 and 4328.
 -- People who left stay 'left': 4328 and 4329 understand those rows, and the organizer can still invite them again.
 -- This undoes the database only. While a 'left' row exists, no server may run that is older than the one that filters on
 -- the accepted status (commits 0baec10df and 1d72c0f8c, or a merge that holds them): an older one asks only for the role
 -- and shows the trip again to everybody who left. These rows also come from a declined return invitation (4328). Count:
 --      SELECT count(*) FROM public.trip_members WHERE status='left';
--- To start an older server all the same, run this file, then tripLeaveOlderServerProposal.sql. It keeps the rows in a
--- table of their own and takes them off trip_members. tripLeaveOlderServerUndoProposal.sql puts them back.
+-- To start an older server all the same, run this file, then 2026-12-27-4440-return-to-previous-server.sql. It keeps the
+-- rows in a table of their own and takes them off trip_members. 2026-12-27-4440-rows-back-after-previous-server.sql puts
+-- them back.
 -- Events and receipts stay. The snapshot fold keeps the event name, so replays stay exact.
 -- Afterwards the server answers that leaving is not available and writes nothing.
 -- Do not run it while people who left still have an unfinished Trail payment: trail_fare_over then counts them as
@@ -62,4 +63,5 @@ $new$,$old$$old$)
 END
 $undo$;
 DROP FUNCTION public.trip_apply_departure(uuid,uuid,timestamptz);
+DELETE FROM public.schema_migration_ledger WHERE filename='4440_trip_leave.sql';
 COMMIT;

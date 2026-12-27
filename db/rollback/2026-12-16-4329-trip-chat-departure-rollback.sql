@@ -1,4 +1,8 @@
 BEGIN;
+-- 4440 counts on this file to mark the trip chat of somebody who leaves, so that a return can open it.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4440 before 4329'; END IF;
+END $order$;
 -- Refuse an in-flight membership writer. Keep writers paused between scripts.
 LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 -- Pause chat sync, leave and trip membership changes and roll back the

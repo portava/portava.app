@@ -13,6 +13,10 @@
 --   4. run this rollback. The protection may stay on.
 -- Someone who returns while 4329 is away is not covered here. tripChatReturnFloorProposal.sql repairs those rows.
 BEGIN;
+-- 4440 counts on this file to mark the trip chat of somebody who leaves, so that a return can open it.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4440 before 4329'; END IF;
+END $order$;
 -- added (D17-4)
 SET LOCAL lock_timeout = '3s';
 DO $guard$

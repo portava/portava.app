@@ -1,7 +1,7 @@
 /**
- * PROPOSED (D18-2): a traveler leaves a trip (fixtures/tripLeaveProposal.sql, on top of 4399), in a throwaway clone.
- * The control asks the installed kernel first and must see it refuse. The offline case proves that the rollback gives
- * back every text the proposal changes.
+ * A traveler leaves a trip (D18-2): 4440, on top of 4399. This suite takes it off in a throwaway clone, where the control
+ * asks the kernel from before it and must see it refuse, and installs it again. The offline case proves that the
+ * rollback gives back every text the file changes.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -12,19 +12,31 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bare, bodyOf, fixture, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
+import { bare, bodyOf, fixture, guardOf, md5, migration, orderOf, rollback, script } from "./proposalFixtures.ts";
 import { paidChangeWorld } from "./paidChangeWorld.ts";
 import { heldPayment } from "./withdrawalSchedules.ts";
 import { persistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 
 type Json = Record<string, any>;
-const LAYER = fixture("tripLeaveProposal"), UNDO = fixture("tripLeaveRollbackProposal"), ORDER = fixture("tripLeaveRollbackOrderProposal");
-const OLDER = fixture("tripLeaveOlderServerProposal"), OLDER_UNDO = fixture("tripLeaveOlderServerUndoProposal");
+const LAYER = migration(4440), UNDO = rollback(4440);
+const OLDER = script("2026-12-27-4440-return-to-previous-server"), OLDER_UNDO = script("2026-12-27-4440-rows-back-after-previous-server");
+/** The rollbacks that must wait for this one's. 4395 has its check among its own. */
+const EARLIER = [4328, 4329, 4343];
 const INSTALLED = "SELECT to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL";
 const TEXTS = `SELECT jsonb_object_agg(p.oid::regprocedure::text,md5(pg_get_functiondef(p.oid))||coalesce(p.proacl::text,'')) FROM pg_proc p
   WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','trail_fare_over','trip_snapshot_fold')`;
+const FOLDS = `SELECT public.trip_snapshot_fold('{"stages":{},"plans":{},"crew_summary":{"u1":{"role":"member"}},"attendance":{}}'::jsonb,
+  '{"type":"trip.participant_left","aggregate_version":1,"payload_json":{"payload":{},"result":{"user_id":"u1"}}}'::jsonb)`;
 
-it("the rollback asks for the reviewed body and puts back each text the proposal replaced", () => {
+/** The database from before 4440. Its rollback keeps the event in the snapshot fold on purpose, so that text is taken out here. */
+async function before4440(w: World) {
+  await w.root.all(UNDO);
+  const arm = /\$f\$(WHEN t = 'trip\.participant_left' THEN[^]*?)\$f\$\|\|arm/.exec(LAYER)![1]!;
+  await w.root.all(`DO $undo$ DECLARE body text:=pg_get_functiondef('public.trip_snapshot_fold(jsonb,jsonb)'::regprocedure); arm text:=$arm$${arm}$arm$;
+    BEGIN IF length(body)-length(replace(body,arm,''))<>length(arm) THEN RAISE EXCEPTION 'not the 4440 fold'; END IF; EXECUTE replace(body,arm,''); END $undo$`);
+}
+
+it("the rollback asks for the reviewed body and puts back each text the file replaced", () => {
   assert.equal(guardOf(UNDO), md5(bodyOf(LAYER, "trip_apply_departure")));
   const pairs = (sql: string, a: string, b: string) => [...sql.matchAll(new RegExp(`\\(\\$${a}\\$([\\s\\S]*?)\\$${a}\\$,\\s*\\$${b}\\$([\\s\\S]*?)\\$${b}\\$\\)`, "g"))].map((m) => [m[1]!, m[2]!]);
   const forward = pairs(LAYER, "old", "new"), back = pairs(UNDO, "new", "old");
@@ -37,16 +49,20 @@ it("the rollback asks for the reviewed body and puts back each text the proposal
   assert.equal(migration(4395).slice(migration(4395).indexOf("FUNCTION public.trail_fare_over(")).split("$$")[1]!.split(seat).length, 2);
 });
 
-it("each order guard belongs to a real rollback that starts with BEGIN", () => {
-  const parts = ORDER.split(/^-- @@ /m).slice(1);
-  assert.deepEqual(parts.map((p) => Number(/^\d{4}-\d\d-\d\d-(\d{4})-/.exec(p)![1])), [4328, 4329, 4343, 4395]);
-  for (const part of parts) assert.match(rollback(Number(/-(\d{4})-/.exec(part)![1])), /^BEGIN;$/m);
+it("each earlier rollback asks for this one before its first change", () => {
+  const code = (n: number) => rollback(n).replace(/^\s*--.*$/gm, "");
+  for (const n of [...EARLIER, 4395]) {
+    const sql = code(n), asks = sql.indexOf("to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL"), changes = sql.search(/^\s*(DROP|ALTER|CREATE|DELETE|UPDATE|EXECUTE)\b/m);
+    assert.ok(asks > 0 && asks < changes, String(n));
+  }
 });
 
 it("the rollback deletes nobody's row, says which servers may run, and names the separate step for an older one", () => {
   const code = (sql: string) => sql.replace(/^\s*--.*$/gm, "");
-  assert.doesNotMatch(code(UNDO), /\b(DELETE|TRUNCATE|DROP TABLE)\b/i);
-  assert.match(UNDO, /no server may run that is older[\s\S]*0baec10df[\s\S]*tripLeaveOlderServerProposal\.sql[\s\S]*tripLeaveOlderServerUndoProposal\.sql/);
+  const receipt = "DELETE FROM public.schema_migration_ledger WHERE filename='4440_trip_leave.sql';";
+  assert.equal(UNDO.split(receipt).length, 2, "its own receipt is all it deletes");
+  assert.doesNotMatch(code(UNDO).replace(receipt, ""), /\b(DELETE|TRUNCATE|DROP TABLE)\b/i);
+  assert.match(UNDO, /no server may run that is older[\s\S]*0baec10df[\s\S]*4440-return-to-previous-server\.sql[\s\S]*4440-rows-back-after-previous-server\.sql/);
   assert.match(code(OLDER), /DELETE FROM public\.trip_members m WHERE m\.status='left'/);
   assert.match(code(OLDER_UNDO), /INSERT INTO public\.trip_members SELECT \* FROM public\.trip_left_members/);
   // The first lock either one takes is all of them, tried again and never waited for with some in hand.
@@ -60,9 +76,9 @@ it("the rollback deletes nobody's row, says which servers may run, and names the
   }
 });
 
-describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
-  let w: World;
-  before(async () => { w = await bookingOwnerWorld("trip_leave"); });
+describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
+  let w: World, chain: Json;
+  before(async () => { w = await bookingOwnerWorld("trip_leave"); chain = await w.root.one<Json>(TEXTS); await before4440(w); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -99,6 +115,7 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     assert.equal(leave(t).reason, "TRIP_COMMAND_UNKNOWN_TYPE");
     assert.equal(ledger(t), before);
     assert.equal(await w.root.one(INSTALLED), false);
+    assert.equal("u1" in (await w.root.one<Json>(FOLDS)).crew_summary, true, "and a replay would keep somebody who left on the crew");
   });
 
   it("asks for what it needs, by name, before it changes anything", async () => {
@@ -121,6 +138,8 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
   it("installs once and is closed to clients", async () => {
     await w.root.all(LAYER);
     assert.equal(await w.root.one(INSTALLED), true);
+    assert.deepEqual(await w.root.one(TEXTS), chain, "the same texts as in the installed chain");
+    assert.equal("u1" in (await w.root.one<Json>(FOLDS)).crew_summary, false);
     await refused(LAYER, /already installed/);
     for (const role of ["anon", "authenticated"])
       assert.throws(() => exec(`SET ROLE ${role}; SELECT public.trip_apply_departure('${randomUUID()}','${randomUUID()}',now())`), /permission denied/);
@@ -433,11 +452,12 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
   it("the older rollbacks refuse while it is installed, and it is undone and installed again without losing a departure", async () => {
     const t = crew(), kept = crew();
     ok(leave(t));
-    for (const part of ORDER.split(/^-- @@ /m).slice(1)) await refused(part.slice(part.indexOf("\n")), /Roll back the leave-trip migration before 43\d\d/);
+    // 4427 also goes before 4328, and says so first.
+    for (const n of EARLIER) await refused(orderOf(n).replace(/^.*Roll back 4427 before 4328.*\n/m, ""), new RegExp(`Roll back 4440 before ${n}`));
     const on = await w.root.one<Json>(TEXTS);
     await w.root.all(UNDO);
     assert.equal(await w.root.one(INSTALLED), false);
-    for (const part of ORDER.split(/^-- @@ /m).slice(1)) await w.root.all(part.slice(part.indexOf("\n")));
+    for (const n of [4329, 4343]) await w.root.all(orderOf(n));
     await refused(UNDO, /not installed/);
     assert.equal(leave(kept).reason, "TRIP_COMMAND_UNKNOWN_TYPE");
     assert.equal(row(t).status, "left");
@@ -452,7 +472,7 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     const t = crew(), later = crew(), seat = chat(t);
     ok(leave(t)); ok(leave(later));
     const place = (x: Trip) => scalar(`SELECT to_jsonb(m)::text FROM public.trip_members m WHERE ${x.at}`), was = place(t), saved = place(later), left = "SELECT count(*)::int FROM public.trip_members WHERE status='left'";
-    await refused(OLDER, /Run tripLeaveRollbackProposal\.sql first/);
+    await refused(OLDER, /Roll back 4440 first/);
     await w.root.all(UNDO);
     assert.deepEqual([place(t), place(later)], [was, saved], "the ordinary rollback leaves them");
     await w.root.all(OLDER); await w.root.all(OLDER);
@@ -524,17 +544,20 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     const world = await bookingOwnerWorld("trip_leave_texts");
     try {
       const pick = async () => { const { "trip_snapshot_fold(jsonb,jsonb)": _fold, ...rest } = await world.root.one<Json>(TEXTS); return rest; };
+      const installed = await pick();
+      assert.equal(Object.keys(installed).length, 2);
+      await world.root.all(UNDO);
       const before = await pick();
-      assert.equal(Object.keys(before).length, 2);
+      for (const [name, text] of Object.entries(before)) assert.notEqual(text, installed[name], name);
       await world.root.all(LAYER);
-      assert.notDeepEqual(await pick(), before);
+      assert.deepEqual(await pick(), installed);
       await world.root.all(UNDO);
       assert.deepEqual(await pick(), before);
     } finally { await world.close(); }
   });
 });
 
-describe("PROPOSED: a Trail payment of somebody who left", { skip: !HAVE_DB }, () => {
+describe("4440: a Trail payment of somebody who left", { skip: !HAVE_DB }, () => {
   it("stands as one of somebody who was removed: it cannot be taken any more, and the rollback waits for it", async () => {
     const files = mkdtempSync(join(tmpdir(), "rumazi-leave-")), processor = persistentPaymentProcessor(join(files, "one.jsonl"));
     const w = await paidChangeWorld({ processor: processor.provider });
@@ -549,7 +572,8 @@ describe("PROPOSED: a Trail payment of somebody who left", { skip: !HAVE_DB }, (
           return (await w.db.query("SELECT public.trail_fare_over($1) v", [old.instruction])).rows[0].v;
         } finally { await w.db.query("ROLLBACK"); }
       };
-      assert.equal(await rowOnly(), false, "CONTROL: the installed rule still counts the payer as a traveler");
+      await w.db.query(UNDO);
+      assert.equal(await rowOnly(), false, "CONTROL: the rule of 4395 alone still counts the payer as a traveler");
       await w.db.query(LAYER);
       assert.equal(await rowOnly(), true, "the new rule does not");
       assert.equal(await over(old.instruction), false, "nobody left yet");

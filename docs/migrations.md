@@ -7526,6 +7526,25 @@ approvals were ended once.
 `trailTwoStopAdmission`, `bookingBuddyReleaseRehearsal`, `bookingRoamExpiryRehearsal`, `bookingRecoveryRollbackProposal`
 and `rollbackOrderGuards` in `src/test/db`.
 
+## Pending: 4440 a traveler leaves a trip (December 27)
+
+`4440_trip_leave.sql` is applied nowhere. It adds `trip_apply_departure(uuid,uuid,timestamptz)` (service role only) and
+the kernel command `LEAVE_TRIP`, teaches the snapshot fold `trip.participant_left`, and makes `trail_fare_over(uuid)` ask
+for an accepted place. No table, column or row changes. **There is no other switch:** once the file and its ledger row
+are there, `GET /api/trips/:tripId/leave` answers `canLeave: true` and the app shows "Leave trip".
+
+**Needs** 4328, 4329, 4343, 4395 and 4399 (its precondition names what is missing), and a server that asks for the
+accepted status (commit `1d72c0f8c` or later) running before it.
+
+**Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, before those of 4395, 4343, 4329 and 4328, which
+refuse while 4440 is installed. It refuses while somebody who left has an unfinished Trail payment, and takes no person's
+row away. An older server needs `2026-12-27-4440-return-to-previous-server.sql` as well;
+`2026-12-27-4440-rows-back-after-previous-server.sql` undoes that step.
+
+**Proofs.** `src/test/db/tripLeave.db.test.ts` takes the file off in a throwaway clone, shows that the kernel refuses to
+leave, installs it, and covers the second install, the rollback, its refusals and the return. `rollbackOrderGuards` holds
+the order.
+
 ## Pending: 4450 an end time for every Safe Return location share (December 27)
 
 `4450_safe_return_share_end_time.sql` is applied nowhere. It adds the check `safe_return_live_shares_active_has_end`: an
@@ -7546,6 +7565,7 @@ Server and database can go in either order. The server that comes with 4450 refu
 shares that were stopped stay stopped.
 
 **Proofs.** `src/test/db/safeReturnShareEndTime.db.test.ts`.
+
 ## Pending: 4451 and 4452 one active share per contact, and a receipt for its start (December 27)
 
 `4451_safe_return_one_share_per_contact.sql` and `4452_safe_return_share_receipt.sql` are applied nowhere. 4451 adds the
@@ -7563,6 +7583,7 @@ exactly 4452. The phone has no switch of its own. An older phone starts a share 
 and events stay.
 
 **Proofs.** `src/test/db/safeReturnShareReplacement.db.test.ts`; the order in `src/test/db/rollbackOrderGuards.db.test.ts`.
+
 ## Pending: 4453 and 4454 a chat suggestion used once, and only while it may be used (December 27)
 
 `4453_telegraph_card_once_in_a_plan.sql` and `4454_telegraph_card_once_in_a_poll.sql` are applied nowhere. 4453 adds the
@@ -7587,6 +7608,7 @@ an older server answers a refusal with a failed save.
 
 **Proofs.** `src/test/db/telegraphCardOnce.db.test.ts`, and the answers of the routes in
 `src/test/telegraphChatOutageHonesty.test.ts`.
+
 ## Pending: 4455 release of an interrupted account deletion (December 27)
 
 `4455_release_interrupted_account_deletion.sql` is applied nowhere. An administrator can give back the claim of a

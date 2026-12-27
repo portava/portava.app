@@ -1,4 +1,8 @@
 BEGIN;
+-- 4440 counts on this file to end the Roam approvals of somebody who leaves the trip.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4440 before 4343'; END IF;
+END $order$;
 -- Pause the owner and drain workers. Preserve audience checks, revocations,
 -- private history and the revision column. No prior consent can be restored.
 DO $pause$

@@ -12,7 +12,7 @@ import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { bodyOf, fixture, md5, migration, rollback } from "./proposalFixtures.ts";
 
 const LAYER = fixture("tripRemovedChatReturnProposal"), UNDO = fixture("tripRemovedChatReturnRollbackProposal");
-const RECOVERY = fixture("tripReturnChatRecoveryProposal"), LEAVE = fixture("tripLeaveProposal");
+const RECOVERY = fixture("tripReturnChatRecoveryProposal"), LEAVE = migration(4440);
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
@@ -46,7 +46,8 @@ it("every pin is the md5 of the text it stands for", () => {
 
 describe("PROPOSED: the trip chat of a traveler who was removed and came back", { skip: !HAVE_DB }, () => {
   let w: World;
-  before(async () => { w = await bookingOwnerWorld("removed_chat"); });
+  // Without 4440, which comes off before 4329. One case below installs it again.
+  before(async () => { w = await bookingOwnerWorld("removed_chat"); await w.root.all(rollback(4440)); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 

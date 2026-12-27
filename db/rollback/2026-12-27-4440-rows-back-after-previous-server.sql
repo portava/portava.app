@@ -1,10 +1,10 @@
--- PROPOSAL for review (D18-2): undo of tripLeaveOlderServerProposal.sql. Run it when no server is left that asks only for
--- the role, and before the departure is installed again.
+-- Undoes 2026-12-27-4440-return-to-previous-server.sql. Run it when no server is left that asks only for the role, and
+-- before 4440 is installed again.
 -- Each kept row goes back unchanged, so a return invitation (4328) is again about the departure it names. Somebody who
 -- got a new place or a new invitation in the meantime keeps that one, and their kept row is dropped.
 BEGIN;
 SET LOCAL lock_timeout = '100ms';
--- All of them or none, as in tripLeaveOlderServerProposal.sql and for the same reason.
+-- All of them or none, as in the script this undoes and for the same reason.
 DO $locks$ BEGIN
   FOR attempt IN 1..60 LOOP
     BEGIN

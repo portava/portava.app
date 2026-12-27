@@ -30,6 +30,7 @@ import { createFakePaymentProvider, type FakePaymentProvider } from "../../servi
 import type { WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
 import { buildCharge } from "../helpers/paymentFixtures.ts";
 import { LOCAL_DB_URL, exec, useDatabase } from "./localDb.ts";
+import { rollback as rollbackOf } from "./proposalFixtures.ts";
 
 export type Person = "ana" | "ben" | "cam";
 export type Shares = Partial<Record<Person, number>>;
@@ -666,8 +667,17 @@ export async function removeDeletionDependency(w: World, preflight: string, roll
     assert.equal(await installed(operator), false);
     if (hadOriginal) assert.equal(await probe(original), before);
   }
-  if (!hadOriginal) return false;
-  await mustRefuse(/4403 is installed/, false);
-  await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
-  return true;
+  if (hadOriginal) {
+    await mustRefuse(/4403 is installed/, false);
+    await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
+  }
+  // 4440 changed trail_fare_over, so it comes off before 4395 too. These worlds have nobody who left a trip.
+  if (await w.one<boolean>("SELECT to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL")) {
+    for (const script of [preflight, rollback]) {
+      try { await assert.rejects(w.db.query(script), /4440 is installed/); }
+      finally { await w.db.query("ROLLBACK"); }
+    }
+    await w.db.query(rollbackOf(4440));
+  }
+  return hadOriginal;
 }
