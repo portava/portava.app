@@ -94,7 +94,7 @@ function db(overrides: Db = {}): Db {
     trip_members: [{ trip_id: TRIP, user_id: ALICE, status: "accepted", role: "owner" }],
     trip_plan_items: [],
     discovery_places: [{
-      id: PLACE,
+      id: PLACE, status: "active",
       name: "Lantaw Floating Native Restaurant",
       category: "restaurant",
       primary_category: "restaurant",

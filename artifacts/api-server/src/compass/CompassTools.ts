@@ -987,7 +987,7 @@ async function toolSearchPlaces(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   const limit = Math.min(Math.max(Number(args["limit"]) || 8, 1), 10);
-  let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS);
+  let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS + ", submitted_by").eq("status", "active");
   if (typeof args["query"] === "string" && args["query"].trim()) {
     const pat = sqlPattern(args["query"] as string);
     q = q.or(`name.ilike.${pat},blurb.ilike.${pat}`);
@@ -1002,8 +1002,8 @@ async function toolSearchPlaces(
   // Bound the read, rank and apply all gates, then cut the final shortlist.
   const poolLimit = Math.min(50, Math.max(20, limit * 5));
   const { data, error } = await q.order("rating", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).limit(poolLimit);
-  if (error) return { candidates: [], info: "Place search unavailable right now." }; const choices = await choicesForSearch(sc, userId, args);
-  const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { choices, authorsOf: (some) => placeSubmitters(sc, some) });
+  if (error) return { candidates: [], info: "Place search unavailable right now." }; const open = await placesOfOpenAuthors(sc, userId, (data ?? []) as any[], "Compass place search", { suggested: true }); if (!open.readable) return { candidates: [], info: "Place search unavailable right now." }; const choices = await choicesForSearch(sc, userId, args);
+  const rows = await keepRecommendations(sc, userId, open.rows, placeAsChosen, { choices, authorsOf: (some) => placeSubmitters(sc, some) });
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = rows.map((p) => ({
@@ -1063,7 +1063,7 @@ async function toolSearchPlaces(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], catalogEmpty: rows.length === 0 && !(data ?? []).length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : (data ?? []).length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
+    : { candidates: [], catalogEmpty: rows.length === 0 && !open.rows.length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : open.rows.length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
 }
 
 async function toolSearchEvents(
@@ -2315,15 +2315,15 @@ async function toolGroupRecommendation(
       ranking,
     );
   } else {
-    let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS);
+    let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS + ", submitted_by").eq("status", "active");
     if (typeof args["query"] === "string" && args["query"].trim()) {
       const pat = sqlPattern(args["query"] as string);
       q = q.or(`name.ilike.${pat},blurb.ilike.${pat}`);
     }
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit);
-    if (error) return { candidates: [], info: "Place search unavailable right now." };
-    const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
+    if (error) return { candidates: [], info: "Place search unavailable right now." }; const open = await placesOfOpenAuthors(sc, userId, ((data ?? []) as any[]).filter((p) => !excluded.has(String(p.submitted_by))), "Compass group places", { suggested: true }); if (!open.readable) return { candidates: [], info: "Place search unavailable right now." };
+    const rows = await keepRecommendations(sc, userId, open.rows, placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
     const rankItems: CompassItem[] = rows.map((p) => ({
       id:           String(p.id),
       type:         "suggestion",
@@ -2569,7 +2569,7 @@ const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
-import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
 }

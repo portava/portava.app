@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Routes } from "./helpers/readersWorld.js";
 import { rankSharedMomentsForViewer } from "../lib/discoveryCandidates/outputKinds.js";
 import { generateRecommendations, getRecommendations } from "../services/airport/LayoverRecommendationService.js";
+import { executeCompassTool } from "../compass/CompassTools.js";
 import { checkPostMentions, enrichPostSpans } from "../routes/postEntityMentions.js";
 
 const ANNA = person(1), BEN = person(2), CARL = person(3);
@@ -112,6 +113,41 @@ describe("places that the app suggests", () => {
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(r.body.placeCards.map((c: any) => c.placeId).sort(), [NOBODYS, HIS].sort());
     assert.deepEqual(r.body.failedSources, ["place_cards"]);
+  });
+});
+
+/** The places that Compass finds in a conversation, for BEN alone and for his circle with CARL. */
+describe("places that Compass suggests in a conversation", () => {
+  const all = [HERS, NOBODYS, HIS], without = [NOBODYS, HIS];
+  const asked = async (tool: string, args: Record<string, unknown>) => {
+    w.add("circles", { id: idOf("e", 9), owner_id: BEN, name: "Ours", visibility: "private" });
+    w.add("circle_memberships", { user_id: BEN, other_id: CARL, status: "accepted" });
+    return await executeCompassTool(w.client as any, BEN, { userId: BEN, blockedUserIds: [], blockerUserIds: [], mutedUserIds: [] } as any, tool, { city: "Lisbon", ...args }) as any;
+  };
+  const tools: [string, () => Promise<any>][] = [
+    ["a search", () => asked("search_places", { limit: 10 })],
+    ["a recommendation for the group", () => asked("get_group_recommendation", { circleName: "Ours", kind: "places", limit: 10 })],
+  ];
+  const ids = (r: any): string[] => { assert.ok(Array.isArray(r.candidates), JSON.stringify(r)); return r.candidates.map((c: any) => c.id).sort(); };
+  for (const [name, ask] of tools) {
+    it(`${name}: by who added them`, () => holds(async () => ids(await ask()), all, without, without));
+    it(`${name}: not one that was taken down or waits for review, and not who added one`, async () => {
+      for (const status of ["removed", "pending", "flagged"]) {
+        world(); w.tables.discovery_places!.find((p) => p.id === NOBODYS)!.status = status;
+        const r = await ask();
+        assert.deepEqual(ids(r), [HERS, HIS].sort(), status);
+        assert.ok(!JSON.stringify(r).includes("submitted_by") && !JSON.stringify(r).includes(ANNA), JSON.stringify(r));
+      }
+    });
+    it(`${name}: says that it is unavailable when a question could not be asked`, async () => {
+      world(); w.readErrors.user_mutes = { code: "57014", message: "timeout" };
+      const r = await ask();
+      assert.deepEqual([r.candidates, r.info], [[], "Place search unavailable right now."]);
+    });
+  }
+  it("for the group: not a place of somebody whom another member blocked", async () => {
+    world(); w.block(CARL, ANNA);
+    assert.deepEqual(ids(await tools[1]![1]()), [NOBODYS, HIS].sort());
   });
 });
 

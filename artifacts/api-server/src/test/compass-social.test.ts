@@ -485,7 +485,7 @@ describe("E. get_group_recommendation", () => {
   it("falls back to the current trip group and never leaks DOB or coordinates", async () => {
     const db = groupFixture();
     db.discovery_places = [
-      { id: "p-1", name: "Lantaw Cafe", category: "food", city: "Cebu", rating: 4.6, saved_count: 12, verified: true, lat: 10.3, lng: 123.9 },
+      { id: "p-1", status: "active", name: "Lantaw Cafe", category: "food", city: "Cebu", rating: 4.6, saved_count: 12, verified: true, lat: 10.3, lng: 123.9 },
     ];
     const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor({ currentCity: "Cebu" } as any), "get_group_recommendation", {});
     assert.equal(result.candidates.length, 1);
