@@ -33,6 +33,8 @@ run_check "typecheck:tests" pnpm run typecheck:tests
 run_check "lint:bare-image" pnpm run lint:bare-image
 run_check "lint:avatar-icon-sizing" pnpm run lint:avatar-icon-sizing
 run_check "test:avatar-icon-sizing-guard" pnpm run test:avatar-icon-sizing-guard
+run_check "test:native-config" pnpm run test:native-config
+run_check "test:offline-meeting-card" pnpm run test:offline-meeting-card
 run_check "lint:dev-proxy-not-shipped" pnpm run lint:dev-proxy-not-shipped
 run_check "lint:orphan-tests" pnpm run lint:orphan-tests
 
