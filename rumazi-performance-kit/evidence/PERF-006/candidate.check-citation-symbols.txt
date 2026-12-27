@@ -1,0 +1,2 @@
+check:citation-symbols — 110 symbol-naming citation(s) judged, 0 name a symbol the cited file does not contain (ceiling 0), 28 point more than 2 line(s) from it (ceiling 28)
+check:citation-symbols PASSED

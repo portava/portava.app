@@ -596,7 +596,7 @@ export async function loadCandidates(
   }
 
   let rows: any[] = [];
-  let followingReachedEnd: boolean | undefined;
+  let followingReachedEnd: boolean | undefined; let spineRead: Promise<void> = Promise.resolve(); // PERF-006: the followed posts, while they are being read
   try {
     // Primary set: followed authors (+ self is implicitly followable but the
     // author's own posts belong on their profile; the Wall's Following is other
@@ -626,10 +626,10 @@ export async function loadCandidates(
       if (mode === "following" && opts.followingCursorPublishedAt) {
         q = q.lte("created_at", opts.followingCursorPublishedAt);
       } return q; }; // census-wall §19: one query per ≤SPINE_AUTHOR_CHUNK followed authors, merged at the tail
-      const spine = await readFollowedSpine(followed, spineChunk); const primary = spine.rows;
+      spineRead = readFollowedSpine(followed, spineChunk).then((spine) => { // not awaited here: the outside posts below ask nothing of it
       // True end iff no chunk came back full, the merge cut nothing, and no followed author went unread.
       if (mode === "following") followingReachedEnd = spine.reachedEnd;
-      rows = primary.map((r) => ({ ...r, __outside: false }));
+      rows = spine.rows.map((r) => ({ ...r, __outside: false })); }); spineRead.catch(() => {}); // a failure is thrown where it is awaited
     }
 
     // For You may reach outside the follow graph (discovery), but only when the
@@ -644,13 +644,13 @@ export async function loadCandidates(
         .order("created_at", { ascending: false })
         .limit(CANDIDATE_FETCH);
       if (opts.snapshotAtIso) q = q.lte("created_at", opts.snapshotAtIso);
-      const outsideRows = rowsOrThrow(await q);
+      const [outside] = await Promise.all([q, spineRead]); const outsideRows = rowsOrThrow(outside); // `rows` now holds the followed posts, so they stay first
       const followedSet = viewer.followedCreatorIds;
       for (const r of outsideRows) {
         if (followedSet.has(String(r.author_id))) continue; // already in primary set
         rows.push({ ...r, __outside: true });
       }
-    }
+    } await spineRead;
   } catch (err) {
     logger.warn({ err }, "wall: candidate posts read failed — returning empty candidate set");
     // NOT `followingReachedEnd: undefined`: buildFollowing reads `reachedEnd ??
@@ -678,7 +678,7 @@ export async function loadCandidates(
   const profileById = new Map<string, any>();
   let profileReadFailed = false;
   const placeById = new Map<string, PublicPlaceRef>();
-  try {
+  const authorsRead = (async () => { try { // PERF-006: these three and the gem positions need only the ids above, so they are read together and awaited together below
     if (authorIds.length > 0) {
       const rows = rowsOrThrow(
         await sc
@@ -691,8 +691,8 @@ export async function loadCandidates(
   } catch (err) {
     profileReadFailed = true;
     logger.warn({ err }, "wall: author profile batch read failed");
-  }
-  try {
+  } })();
+  const placesRead = (async () => { try {
     if (placeIds.length > 0) {
       const rows = rowsOrThrow(
         await sc.from("places").select("id, name, city, country_code").in("id", placeIds.slice(0, 500)),
@@ -711,13 +711,13 @@ export async function loadCandidates(
     }
   } catch (err) {
     logger.warn({ err }, "wall: place batch read failed");
-  }
+  } })();
 
   // Permitted-gem lookup for discovery explanations (spec §13/§20): a place is a
   // "permitted Hidden Gem" only when the gem is public in sensitivity and visibility.
   // The reason stands beside the exact place, so every other gem is NEVER a reason.
   const permittedGemPlaceIds = new Set<string>();
-  if (opts.discoveryEnabled && placeIds.length > 0) {
+  const permittedGemsRead = (async () => { if (opts.discoveryEnabled && placeIds.length > 0) {
     try {
       const rows = rowsOrThrow(
         await sc
@@ -734,7 +734,7 @@ export async function loadCandidates(
     } catch (err) {
       logger.warn({ err }, "wall: hidden gem batch read failed");
     }
-  }
+  } })();
 
   const discoveryViewer: DiscoveryViewerSignals = {
     mutualFollowedAuthorIds: viewer.mutualFollowedAuthorIds,
@@ -746,7 +746,7 @@ export async function loadCandidates(
 
   const candidates: WallCandidate[] = [];
   const signals = new Map<string, WallRankSignals>();
-  const placeByObject = new Map<string, PublicPlaceRef>(); const nearGem = await gemPlaceTest(sc, placeIds); // one batch for the page
+  const placeByObject = new Map<string, PublicPlaceRef>(); const [nearGem] = await Promise.all([gemPlaceTest(sc, placeIds), authorsRead, placesRead, permittedGemsRead]); // one batch for the page; nothing below runs until all four have answered
 
   for (const r of uniqueRows) {
     const id = String(r.id);

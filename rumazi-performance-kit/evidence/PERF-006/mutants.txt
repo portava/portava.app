@@ -1,0 +1,12 @@
+authors not awaited                  FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (50.073667ms)
+places not awaited                   FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (72.347917ms)
+permitted not awaited                FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (20.393333ms)
+gem positions serial                 FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
+authors serial                       FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
+places serial                        FAILS  both post reads are issued before either answers, then all four lookups before any answers (1
+posts serial                         FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.482208ms)
+spine failure swallowed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (8.720125ms)
+spine not awaited without outside    FAILS  For You without discovery: 729 combinations of answered, refused and thrown reads (2.37375ms)
+spine not awaited with outside       FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (10.185541ms)
+outside before followed              FAILS  For You with discovery: 729 combinations of answered, refused and thrown reads (7.649292ms)
+no catch on spine                    FAILS  a second query that cannot even be built leaves no unhandled rejection behind the failed firs
