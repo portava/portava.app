@@ -17,6 +17,7 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../
 import { blockUser } from '../../../services/blocks.ts';
 import * as kinds from '../kinds/kindsApi.ts';
 import * as messaging from '../../../services/messaging.ts';
+import * as flags from '../../../context/FeatureFlagsContext.tsx';
 const mockBlocked = new Set<string>();
 let mockPending = false;
 const mockStart = jest.fn();
@@ -655,6 +656,45 @@ describe('what a chat is called and what it belongs to', () => {
     const view = await render(<TelegraphThread />);
     expect(view.getByText('Climbers')).toBeTruthy();
     expect(BARS.filter(name => view.queryByText(name))).toEqual([]);
+  });
+
+  it.each([
+    ['opened by its id alone', {}, 'Group chat'],
+    ['from the inbox, which has no name for it either', { threadType: 'group', title: '' }, 'Group chat'],
+    ['from a link that names it', { threadType: 'group', title: 'Our climb' }, 'Our climb'],
+    ['from a link for another kind of chat', { threadType: 'trip', title: 'Hue in spring' }, 'Group chat'],
+  ])('a group without a name, %s', async (_from, link, shown) => {
+    Object.assign(mockParams, link);
+    read.mockResolvedValue(answer('group', { title: null, context: null }));
+    const view = await render(<TelegraphThread />);
+    expect(['Group chat', 'Our climb', 'Hue in spring', 'Chat'].filter(name => view.queryByText(name))).toEqual([shown]);
+  });
+
+  it.each([
+    ['an event chat', 'direct', { title: 'Rooftop night', context: { kind: 'event', id: 'event-1' } }, 1],
+    ['a trip chat', 'trip', { title: 'Hue in spring', context: { kind: 'trip', id: 'trip-1' } }, 1],
+    ['a chat of two people', 'direct', {}, 0],
+  ] as const)('%s says who wrote a message where several people write', async (_kind, stored, belongs, names) => {
+    mockMessages.push({ id: 'm1', senderId: 'other-0', senderName: 'Mira', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'text', body: 'See you there' });
+    read.mockResolvedValue(answer(stored, belongs, stored === 'direct' && !names ? 1 : 2));
+    const view = await render(<TelegraphThread />);
+    await act(async () => {});
+    expect(view.getByText('See you there')).toBeTruthy();
+    expect(view.queryAllByText(/Mira/)).toHaveLength(names);
+  });
+
+  it('an event chat can be left, and has none of the controls of a group or of a chat of two people', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const leave = jest.spyOn(messaging, 'leaveThread').mockResolvedValue({ ok: true } as never);
+    jest.spyOn(flags, 'useFeatureFlags').mockReturnValue({ isEnabled: (flag: string) => flag === 'telegraph_group_controls_enabled' } as never);
+    read.mockResolvedValue(answer('direct', { title: 'Rooftop night', context: { kind: 'event', id: 'event-1' } }));
+    const view = await render(<TelegraphThread />);
+    await fireEvent.press(view.getByTestId('icon-MoreVertical'));
+    for (const other of ['Group settings and members', 'Block user', 'Delete for me']) expect(view.queryByText(other)).toBeNull();
+    await fireEvent.press(view.getByText('Leave group'));
+    await act(async () => { await alert.mock.calls.at(-1)![2]![1]!.onPress!(); });
+    expect(leave.mock.calls.map(call => call[0])).toEqual(['thread']);
+    expect(router.replace).toHaveBeenCalledWith('/messages');
   });
 
   it('an event chat with one other person in it is not a chat with that person', async () => {

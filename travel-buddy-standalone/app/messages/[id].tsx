@@ -904,7 +904,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const sameContext = !!threadType && threadType === params.threadType; const named = telegraphHeader.response?.title !== undefined, belongsTo = telegraphHeader.response?.context;
   const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
-    : named ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined;
+    : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
   const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
@@ -1082,7 +1082,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Merge: per-thread override takes precedence over global langSettings
   const autoTranslate = preferences.autoTranslate ?? langSettings?.auto_translate_messages ?? true;
   const defaultShowOriginal = preferences.showOriginal ?? langSettings?.show_original_messages ?? false;
-  const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group';
+  const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group' || threadType === 'event';
 
   // Sender-side rate-limit: "Waiting for reply" = the current user has a
   // PENDING outgoing message request to this person. We check the server so
@@ -1094,7 +1094,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
   const isWaitingForReply = isDirect && (checkingRequest || hasOutgoingRequest === true);
 
-  const headerTitle = title && title.trim() ? title : 'Chat';
+  const headerTitle = title && title.trim() ? title : threadType === 'group' ? 'Group chat' : 'Chat';
 
   // ── Calling (Phases 2–3) — Telegraph DM + Rent a Buddy entry points ────────
   // Buttons appear on eligible DMs and call-eligible RAB booking threads;
@@ -2255,7 +2255,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onClose={() => setShowSafetySheet(false)}
         threadType={threadType}
         onAddPeople={threadType === 'direct' && !isE2ee && flagEnabled('telegraph_dm_group_formation_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'add' } } as never) : undefined}
-        onManageGroup={isGroupThread && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
+        onManageGroup={isGroupThread && threadType !== 'event' && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
         otherUserId={otherUserId}
         isMuted={threadIsMuted}
         onToggleMute={async () => {

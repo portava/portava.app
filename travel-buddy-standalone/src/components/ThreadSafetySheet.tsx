@@ -245,7 +245,7 @@ export function ThreadSafetySheet({
           )}
 
           {/* Leave — group only */}
-          {(threadType === 'trip' || threadType === 'circle' || threadType === 'group') && onLeave && (
+          {(threadType === 'trip' || threadType === 'circle' || threadType === 'group' || threadType === 'event') && onLeave && (
             <Pressable accessibilityRole="button" style={sh.row} onPress={handleLeave}>
               <LogOut size={18} color="#EF4444" />
               <Text style={[sh.rowLabel, sh.destructive]}>Leave group</Text>
