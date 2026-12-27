@@ -256,6 +256,11 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
     await pause(w, false);
     for (const at of [s.old, s.revived, s.back, s.gone, s.withdrawn, s.claimed, s.over, s.sent]) assert.equal(await run(at), "idle");
     await changed("the start of the workers", {});
+    // The paired worker takes the stop again under its old operation, before anybody approved again.
+    const stale = await x.claim(p), old = await x.operation(p);
+    assert.equal(stale.job.roam, old.operation);
+    assert.deepEqual(await x.act(p, "reserve", { operation: old.operation, review: old.review, claim: stale.key }), { error: "forbidden" });
+    assert.deepEqual([await x.party(p), await p.s.request(p.link)], [undefined, null], "no Roam request for the paid stop");
     const ordinary = await r.stop();
     assert.equal(await run(ordinary), "submitted");
     assert.equal((await ordinary.approve()).outcome, "approved");
