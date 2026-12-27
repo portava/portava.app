@@ -315,7 +315,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     title = `${name} · ${APP_NAME} Passport`;
     const bio = (((profile as any).bio as string | null) ?? "").trim();
     description = bio ? bio.slice(0, 200) : `Check out @${handle}'s travel passport on ${APP_NAME}.`;
-    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png`;
+    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png${stampQuery}`;
   }
 
   res
@@ -353,12 +353,12 @@ router.get("/passport/:username", shareHandler);
 // existence *is* the secret. (The profile pages above may 404 because handles
 // are a public, enumerable namespace — a different trade-off, made earlier.)
 //
-// og:image is the same generic branded render for every entity. Per-entity OG
-// images are explicitly out of scope; /api/users/_/og-image.png resolves no
-// profile and so returns renderOgPng(null), the brand card, cached 600s.
+// A public stamp can link to its own preview. All other entities use the
+// generic brand image, which resolves no profile.
 
 /** Anonymous-visible facts about an entity. Absent ⇒ render the generic card. */
 interface ResolvedEntity {
+  stampOwner?: string;
   title: string;
   description: string;
 }
@@ -566,6 +566,11 @@ const ENTITY_SPECS: EntitySpec[] = [
 
       if (!await mayShowCollectedStamps(sc, data.user_id)) return null;
       let name = clamp(data.title_override, 60);
+      const { data: owner, error: ownerError } = await sc.from("profiles")
+        .select("id, handle, passport_visibility, is_private, account_status").eq("id", data.user_id).maybeSingle();
+      if (ownerError || !owner) return null;
+      const audience = await resolveProfileVisibility(sc, null, data.user_id, owner);
+      if (audience.visibility !== "full" || audience.privacySettings?.show_stamps === false) return null;
       if (!name && data.stamp_definition_id) {
         // One extra primary-key lookup, only for stamps already proven public.
         const { data: def } = await sc
@@ -578,6 +583,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
+        stampOwner: typeof owner?.handle === "string" && /^[a-z0-9_]+$/i.test(owner.handle) ? owner.handle : undefined,
         title: `${name || "Stamp"} · ${APP_NAME} Passport`,
         description: where
           ? `A passport stamp earned in ${where} on ${APP_NAME}.`
@@ -704,7 +710,9 @@ function makeEntityShareHandler(spec: EntitySpec) {
             resolved?.description ??
             `Open this link in ${APP_NAME} to see it. Trips, stamps, events and postcards from travelers around the world.`,
           pageUrl,
-          imageUrl: `${origin}/api/users/_/og-image.png`,
+          imageUrl: resolved?.stampOwner
+            ? `${origin}/api/users/${encodeURIComponent(resolved.stampOwner)}/og-image.png?stamp=${encodeURIComponent(id)}`
+            : `${origin}/api/users/_/og-image.png`,
           deepLink,
           noindex: resolved === null || share.sent,
           ogType: "website",

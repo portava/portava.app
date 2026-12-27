@@ -14,7 +14,7 @@
  *
  * Uses the built-in RN Share API + expo-sharing (no extra native linking needed).
  */
-import { useRef, useState, useCallback, useEffect } from 'react';
+import { useRef, useState, useCallback, useLayoutEffect } from 'react';
 import { View, Share, Platform } from 'react-native';
 import * as ExpoSharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
@@ -42,13 +42,13 @@ export function useStampShare(stamp: PassportStampNew | null, username: string |
   const artworkSettledRef = useRef(false);
   const settleWaitersRef = useRef<Array<() => void>>([]);
 
-  /* Reset the readiness gate whenever the stamp changes: a previously settled
-     card must not let a new stamp's capture skip the wait. Pending waiters are
-     released (their timeout still bounds the wait for the new artwork). */
-  const stampId = stamp?.id ?? null;
-  useEffect(() => {
-    if (stampId !== null) artworkSettledRef.current = false;
-  }, [stampId]);
+  const onArtworkPending = useCallback(() => { artworkSettledRef.current = false; }, []);
+  const publicId = stamp?.visibility === 'public' && !stamp.isRevoked ? stamp.id : null;
+  const currentId = useRef(publicId);
+  useLayoutEffect(() => {
+    currentId.current = publicId;
+    return () => { currentId.current = null; };
+  }, [publicId]);
 
   const onArtworkSettled = useCallback(() => {
     artworkSettledRef.current = true;
@@ -86,6 +86,7 @@ export function useStampShare(stamp: PassportStampNew | null, username: string |
           /* Wait for artwork to load/fail (bounded) so the capture never
              shows an empty artwork area. */
           await waitForArtwork();
+          if (currentId.current !== stamp.id) return;
           const raw = await captureRef(cardRef, {
             format: 'jpg',
             quality: 0.9,
@@ -97,6 +98,7 @@ export function useStampShare(stamp: PassportStampNew | null, username: string |
         }
       }
 
+      if (currentId.current !== stamp.id) return;
       if (imageUri) {
         try {
           if (Platform.OS === 'ios') {
@@ -134,5 +136,5 @@ export function useStampShare(stamp: PassportStampNew | null, username: string |
     }
   }, [stamp, username, waitForArtwork]);
 
-  return { cardRef, share, sharing: state.sharing, error: state.error, onArtworkSettled };
+  return { cardRef, share, sharing: state.sharing, error: state.error, onArtworkPending, onArtworkSettled };
 }

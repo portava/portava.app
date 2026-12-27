@@ -49,7 +49,7 @@ interface Props {
 
 export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpdated, username }: Props) {
   const { pending, notice, locked, change, retry } = useStampSettings(visible ? stamp : null, isOwner, onStampUpdated);
-  const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
 
   // The hero and share card already use the same expo-image cache.
@@ -303,7 +303,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
       {/* Off-screen StampShareCard — captured by useStampShare for the native share sheet */}
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard key={stamp.id} stamp={legacy} visibility="public" username={username ?? undefined} onArtworkSettled={onArtworkSettled} />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} username={username ?? undefined} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </Modal>
   );

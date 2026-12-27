@@ -1,5 +1,6 @@
 import { normalizeName, type CityDesign } from './catalog.ts';
 import { cleanDistrict, lighting, original, postmarks, type StampStyle } from './personal.ts';
+import { districtScene } from './districts.ts';
 import { lettering } from './lettering.ts';
 import { cityLandscape } from './landscapes.ts';
 import { group, line, paper, path, Print, randomSeries, repeat } from './print.ts';
@@ -50,20 +51,22 @@ const coarse = edge(12);
 
 export function cityStampSvg(design: CityDesign, size: number, uid: string, style: StampStyle = original) {
   const { scene, seed } = design;
-  const palette = style.light === 'original' ? scene?.colors ?? palettes[seed % palettes.length] : lighting[style.light];
+  const district = normalizeName(cleanDistrict(style.district));
+  const local = districtScene(scene?.city, district);
+  const palette = style.light === 'original' ? local?.colors ?? scene?.colors ?? palettes[seed % palettes.length] : lighting[style.light];
   const p = new Print(palette, seed, style.light);
   const mini = size < 56;
   const detail = size >= 116;
   const id = 'window' + uid.replace(/[^a-zA-Z0-9]/g, '');
   const frame = detail ? fine : coarse;
   const city = normalizeName(design.city);
-  const country = normalizeName(cleanDistrict(style.district) || design.country);
+  const country = district || normalizeName(design.country);
   const largeTitle = !detail || !country || country === city;
   const height = mini ? 168 : largeTitle ? 125 : 116;
   const cut = seed % 3;
   const inset = cut === 0 ? 13 : cut === 1 ? 4 : 0;
   const mask = `M0 ${inset}L${inset} 0H${168-inset}L168 ${inset}V${height}H0Z`;
-  const body = scene ? scene.draw(p) : cityLandscape(p, city) ?? skyline(p);
+  const body = local?.draw(p) ?? scene?.draw(p) ?? cityLandscape(p, city) ?? skyline(p);
   const sceneLayer = mini ? group(-32,0,1.38,1.45,body) : group(0,0,1,height / 116,body);
   const title = !mini ? lettering(city, largeTitle ? 162 : 151, 151, largeTitle ? 28 : 23, paper) : '';
   const caption = !largeTitle ? lettering(country, 174, 114, 9, '#FFE3A4', true)

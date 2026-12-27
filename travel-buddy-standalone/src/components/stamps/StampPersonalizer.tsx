@@ -14,7 +14,7 @@ export function OwnerStampArtwork(props: StampArtworkProps) {
 type Props = StampArtworkProps & { isOwner: boolean; neighborhood?: string | null };
 
 export function StampPersonalizer({ isOwner, neighborhood, ...props }: Props) {
-  const local = useStampStyle(props.stamp, isOwner);
+  const local = useStampStyle(props.stamp, isOwner, true);
   if (!local.key) return <StampArtwork {...props} />;
   return <Editor key={local.key} artwork={props} local={local} neighborhood={neighborhood} />;
 }
@@ -27,7 +27,8 @@ function Editor({ artwork, local, neighborhood }: {
   neighborhood?: string | null;
 }) {
   const [draft, setDraft] = useState<StampStyle | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [editingVersion, setEditingVersion] = useState(0);
+  const [notice, setNotice] = useState('');
   const city = cityDesign(artwork.stamp)!.city;
   const busy = local.status === 'saving';
   const areas = nearby(city);
@@ -35,9 +36,15 @@ function Editor({ artwork, local, neighborhood }: {
   const area = areas.find(a => a.name.toUpperCase() === draft?.district.trim().toUpperCase());
 
   async function finish(value: StampStyle | null) {
-    setFailed(false);
-    if (await local.save(value)) setDraft(null);
-    else setFailed(true);
+    setNotice('');
+    const result = await local.save(value, editingVersion);
+    if (result === 'saved') {
+      setDraft(null);
+      setNotice(value ? 'Saved to your account.' : 'Original stamp restored.');
+    } else if (result === 'conflict') {
+      setDraft(null);
+      setNotice('This stamp changed on another device. Review the latest version before editing again.');
+    } else setNotice('Couldn’t confirm the save. Check your connection and try again.');
   }
 
   function choices<K extends 'light' | 'activity'>(field: K, labels: Record<StampStyle[K], string>) {
@@ -63,15 +70,16 @@ function Editor({ artwork, local, neighborhood }: {
   return (
     <View style={s.root}>
       <StampArtwork {...artwork} stamp={draft ? decorate(artwork.stamp, draft) : local.stamp} />
-      {local.status === 'error' ? <Text style={s.note}>Couldn’t read this device’s stamp style. Reopen to retry.</Text>
-        : !draft ? (
+      {notice && <Text accessibilityRole="alert" style={s.note}>{notice}</Text>}
+      {local.legacy && !draft && <Text style={s.note}>Saved only on this device. Edit and save to sync this design.</Text>}
+      {!draft ? (
           <Pressable accessibilityRole="button" disabled={local.status !== 'ready'} style={s.choice}
-            onPress={() => { setDraft(local.style ?? original); setFailed(false); }}>
+            onPress={() => { setEditingVersion(local.version); setDraft(local.style ?? original); setNotice(''); }}>
             <Text style={s.text}>{local.style ? 'Edit stamp style' : 'Personalize stamp'}</Text>
           </Pressable>
         ) : (
           <View style={s.panel}>
-            <Text style={s.note}>Only on this device. Public views and shares keep the original stamp.</Text>
+            <Text style={s.note}>Saved designs sync to your account. Anyone who can see this stamp can see your design, including the neighborhood.</Text>
             <Text style={s.heading}>Light</Text>
             {choices('light', lights)}
             <Text style={s.heading}>Place or activity</Text>
@@ -97,9 +105,8 @@ function Editor({ artwork, local, neighborhood }: {
               </ScrollView>
             )}
             {area && <Text style={s.note}>{area.name} · {area.subject}</Text>}
-            {failed && <Text accessibilityRole="alert" style={s.note}>Couldn’t save this style. Please try again.</Text>}
             <View style={s.actions}>
-              <Pressable accessibilityRole="button" style={s.choice} disabled={busy} onPress={() => setDraft(null)}>
+              <Pressable accessibilityRole="button" style={s.choice} disabled={busy} onPress={() => { setDraft(null); setNotice(''); }}>
                 <Text style={s.text}>Cancel</Text>
               </Pressable>
               <Pressable accessibilityRole="button" style={[s.choice, s.active]} disabled={busy}

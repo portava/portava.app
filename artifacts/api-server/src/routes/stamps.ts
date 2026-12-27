@@ -14,6 +14,7 @@
  * GET  /stamps/country/:country            — public stamps for a country
  * GET  /stamps/:stampId                    — single user_stamp (visibility-gated)
  * PATCH /stamps/:userStampId/visibility    — update stamp visibility (owner only)
+ * PATCH /stamps/:userStampId/style      — save or reset the owner’s stamp front
  * PATCH /stamps/:userStampId/display       — toggle display_on_passport (owner only)
  * POST /stamps/check-eligibility           — dry-run eligibility check
  * POST /stamps/recalculate/me              — safe idempotent recalculate for caller
@@ -23,6 +24,7 @@
  * trigger/service code). Admin HTTP award goes through /api/admin/stamps/award.
  */
 
+import { patchStyleSchema, readStampStyles, visibleFront } from "../services/passport/stampStyles.js";
 import { Router } from "express";
 import { buildStampCollections, withUnlockInstructions } from "../services/passport/stampCollections.js";
 import { TRIP_STAMP_TARGETS, tripStampProgress } from "../services/passport/tripStampProgress.js";
@@ -337,7 +339,13 @@ router.get("/stamps/me/unified", async (req, res) => {
     buildUnifiedStamps(sc, user.id),
     unifiedViewEnabled(sc),
   ]);
-  res.json({ ...result, enabled });
+  // Decorate only the owner's final results. Counts and yearbook projections
+  // also use the unified service but have no need for personal labels.
+  const fronts = await readStampStyles(sc, result.stamps.flatMap(s =>
+    s.source === "v2_achievement" && s.userStampId ? [{ id: s.userStampId, city: s.city }] : []));
+  const stamps = result.stamps.map(s => s.userStampId
+    ? { ...s, ...visibleFront(fronts.get(s.userStampId), true) } : s);
+  res.json({ ...result, stamps, enabled });
 });
 
 // ── GET /stamps/me/progress ───────────────────────────────────────────────────
@@ -789,6 +797,36 @@ router.patch("/stamps/:userStampId/display", async (req, res) => {
   res.json({ id: userStampId, displayOnPassport: parsed.data.displayOnPassport });
 });
 
+// Decorations can follow the stamp's audience, but never supply evidence for a
+// place themselves. Re-check the source even when the client has an old stamp.
+router.patch("/stamps/:userStampId/style", async (req, res) => {
+  const { userStampId } = req.params;
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const parsed = patchStyleSchema.safeParse(req.body);
+  if (!isUuid(userStampId) || !parsed.success) { sendError(res, "invalid_payload", "Invalid stamp style"); return; }
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  const { personalStyle, expectedVersion } = parsed.data;
+  const { data: row, error } = await sc.from("user_stamps")
+    .select("id, user_id, is_revoked, city, source_type, source_id, stamp_definitions(slug)")
+    .eq("id", userStampId).eq("user_id", auth.user.id).eq("is_revoked", false).maybeSingle();
+  if (error) { sendError(res, "db_error"); return; }
+  if (!row?.city?.trim() || row.user_id !== auth.user.id || row.is_revoked) {
+    sendError(res, "not_found", "Stamp not found"); return;
+  }
+  const view = await readStampPresenceView(sc, [row]);
+  if (!view.mayShowPlace(row)) { sendError(res, "not_found", "Stamp not found"); return; }
+  const { data: revision, error: failed } = await sc.rpc("save_passport_stamp_style", {
+    p_user_stamp_id: row.id, p_owner_id: auth.user.id, p_expected_revision: expectedVersion, p_style: personalStyle,
+  });
+  if (failed) { sendError(res, "db_error"); return; }
+  if (revision === -1) { sendError(res, "not_found", "Stamp not found"); return; }
+  if (revision === 0) { sendError(res, "conflict", "Stamp changed. Refresh before saving."); return; }
+  if (revision !== expectedVersion + 1) { sendError(res, "db_error"); return; }
+  res.set("Cache-Control", "private, no-store").json({ id: row.id, personalStyle, styleVersion: revision });
+});
+
 // ── POST /stamps/award (service-role internal only) ──────────────────────────
 // Called ONLY by server-side trigger/service code via X-Internal-Secret header.
 // No user auth involved. Requires INTERNAL_API_SECRET env var to be set.
@@ -1109,12 +1147,16 @@ async function formatStamps(
   const view = await readStampPresenceView(sc as any, rows);
   const kept = rows.filter((r) => (opts.placeKeyed ? view.mayShowPlace(r) : true) && (opts.thirdParty ? view.presenceClaimHolds(r) : true));
   const placed = withPresencePlaces(view, kept, ["city", "country"]);
-  const artworkMap = await buildCatalogArtworkMap(sc, placed);
+  const [artworkMap, styles] = await Promise.all([
+    buildCatalogArtworkMap(sc, placed),
+    readStampStyles(sc, placed),
+  ]);
   const shown = placed.map((r) =>
     !view.mayShowPlace(r) && typeof r.catalog_id === "string" && artworkMap.get(r.catalog_id)?.placeScoped ? { ...r, catalog_id: null } : r,
   );
   return shown.map((r) => ({
     ...formatStamp(r, artworkMap),
+    ...visibleFront(styles.get(r.id), !!opts.ownerId && r.user_id === opts.ownerId),
     verificationLevel: achievementVerification(r, view),
     // A public stamp is not permission to disclose a private trip identifier.
     ...(opts.ownerId && opts.ownerId === r.user_id && !r.is_revoked &&

@@ -10,6 +10,7 @@ import {
   View, ScrollView, Text, Pressable, StyleSheet, Animated,
   AccessibilityInfo,
 } from 'react-native';
+import { frontFields } from '../../services/passportStampMappers.ts';
 import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
@@ -40,6 +41,7 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   ) as PassportStamp['kind'];
   return {
     id: item.userStampId,
+    ...(item.city ? frontFields(item) : {}),
     kind,
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,

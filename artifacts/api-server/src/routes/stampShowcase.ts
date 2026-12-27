@@ -17,6 +17,7 @@
  */
 
 import { Router } from "express";
+import { readStampStyles, visibleFront } from "../services/passport/stampStyles.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -36,6 +37,7 @@ const STAMP_FIELDS =
 function formatShowcaseStamp(row: any, rank: number) {
   return {
     userStampId: row.id,
+    ...row.front,
     rank,
     earnedAt: row.earned_at,
     city: row.city,
@@ -64,14 +66,19 @@ async function loadShowcaseRows(sc: any, userId: string): Promise<any[]> {
   return data ?? [];
 }
 
-async function loadStamps(sc: any, ownerId: string, ids: string[]): Promise<Map<string, any>> { // only the owner's own: a showcase row written before migration 4399 can name anybody's stamp
+async function loadStamps(sc: any, ownerId: string, ids: string[], publicOnly = false): Promise<Map<string, any>> { // only the owner's own: a showcase row written before migration 4399 can name anybody's stamp
   if (ids.length === 0) return new Map();
   const { data, error } = await sc
     .from("user_stamps")
     .select(STAMP_FIELDS).eq("user_id", ownerId)
     .in("id", ids);
   if (error) throw new Error(error.message);
-  const view = await readStampPresenceView(sc, (data ?? []) as any[]); return new Map(withPresencePlaces(view, (data ?? []) as any[], ["city", "country"]).map((r) => [r.id, { ...r, presenceClaimHolds: view.presenceClaimHolds(r) }])); // H4 (stampPresenceView.ts): a stamp's place is shown only with occurrence evidence
+  const view = await readStampPresenceView(sc, (data ?? []) as any[]);
+  const placed = withPresencePlaces(view, (data ?? []) as any[], ["city", "country"]);
+  const styles = await readStampStyles(sc, placed.filter(row => !publicOnly || row.visibility === "public"));
+  return new Map(placed.map(r => [r.id, {
+    ...r, presenceClaimHolds: view.presenceClaimHolds(r), front: visibleFront(styles.get(r.id), !publicOnly),
+  }]));
 }
 
 // ── GET /api/stamps/showcase ─────────────────────────────────────────────────
@@ -190,7 +197,7 @@ router.get("/users/:username/stamp-showcase", asyncHandler(async (req, res) => {
   if (!profile) { sendError(res, "not_found", "User not found"); return; }
 
   const rows = (await openShelves(sc, (profile as any).id, auth.user.id)).stamps ? await loadShowcaseRows(sc, (profile as any).id) : []; // where the passport is closed, so is its showcase
-  const stamps = await loadStamps(sc, (profile as any).id, rows.map((r) => r.user_stamp_id));
+  const stamps = await loadStamps(sc, (profile as any).id, rows.map((r) => r.user_stamp_id), true);
 
   // Public filter: visibility must be public AND not revoked. Order preserved.
   const items = rows

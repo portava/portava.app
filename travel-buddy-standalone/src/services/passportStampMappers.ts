@@ -3,6 +3,7 @@
  * Kept free of side-effectful imports (supabase, fetch) so they can be
  * unit-tested in Node directly.
  */
+import { savedFront, stampFront } from '../lib/cityStamps/personal.ts';
 import type { StampDefinition, PassportStampNew } from './passportStamps.ts';
 import type { PassportStamp, StampVerification } from '../types/models.ts';
 
@@ -93,6 +94,7 @@ export function toLegacyStamp(s: PassportStampNew): PassportStamp {
   if (s.earnedAt) sub.push(new Date(s.earnedAt).getFullYear().toString());
   return {
     id: s.id,
+    ...(s.city && !s.isRevoked ? frontFields(s) : {}),
     kind,
     artworkIconKey: ({ first_step: 'Footprints', trip_planner: 'Route', first_trip_created: 'Plane', first_post: 'MessageCircle', first_postcard: 'Image' } as Record<string, string>)[s.definition?.slug ?? s.stampType],
     rarity: s.definition?.rarity,
@@ -123,10 +125,18 @@ export function mapDefinition(d: any): StampDefinition | null {
   };
 }
 
+export function frontFields(raw: { personalStyle?: unknown; styleVersion?: unknown }) {
+  const saved = savedFront(raw);
+  if (saved) return saved;
+  const style = stampFront(raw.personalStyle);
+  return style ? { personalStyle: style } : {};
+}
+
 export function mapStamp(r: any): PassportStampNew {
   const def = mapDefinition(r.definition ?? r.stamp_definitions ?? null);
   return {
     id:                 r.id,
+    ...(r.city && !(r.is_revoked ?? r.isRevoked) ? frontFields(r) : {}),
     stampDefinitionId:  r.stamp_definition_id ?? r.stampDefinitionId ?? null,
     definition:         def,
     stampType:          def?.stampType ?? r.stamp_type ?? r.stampType ?? 'city',

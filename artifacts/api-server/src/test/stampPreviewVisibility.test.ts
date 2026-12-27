@@ -18,6 +18,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import passportRouter from "../routes/passport.js";
+import stampsRouter from "../routes/stamps.js";
 
 const ALICE = "bb000000-0000-4000-a000-000000000002"; // public profile
 const BOB   = "cc000000-0000-4000-a000-000000000003"; // private profile
@@ -211,6 +212,7 @@ before(async () => {
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
   app.use("/", passportRouter);
+  app.use("/", express.json(), stampsRouter);
   server = createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 });
@@ -368,5 +370,72 @@ describe("GET /users/:username/og-image.png?stamp=<id>", () => {
     const resp = await fetch(`http://127.0.0.1:${addr.port}/users/alice_public/og-image.png?stamp=${STAMP_PUBLIC}`);
     const cc = resp.headers.get("cache-control") ?? "";
     assert.ok(!/immutable/.test(cc), "stamp preview must not be immutable-cached");
+  });
+});
+
+describe("personalized stamps", () => {
+  it("saves with the owner account, reads on a second device and shows only the public design on share links", async () => {
+    const state: FakeState = JSON.parse(JSON.stringify(baseState));
+    state.feature_flags = [{ flag: "stamp_system_v2_enabled", enabled: true }];
+    const saved: any[] = state.passport_stamp_styles = [];
+    const client = {
+      ...makeClient(state),
+      auth: { getUser: async () => ({ data: { user: { id: ALICE } }, error: null }) },
+      rpc: async (name: string, args: any) => {
+        assert.equal(name, "save_passport_stamp_style");
+        assert.equal(args.p_owner_id, ALICE);
+        assert.equal(args.p_user_stamp_id, STAMP_PUBLIC);
+        if (args.p_expected_revision !== (saved[0]?.revision ?? 0)) return { data: 0 };
+        saved[0] = { user_stamp_id: STAMP_PUBLIC, style: args.p_style, revision: args.p_expected_revision + 1 };
+        return { data: saved[0].revision };
+      },
+    };
+    const addr = server.address() as import("net").AddressInfo;
+    const call = (id: string, body?: object) => fetch(`http://127.0.0.1:${addr.port}/stamps/${id}` + (body ? "/style" : ""), {
+      method: body ? "PATCH" : "GET",
+      headers: { "content-type": "application/json", authorization: "Bearer style-test" },
+      body: body && JSON.stringify(body),
+    });
+    const personalStyle = { light: "day", activity: "camera", district: "Shibuya" };
+    const patch = { personalStyle, expectedVersion: 0 };
+    const preview = `/users/alice_public/stamps/${STAMP_PUBLIC}/preview`;
+    const card = `/users/alice_public/og-image.png?stamp=${STAMP_PUBLIC}`;
+    _setTestClient(client, true);
+    _setTestServiceClient(client as any);
+    try {
+      const before = (await getRaw(server, card)).body;
+      const denied = await call(STAMP_OF_DANA, patch);
+      assert.equal(denied.status, 404, await denied.text());
+      assert.equal((await call(STAMP_REVOKED, patch)).status, 404);
+      assert.equal((await call(STAMP_PUBLIC, { ...patch, city: "Rome" })).status, 400);
+      assert.equal((await call(STAMP_PUBLIC, { ...patch, personalStyle: { ...personalStyle, district: "<svg>" } })).status, 400);
+      const write = await call(STAMP_PUBLIC, patch);
+      assert.equal(write.status, 200);
+      assert.deepEqual(await write.json(), { id: STAMP_PUBLIC, personalStyle, styleVersion: 1 });
+      const read = (await (await call(STAMP_PUBLIC)).json()).stamp;
+      assert.equal(read.userId, ALICE);
+      assert.equal(read.styleVersion, 1);
+      assert.deepEqual(read.personalStyle, personalStyle);
+      assert.equal((await call(STAMP_PUBLIC, patch)).status, 409);
+      const publicCard = (await getJson(server, preview)).json;
+      assert.match(publicCard.artworkUrl, /^data:image\/png;base64,iVBOR/);
+      assert.ok(!("styleVersion" in publicCard));
+      const after = await getRaw(server, card);
+      assert.equal(after.contentType, "image/png");
+      assert.ok(!after.body.equals(before));
+      state.user_stamps.find(row => row.id === STAMP_PUBLIC).visibility = "private";
+      assert.equal((await getJson(server, preview)).status, 404);
+      state.user_stamps.find(row => row.id === STAMP_PUBLIC).visibility = "public";
+      state.passport_postcards = [];
+      assert.equal((await call(STAMP_PUBLIC, { personalStyle: null, expectedVersion: 1 })).status, 404);
+      assert.equal((await getJson(server, preview)).status, 404);
+      state.passport_postcards = baseState.passport_postcards;
+      assert.equal((await call(STAMP_PUBLIC, { personalStyle: null, expectedVersion: 1 })).status, 200);
+      assert.equal((await getJson(server, preview)).json.artworkUrl, null);
+    } finally {
+      const restored = makeClient(baseState);
+      _setTestServiceClient(restored as any);
+      _setTestClient(restored as any, true);
+    }
   });
 });

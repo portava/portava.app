@@ -33,6 +33,30 @@ export function readStyle(raw: string | null): StampStyle | null {
   } catch { return null; }
 }
 
+/** Reject malformed server data before it can become drawing instructions. */
+export function stampFront(value: unknown): StampStyle | null {
+  if (!value || typeof value !== 'object') return null;
+  const { light, activity, district } = value as StampStyle;
+  if (typeof light !== 'string' || !Object.prototype.hasOwnProperty.call(lights, light) ||
+      typeof activity !== 'string' || !Object.prototype.hasOwnProperty.call(activities, activity) ||
+      typeof district !== 'string' || district.length > 44 || cleanDistrict(district) !== district) return null;
+  return { light, activity, district };
+}
+
+export interface SavedFront {
+  personalStyle: StampStyle | null;
+  styleVersion: number;
+}
+
+export function savedFront(value: unknown): SavedFront | null {
+  if (!value || typeof value !== 'object') return null;
+  const { personalStyle, styleVersion } = value as SavedFront;
+  const decoded = stampFront(personalStyle);
+  if (!Number.isSafeInteger(styleVersion) || styleVersion < 0 || (styleVersion === 0 && personalStyle !== null)
+    || (personalStyle !== null && !decoded)) return null;
+  return { personalStyle: decoded, styleVersion };
+}
+
 export const lighting = {
   dawn: '3C3057 986483 FFDB94 F59A90 FFF1AC',
   day: '083957 208996 BBE4B7 5ACCE4 FFB939',
@@ -41,7 +65,7 @@ export const lighting = {
 };
 
 // Small engravings inside an enamel postmark. Separate from rarity and
-// verification. Only the private copy of the stamp ever receives these.
+// verification. Display them only alongside visible city artwork.
 const marks: Record<Exclude<StampStyle['activity'], 'none'>, string> = {
   cafe: 'M-10 -3H6V2Q6 9 -2 9Q-10 9 -10 2ZM6 -2H9Q14 1 9 4H6M-11 11H10M-6 -7Q-8 -10 -6 -12M1 -7Q-1 -10 1 -12',
   market: 'M-12 -3L-9 -10H9L12 -3Q9 3 6 -3Q3 3 0 -3Q-3 3 -6 -3Q-9 3 -12 -3M-9 1V10H9V1M-3 9V3H3V9',

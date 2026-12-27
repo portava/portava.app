@@ -54,7 +54,7 @@ function StampDetailContent({
   const { pending, change, locked, notice, retry } = useStampSettings(stamp, isOwner, onStampUpdated);
   const [copied, setCopied] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
-  const { cardRef, share, sharing } = useStampShare(stamp, null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, null);
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
@@ -238,7 +238,7 @@ function StampDetailContent({
       </ScrollView>
 
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard stamp={legacy} visibility="public" />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </>
   );

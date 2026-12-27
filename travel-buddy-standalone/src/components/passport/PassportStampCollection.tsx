@@ -123,7 +123,7 @@ function StampChit({ stamp: base, isOwner, onPress }: { stamp: PassportStamp; is
         </View>
       ) : city ? (
         <View style={[ch.artArea, { padding: 0 }]}>
-          <CityStampArtwork personal={stamp.personalStyle} design={city} size={ART_H} />
+          <CityStampArtwork personal={stamp.personalStyle ?? undefined} design={city} size={ART_H} />
         </View>
       ) : (
         <View style={[ch.artArea, { backgroundColor: accent }]}>

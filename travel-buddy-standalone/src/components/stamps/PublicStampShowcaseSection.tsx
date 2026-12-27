@@ -10,6 +10,7 @@ import React from 'react';
 import {
   View, ScrollView, Text, Pressable, StyleSheet,
 } from 'react-native';
+import { frontFields } from '../../services/passportStampMappers.ts';
 import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import type { PassportStamp } from '../../types/models.ts';
 import { color, space, radius, dot} from '../../theme/tokens.ts';
@@ -39,6 +40,7 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   ) as PassportStamp['kind'];
   return {
     id: item.userStampId,
+    ...(item.city ? frontFields(item) : {}),
     kind,
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,

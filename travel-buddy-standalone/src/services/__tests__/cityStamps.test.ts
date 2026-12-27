@@ -1,6 +1,6 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { activities, lights, readStyle, cleanDistrict, original } from '../../lib/cityStamps/personal.ts';
+import { nearby, activities, lights, readStyle, cleanDistrict, original } from '../../lib/cityStamps/personal.ts';
 import { CITY_ALIASES, CITY_CENTROIDS } from '../../lib/cityCentroids.ts';
 import { cityDesign, scenes, normalizeName } from '../../lib/cityStamps/catalog.ts';
 import { cityStampSvg } from '../../lib/cityStamps/postage.ts';
@@ -80,4 +80,27 @@ it('draws every light and activity separately, with bounded and escaped district
   assert.doesNotMatch(print({...original,district: 'a</text><script>'}), /<script>/);
   assert.equal(readStyle('bad'), null);
   assert.equal(readStyle(JSON.stringify({...original, light: 'constructor'})), null);
+});
+
+it('changes the main picture for every suggested neighborhood even without text, badges or a lighting change', () => {
+  const pictures = new Set<string>();
+  for (const scene of scenes) {
+    const base = design(scene.city, scene.country);
+    const thumbnail = (district: string) => cityStampSvg(base, 40, 'tile', { ...original, light:'day', district });
+    const city = thumbnail('');
+    for (const area of nearby(scene.city)) {
+      const art = thumbnail(area.name);
+      assert.notEqual(art, city, area.name);
+      assert.doesNotMatch(art, /undefined|NaN/);
+      assert.equal(pictures.has(art), false, area.name);
+      pictures.add(art);
+    }
+  }
+  assert.equal(pictures.size, 16);
+  const small = (city: string, district: string) =>
+    cityStampSvg(design(city), 40, 'tile', { ...original, district });
+  assert.equal(small('Tokyo', 'Shibuya'), small('東京', '渋谷区'));
+  assert.equal(small('Tokyo', 'Shinjuku City'), small('Tokyo', 'Shinjuku'));
+  assert.equal(small('Kyoto', 'Shibuya'), small('Kyoto', ''));
+  assert.equal(small('Tokyo', 'Manhattan'), small('Tokyo', ''));
 });

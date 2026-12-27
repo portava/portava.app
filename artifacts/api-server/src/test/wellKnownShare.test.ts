@@ -410,12 +410,23 @@ describe("E: entity share landing pages", () => {
     _setTestServiceClient(makeEntitySc({
       user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
       stamp_definitions: [{ id: "def-1", name: "Lisbon Explorer" }],
+      profiles: [publicProfile()],
     }) as any);
     r = await getReq(`/stamp/${EID}`);
     assert.match(r.text, /og:title" content="Lisbon Explorer · Rumazi Passport"/, "falls back to the catalog name");
+    assert.ok(r.text.includes(`/api/users/wanderer/og-image.png?stamp=${EID}`));
   });
 
   // ── private entities ──────────────────────────────────────────────────────
+
+  it("does not reveal an owner handle or stamp art in a private passport link", async () => {
+    _setTestServiceClient(makeEntitySc({
+      profiles: [publicProfile({ is_private: true, passport_visibility: "private" })],
+      user_stamps: [{ id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" }],
+    }) as any);
+    const { text } = await getReq(`/stamp/${EID}`);
+    assert.doesNotMatch(text, /Withheld stamp|wanderer|og-image\.png\?stamp=/);
+  });
 
   it("withholds the stamp title when its owner hides their collection", async () => {
     _setTestServiceClient(makeEntitySc({
@@ -883,6 +894,7 @@ describe("I: the app button keeps the stamp id", () => {
 
   it("carries a valid stamp id into the deep link and og:url", async () => {
     const { text } = await open(`?stamp=${STAMP}`);
+    assert.ok(text.includes(`/api/users/wanderer/og-image.png?stamp=${STAMP}`));
     assert.match(text, new RegExp(`href="travelbuddy://passport/@wanderer\\?stamp=${STAMP}"`));
     assert.match(text, new RegExp(`og:url" content="http[^"]*/u/wanderer\\?stamp=${STAMP}"`));
   });

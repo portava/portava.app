@@ -42,7 +42,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
   const city = cityDesign(stamp);
   let child: React.ReactElement;
 
-  if (stamp.universalArtworkUrl && !artFailed) {
+  if (stamp.universalArtworkUrl && !artFailed && !(city && stamp.personalStyle)) {
     // AI-generated universal artwork — render the image via expo-image for
     // memory/disk caching; fall back to the procedural design on error.
     // contentFit="contain" preserves the transparent stamp frame (never crop).
@@ -70,7 +70,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
       </View>
     );
   } else if (city) {
-    child = <CityStampArtwork personal={stamp.personalStyle} design={city} size={size} rotate={rotate} label={`${stamp.label}, ${city.city} stamp`} />;
+    child = <CityStampArtwork personal={stamp.personalStyle ?? undefined} design={city} size={size} rotate={rotate} label={`${stamp.label}, ${city.city} stamp`} />;
   } else if (size < 56) {
     child = <StampIcon stamp={stamp} size={size} />;
   } else if (size < 120) {

@@ -15,8 +15,9 @@ const inks = {
 type Setting = 'reef' | 'port' | 'river' | 'city' | 'avenue' | 'gardens' | 'valley'
   | 'alpine' | 'desert' | 'piazza' | 'field' | 'lake' | 'cliff' | 'island';
 
-export type Landmark = readonly [
-  city: string, country: string, subject: string, setting: Setting, palette: keyof typeof inks,
+export type Landmark = readonly [city: string, country: string, ...Drawing];
+export type Drawing = [
+  subject: string, setting: Setting, palette: keyof typeof inks,
   silhouette: string, paperCut?: string, accent?: string, highlights?: string, keyline?: string,
 ];
 
