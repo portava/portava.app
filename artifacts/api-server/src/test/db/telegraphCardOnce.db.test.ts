@@ -17,6 +17,37 @@ const LAYER = migration(4453), UNDO = rollback(4453);
 const INDEX = "trip_plan_items_telegraph_card_once";
 const RECEIPT = "SELECT count(*)::int FROM public.schema_migration_ledger WHERE filename='4453_telegraph_card_once_in_a_plan.sql'";
 
+/**
+ * Two real sessions: somebody leaves a trip through the function of 4440 while their card becomes a plan or a poll. The
+ * one that is `first` holds its rows until the other waits. With the departure first, it holds the two rows that its
+ * function takes at its start, and the whole function runs while the other waits. Says how each one ended.
+ */
+async function meetDeparture(w: World, first: string, who: { trip: string; person: string; thread: string }, write: string, args: unknown[] = []) {
+  const leaver = await w.session("owner"), writer = await w.session();
+  const said = (p: Promise<unknown>, done: string) => p.then(() => done, (e: any) => `${e.code} ${e.message}`);
+  const joined = await w.root.one<string>("SELECT created_at::text FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [who.trip, who.person]);
+  const leave = () => said(leaver.all("SELECT public.trip_apply_departure($1,$2,$3::timestamptz)", [who.trip, who.person, joined]), "left");
+  const [holder, other] = first === "departure" ? [leaver, writer] : [writer, leaver];
+  await holder.all("BEGIN");
+  let left: Promise<string> | string, written: Promise<string> | string;
+  if (first === "departure") {
+    await leaver.all("SELECT FROM public.trips WHERE id=$1 FOR UPDATE", [who.trip]);
+    await leaver.all("SELECT FROM public.trip_members WHERE trip_id=$1 AND user_id=$2 FOR UPDATE", [who.trip, who.person]);
+    written = said(writer.all(write, args), "written");
+    await w.waitingOnLock(other.pid);
+    left = await leave();
+  } else {
+    written = await said(writer.all(write, args), "written");
+    left = leave();
+    await w.waitingOnLock(other.pid);
+  }
+  await holder.all((await (first === "departure" ? left : written)).match(/^(left|written)$/) ? "COMMIT" : "ROLLBACK");
+  const ends = await Promise.all([left, written]);
+  const seat = await w.root.one<boolean>(`SELECT m.status='left' AND s.left_at IS NOT NULL FROM public.trip_members m, public.message_thread_members s
+    WHERE m.trip_id=$1 AND m.user_id=$2 AND s.thread_id=$3 AND s.user_id=$2`, [who.trip, who.person, who.thread]);
+  return [ends[0] + (seat ? ", seat closed" : ""), ends[1]] as const;
+}
+
 it("the route recognises the index 4453 creates, and the rollback knows its function", () => {
   const route = readFileSync(new URL("../../routes/telegraphChat.ts", import.meta.url), "utf8");
   const known = new RegExp(/const CARD_TAKEN = \/(.+)\/;/.exec(route)![1]!);
@@ -188,6 +219,17 @@ describe("4453: a chat suggestion reaches one plan", { skip: !HAVE_DB }, () => {
     assert.deepEqual([removed, await attempt], ["removed", "42501 This suggestion is no longer available"]);
   });
 
+  for (const first of ["departure", "plan"] as const) it(`a plan and a departure from the trip (4440) at the same moment, the ${first} first`, async () => {
+    const t = twoTrips(), trip = t.trips[0], traveler = seedUser("card_leaver"), card = randomUUID();
+    exec(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${trip}','${traveler}','member','accepted');
+      INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${t.thread}','${traveler}');
+      UPDATE public.message_threads SET thread_type='trip',trip_id='${trip}' WHERE id='${t.thread}';
+      INSERT INTO public.telegraph_chat_suggestions(id,thread_id,user_id,intent_type,title,reason,status,expires_at)
+      VALUES ('${card}','${t.thread}','${traveler}','place','Tapas','nearby','shown',now()+interval '1 hour');`);
+    const [left, written] = await meetDeparture(w, first, { trip, person: traveler, thread: t.thread }, direct({ ...t, owner: traveler, card }), [trip]);
+    assert.deepEqual([left, written], ["left, seat closed", first === "plan" ? "written" : "42501 This suggestion is no longer available"]);
+  });
+
   it("rolls back without touching a plan, refuses another function, and installs again", async () => {
     const plans = () => w.root.one("SELECT md5(string_agg(i::text,'|' ORDER BY i.id)) FROM public.trip_plan_items i");
     const refuse = async () => { await assert.rejects(w.root.all(UNDO), /not the 4453 one/); await w.root.all("ROLLBACK"); };
@@ -348,6 +390,21 @@ describe("4454: a chat suggestion becomes a poll only while it may be used", { s
     await removal.all(removed === "removed" ? "COMMIT" : "ROLLBACK");
     assert.deepEqual([removed, await attempt], ["removed", "42501 This suggestion is no longer available"]);
   });
+
+  for (const first of ["departure", "poll"] as const) for (const numbered of [true, false]) {
+    it(`a poll and a departure from the trip (4440) at the same moment, the ${first} first, message numbers ${numbered ? "on" : "off"}`, async () => {
+      const c = chat(), host = seedUser("poll_host"), trip = randomUUID();
+      assert.equal(kernel(command({ trip_id: trip, actor_user_id: host, type: "CREATE_TRIP", payload: { title: "Polls", destination_city: "Porto", visibility: "private" } })).ok, true);
+      exec(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${trip}','${c.owner}','member','accepted');
+        UPDATE public.message_threads SET thread_type='trip',trip_id='${trip}' WHERE id='${c.thread}'`);
+      const flag = (on: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='telegraph_message_kernel_enabled'", [on]);
+      await flag(numbered);
+      try {
+        const [left, written] = await meetDeparture(w, first, { trip, person: c.owner, thread: c.thread }, post(c));
+        assert.deepEqual([left, written, posted(c)], ["left, seat closed", ...(first === "poll" ? ["written", 1] : ["42501 This suggestion is no longer available", 0])]);
+      } finally { await flag(false); }
+    });
+  }
 
   it("rolls back alone without touching a message, refuses another function, and installs again", async () => {
     const state = () => w.root.one("SELECT md5(string_agg(m::text,'|' ORDER BY m.id)) FROM public.messages m");
