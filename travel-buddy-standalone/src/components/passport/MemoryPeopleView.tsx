@@ -6,7 +6,7 @@ import { capturePostDestinationOwner, listPostDestinationMemories } from '../../
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { loadPassportPeople, setPassportMemorySource, type PeopleMemory } from '../../services/passportMemoryPeople.ts';
 import type { Memory } from '../../services/memories.ts';
-import { color, space, radius } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { color, space, radius } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 
 export function MemoryPeopleView() {
   const {userId}=useSession();
@@ -37,7 +37,7 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
   },[refresh]));
   const groups=new Map<string,{label:string;memories:PeopleMemory[]}>();
   for(const row of rows)if(row.people.state==='ready')for(const person of row.people.participants){
-    const group=groups.get(person.userId)??{label:person.name??person.handle??'Traveller',memories:[]};
+    const group=groups.get(person.userId)??{label:primaryIdentityText(person,'Traveller'),memories:[]};
     group.memories.push(row);groups.set(person.userId,group);
   }
   return <View style={s.wrap} testID="memories-view-people-list">

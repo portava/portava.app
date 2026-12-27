@@ -102,6 +102,15 @@ async function confirmDelete() {
   await act(async () => { void press('Delete memory?'); });
 }
 
+it.each([[null, '@lab_ana'], ['Ana Reyes', 'Ana Reyes']])('the owner whose shown name is %s is "%s"', async (name, shown) => {
+  mockStack = [HERE];
+  const answer = await loaded().json();
+  read = () => ({ ok: true, status: 200, json: async () => ({ memory: { ...answer.memory, owner: { id: me, handle: 'lab_ana', name, avatarUrl: null } } }) });
+  await render(<MemoryDetailScreen />);
+  expect(await screen.findByText(shown)).toBeTruthy();
+  expect(screen.queryByText('lab_ana')).toBeNull();
+});
+
 describe.each(opened)('opened %s', (how) => {
   const { before, after } = STACKS[how];
   beforeEach(() => { mockStack = [...before]; });

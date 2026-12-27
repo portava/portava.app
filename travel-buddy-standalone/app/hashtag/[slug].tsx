@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -66,7 +66,7 @@ function timeAgo(iso: string): string {
 
 function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
   'use no memo'; const openPost = () => router.push(`/post/${item.id}` as any);
-  const authorName = item.author ? item.author.name ?? item.author.handle : null;
+  const authorName = item.author ? primaryIdentityText(item.author, '') : null;
   return (
     // Touching anywhere on the row opens the post, but the row is not one
     // accessibility stop: the author, the inline links and the stats line

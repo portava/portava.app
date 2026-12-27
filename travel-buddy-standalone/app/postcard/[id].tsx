@@ -26,8 +26,8 @@ import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
 import { FullscreenPhoto } from '../../src/components/ui/FullscreenPhoto.tsx';
 import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
 import { getPostById, type PostRow } from '../../src/services/posts';
-import type { PostcardMediaItem } from '../../src/types/models.ts'; import { knownIdentityText } from '../../src/lib/identityLine.ts';
-import { color, space, radius, type as t, font, aspect } from '../../src/theme/tokens';
+import type { PostcardMediaItem } from '../../src/types/models.ts';
+import { color, space, radius, type as t, font, aspect } from '../../src/theme/tokens'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
 /** "AUGUST 30, 2026" — a printed-stamp date for the story header. */
 function formatStoryDate(iso: string | null | undefined): string {
@@ -126,7 +126,7 @@ export default function PostcardViewer() {
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
   const place = post ? placeLabelOf(post) : null;
   const experienceDate = formatStoryDate(post?.publishedAt ?? post?.createdAt);
-  const authorName = knownIdentityText(post?.author) ?? 'A traveler';
+  const authorName = primaryIdentityText(post?.author, 'A traveler');
 
   return (
     <View style={s.root} testID="postcard-viewer">

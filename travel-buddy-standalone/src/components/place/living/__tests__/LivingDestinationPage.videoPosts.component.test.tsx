@@ -59,6 +59,15 @@ const openShelf = async (mediaUrl: string, small: string | null) => {
 
 afterEach(async () => { await cleanup(); });
 
+it.each([
+  ['a name that is not shown: the server puts the bare handle there', { displayName: 'lab_ana', handle: 'lab_ana' }, '@lab_ana'],
+  ['a shown name', { displayName: 'Ana Reyes', handle: 'lab_ana' }, 'Ana Reyes'],
+  ['nothing', { displayName: null }, 'Traveler'],
+])('the top contributor with %s', async (_what, who, shown) => {
+  await render(<LivingDestinationPage place={PLACE} living={{ ...living([], []), topContributor: { userId: 'u1', avatarUrl: null, contributionCount: 3, ...who } }} />);
+  expect(screen.getByText(`Top contributor · ${shown}`)).toBeTruthy();
+});
+
 // A featured video is drawn twice: in the grid of the first tab, and on its shelf.
 describe.each([['the posts of the timeline', openGrid, 1], ['the featured videos', openShelf, 2]] as const)('%s', (_name, open, times) => {
   const each = (ref: string) => Array.from({ length: times }, () => signed(ref));

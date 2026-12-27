@@ -383,6 +383,31 @@ describe('a postcard of a destination', () => {
   });
 });
 
+describe('the person behind an entry, without a shown name, is the @handle', () => {
+  const person = { id: 'u1', handle: 'lab_ana', name: null, avatarUrl: null };
+  it.each([
+    ['the memories strip', async () => { await render(<MemoriesStrip />); }],
+    ['the memories of a place', async () => { mockParams = { city: 'Cebu', country: 'PH', label: 'Cebu' }; await render(<PlaceFeedScreen />); }],
+  ])('%s', async (_name, open) => {
+    jest.mocked(getMemoryFeed).mockResolvedValue({ ok: true, memories: [{ ...memory(photo), owner: person }], nextCursor: null } as never);
+    await open();
+    expect(await screen.findByText('@lab_ana')).toBeTruthy();
+  });
+
+  it('a post of a hashtag, seen and spoken', async () => {
+    mockParams = { slug: 'beach' };
+    jest.mocked(getHashtag).mockResolvedValue({ ok: true, data: { id: 'h1', slug: 'beach', name: 'Beach', usageCount: 1, isFollowing: false, topCity: null, createdAt: '2026-10-01T10:00:00Z' } } as never);
+    jest.mocked(getHashtagFeed).mockImplementation(async (_target, tab, scope) => ({ ok: true, data: { tab, scope, nextCursor: null, hasMore: false, items: [{
+      id: 'post1', type: 'post', content: 'Beach day', mediaUrls: [], createdAt: '2026-10-01T10:00:00Z', likeCount: 0, commentCount: 0, author: person, tags: [], hashtagUsages: [],
+    }] } }) as never);
+    await render(<HashtagFeedScreen />);
+    expect(await screen.findByText('@lab_ana')).toBeTruthy();
+    expect(screen.queryByText('lab_ana')).toBeNull();
+    expect(screen.getByLabelText('View author @lab_ana')).toBeTruthy();
+    expect(screen.getByLabelText('Open post 1 by @lab_ana')).toBeTruthy();
+  });
+});
+
 describe.each(memoryLists)('%s', (_name, open) => {
   it('a shared post keeps its own cover', async () => {
     await open(sharedPost);

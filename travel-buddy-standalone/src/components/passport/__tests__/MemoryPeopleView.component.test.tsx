@@ -19,9 +19,9 @@ const row=(people:any,title='Kyoto')=>({id:'scrapbook',title,people});
 const ready={state:'ready',sourceId:'source',resolvedSourceId:'source',anonymousCount:0,participants:[{userId:'person',name:null,handle:'traveller',rung:'PROFILE_LINKED'}]};
 beforeEach(()=>{jest.clearAllMocks();mockUser='owner';mockBlur=undefined;jest.mocked(loadPassportPeople).mockResolvedValue({ok:true,data:[row(ready)]});jest.mocked(listPostDestinationMemories).mockResolvedValue({ok:true,data:{memories:[{id:'album',ownerId:'owner',title:'My album'} as any],nextCursor:null}});jest.mocked(setPassportMemorySource).mockResolvedValue({ok:true,data:null});});
 it('groups actual permitted people and removes the old result on returning after revocation',async()=>{
- await render(<MemoryPeopleView/>);await waitFor(()=>expect(screen.getByText('traveller')).toBeTruthy());
+ await render(<MemoryPeopleView/>);await waitFor(()=>expect(screen.getByText('@traveller')).toBeTruthy());
  jest.mocked(loadPassportPeople).mockResolvedValue({ok:true,data:[row({...ready,participants:[]})]});
- await act(async()=>mockFocus());await waitFor(()=>expect(screen.queryByText('traveller')).toBeNull());
+ await act(async()=>mockFocus());await waitFor(()=>expect(screen.queryByText('@traveller')).toBeNull());
 });
 it('unlinked and unreadable sources remain distinct and never assert an empty participant list',async()=>{
  jest.mocked(loadPassportPeople).mockResolvedValue({ok:true,data:[row({state:'unlinked'}),row({state:'unavailable'},'Osaka')].map((r,i)=>({...r,id:String(i)}))});
@@ -37,7 +37,7 @@ it('only an explicit owner choice links an existing album, then rereads the resu
 });
 it('an uncertain save disables another write until closing rereads the actual association',async()=>{
  jest.mocked(setPassportMemorySource).mockResolvedValue({ok:false,message:'Unconfirmed. Refresh first.'});
- await render(<MemoryPeopleView/>);await waitFor(()=>expect(screen.getByText('traveller')).toBeTruthy());
+ await render(<MemoryPeopleView/>);await waitFor(()=>expect(screen.getByText('@traveller')).toBeTruthy());
  fireEvent.press(screen.getByLabelText('Choose album for Kyoto'));await waitFor(()=>expect(screen.getByText('My album')).toBeTruthy());fireEvent.press(screen.getByText('My album'));
  await waitFor(()=>expect(screen.getByText('Unconfirmed. Refresh first.')).toBeTruthy());fireEvent.press(screen.getByText('My album'));expect(setPassportMemorySource).toHaveBeenCalledTimes(1);
  fireEvent.press(screen.getByText('Close'));await waitFor(()=>expect(loadPassportPeople).toHaveBeenCalledTimes(2));
@@ -45,7 +45,7 @@ it('an uncertain save disables another write until closing rereads the actual as
 it('late responses from the previous account cannot restore private people',async()=>{
  let finish!:(v:any)=>void;jest.mocked(loadPassportPeople).mockReturnValueOnce(new Promise(done=>{finish=done;}));
  const view=await render(<MemoryPeopleView/>);mockUser='next';jest.mocked(loadPassportPeople).mockResolvedValue({ok:true,data:[]});await view.rerender(<MemoryPeopleView/>);
- await act(async()=>finish({ok:true,data:[row(ready)]}));expect(screen.queryByText('traveller')).toBeNull();
+ await act(async()=>finish({ok:true,data:[row(ready)]}));expect(screen.queryByText('@traveller')).toBeNull();
 });
 
 // NOTE: retain the callback from this render to simulate a delayed native tap.
@@ -93,5 +93,5 @@ it('does not follow a retained album press after the account stops viewing Peopl
  await view.rerender(<MemoryPeopleView/>);
  await act(async () => { press(); });
  expect(mockPush).not.toHaveBeenCalled();
- expect(screen.queryByText('traveller')).toBeNull();
+ expect(screen.queryByText('@traveller')).toBeNull();
 });

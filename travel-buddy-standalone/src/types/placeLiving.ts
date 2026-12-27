@@ -154,7 +154,7 @@ export interface PlaceLivingResponse {
   communityStatus?: 'ready' | 'unavailable';
   topContributor: {
     userId: string;
-    displayName: string | null;
+    displayName: string | null; /** absent from older servers; without a shown name `displayName` holds the same bare handle */ handle?: string | null;
     avatarUrl: string | null;
     contributionCount: number;
   } | null;

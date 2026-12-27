@@ -108,12 +108,6 @@ beforeEach(() => {
   getPostByIdMock.mockReset();
 });
 
-it('an author who shows no name is on the byline by their handle', async () => {
-  getPostByIdMock.mockResolvedValue({ ok: true, data: postcard({ author: { id: 'author-1', handle: 'lab_ana', name: null, avatarUrl: null } as unknown as PostRow['author'] }) });
-  await render(<PostcardViewer />);
-  expect(await screen.findByText(/Postcard · @lab_ana/)).toBeTruthy();
-});
-
 it('renders the postcard place, experience date, caption and byline from its data', async () => {
   getPostByIdMock.mockResolvedValue({ ok: true, data: postcard() });
 
@@ -126,6 +120,15 @@ it('renders the postcard place, experience date, caption and byline from its dat
   // Experience date is the printed stamp, from publishedAt.
   expect(screen.getByTestId('postcard-date')).toHaveTextContent('AUGUST 31, 2026');
   expect(screen.getByText(/Postcard · Maya/)).toBeTruthy();
+});
+
+it.each([
+  ['the @handle without a shown name', { id: 'author-1', handle: 'lab_ana', name: null, avatarUrl: null }, 'Postcard · @lab_ana'],
+  ['nobody when the author is not told', null, 'Postcard · A traveler'],
+])('the byline is %s', async (_what, author, byline) => {
+  getPostByIdMock.mockResolvedValue({ ok: true, data: postcard({ author } as Partial<PostRow>) });
+  await render(<PostcardViewer />);
+  expect(await screen.findByText(byline)).toBeTruthy();
 });
 
 it('shows a calm error (no crash) when the postcard is not found', async () => {

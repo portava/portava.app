@@ -73,7 +73,7 @@ import type {
   LivingDedupGroup,
   TimelineSlice,
 } from '../../../types/placeLiving.ts';
-import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
+import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { primaryIdentityText, withoutHandleAsName } from '../../../lib/displayIdentity.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1620,7 +1620,7 @@ interface PlaceTopContributorChipProps {
 }
 
 function PlaceTopContributorChip({ contributor }: PlaceTopContributorChipProps) {
-  const name = contributor.displayName ?? 'Traveler';
+  const name = primaryIdentityText(withoutHandleAsName(contributor));
 
   return (
     <View style={tc.wrap}>

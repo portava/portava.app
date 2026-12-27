@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import { memoryPlaceTarget, placeRouteParams } from '../features/memories/memoryPlaceTarget.ts';
 import { BookImage, MapPin } from 'lucide-react-native';
 import { getMemoryFeed, type Memory } from '../services/memories.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { MemoryCover } from './ui/MemoryCover.tsx';
 
 interface MemoriesStripProps {
@@ -71,9 +71,9 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
               <Text style={styles.cardTitle} numberOfLines={1}>
                 {m.title ?? 'Untitled Memory'}
               </Text>
-              {m.owner?.name ? (
+              {primaryIdentityText(m.owner, '') ? (
                 <Text style={styles.cardOwner} numberOfLines={1}>
-                  {m.owner.name}
+                  {primaryIdentityText(m.owner)}
                 </Text>
               ) : null}
               {(() => {

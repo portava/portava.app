@@ -406,7 +406,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction, onRepo
           {/* Owner */}
           {memory.owner && (
             <Text style={s.ownerText}>
-              {memory.owner.name ?? memory.owner.handle ?? 'Unknown'}
+              {primaryIdentityText(memory.owner, 'Unknown')}
             </Text>
           )}
 

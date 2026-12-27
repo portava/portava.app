@@ -23,7 +23,7 @@ import { MemoryCollection } from '../../src/features/memories/social/MemoryColle
 import { readMemoryPlaceTarget, type MemoryPlaceTarget } from '../../src/features/memories/memoryPlaceTarget.ts';
 import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -52,8 +52,8 @@ function MemoryRow({ memory }: { memory: Memory }) {
         <Text style={row.title} numberOfLines={1}>
           {memory.title ?? 'Untitled Memory'}
         </Text>
-        {memory.owner?.name ? (
-          <Text style={row.owner} numberOfLines={1}>{memory.owner.name}</Text>
+        {primaryIdentityText(memory.owner, '') ? (
+          <Text style={row.owner} numberOfLines={1}>{primaryIdentityText(memory.owner)}</Text>
         ) : null}
         <Text style={row.date}>{formatDate(memory.createdAt)}</Text>
         {(memory.likeCount ?? 0) > 0 ? (
