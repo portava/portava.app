@@ -7,7 +7,7 @@ import { MediaDubbingManagement } from './MediaDubbingManagement.tsx';
 
 export function MediaDubbingManagementEntry({ source, active, onWithdrawn }: { source: string; active: boolean; onWithdrawn: () => void }) {
   const { userId, isAuthed } = useSession();
-  if (!active || !isAuthed || !userId) return null;
+  if (!active || !isAuthed || !userId || /^(file|content|ph|assets-library|blob|data):/i.test(source)) return null; // a file that is still only on this phone has no AI audio to manage
   return <OwnerEntry key={JSON.stringify([source, userId])} source={source} userId={userId} onWithdrawn={onWithdrawn} />;
 }
 
@@ -65,7 +65,7 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
 }
 
 const styles = StyleSheet.create({
-  open: { position: 'absolute', top: 12, right: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
+  open: { position: 'absolute', top: 62, right: 10, /* below the player's full-screen button (top 10, 44 high) */ backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
   light: { color: '#fff', fontSize: 14 },
   shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008', paddingTop: 64 },
   sheet: { flexGrow: 0, backgroundColor: '#fff', padding: 16, maxHeight: '85%' },

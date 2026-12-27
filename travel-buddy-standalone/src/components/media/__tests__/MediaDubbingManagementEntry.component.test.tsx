@@ -69,3 +69,13 @@ it('background, inactivity and logout remove owner-management access', async () 
   await view.rerender(<MediaDubbingManagementEntry source="original" active onWithdrawn={withdrawn} />);
   expect(screen.queryByLabelText('Manage AI audio permission')).toBeNull();
 });
+
+it('is not offered for a file that is still only on the phone', async () => {
+  for (const local of ['file:///var/mobile/story.mov', 'content://media/7', 'ph://1']) {
+    const view = await render(<MediaDubbingManagementEntry source={local} active onWithdrawn={withdrawn} />);
+    expect(screen.queryByLabelText('Manage AI audio permission')).toBeNull();
+    await view.unmount();
+  }
+  await render(<MediaDubbingManagementEntry source="post-media/a/b.mp4" active onWithdrawn={withdrawn} />);
+  expect(screen.getByLabelText('Manage AI audio permission')).toBeTruthy();
+});
