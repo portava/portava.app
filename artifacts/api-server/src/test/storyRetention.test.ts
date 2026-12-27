@@ -148,6 +148,8 @@ function makeClient(db: FakeDb): any {
     let orderCol: string | null = null;
     let orderAsc = true;
     let limitN: number | null = null;
+    let firstN = 0;
+    let withStory = false;
     let mode: "select" | "update" | "delete" | "upsert" = "select";
     let patch: Row | null = null;
     let upsertRows: Row[] = [];
@@ -156,7 +158,10 @@ function makeClient(db: FakeDb): any {
     let headMode = false;
 
     const selected = (): Row[] => {
-      let out = db.rows(table).filter((r) => matches(r, filters));
+      // `stories!inner(…)`: a row beside its story, whose columns can be filtered on.
+      const story = (r: Row) => db.rows("stories").find((s) => s.id === r.story_id);
+      const joined = db.rows(table).flatMap((r) => (!withStory ? [r] : story(r) ? [{ ...r, "stories.expires_at": story(r)!.expires_at }] : []));
+      let out = joined.filter((r) => matches(r, filters));
       if (orderCol) {
         out = [...out].sort((a, b) => {
           const av = String(a[orderCol!] ?? "");
@@ -164,7 +169,7 @@ function makeClient(db: FakeDb): any {
           return orderAsc ? av.localeCompare(bv) : bv.localeCompare(av);
         });
       }
-      if (limitN !== null) out = out.slice(0, limitN);
+      if (limitN !== null) out = out.slice(firstN, firstN + limitN);
       return out;
     };
 
@@ -226,7 +231,8 @@ function makeClient(db: FakeDb): any {
     };
 
     const builder: any = {
-      select(_cols?: string, opts?: any) {
+      select(cols?: string, opts?: any) {
+        if (cols?.includes("stories!inner(")) withStory = true;
         if (mode !== "update" && mode !== "delete" && mode !== "upsert") mode = "select";
         if (opts?.count) countMode = true;
         if (opts?.head) headMode = true;
@@ -257,6 +263,7 @@ function makeClient(db: FakeDb): any {
       gt(c: string, v: any) { filters.push([c, "gt", v]); return builder; },
       order(c: string, o: any = {}) { orderCol = c; orderAsc = o.ascending !== false; return builder; },
       limit(n: number) { limitN = n; return builder; },
+      range(from: number, to: number) { firstN = from; limitN = to - from + 1; return builder; },
       maybeSingle() {
         const r = run();
         if (r.error) return Promise.resolve({ data: null, error: r.error });

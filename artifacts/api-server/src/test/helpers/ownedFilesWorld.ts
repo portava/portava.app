@@ -35,7 +35,7 @@ export interface OwnedFilesWorld {
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /** The parents a list may ask for beside its rows, `parent!inner(columns)`, with the column that names them. */
-const PARENT_KEY: Record<string, string> = { memories: "memory_id", posts: "post_id", media_assets: "media_asset_id" };
+const PARENT_KEY: Record<string, string> = { memories: "memory_id", posts: "post_id", media_assets: "media_asset_id", stories: "story_id" };
 
 const asText = (v: unknown): string => (typeof v === "boolean" ? String(v) : String(v ?? ""));
 

@@ -86,17 +86,17 @@ export function askedFile(key: string, bucket: string, path: string, stored?: st
   return { key, path, addresses: [...new Set([stored ?? bare, bare, full, encodeURI(bare), encodeURI(full)])] };
 }
 
-/** Names asked for in one read. The question travels in an address, which must not get too long. */
-const NAMES_PER_READ = 60;
+/** Names asked for in one read. The question travels in an address, which must not get too long: some servers take 8 KB of it, and long names fill that with fewer. */
+const NAMES_PER_READ = 60, LETTERS_PER_READ = 5_500;
 /** Rows taken from one read. The database cuts an answer at 1000 and does not say so; below that, a full answer shows. */
 const ROWS_PER_READ = 500;
 const PLAIN = /^[\w.:/-]+$/;
 
 /** Names in portions for one read each. One with other signs is asked for alone, because a list in an address needs escapes of its own. */
 export function portionsOf(names: readonly string[]): string[][] {
-  const plain = names.filter((name) => PLAIN.test(name)), out = names.filter((name) => !PLAIN.test(name)).map((name) => [name]);
-  for (let at = 0; at < plain.length; at += NAMES_PER_READ) out.push(plain.slice(at, at + NAMES_PER_READ));
-  return out;
+  const plain = names.filter((name) => PLAIN.test(name));
+  const other = names.filter((name) => !PLAIN.test(name));
+  return [...other.map((name) => [name]), ...partsThatFit(plain)];
 }
 export const anyOf = (query: any, column: string, names: readonly string[]): any => (names.length === 1 ? query.eq(column, names[0]) : query.in(column, names));
 /** An array for the database, with every element in quotes: a comma in a file name would otherwise make two of it. */
@@ -217,4 +217,16 @@ export async function findFileUses(sc: any, files: readonly AskedFile[]): Promis
     for (const use of found) if (use) note([key], use);
   }
   return uses;
+}
+
+function partsThatFit(names: readonly string[]): string[][] {
+  const parts: string[][] = [];
+  let room = 0;
+  for (const name of names) {
+    const letters = encodeURIComponent(name).length + 9; // with its quotes and its comma
+    if (letters > room || parts.at(-1)?.length === NAMES_PER_READ) { parts.push([]); room = LETTERS_PER_READ; }
+    parts.at(-1)!.push(name);
+    room -= letters;
+  }
+  return parts;
 }

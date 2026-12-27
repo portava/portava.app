@@ -354,15 +354,15 @@ export async function enqueueDueStories(
   //    separate sweep having run. It is the clock that decides, not the flag.
   //    'saved' is excluded (its bytes belong to a Highlight), 'removed' is
   //    excluded (a moderation record), 'deleted' has its own shorter clock.
-  const { data: archiveRows, error: archiveErr } = await sc
+  const archiveRows = await notInTheLedgerYet(sc, limit, (from) => sc
     .from("stories")
     .select("id, owner_id, media_url")
     .in("state", ["active", "expired"])
     .is("saved_to_highlight_id", null)
     .lt("expires_at", archiveCutoff)
     .order("expires_at", { ascending: true })
-    .limit(limit);
-  if (archiveErr) throw archiveErr;
+    .order("id", { ascending: true })
+    .range(from, from + limit - 1));
 
   // 2. Owner-deleted entries whose recovery window has closed.
   //
@@ -379,15 +379,15 @@ export async function enqueueDueStories(
   //
   //    `.or()` rather than two queries: one row can satisfy both predicates and
   //    enqueuing it twice is a duplicate-key round trip for nothing.
-  const { data: deletedRows, error: deletedErr } = await sc
+  const deletedRows = await notInTheLedgerYet(sc, limit, (from) => sc
     .from("stories")
     .select("id, owner_id, media_url")
     .eq("state", "deleted")
     .not("deleted_at", "is", null)
     .or(`deleted_at.lt.${deletedCutoff},expires_at.lt.${archiveCutoff}`)
     .order("deleted_at", { ascending: true })
-    .limit(limit);
-  if (deletedErr) throw deletedErr;
+    .order("id", { ascending: true })
+    .range(from, from + limit - 1));
 
   // The bookkeeping columns are written explicitly rather than left to the
   // table's defaults. `next_attempt_at` is a scan predicate — processPurgeQueue
@@ -410,11 +410,11 @@ export async function enqueueDueStories(
     row: any;
     reason: "archive_expired" | "owner_deleted";
   }> = [
-    ...((archiveRows ?? []) as any[]).map((row) => ({
+    ...archiveRows.map((row) => ({
       row,
       reason: "archive_expired" as const,
     })),
-    ...((deletedRows ?? []) as any[]).map((row) => ({
+    ...deletedRows.map((row) => ({
       row,
       reason: "owner_deleted" as const,
     })),
@@ -451,8 +451,8 @@ export async function enqueueDueStories(
   if (insErr) throw insErr;
 
   return {
-    archive: (archiveRows ?? []).length,
-    deleted: (deletedRows ?? []).length,
+    archive: archiveRows.length,
+    deleted: deletedRows.length,
   };
 }
 
@@ -806,61 +806,77 @@ export async function purgeExpiredEngagement(
 ): Promise<{ stories: number; rows: number; failures: string[] }> {
   const cutoff = daysAgoIso(nowMs, cfg.engagementRetentionDays);
   const failures: string[] = [];
-
-  const { data: rows, error } = await sc
-    .from("stories")
-    .select("id")
-    .lt("expires_at", cutoff)
-    .order("expires_at", { ascending: true })
-    .limit(limit);
-  if (error) throw error;
-
-  const ids = ((rows ?? []) as any[]).map((r) => String(r.id));
-  if (ids.length === 0) return { stories: 0, rows: 0, failures };
-
+  const stories = new Set<string>();
   let purged = 0;
+
+  // The three tables are asked for what is due, not the stories: nothing on a
+  // story says that its rows are gone already. The oldest 200 stories, asked for
+  // once an hour, were the same 200 each time, and a newer one kept the names of
+  // its viewers for as long as 200 older ones stood in the archive.
+  //
   // Literal `.from("…")` per table, for the same reason as findSurvivingReferences
   // above: `.from(table)` over a list is a blind spot to check:write-path-columns,
   // and this is a DELETE path. The verification body below stays single-sourced;
-  // only the two builders differ per table.
+  // only the builders differ per table.
   const engagementTables: ReadonlyArray<{
     table: string;
-    del: () => any;
-    count: () => any;
+    due: () => any;
+    del: (ids: string[]) => any;
+    count: (ids: string[]) => any;
   }> = [
     { table: "story_views",
-      del: () => sc.from("story_views").delete().in("story_id", ids),
-      count: () => sc.from("story_views").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_views").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_views").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_views").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
     { table: "story_reactions",
-      del: () => sc.from("story_reactions").delete().in("story_id", ids),
-      count: () => sc.from("story_reactions").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_reactions").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_reactions").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_reactions").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
     { table: "story_replies",
-      del: () => sc.from("story_replies").delete().in("story_id", ids),
-      count: () => sc.from("story_replies").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_replies").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_replies").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_replies").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
   ];
 
-  for (const { table, del, count: readCount } of engagementTables) {
-    const { error: delErr } = await del();
-    if (delErr) {
-      failures.push(`purge ${table} failed: ${(delErr as any)?.message ?? "unknown"}`);
-      continue;
-    }
-    // Read the state back rather than trusting the delete: supabase-js resolves
-    // on rejection, and "0 rows deleted" and "the delete was refused" are the
-    // same shape from here.
-    const { count, error: cntErr } = await readCount();
-    if (cntErr) {
-      failures.push(`could not verify ${table} purge: ${(cntErr as any)?.message ?? "unknown"}`);
-      continue;
-    }
-    if ((count ?? 0) > 0) {
-      failures.push(`${count} ${table} rows survived the purge for ${ids.length} stories`);
-      continue;
+  tables: for (const { table, due, del, count: readCount } of engagementTables) {
+    for (let round = 0; ; round += 1) {
+      const { data: rows, error } = await due().lt("stories.expires_at", cutoff).limit(limit);
+      if (error || !Array.isArray(rows)) {
+        failures.push(`could not read which ${table} are due: ${(error as any)?.message ?? "no rows in the answer"}`);
+        continue tables;
+      }
+      if (rows.length === 0) break;
+      if (round === ENGAGEMENT_ROUNDS) {
+        failures.push(`more ${table} are due than one pass takes`);
+        continue tables;
+      }
+      const found = [...new Set((rows as any[]).map((r) => String(r.story_id)))];
+      for (let at = 0; at < found.length; at += IDS_PER_READ) {
+        const ids = found.slice(at, at + IDS_PER_READ);
+        const { error: delErr } = await del(ids);
+        if (delErr) {
+          failures.push(`purge ${table} failed: ${(delErr as any)?.message ?? "unknown"}`);
+          continue tables;
+        }
+        // Read the state back rather than trusting the delete: supabase-js resolves
+        // on rejection, and "0 rows deleted" and "the delete was refused" are the
+        // same shape from here.
+        const { count, error: cntErr } = await readCount(ids);
+        if (cntErr) {
+          failures.push(`could not verify ${table} purge: ${(cntErr as any)?.message ?? "unknown"}`);
+          continue tables;
+        }
+        if ((count ?? 0) > 0) {
+          failures.push(`${count} ${table} rows survived the purge for ${ids.length} stories`);
+          continue tables;
+        }
+        for (const id of ids) stories.add(id);
+      }
     }
     purged += 1;
   }
 
-  return { stories: ids.length, rows: purged, failures };
+  return { stories: stories.size, rows: purged, failures };
 }
 
 /** Outstanding ledger entries, for the health surface. Null when unreadable. */
@@ -914,4 +930,33 @@ export async function runStoryRetention(
     backlog: backlog ?? -1,
     failures,
   };
+}
+
+/** How often one pass asks each table for more: enough for a large archive, and no pass without an end. */
+const ENGAGEMENT_ROUNDS = 200;
+
+/**
+ * The next `limit` stories of a list that are not in the ledger. An entry that waits for its
+ * next try keeps its story, so the oldest rows can all be waiting ones, and the first page
+ * alone would never get to a newer story that is due.
+ */
+async function notInTheLedgerYet(
+  sc: SupabaseClient,
+  limit: number,
+  due: (from: number) => PromiseLike<{ data: any; error: any }>,
+): Promise<any[]> {
+  const fresh: any[] = [];
+  for (let from = 0; fresh.length < limit; from += limit) {
+    const { data, error } = await due(from);
+    if (error) throw error;
+    const rows = (data ?? []) as any[], waiting = new Set<string>();
+    for (let at = 0; at < rows.length; at += IDS_PER_READ) {
+      const { data: entries, error: ledgerErr } = await sc.from("story_purge_queue").select("story_id").in("story_id", rows.slice(at, at + IDS_PER_READ).map(({ id }) => id));
+      if (ledgerErr) throw ledgerErr;
+      for (const entry of (entries ?? []) as any[]) waiting.add(String(entry.story_id));
+    }
+    fresh.push(...rows.filter(({ id }) => !waiting.has(String(id))));
+    if (rows.length < limit) break;
+  }
+  return fresh.slice(0, limit);
 }
