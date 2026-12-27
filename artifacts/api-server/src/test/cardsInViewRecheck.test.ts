@@ -838,6 +838,11 @@ describe("the short event lists when one closed account has the first events of 
     assert.deepEqual(candidates, []);
     assert.match(info, /^There are matches, but the traveler's own Compass settings could not be read/);
     assert.equal(reads.filter((table) => table === "events").length, 1);
+
+    for (const person of tables.profiles!) if (person.id === author) person.account_status = "deactivated"; // no match has been seen then
+    const unseen = await executeCompassTool(database(), viewer, profile, "search_events", {}) as Row;
+    assert.deepEqual(unseen.candidates, []);
+    assert.match(unseen.info, /^The traveler's own Compass settings could not be read just now.*NOT "no events"/);
   });
 });
 
@@ -897,6 +902,35 @@ describe("the searches of the assistant during a Safe Return session", () => {
     session();
     const answer = await executeCompassTool(database(), viewer, await getCompassProfile(database(), viewer), "search_events", {}) as Row;
     assert.deepEqual([answer.candidates, answer.safetyAttention.withheld], [[], 60]);
+    assert.doesNotMatch(answer.info, /could not look through/);
+  });
+
+  it("search_events says that it did not look through all events when it stopped before the end", async () => {
+    tables.events = Array.from({ length: 600 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
+    session();
+    const answer = await executeCompassTool(database(), viewer, await getCompassProfile(database(), viewer), "search_events", {}) as Row;
+    assert.deepEqual(answer.candidates, []);
+    assert.match(answer.info, /^No candidates offered: \d+ commercial.*could not look through all upcoming events/);
+  });
+
+  it("a search that goes on with what the profile knew says that the state could not be read", async () => {
+    session();
+    const profile = await getCompassProfile(database(), viewer);
+    faults.add("safe_return_sessions");
+    const { safetyAttention } = await executeCompassTool(database(), viewer, profile, "search_events", {}) as Row;
+    assert.deepEqual([safetyAttention.consulted, safetyAttention.suppressed, safetyAttention.withheld], [false, true, 1]);
+    assert.match(safetyAttention.info, /could not be read/);
+  });
+
+  it("a kept profile, as Discovery and Pulse take it, knows a session that started or ended by way of another server", async () => {
+    const active = async () => (await getCompassProfile(database(), viewer)).safeReturnActive;
+    assert.equal(await active(), false);
+    session();
+    assert.equal(await active(), true);
+    faults.add("safe_return_sessions");
+    assert.equal(await active(), false, "what it said when it was read");
+    faults.delete("safe_return_sessions"); tables.safe_return_sessions = [];
+    assert.equal(await active(), false);
   });
 });
 

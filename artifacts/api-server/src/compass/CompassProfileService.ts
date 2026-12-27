@@ -321,7 +321,7 @@ export async function getCompassProfile(
   if (!forceRefresh) {
     const cached = _cache.get(userId);
     if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
-      if (!audience) return cached.profile;
+      if (!audience) return withSafeReturn(cached.profile, await readSafetyAttention(db, userId)); // as below
       const blocked = [...audience.blocks.outgoing]; const safeReturn = await readSafetyAttention(db, userId); // a session that started or ended by way of another server
       const blockers = [...audience.blocks.incoming];
       return withChoices({
@@ -348,7 +348,7 @@ export async function getCompassProfile(
 
 // The choices of the Compass Preferences page, put into the profile the ranking
 // reads. Below, so that no cited line above moves; ESM hoists imports.
-import { CHOICE_COLUMNS, CLOSED_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js"; import { readSafetyAttention } from "./CompassSafetyAttention.js";
+import { CHOICE_COLUMNS, CLOSED_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js"; import { readSafetyAttention, withSafeReturn } from "./CompassSafetyAttention.js";
 
 type PreferencesRead = { data: Record<string, any> | null; error: { message: string } | null };
 const choicesOf = (read: PreferencesRead | null): CompassChoices => (read && !read.error ? parseCompassChoices(read.data) : CLOSED_CHOICES);

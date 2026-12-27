@@ -187,7 +187,7 @@ export function applySafetyAttention<T>(
 /** The reading plus the count, as a search tool or the feed reports it. */
 export function safetyAttentionOnTheWire(reading: SafetyAttentionReading, withheld: number) {
   return {
-    consulted: reading.consulted,
+    consulted: reading.consulted && reading.info === null, // a search may go on with what the profile knew after a read that failed
     suppressed: reading.suppressed,
     reason: reading.reason,
     withheld,

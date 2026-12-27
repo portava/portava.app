@@ -1151,7 +1151,7 @@ async function toolSearchEvents(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return held.kept.length > 0 || liveKept.length > 0
     ? { candidates: held.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosenRows === 0 && openRows > 0 ? leftOutInfo(choices, args) : cut ? "Event search could not look through all upcoming events right now. This is NOT \"no events\"; a narrower search may find some." : "No matching upcoming public events found." };
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}${cut ? `. ${NOT_ALL_READ}` : ""}` : chosenRows === 0 && openRows > 0 ? leftOutInfo(choices, args) : cut ? choices === CLOSED_CHOICES ? CHOICES_UNREAD : NOT_ALL_READ : "No matching upcoming public events found." };
 }
 
 async function toolGetPlaceDetails(sc: SupabaseClient, userId: string, args: Record<string, unknown>): Promise<unknown> {
@@ -2581,7 +2581,7 @@ const placeTerms = (p: any): string[] => [p.category, p.primary_category];
  * asks the profile. When it cannot be read, what the profile knows counts, and otherwise nothing is withheld.
  */
 async function safeReturnForSearch<P extends CompassProfile | null>(sc: SupabaseClient, userId: string, profile: P) {
-  const read = await readSafetyAttention(sc, userId), safety = !read.consulted && profile?.safeReturnActive ? safetyAttentionFrom(true) : read;
+  const read = await readSafetyAttention(sc, userId), safety = !read.consulted && profile?.safeReturnActive ? { ...safetyAttentionFrom(true), info: read.info } : read;
   return { safety, ranksFor: profile && withSafeReturn(profile, safety) };
 }
 
@@ -2590,6 +2590,10 @@ async function choicesForSearch(sc: SupabaseClient, userId: string, args: Record
   const choices = await choicesForRecommendations(sc, userId);
   return args["askedByName"] === true && choices !== CLOSED_CHOICES ? choicesWhenNamed(choices, [args["query"], args["category"]]) : choices;
 }
+
+const NOT_ALL_READ = "Event search could not look through all upcoming events right now. This is NOT \"no events\"; a narrower search may find some.";
+/** Nothing may be suggested then, and it is not known whether there is anything. */
+const CHOICES_UNREAD = "The traveler's own Compass settings could not be read just now, so no event may be suggested. This is NOT \"no events\". Say so, and that they can ask again in a moment.";
 
 /** There was something, and the choices of this person leave all of it out: the answer must not say that nothing exists. */
 function leftOutInfo(choices: CompassChoices, args: Record<string, unknown>): string {
