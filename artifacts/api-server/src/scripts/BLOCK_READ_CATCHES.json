@@ -326,6 +326,16 @@
       "why": "sendDiscoveryRefusal(transient_db, community_assembly_failed) — the community list is a refusal, not an unfiltered list."
     },
     {
+      "key": "routes/discovery.ts::answerCommunityRecheck::catch#1",
+      "kind": "catch",
+      "reads": [
+        "fetchBlockedSet"
+      ],
+      "fingerprint": "61009c2b4bb37d75",
+      "closedBy": "refuses",
+      "why": "sendError(degraded_unavailable) — the recheck of the cards on the screen is a failure, so no card is confirmed as still allowed. A block read that RETURNS an error answers the same way: excluded is null."
+    },
+    {
       "key": "routes/discoverySearch.ts::get /discovery/search::catch#1",
       "kind": "catch",
       "reads": [
