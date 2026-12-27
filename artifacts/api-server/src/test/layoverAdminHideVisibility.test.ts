@@ -88,7 +88,7 @@ describe("layover admin-hide visibility", () => {
   it("an active recommendation is returned", async () => {
     const tables = { layover_recommendations: [recRow({ id: "rec-active" })] };
     const db = makeLayoverDb(tables) as any;
-    const out = cards(await getRecommendations(db, SESSION_ID));
+    const out = cards(await getRecommendations(db, SESSION_ID, "user-1"));
     assert.equal(out.length, 1, "an active card must still reach the traveller");
     assert.equal(out[0]!.id, "rec-active");
   });
@@ -101,7 +101,7 @@ describe("layover admin-hide visibility", () => {
       ],
     };
     const db = makeLayoverDb(tables) as any;
-    const out = cards(await getRecommendations(db, SESSION_ID));
+    const out = cards(await getRecommendations(db, SESSION_ID, "user-1"));
     const ids = out.map((r) => r.id);
     assert.ok(!ids.includes("rec-hidden"), "an admin-hidden card must not be served to the traveller");
     assert.deepEqual(ids, ["rec-active"]);
@@ -112,7 +112,7 @@ describe("layover admin-hide visibility", () => {
       layover_recommendations: [recRow({ id: "rec-flagged", status: "flagged" })],
     };
     const db = makeLayoverDb(tables) as any;
-    const out = cards(await getRecommendations(db, SESSION_ID));
+    const out = cards(await getRecommendations(db, SESSION_ID, "user-1"));
     assert.deepEqual(
       out.map((r) => r.id),
       ["rec-flagged"],
@@ -128,7 +128,7 @@ describe("layover admin-hide visibility", () => {
       ],
     };
     const db = makeLayoverDb(tables) as any;
-    assert.deepEqual(cards(await getRecommendations(db, SESSION_ID)), []);
+    assert.deepEqual(cards(await getRecommendations(db, SESSION_ID, "user-1")), []);
   });
 
   it("admin/service inspection is unaffected: a direct query still sees hidden rows", async () => {
@@ -161,7 +161,7 @@ describe("layover admin-hide visibility", () => {
     const db = makeLayoverDb(tables, {
       failures: { "layover_recommendations:select": { message: "boom" } },
     }) as any;
-    const r = await getRecommendations(db, SESSION_ID);
+    const r = await getRecommendations(db, SESSION_ID, "user-1");
     assert.equal(r.ok, false, "an unreadable table must not answer with a card list at all");
     assert.match((r as any).message, /boom/);
   });

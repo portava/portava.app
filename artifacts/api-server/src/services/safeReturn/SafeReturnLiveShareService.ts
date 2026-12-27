@@ -534,7 +534,7 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
       .limit(pageSize + 1);
     if (after) query = query.gt("id", after);
     const { data, error } = await query;
-    if (error || !Array.isArray(data)) return null;
+    if (error || !Array.isArray(data)) { logger.warn({ err: error, sessionId }, "live shares could not be listed"); return null; }
     const rows = data.slice(0, pageSize);
     const shares = [];
     for (const row of rows) {
@@ -646,6 +646,6 @@ export async function shareReceiptsReady(db: SupabaseClient): Promise<boolean> {
   try {
     const { data, error } = await db.from("schema_migration_ledger").select("filename, checksum")
       .eq("filename", SHARE_RECEIPTS.filename).maybeSingle();
-    return !error && data?.checksum === SHARE_RECEIPTS.checksum;
+    if (error) logger.warn({ err: error }, "the receipt of the share migration could not be read"); return !error && data?.checksum === SHARE_RECEIPTS.checksum;
   } catch { return false; }
 }

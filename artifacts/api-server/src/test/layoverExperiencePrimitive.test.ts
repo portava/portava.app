@@ -421,7 +421,7 @@ describe("C. the descriptor never reaches a rating, a deadline, plan fit or stor
   it("the stored read path attaches the descriptor without touching what the row says", async () => {
     const t = tables();
     cards(await generateRecommendations(makeLayoverDb(t), AIRPORT, session(), NOW, { stableIds: true }));
-    const stored = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const stored = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     assert.ok(stored.length > 0, "positive control");
     for (const r of stored) {
       assertTenMembers(r);

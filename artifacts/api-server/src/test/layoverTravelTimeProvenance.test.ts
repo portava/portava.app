@@ -207,7 +207,7 @@ describe("getRecommendations — the persisted read path recovers provenance con
       { id: "r1", session_id: "session-1", rec_type: "food", title: "Airport Dining", safety_rating: "safe", travel_time_min: 0, activity_time_min: 45, return_buffer_min: 140, hard_return_time: null, inside_airport: true, sort_order: 0 },
       { id: "r2", session_id: "session-1", rec_type: "activity", title: "Night Market", safety_rating: "safe", travel_time_min: 25, activity_time_min: 90, return_buffer_min: 140, hard_return_time: null, inside_airport: false, sort_order: 1 },
     );
-    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     assert.equal(recs.length, 2);
     assert.equal(recs.find((r) => r.id === "r1")!.travelTimeSource, "inside_airport");
     assert.equal(recs.find((r) => r.id === "r2")!.travelTimeSource, "unknown_provenance");
@@ -220,7 +220,7 @@ describe("getRecommendations — the persisted read path recovers provenance con
     t.layover_recommendations.push(
       { id: "r3", session_id: "session-1", rec_type: "activity", title: "Routed", safety_rating: "safe", travel_time_min: 41, activity_time_min: 90, return_buffer_min: 140, hard_return_time: null, inside_airport: false, sort_order: 0, travel_time_source: "measured" },
     );
-    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     assert.equal(recs[0]!.travelTimeSource, "measured");
   });
 });

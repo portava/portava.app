@@ -396,7 +396,7 @@ describe("getRecommendations — a stored landside zero reads back as an absence
       { id: "r2", session_id: "session-1", rec_type: "activity", title: "Night Market", safety_rating: "not_recommended", travel_time_min: 0, activity_time_min: 0, return_buffer_min: 140, hard_return_time: null, inside_airport: false, sort_order: 1 },
       { id: "r3", session_id: "session-1", rec_type: "activity", title: "Legacy Row", safety_rating: "safe", travel_time_min: 25, activity_time_min: 90, return_buffer_min: 140, hard_return_time: null, inside_airport: false, sort_order: 2 },
     );
-    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     const by = (id: string) => recs.find((r) => r.id === id)!;
     assert.equal(by("r1").travelTimeMin, 0);
     assert.equal(by("r1").travelTimeSource, "inside_airport");
