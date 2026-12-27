@@ -34,6 +34,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
 import { PassportShareCard } from '../../components/PassportShareCard.tsx';
 import { usePassportShare } from '../../hooks/usePassportShare.ts';
@@ -153,11 +154,11 @@ export function PassportQrSheet({
               </View>
               <View style={s.nameRow}>
                 <Text style={s.firstName} numberOfLines={1}>
-                  {projection.firstName ?? 'Traveler'}
+                  {primaryIdentityText({ name: projection.firstName, handle: projection.handle })}
                 </Text>
                 {projection.verified ? <VerifiedStamp size="md" /> : null}
               </View>
-              {projection.handle ? <Text style={s.handle}>@{projection.handle}</Text> : null}
+              {projection.firstName && projection.handle ? <Text style={s.handle}>@{projection.handle}</Text> : null}
               {projection.homeCountry ? (
                 <View style={s.homeRow}>
                   <MapPin size={icon.s14} color={color.mute} />

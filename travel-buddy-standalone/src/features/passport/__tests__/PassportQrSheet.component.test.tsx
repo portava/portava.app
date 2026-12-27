@@ -160,6 +160,12 @@ describe('PassportQrSheet — QR panel', () => {
   });
 });
 
+it('without a shown name the sheet says @handle once, and never "Traveler" (291)', async () => {
+  await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={buildQrProjection({ ...RICH_INPUT, name: null })} />);
+  expect(screen.getAllByText('@ada')).toHaveLength(1);
+  expect(screen.queryByText('Traveler')).toBeNull();
+});
+
 // ── The picture that is shared ────────────────────────────────────────────────
 
 describe('PassportQrSheet — the shared picture', () => {

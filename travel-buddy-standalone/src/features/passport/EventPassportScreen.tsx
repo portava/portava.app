@@ -28,6 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Clock, UserPlus, MessageCircle, ShieldAlert } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
 import { resolveEventPassport, type EventPassportProjectionView } from './eventPassport.ts';
 import { shareRemainingLabel } from './eventPassportShareUtils.ts';
@@ -161,6 +162,7 @@ export function EventPassportBody({
 }) {
   'use no memo'; const remaining = shareRemainingLabel({ expiresAt });
   const restricted = Boolean(passport.restricted);
+  const who = { name: passport.identity.firstName, handle: passport.identity.handle };
   return (
     <ScrollView contentContainerStyle={s.body}>
       <View style={s.card}>
@@ -169,18 +171,18 @@ export function EventPassportBody({
             source={{ uri: avatarImageUri(passport.identity.avatarUrl) ?? undefined }}
             style={s.avatar}
             fallbackLabel=""
-            accessibilityLabel={`${passport.identity.firstName ?? 'Traveler'}'s photo`}
+            accessibilityLabel={`${primaryIdentityText(who)}'s photo`}
           />
         ) : (
           <View style={[s.avatar, s.avatarFallback]} />
         )}
 
         <View style={s.nameRow}>
-          <Text style={s.name}>{passport.identity.firstName ?? 'Traveler'}</Text>
+          <Text style={s.name}>{primaryIdentityText(who)}</Text>
           {passport.identity.verified ? <VerifiedStamp size="sm" /> : null}
         </View>
-        {passport.identity.handle ? (
-          <Text style={s.handle}>@{passport.identity.handle}</Text>
+        {handleUnderName(who) ? (
+          <Text style={s.handle}>{handleUnderName(who)}</Text>
         ) : null}
 
         {passport.identity.homeCountry ? (

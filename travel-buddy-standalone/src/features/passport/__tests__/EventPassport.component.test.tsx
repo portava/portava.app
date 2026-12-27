@@ -166,6 +166,16 @@ describe('EventPassportScreen (viewer side)', () => {
     expect(screen.queryByText('Message')).toBeNull();
   });
 
+  it('without a shown name says @handle once, and "Traveler" only when neither is known (291)', async () => {
+    const as = (over: object) => ({ ...READY, passport: { ...READY.passport, identity: { ...READY.passport.identity, ...over } } } as ScreenState);
+    const view = await render(<EventPassportScreen initialState={as({ firstName: null })} />);
+    expect(screen.getAllByText('@wanderer')).toHaveLength(1);
+    expect(screen.queryByText('Traveler')).toBeNull();
+    await view.unmount();
+    await render(<EventPassportScreen initialState={as({ firstName: null, handle: null })} />);
+    expect(screen.getByText('Traveler')).toBeTruthy();
+  });
+
   it('states that the share is temporary', async () => {
     await render(<EventPassportScreen initialState={READY} />);
     expect(screen.getByText(/Shared for this event ·/)).toBeTruthy();
