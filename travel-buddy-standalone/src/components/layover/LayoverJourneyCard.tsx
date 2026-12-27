@@ -165,7 +165,7 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
       {j.trip ? back(j.trip.id, j.trip.title) : null}
       {j.trip && canTie ? (
         <Pressable
-          accessibilityRole="button" accessibilityState={{ disabled: sending !== null, busy: sending === 'leave' }} testID="layover-journey-leave"
+          accessibilityRole="button" accessibilityLabel="Take it out of this trip" accessibilityState={{ disabled: sending !== null, busy: sending === 'leave' }} testID="layover-journey-leave"
           style={styles.quiet} disabled={sending !== null} onPress={() => askToLeave(j.trip?.title ?? null)}
         >
           {sending === 'leave' ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={styles.quietText}>Take it out of this trip</Text>}

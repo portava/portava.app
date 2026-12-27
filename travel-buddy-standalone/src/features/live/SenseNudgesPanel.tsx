@@ -112,7 +112,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
     <View style={s.wrap} testID="sense-nudges-panel">
       <View style={s.headRow}>
         <Text style={s.label}>Recent nudges</Text>
-        <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityState={{ disabled: checking, busy: checking }}>
+        <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityLabel="Check now" accessibilityState={{ disabled: checking, busy: checking }}>
           {checking ? <ActivityIndicator size="small" color={color.signal} /> : <RefreshCw size={12} color={color.signal} />}
           <Text style={s.checkText}>Check now</Text>
         </Pressable>

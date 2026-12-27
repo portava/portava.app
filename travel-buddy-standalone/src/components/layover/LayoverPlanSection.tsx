@@ -259,7 +259,7 @@ function LayoverPlanEditor({
             <Text style={styles.formLabel}>Inside the airport</Text>
             <Switch accessibilityLabel="Inside the airport" value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} trackColor={{ true: color.deep, false: color.haze }} />
           </View>
-          <Pressable accessibilityRole="button" accessibilityState={{ busy }} style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Add to plan" accessibilityState={{ busy }} style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
             <Text style={styles.saveBtnText}>Add to plan</Text>
           </Pressable>
         </View>

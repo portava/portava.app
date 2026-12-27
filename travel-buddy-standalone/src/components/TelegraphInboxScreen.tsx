@@ -869,7 +869,7 @@ function RequestCard({
 
       {/* Primary actions: Accept + Decline */}
       {request.acceptedElsewhere ? <Text style={rc.btnDeclineText}>{ALREADY_ACCEPTED_TITLE}</Text> : <View style={rc.primaryRow}>
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: accepting }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Accept" accessibilityState={{ busy: accepting }}
           style={[rc.btn, rc.btnAccept, busy && { opacity: 0.55 }]}
           onPress={handleAccept}
           disabled={busy}
@@ -880,7 +880,7 @@ function RequestCard({
           }
           <Text style={rc.btnAcceptText}>Accept</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: declining }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Decline" accessibilityState={{ busy: declining }}
           style={[rc.btn, rc.btnDecline, busy && { opacity: 0.55 }]}
           onPress={handleDecline}
           disabled={busy}

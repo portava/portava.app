@@ -128,7 +128,7 @@ export default function AvailabilityScreen() {
                   onPress={() => onQuickPill(p.key)}
                   disabled={settingQuick !== null}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: isActive, busy: isLoading, disabled: settingQuick !== null }}
+                  accessibilityLabel={p.label} accessibilityState={{ selected: isActive, busy: isLoading, disabled: settingQuick !== null }}
                 >
                   {isLoading
                     ? <ActivityIndicator size="small" color={isActive ? color.onInk : color.signal} />
@@ -220,7 +220,7 @@ export default function AvailabilityScreen() {
         {saveError ? <Text style={s.errorText}>{saveError}</Text> : null}
         <View style={s.saveRow}>
           <Pressable accessibilityRole="button" style={s.cancel} onPress={() => returnToPreviousScreen('/(tabs)/passport')}><Text style={s.cancelText}>Cancel</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }} style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
+          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Saved!' : 'Save'} accessibilityState={{ busy: saving }} style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
             {saving
               ? <ActivityIndicator size="small" color={color.onInk} />
               : saved ? <Check size={16} color={color.onInk} /> : null

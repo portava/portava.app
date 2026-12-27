@@ -156,7 +156,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   return (
     <View>
-    <Pressable style={[st.actionBtn, st.addFriendBtnStyle]} accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} onPress={() => run(send)} disabled={busy}>
+    <Pressable style={[st.actionBtn, st.addFriendBtnStyle]} accessibilityRole="button" accessibilityLabel={busy ? 'Sending…' : 'Send Friend Request'} accessibilityState={{ disabled: busy, busy }} onPress={() => run(send)} disabled={busy}>
       <UserPlus size={15} color="#fff" />
       <Text style={[st.btnText, { color: '#fff' }]}>{busy ? 'Sending…' : 'Send Friend Request'}</Text>
     </Pressable>
@@ -192,7 +192,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   if (verdict === 'allowed') {
     return (
-      <Pressable accessibilityRole="button" accessibilityState={{ busy: opening }}
+      <Pressable accessibilityRole="button" accessibilityLabel="Message" accessibilityState={{ busy: opening }}
         style={[st.actionBtn, st.msgBtnStyle, opening && { opacity: 0.65 }]}
         disabled={opening}
         onPress={async () => {
@@ -396,7 +396,7 @@ function KebabMenu({
           <View style={st.menuCard}>
             <Pressable
               style={st.menuItem}
-              accessibilityRole="button" accessibilityState={{ selected: isSaved, busy: statusLoading || busy === 'save' }}
+              accessibilityRole="button" accessibilityLabel={isSaved ? 'Saved' : 'Save profile'} accessibilityState={{ selected: isSaved, busy: statusLoading || busy === 'save' }}
               onPress={handleSaveToggle}
               disabled={statusLoading || busy === 'save'}
             >
@@ -409,7 +409,7 @@ function KebabMenu({
             </Pressable>
             <Pressable
               style={[st.menuItem, st.menuItemBorder]}
-              accessibilityRole="button" accessibilityState={{ selected: isMuted, busy: statusLoading || busy === 'mute' }}
+              accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute' : 'Mute'} accessibilityState={{ selected: isMuted, busy: statusLoading || busy === 'mute' }}
               onPress={handleMuteToggle}
               disabled={statusLoading || busy === 'mute'}
             >

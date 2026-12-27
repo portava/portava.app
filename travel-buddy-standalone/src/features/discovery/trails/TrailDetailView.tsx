@@ -248,7 +248,7 @@ function TrailDetailContent({
       </View> : null}
       {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
       {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
-        accessibilityState={{ busy: moreBusy }} testID="trail-more" onPress={() => { void showMore(); }}>
+        accessibilityLabel={moreBusy ? 'Loading…' : moreError ? 'Try again' : 'More from this Trail'} accessibilityState={{ busy: moreBusy }} testID="trail-more" onPress={() => { void showMore(); }}>
         <Text style={ds.ghostText}>{moreBusy ? 'Loading…' : moreError ? 'Try again' : 'More from this Trail'}</Text>
       </Pressable> : null}
       {!underReview && related?.state === 'unavailable' ? <View testID="trail-related-unavailable">

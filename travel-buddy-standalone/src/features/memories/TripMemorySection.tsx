@@ -127,7 +127,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
           style={[tm.createBtn, creating && { opacity: 0.5 }]}
           onPress={handleCreate}
           disabled={creating}
-          accessibilityRole="button" accessibilityState={{ disabled: creating, busy: creating }}
+          accessibilityRole="button" accessibilityLabel={creating ? 'Creating…' : 'Create a memory from this trip'} accessibilityState={{ disabled: creating, busy: creating }}
         >
           {creating ? (
             <ActivityIndicator size="small" color={color.signal} />

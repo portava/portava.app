@@ -1636,7 +1636,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   : <Text style={styles.publishBtnText}>Publish event</Text>}
               </Pressable>
 
-              <Pressable accessibilityRole="button" accessibilityState={{ busy: drafting }}
+              <Pressable accessibilityRole="button" accessibilityLabel="Save as draft" accessibilityState={{ busy: drafting }}
                 style={[styles.saveDraftBtn, drafting && { opacity: 0.6 }]}
                 onPress={handleSaveDraft}
                 disabled={drafting}

@@ -167,7 +167,7 @@ export default function BuddySessions() {
                 <Text style={s.note}>Waiting for the traveller to confirm.</Text>
               ) : null}
               {a.start ? (
-                <Pressable accessibilityRole="button" accessibilityState={{ busy }}
+                <Pressable accessibilityRole="button" accessibilityLabel="Start session" accessibilityState={{ busy }}
                   style={({ pressed }) => [s.btn, pressed && { opacity: layout.pressedOpacity }]}
                   disabled={busy}
                   onPress={() => confirmAct(item, 'start')}
@@ -178,7 +178,7 @@ export default function BuddySessions() {
                 </Pressable>
               ) : null}
               {a.complete ? (
-                <Pressable accessibilityRole="button" accessibilityState={{ busy }}
+                <Pressable accessibilityRole="button" accessibilityLabel="Complete session" accessibilityState={{ busy }}
                   style={({ pressed }) => [s.btn, pressed && { opacity: layout.pressedOpacity }]}
                   disabled={busy}
                   onPress={() => confirmAct(item, 'complete')}

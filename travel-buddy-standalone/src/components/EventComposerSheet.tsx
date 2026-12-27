@@ -915,7 +915,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   ) : null}
                 </View>
 
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
+                <Pressable accessibilityRole="button" accessibilityLabel={saving ? (isEditMode ? 'Saving…' : 'Publishing…') : (isEditMode ? 'Save changes' : 'Publish event')} accessibilityState={{ busy: saving }}
                   style={[s.publishBtn, (saving || uploadingCover) && { opacity: 0.6 }]}
                   onPress={() => handleSave(true)}
                   disabled={saving || uploadingCover}
@@ -928,7 +928,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 </Pressable>
 
                 {!isEditMode && (
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
+                  <Pressable accessibilityRole="button" accessibilityLabel="Save as draft" accessibilityState={{ busy: saving }}
                     style={[s.draftBtn, (saving || uploadingCover) && { opacity: 0.6 }]}
                     onPress={() => handleSave(false)}
                     disabled={saving || uploadingCover}

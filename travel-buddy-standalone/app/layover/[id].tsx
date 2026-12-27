@@ -1090,7 +1090,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={[styles.footerBtnText, { color: color.signal }]}>Return to airport</Text>
             </Pressable>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: reminderBusy }}
+            <Pressable accessibilityRole="button" accessibilityLabel={reminderStale ? 'Reminder out of date' : reminderSet ? 'Reminder set' : 'Remind me'} accessibilityState={{ busy: reminderBusy }}
               style={[styles.footerBtn, reminderBusy && styles.footerBtnDim]}
               onPress={handleReminder}
               disabled={reminderBusy}
@@ -1135,7 +1135,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={styles.footerBtnText}>Ask locals</Text>
             </Pressable>
           )}
-          <Pressable accessibilityRole="button" accessibilityState={{ busy: endBusy }}
+          <Pressable accessibilityRole="button" accessibilityLabel="End" accessibilityState={{ busy: endBusy }}
             style={[styles.footerBtn, styles.footerEnd, endBusy && styles.footerBtnDim]}
             onPress={confirmEnd}
             disabled={endBusy}

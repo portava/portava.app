@@ -585,7 +585,7 @@ export default function MeetupScreen() {
               <Pencil size={13} color={color.ink} />
               <Text style={s.editChipText}>Edit</Text>
             </Pressable>}
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === 'cancel' }} style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" accessibilityState={{ busy: actioning === 'cancel' }} style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
               <Text style={s.cancelChipText}>Cancel</Text>
             </Pressable>
           </View>
@@ -881,7 +881,7 @@ export default function MeetupScreen() {
               <Text style={s.voteHint}>Use the RSVP section above to confirm attendance</Text>
             </View>
             {canManageMeetup(meetup) && (
-              <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === `confirm_${meetup.timeOptions[0].id}` }}
+              <Pressable accessibilityRole="button" accessibilityLabel="Confirm time" accessibilityState={{ busy: actioning === `confirm_${meetup.timeOptions[0].id}` }}
                 style={[s.confirmBtn, { alignSelf: 'flex-end', marginTop: 4 }]}
                 onPress={() => handleConfirmTime(meetup.timeOptions[0].id)}
                 disabled={!!actioning}
@@ -937,7 +937,7 @@ export default function MeetupScreen() {
                       );
                     })}
                     {canManageMeetup(meetup) && (
-                      <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === `confirm_${opt.id}` }}
+                      <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: actioning === `confirm_${opt.id}` }}
                         style={s.confirmBtn}
                         onPress={() => handleConfirmTime(opt.id)}
                         disabled={!!actioning}
@@ -978,7 +978,7 @@ export default function MeetupScreen() {
               <Text style={[s.calBtnText, s.calBtnTextDisabled]}>Not available on web</Text>
             </View>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: calendarActioning }}
+            <Pressable accessibilityRole="button" accessibilityLabel={calendarAdded ? 'Added' : 'Add to Calendar'} accessibilityState={{ busy: calendarActioning }}
               style={[s.calBtn, calendarAdded && s.calBtnAdded]}
               onPress={handleAddToCalendar}
               disabled={calendarAdded || calendarActioning}

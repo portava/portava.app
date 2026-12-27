@@ -228,7 +228,7 @@ export function BookingLifecyclePanel({
       {gate ? <RabGateRefusalState refusal={gate} compact onRetry={() => { setGate(null); onChanged(); void loadChanges(); }} testID="lifecycle-gate" /> : null}
 
       {actions.start ? (
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'start' }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Start session" accessibilityState={{ busy: busy === 'start' }}
           style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
           disabled={busy !== null}
           testID="lifecycle-start"
@@ -252,7 +252,7 @@ export function BookingLifecyclePanel({
       ) : null}
 
       {actions.complete ? (
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'complete' }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Complete session" accessibilityState={{ busy: busy === 'complete' }}
           style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
           disabled={busy !== null}
           testID="lifecycle-complete"
@@ -287,7 +287,7 @@ export function BookingLifecyclePanel({
         <View style={p.confirmBox} testID="lifecycle-confirm-box">
           <Text style={p.note}>Your Buddy marked this session complete. Confirm it went ahead — or, if something was wrong, open a dispute instead.</Text>
           <View style={p.row}>
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'confirm' }}
+            <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: busy === 'confirm' }}
               style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
               disabled={busy !== null}
               testID="lifecycle-confirm"

@@ -251,7 +251,7 @@ function ReviewRow({
           <Text style={s.dismissText}>Dismiss</Text>
         </Pressable>
         <Pressable
-          accessibilityRole="button" accessibilityState={{ busy: row.confirming }} style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
+          accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: row.confirming }} style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
           onPress={() => onConfirm(row.id, addToPlan)}
           disabled={row.confirming}
         >

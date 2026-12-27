@@ -387,7 +387,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction, onRepo
 
         {/* Add media button (owner + under limit) */}
         {isOwner && items.length < 10 && (
-          <Pressable accessibilityRole="button" accessibilityState={{ busy: addingMedia }}
+          <Pressable accessibilityRole="button" accessibilityLabel={addingMedia ? 'Uploading…' : 'Add photos'} accessibilityState={{ busy: addingMedia }}
             style={[s.addMoreBtn, addingMedia && s.addMoreBtnDisabled]}
             onPress={handleAddMedia}
             disabled={addingMedia}

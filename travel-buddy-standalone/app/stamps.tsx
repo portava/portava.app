@@ -246,7 +246,7 @@ function StampList() {
                           key={v}
                           style={[styles.visBtn, selected.visibility === v && styles.visBtnActive]}
                           accessibilityRole="radio"
-                          accessibilityState={{checked:selected.visibility === v, disabled:visUpdating, busy:pending === v}}
+                          accessibilityLabel={v === 'friends_only' ? 'Friends' : v.charAt(0).toUpperCase() + v.slice(1)} accessibilityState={{checked:selected.visibility === v, disabled:visUpdating, busy:pending === v}}
                           onPress={() => handleVisChange(selected.id, v)}
                           disabled={visUpdating}
                         >

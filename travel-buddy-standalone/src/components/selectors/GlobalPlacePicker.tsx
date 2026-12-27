@@ -67,7 +67,7 @@ import type { InputSessionContext, InputSuggestion } from '../../platform/input-
 import type { CanonicalPlaceBinding } from '../../platform/input-assistance/geographic/canonicalBinding.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -725,7 +725,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'gps') {
                 return (
-                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null} accessibilityRole="button" accessibilityState={{ busy: gpsState === 'loading' }}>
+                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null} accessibilityRole="button" accessibilityLabel="Use my current location" accessibilityValue={{ text: 'GPS, updates automatically' }} accessibilityState={{ busy: gpsState === 'loading' }}>
                     <View style={[s.iconCircle, { backgroundColor: `${color.signal}20` }]}>
                       {gpsState === 'loading'
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
@@ -788,7 +788,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'custom') {
                 return (
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: resolvingId != null }} style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Use "${query.trim()}"`} accessibilityValue={{ text: cityMode ? 'Add as custom city' : 'Add as custom location' }} accessibilityState={{ busy: resolvingId != null }} style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
                     <View style={[s.iconCircle, { backgroundColor: `${color.signal}15` }]}>
                       {resolvingId != null
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
@@ -805,7 +805,7 @@ export function GlobalPlacePicker({
               const { place, icon } = item;
               const resolving = resolvingId === place.id;
               return (
-                <Pressable style={s.row} accessibilityRole="button" accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
+                <Pressable style={s.row} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={spokenValue(place.displayName !== place.name && place.displayName)} accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
                   <View style={icon === 'near' ? [s.iconCircle, { backgroundColor: `${color.signal}15` }] : s.iconCircle}>
                     {icon === 'clock' && <Clock size={15} color={color.mute} />}
                     {icon === 'near' && <Navigation size={15} color={color.signal} />}

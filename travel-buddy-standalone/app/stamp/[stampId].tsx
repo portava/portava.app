@@ -205,7 +205,7 @@ function StampDetailContent({
         </Pressable>}
         {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
           <View style={styles.shareRow}>
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: sharing }}
+            <Pressable accessibilityRole="button" accessibilityLabel={sharing ? 'Sharing…' : 'Share'} accessibilityState={{ busy: sharing }}
               style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}
               onPress={share}
               disabled={sharing}

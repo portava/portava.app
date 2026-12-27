@@ -1185,7 +1185,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 </Pressable>
               )}
               {/* Reminders */}
-              <Pressable accessibilityRole="button" accessibilityState={{ busy: reminderBusy }}
+              <Pressable accessibilityRole="button" accessibilityLabel={reminder ? 'Reminder set' : 'Reminders'} accessibilityState={{ busy: reminderBusy }}
                 style={[styles.entryBtn, reminder && { borderColor: '#16A34A' }]}
                 onPress={handleReminderPress}
                 disabled={reminderBusy}
@@ -1199,7 +1199,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               </Pressable>
               {/* Add to trip / Add to Itinerary */}
               {tripIdParam ? (
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: addingToTrip }}
+                <Pressable accessibilityRole="button" accessibilityLabel={addedToTrip ? 'Added!' : 'Add to Itinerary'} accessibilityState={{ busy: addingToTrip }}
                   style={[styles.entryBtn, addedToTrip && { borderColor: '#16A34A' }]}
                   onPress={handleAddToItinerary}
                   disabled={addingToTrip || addedToTrip}
@@ -1227,7 +1227,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   style={styles.entryBtn}
                   accessibilityRole="button"
                   disabled={hiding}
-                  accessibilityState={{ busy: hiding, disabled: hiding }}
+                  accessibilityLabel={hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'} accessibilityState={{ busy: hiding, disabled: hiding }}
                   onPress={async () => {
                     if (hideAttempt.current) return;
                     const attempt = Symbol();

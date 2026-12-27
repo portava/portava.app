@@ -239,7 +239,7 @@ function LongPressActionSheet({
               draft. Singular by construction: there is no "save this
               conversation" anywhere, on either side of the wire. */}
           <Pressable
-            style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'memory' }}
+            style={las.row} accessibilityRole="button" accessibilityLabel="Save to Memory" accessibilityState={{ busy: busy === 'memory' }}
             testID="telegraph-save-to-memory"
             disabled={busy !== null}
             onPress={async () => {
@@ -277,7 +277,7 @@ function LongPressActionSheet({
 
           {mine && threadId && canOfferUnsend(receipt) && (
             <Pressable
-              style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'unsend' }}
+              style={las.row} accessibilityRole="button" accessibilityLabel="Unsend" accessibilityState={{ busy: busy === 'unsend' }}
               testID="telegraph-unsend-message"
               disabled={busy !== null}
               onPress={async () => {

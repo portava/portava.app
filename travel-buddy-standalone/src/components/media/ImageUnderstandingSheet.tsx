@@ -99,7 +99,7 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
     <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to process this media using the displayed service" accessibilityState={{ checked: consent, disabled: !canConsent }} disabled={!canConsent} style={styles.button} onPress={() => setConsent(value => !value)}>
       <Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to process this media using the displayed service.</Text>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canConsent || !consent, busy }} disabled={!canConsent || !consent} style={styles.button} onPress={() => void perform('request')}><Text style={styles.buttonText}>Request suggestions</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Request suggestions" accessibilityState={{ disabled: !canConsent || !consent, busy }} disabled={!canConsent || !consent} style={styles.button} onPress={() => void perform('request')}><Text style={styles.buttonText}>Request suggestions</Text></Pressable>
     {status?.consent === 'granted' ? <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('read')}><Text style={styles.buttonText}>View suggestions</Text></Pressable> : null}
     <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('refresh')}><Text style={styles.buttonText}>Refresh status</Text></Pressable>
     <Text style={styles.copy}>Withdrawing consent stops pending work and removes stored suggestions. A request already being processed may finish, but its result will not be saved.</Text>

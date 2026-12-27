@@ -661,7 +661,7 @@ export default function RentABuddyActive() {
           <Plus size={16} color={color.ink} />
           <Text style={styles.addTimeBtnText}>Add time</Text>
         </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: ending }}
+        <Pressable accessibilityRole="button" accessibilityLabel="End session" accessibilityState={{ busy: ending }}
           style={({ pressed }) => [styles.endBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => setEndVisible(true)}
         >

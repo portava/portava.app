@@ -119,7 +119,7 @@ export default function AvailabilityCalendar() {
                   : 'Turn on to show up in the Available Now section'}
               </Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: togglingNow }}
+            <Pressable accessibilityRole="button" accessibilityLabel={isAvailableNow ? 'Turn Off' : 'Turn On'} accessibilityState={{ busy: togglingNow }}
               style={[s.nowBtn, isAvailableNow && s.nowBtnActive]}
               onPress={toggleAvailableNow}
               disabled={togglingNow}
@@ -212,7 +212,7 @@ export default function AvailabilityCalendar() {
           />
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
+        <Pressable accessibilityRole="button" accessibilityLabel={saving ? 'Saving…' : 'Save Settings'} accessibilityState={{ busy: saving }}
           style={[s.saveBottomBtn, saving && s.saveBottomBtnDisabled]}
           onPress={save}
           disabled={saving}

@@ -154,7 +154,7 @@ function BuddyOffers() {
             {item.message ? <Text style={s.message} numberOfLines={3}>{item.message}</Text> : null}
             <Text style={s.note}>No payment goes through the app — you and the traveller settle it directly.</Text>
             {item.status === 'pending' ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ busy: acting === item.id }}
+              <Pressable accessibilityRole="button" accessibilityLabel="Withdraw offer" accessibilityState={{ busy: acting === item.id }}
                 style={({ pressed }) => [s.withdraw, pressed && { opacity: layout.pressedOpacity }]}
                 disabled={acting !== null}
                 testID={`offer-withdraw-${item.id}`}

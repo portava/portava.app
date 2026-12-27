@@ -251,7 +251,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             style={styles.targetRow}
             disabled={!targetRoute || checking}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !targetRoute || checking, busy: checking }}
+            accessibilityLabel={reminder.targetLabel} accessibilityState={{ disabled: !targetRoute || checking, busy: checking }}
             onPress={() => { if (targetRoute) void openTarget(reminder, targetRoute); }}
           >
             {checking ? <ActivityIndicator /> : <Icon size={16} color={color.signal} />}

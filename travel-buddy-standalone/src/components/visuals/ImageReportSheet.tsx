@@ -135,7 +135,7 @@ export function ImageReportSheet({
             </View>
 
             {/* Single reason option */}
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: submitting }}
+            <Pressable accessibilityRole="button" accessibilityLabel={IMAGE_LABEL_STRINGS.report_reason_label} accessibilityState={{ busy: submitting }}
               style={rs.option}
               onPress={handleSubmit}
               disabled={submitting || alreadyDone}

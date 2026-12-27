@@ -517,7 +517,7 @@ function TripDetailScreen() {
           >
           {isAuthed && (
             <Pressable
-              accessibilityRole="button" accessibilityState={{ busy: chatLoading }} style={[styles.topBtn, chatLoading && { opacity: 0.5 }]}
+              accessibilityRole="button" accessibilityLabel="Chat" accessibilityState={{ busy: chatLoading }} style={[styles.topBtn, chatLoading && { opacity: 0.5 }]}
               onPress={() => { void handleOpenChat(); }}
               disabled={chatLoading}
               hitSlop={6}
@@ -559,7 +559,7 @@ function TripDetailScreen() {
           )}
           {isAuthed && realTrip?.ownerId === userId && (
             <Pressable
-              accessibilityRole="button" accessibilityState={{ busy: shareLoading }} style={[styles.topBtn, shareLoading && { opacity: 0.5 }]}
+              accessibilityRole="button" accessibilityLabel="Share Trip" accessibilityState={{ busy: shareLoading }} style={[styles.topBtn, shareLoading && { opacity: 0.5 }]}
               hitSlop={6}
               disabled={shareLoading}
               onPress={handleShareTrip}
@@ -899,7 +899,7 @@ function TripDetailScreen() {
         ) : (
           <Pressable
             style={[styles.safeSetupBtn, safeReturnSetup.checking && { opacity: 0.7 }]}
-            accessibilityRole="button" accessibilityState={{ busy: safeReturnSetup.checking }} onPress={safeReturnSetup.open}
+            accessibilityRole="button" accessibilityLabel={safeReturnSetup.checking ? 'Checking…' : 'Set up Safe Return'} accessibilityState={{ busy: safeReturnSetup.checking }} onPress={safeReturnSetup.open}
             disabled={safeReturnSetup.checking}
           >
             {safeReturnSetup.checking

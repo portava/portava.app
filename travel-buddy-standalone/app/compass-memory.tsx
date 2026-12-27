@@ -249,7 +249,7 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
             style={styles.controlRow}
             testID="memory-export"
             onPress={handleExport}
-            disabled={exporting} accessibilityRole="button" accessibilityState={{ busy: exporting }}
+            disabled={exporting} accessibilityRole="button" accessibilityLabel="Export my memory data" accessibilityValue={{ text: "Everything derived about you, including what's hidden." }} accessibilityState={{ busy: exporting }}
           >
             <Download size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
@@ -262,7 +262,7 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
             style={styles.controlRow}
             testID="memory-reset"
             onPress={handleReset}
-            disabled={resetting} accessibilityRole="button" accessibilityState={{ busy: resetting }}
+            disabled={resetting} accessibilityRole="button" accessibilityLabel="Reset personalization" accessibilityValue={{ text: 'Clear derived memory and rebuild from scratch.' }} accessibilityState={{ busy: resetting }}
           >
             <RotateCcw size={16} color={color.signal} />
             <View style={{ flex: 1 }}>

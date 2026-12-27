@@ -202,7 +202,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
               style={[styles.actionBtn, styles.confirmBtn]}
               onPress={() => onResolve(p.id, 'confirm')}
               disabled={resolving === p.id}
-              testID={`autopilot-confirm-${p.id}`} accessibilityRole="button" accessibilityState={{ busy: resolving === p.id }}
+              testID={`autopilot-confirm-${p.id}`} accessibilityRole="button" accessibilityLabel="Apply" accessibilityState={{ busy: resolving === p.id }}
             >
               <Check size={14} color="#fff" />
               <Text style={styles.confirmText}>Apply</Text>
@@ -211,7 +211,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
               style={[styles.actionBtn, styles.declineBtn]}
               onPress={() => onResolve(p.id, 'decline')}
               disabled={resolving === p.id}
-              testID={`autopilot-decline-${p.id}`} accessibilityRole="button" accessibilityState={{ busy: resolving === p.id }}
+              testID={`autopilot-decline-${p.id}`} accessibilityRole="button" accessibilityLabel="Keep as is" accessibilityState={{ busy: resolving === p.id }}
             >
               <X size={14} color="#64748b" />
               <Text style={styles.declineText}>Keep as is</Text>
@@ -231,7 +231,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
           Autopilot is off for this trip. You still see honest health above — no new proposals will be created.
         </Text>
       ) : (
-        <Pressable style={styles.checkBtn} onPress={onCheckNow} disabled={checking} testID="trip-heartbeat-check" accessibilityRole="button" accessibilityState={{ busy: checking }}>
+        <Pressable style={styles.checkBtn} onPress={onCheckNow} disabled={checking} testID="trip-heartbeat-check" accessibilityRole="button" accessibilityLabel={checking ? 'Checking…' : 'Check my trip now'} accessibilityState={{ busy: checking }}>
           <RefreshCw size={13} color="#0f172a" />
           <Text style={styles.checkText}>{checking ? 'Checking…' : 'Check my trip now'}</Text>
         </Pressable>

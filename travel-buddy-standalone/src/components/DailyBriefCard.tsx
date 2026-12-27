@@ -286,7 +286,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                 style={s.actionBtn}
                 accessibilityRole="button"
                 disabled={pendingId !== null}
-                accessibilityState={{ disabled: pendingId !== null, busy: pendingId === action.id }}
+                accessibilityLabel={chipLabelForAction(action)} accessibilityState={{ disabled: pendingId !== null, busy: pendingId === action.id }}
                 onPress={() => void startAction(action)} testID={`daily-brief-action-${action.kind}`}
               >
                 {pendingId === action.id && <ActivityIndicator size="small" color={color.signal} />}

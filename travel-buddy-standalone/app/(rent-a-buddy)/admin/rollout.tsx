@@ -291,7 +291,7 @@ function CityBoard() {
                   </Pressable>
                 )}
 
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: metricsLoading === city.id }}
+                <Pressable accessibilityRole="button" accessibilityLabel={metricsLoading !== city.id && metricsExpanded === city.id ? 'Hide metrics' : 'Metrics'} accessibilityState={{ busy: metricsLoading === city.id }}
                   style={[bStyles.actionBtn, { backgroundColor: '#6366F1' }]}
                   onPress={() => fetchMetrics(city.id)}
                 >

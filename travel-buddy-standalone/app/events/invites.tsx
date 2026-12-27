@@ -147,7 +147,7 @@ export default function EventInvitesScreen() {
                       ? <ActivityIndicator size="small" color={color.onInk} />
                       : <Text style={styles.acceptBtnText}>Accept</Text>}
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy }}
+                  <Pressable accessibilityRole="button" accessibilityLabel="Decline" accessibilityState={{ busy }}
                     style={[styles.declineBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleDecline(invite)}
                     disabled={busy}

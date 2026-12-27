@@ -118,7 +118,7 @@ export default function AdminReviews() {
               <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
               {tab === 'pending_moderation' ? (
                 <View style={c.actions}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: acting === item.id }}
+                  <Pressable accessibilityRole="button" accessibilityLabel="Approve" accessibilityState={{ busy: acting === item.id }}
                     style={[c.btn, c.btnPrimary]}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}

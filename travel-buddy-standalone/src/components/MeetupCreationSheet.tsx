@@ -789,7 +789,7 @@ export function MeetupCreationSheet({
             {/* ── Error + Submit ── */}
             {error ? <Text style={s.errText}>{error}</Text> : null}
 
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: saving }}
+            <Pressable accessibilityRole="button" accessibilityLabel={saving ? 'Creating…' : selectedIds.size > 0 ? `Create & Invite ${selectedIds.size}` : 'Create Meetup'} accessibilityState={{ busy: saving }}
               style={[s.createBtn, saving && { opacity: 0.6 }]}
               onPress={handleCreate}
               disabled={saving}

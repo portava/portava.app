@@ -151,7 +151,7 @@ function LayoverFlightWarning({ news, below, alert, link, sending, saved, proble
       </View>
       {link ? (
         <Pressable
-          accessibilityRole="button" accessibilityState={{ disabled: sending !== null, busy: sending === NEW_TIME }} testID="layover-flight-warning-use"
+          accessibilityRole="button" accessibilityLabel={news.use} accessibilityState={{ disabled: sending !== null, busy: sending === NEW_TIME }} testID="layover-flight-warning-use"
           style={[styles.btn, news.urgent ? styles.btnUrgent : styles.btnCalm]} disabled={sending !== null} onPress={() => onUse(link)}
         >
           {sending === NEW_TIME ? <ActivityIndicator size="small" color={news.urgent ? color.ink : color.onInk} /> : <Text style={news.urgent ? styles.btnUrgentText : styles.btnCalmText}>{news.use}</Text>}

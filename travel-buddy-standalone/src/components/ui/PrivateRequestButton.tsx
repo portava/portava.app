@@ -71,7 +71,7 @@ export function PrivateRequestButton({
   }
 
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ busy: inFlight }}
+    <Pressable accessibilityRole="button" accessibilityLabel={inFlight ? 'Sending…' : 'Send Request'} accessibilityState={{ busy: inFlight }}
       style={({ pressed }) => [s.btn, s.requestBtn, pressed && { opacity: 0.8 }, style]}
       onPress={handlePress}
       disabled={inFlight}

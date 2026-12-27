@@ -127,6 +127,7 @@ const SAID_ANOTHER_WAY: Record<string, string> = {
   // An emoji or a flag beside the word that is spoken.
   'app/event/[id].tsx does not say RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.emoji': 'the answer itself is spoken',
   'app/event/[id].tsx does not say o.emoji': 'the answer itself is spoken',
+  'app/availability.tsx does not say p.emoji': 'the choice itself is spoken',
   'app/featured.tsx does not say emoji': 'the category is spoken',
   "app/featured.tsx does not say CATEGORY_EMOJI[post.category] ?? '🏆'": 'the category is spoken',
   'app/meetup/[id].tsx does not say opt.emoji': 'the answer itself is spoken',

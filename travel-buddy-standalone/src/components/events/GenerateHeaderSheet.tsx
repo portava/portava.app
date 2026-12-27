@@ -492,7 +492,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                 </Text>
 
                 <View style={s.actions}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: regenerating }}
+                  <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Regenerate'} accessibilityState={{ busy: regenerating }}
                     style={[s.regenBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
                     onPress={handleRegenerate}
                     disabled={phase === 'accepting' || regenerating}
@@ -506,7 +506,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                     </Text>
                   </Pressable>
 
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: phase === 'accepting' }}
+                  <Pressable accessibilityRole="button" accessibilityLabel={phase === 'accepting' ? 'Applying…' : 'Use this image'} accessibilityState={{ busy: phase === 'accepting' }}
                     style={[s.acceptBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
                     onPress={handleAccept}
                     disabled={phase === 'accepting' || regenerating}
@@ -528,7 +528,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
               <View style={s.errorContainer}>
                 <Text style={s.errorTitle}>{failure?.title ?? 'Generation failed'}</Text>
                 <Text style={s.errorMsg}>{failure?.message ?? 'Something went wrong.'}</Text>
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: regenerating }}
+                <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Try again'} accessibilityState={{ busy: regenerating }}
                   style={[s.regenBtn, s.regenBtnFull, regenerating && s.btnDisabled]}
                   onPress={handleRegenerate}
                   disabled={regenerating}

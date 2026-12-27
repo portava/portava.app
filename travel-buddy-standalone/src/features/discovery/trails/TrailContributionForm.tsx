@@ -41,7 +41,7 @@ export function TrailContributionForm({ trailId, onDone, contribute = contribute
         </Pressable>)}
       </View>
       {result?.state === 'failed' ? <Text style={ds.notice} accessibilityRole="alert" testID="trail-contribution-error">{result.detail}</Text> : null}
-      <Pressable style={ds.button} accessibilityRole="button" disabled={busy} accessibilityState={{ busy }} testID="trail-contribution-submit" onPress={() => { void submit(); }}>
+      <Pressable style={ds.button} accessibilityRole="button" disabled={busy} accessibilityLabel={busy ? 'Sending…' : 'Add to Trail'} accessibilityState={{ busy }} testID="trail-contribution-submit" onPress={() => { void submit(); }}>
         <Text style={ds.buttonText}>{busy ? 'Sending…' : 'Add to Trail'}</Text>
       </Pressable>
     </>}

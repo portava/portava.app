@@ -616,7 +616,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   textAlignVertical="top"
                   maxLength={1000}
                 />
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: posting }}
+                <Pressable accessibilityRole="button" accessibilityLabel={posting ? 'Posting…' : 'Post & notify attendees'} accessibilityState={{ busy: posting }}
                   style={[s.postBtn, (!updateBody.trim() || posting) && { opacity: 0.5 }]}
                   onPress={handlePostUpdate}
                   disabled={!updateBody.trim() || posting}

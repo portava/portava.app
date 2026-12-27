@@ -678,7 +678,7 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
       <Text style={pp.body}>To see your position, allow location access in Settings. You can also browse and search without it.</Text>
       {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={pp.body}>{error}</Text>}
       <Pressable style={pp.btn} onPress={openSettings} accessibilityRole="button"
-        accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
+        accessibilityLabel="Open location settings" accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
         <Text style={pp.btnText}>Open location settings</Text>
       </Pressable>
       <Pressable style={pp.skip} onPress={onBrowse} accessibilityRole="button" hitSlop={8}>

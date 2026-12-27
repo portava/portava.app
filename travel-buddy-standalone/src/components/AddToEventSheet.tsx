@@ -24,7 +24,7 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../them
 import { eventDay } from '../lib/eventDateTime.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 import type { MapsPlace } from '../lib/maps.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
@@ -232,7 +232,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                 const isAdded = addedIds.has(event.id);
                 const isSubmitting = submitting === event.id;
                 return (
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: isAdded, busy: isSubmitting }}
+                  <Pressable accessibilityRole="button" accessibilityLabel={event.title} accessibilityValue={spokenValue([event.startsAt && eventDay(event.startsAt, event.timezone, { month: 'short', day: 'numeric', year: 'numeric' }), event.city].filter(Boolean).join(', '))} accessibilityState={{ selected: isAdded, busy: isSubmitting }}
                     key={event.id}
                     style={({ pressed }) => [
                       s.eventRow,

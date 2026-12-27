@@ -185,7 +185,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       ) : (
         <View style={s.content}>
           {phase.share.public ? (
-            <Pressable onPress={() => { void share(); }} disabled={sendingTo !== null} accessibilityState={{ busy: sendingTo === 'link' }} style={s.linkRow} accessibilityRole="button" testID="memory-share-link">
+            <Pressable onPress={() => { void share(); }} disabled={sendingTo !== null} accessibilityLabel="Share link" accessibilityState={{ busy: sendingTo === 'link' }} style={s.linkRow} accessibilityRole="button" testID="memory-share-link">
               <LinkIcon size={18} color={color.ink} />
               <Text style={s.bodyStrong}>Share link</Text>
             </Pressable>

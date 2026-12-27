@@ -44,7 +44,7 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
       <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)" maxLength={120} accessibilityLabel="City" testID="trail-create-destination" />
       <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder="What is this Trail about? (optional)" multiline maxLength={2000} accessibilityLabel="Description" testID="trail-create-description" />
       {!valid && title.length > 0 ? <Text style={[ds.detail, { paddingHorizontal: space.lg }]}>A Trail name needs 2 to 120 characters.</Text> : null}
-      <Pressable style={[ds.button, (!valid || busy) && { opacity: 0.5 }]} onPress={() => { void submit(null); }} disabled={!valid || busy} accessibilityRole="button" accessibilityState={{ disabled: !valid || busy, busy }} testID="trail-create-submit">
+      <Pressable style={[ds.button, (!valid || busy) && { opacity: 0.5 }]} onPress={() => { void submit(null); }} disabled={!valid || busy} accessibilityRole="button" accessibilityLabel="Start this Trail" accessibilityState={{ disabled: !valid || busy, busy }} testID="trail-create-submit">
         {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={ds.buttonText}>Start this Trail</Text>}
       </Pressable>
 

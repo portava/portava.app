@@ -620,7 +620,7 @@ export default function ApplyToBeBuddy() {
           </View>
 
           {trainingItems.map((item) => (
-            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: item.completed, busy: checkingItem === item.key }}
+            <Pressable accessibilityRole="checkbox" accessibilityLabel={item.label} accessibilityState={{ checked: item.completed, busy: checkingItem === item.key }}
               key={item.key}
               onPress={() => !item.completed && handleCheckItem(item.key)}
               style={[

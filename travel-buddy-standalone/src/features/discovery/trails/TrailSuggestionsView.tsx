@@ -69,7 +69,7 @@ function SuggestionRow({ item, onNavigate, decide }: {
       {error ? <Text style={ds.notice} accessibilityRole="alert" testID={`trail-suggestion-error-${item.id}`}>{error}</Text> : null}
       <View style={ds.chips}>
         {(['accept', 'decline'] as const).map((decision) => <Pressable key={decision} style={ds.ghost} accessibilityRole="button"
-          disabled={busy} accessibilityState={{ busy }} testID={`trail-suggestion-${decision}-${item.id}`} onPress={() => { void apply(decision); }}>
+          disabled={busy} accessibilityLabel={decision === 'accept' ? 'Accept' : 'Decline'} accessibilityState={{ busy }} testID={`trail-suggestion-${decision}-${item.id}`} onPress={() => { void apply(decision); }}>
           <Text style={ds.ghostText}>{decision === 'accept' ? 'Accept' : 'Decline'}</Text>
         </Pressable>)}
       </View>
