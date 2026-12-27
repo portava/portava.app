@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import PlaceLayout from '../../../app/place/_layout.tsx';
 import World from '../../../app/media-world/index.tsx';
@@ -10,7 +10,7 @@ import MediaMap from '../../../app/media-map/index.tsx';
 import Timeline from '../../../app/media-timeline/index.tsx';
 import Activity from '../../../app/roam/activity.tsx';
 import Communities from '../../../app/roam/communities.tsx';
-import { backWhenAlone } from '../ui/RouteBackButton.tsx';
+import { RouteBackButton, backWhenAlone, mediaReturnHeader } from '../ui/RouteBackButton.tsx';
 
 jest.mock('expo-router', () => {
   const header = (options: { headerShown?: boolean; headerLeft?: () => React.ReactNode }) =>
@@ -90,4 +90,15 @@ it('a system header gets a Back of ours only when it draws none itself', async (
   expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
   const os = jest.replaceProperty(Platform, 'OS', 'web');
   try { expect(await shown(true)).toBe(true); } finally { os.restore(); }
+});
+
+it('in the phone\'s title bar it fits the capsule iOS draws, and can still be hit on 44 points', async () => {
+  const drawn = async (button: React.ReactElement) => {
+    const view = await render(button), { style, hitSlop } = screen.getByRole('button', { name: 'Back' }).props;
+    const { minHeight, backgroundColor } = StyleSheet.flatten(style); await view.unmount();
+    return { minHeight, backgroundColor, hit: minHeight + 2 * (hitSlop ?? 0) };
+  };
+  const headers = [mediaReturnHeader('Map').headerLeft(), backWhenAlone('/(tabs)/trips')({})!];
+  for (const header of headers) expect(await drawn(header)).toEqual({ minHeight: 36, backgroundColor: undefined, hit: 44 });
+  expect((await drawn(<RouteBackButton fallback="/" />)).minHeight).toBe(44);
 });

@@ -10,7 +10,7 @@ export default function PlaceLayout() {
         headerTintColor: color.ink,
         headerShadowVisible: false,
         headerBackVisible: false,
-        headerLeft: () => <RouteBackButton fallback="/(tabs)/discovery" />,
+        headerLeft: () => <RouteBackButton bar fallback="/(tabs)/discovery" />,
       }}
     />
   );
