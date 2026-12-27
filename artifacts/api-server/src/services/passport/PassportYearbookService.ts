@@ -399,7 +399,7 @@ function journeyLines(bucket: YearBucket): YearbookLine[] {
       // `people` is already §24 block-filtered in BOTH directions and carries
       // coarse identity only — reproduced here, never re-derived.
       evidence.push(
-        `Travelled with ${listEvidence(j.people.map((p) => p.name ?? p.handle ?? "a fellow traveller"), 6).join(", ")}`,
+        `Travelled with ${listEvidence(j.people.map((p) => p.name ?? (p.handle ? `@${p.handle}` : "a fellow traveller")), 6).join(", ")}`,
       );
     }
     const place = placeLabel(j.city, j.country);
