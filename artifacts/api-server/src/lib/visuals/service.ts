@@ -700,3 +700,38 @@ export function categoryFallbackUrl(category: string | null | undefined, entityT
 }
 
 export const _config = { STORAGE_BUCKET, MAX_RETRIES, USER_DAILY_LIMIT, GLOBAL_DAILY_LIMIT };
+
+/**
+ * Takes a removed picture off the event or place that shows it. Only this very
+ * one: the row must name this visual and still have its address, so a cover
+ * that somebody chose, or another generated one, stays. False: not known to be
+ * done; try again. A trip keeps it: the trip kernel has no command that empties
+ * a cover, and no screen removes a trip's.
+ */
+export async function takeOffVisual(sc: any, visual: { id: string; entity_type: string; source_image_url?: string | null }): Promise<boolean> {
+  const url = visual.source_image_url, now = new Date().toISOString();
+  if (!url) return true;
+  const { error } =
+    visual.entity_type === "event" ? await sc.from("events").update({
+      cover_url: null, cover_media_type: null, cover_image_width: null, cover_image_height: null,
+      header_image_source: null, header_image_status: "not_requested", header_image_generated_id: null, header_image_attribution: null, header_image_updated_at: now,
+    }).eq("header_image_generated_id", visual.id).eq("cover_url", url)
+    : visual.entity_type === "place" ? await sc.from("discovery_places").update({
+      header_image_url: null,
+      header_image_source: null, header_image_status: "not_requested", header_image_generated_id: null, header_image_attribution: null, header_image_updated_at: now,
+    }).eq("header_image_generated_id", visual.id).eq("header_image_url", url)
+    : { error: null };
+  return !error;
+}
+
+/** Adds `is_cover` to visuals of one item: whether the item shows this picture now. Left out when that could not be read. */
+export async function withCoverMark<V extends { source_image_url?: string | null }>(sc: any, entityType: string, entityId: string, visuals: V[]): Promise<Array<V & { is_cover?: boolean }>> {
+  const { data: row, error } =
+    entityType === "event" ? await sc.from("events").select("cover_url").eq("id", entityId).maybeSingle()
+    : entityType === "trip" ? await sc.from("trips").select("cover_url").eq("id", entityId).maybeSingle()
+    : entityType === "place" ? await wherePlaceIs(sc.from("discovery_places").select("header_image_url"), entityId).maybeSingle()
+    : { data: null, error: null };
+  if (error) return visuals;
+  const cover = row?.cover_url ?? row?.header_image_url ?? null;
+  return visuals.map((v) => ({ ...v, is_cover: !!cover && v.source_image_url === cover }));
+}

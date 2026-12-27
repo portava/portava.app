@@ -275,6 +275,78 @@ describe("accepting a generated header", () => {
   });
 });
 
+describe("removing a generated header", () => {
+  const remove = (v: { id: string }, token = "host") => call("DELETE", `/visuals/${v.id}`, undefined, token);
+
+  it("takes the picture off the event that the generation put it on, and closes the file", async () => {
+    const event = item("event"), v = visual("event", event);
+    await processJob(v.id);
+    const path = `generated-visuals/event/${event.id}/1/hero.webp`;
+    v.source_image_url = event.cover_url = `post-media/${path}`; v.hero_path = path;
+    w.tables.event_rsvps = [{ event_id: event.id, user_id: GUEST, status: "going" }];
+    const opens = () => { _clearMediaAccessCache(); return authorizeMediaAccess(w.client, GUEST, "post-media", path); };
+    assert.equal(await opens(), true);
+    assert.equal((await remove(v)).status, 200);
+    assert.deepEqual([v.status, event.cover_url, event.cover_media_type, event.header_image_source, event.header_image_generated_id], ["replaced", null, null, null, null]);
+    assert.equal(await opens(), false);
+    const next = visual("event", event);
+    await processJob(next.id);
+    assert.equal(event.cover_url, next.source_image_url, "the next one fills the empty cover again");
+  });
+
+  it("takes off an accepted one, and one that is the header of a place", async () => {
+    const event = item("event", { cover_url: OWN }), place = item("place");
+    const e = visual("event", event, { status: "ready", source_image_url: "https://files.example.test/e.webp" });
+    const p = visual("place", place, { status: "ready", source_image_url: "https://files.example.test/p.webp" });
+    assert.equal((await call("POST", `/visuals/${e.id}/accept`)).status, 200);
+    assert.equal((await call("POST", `/visuals/${p.id}/accept`, undefined, "admin")).status, 200);
+    assert.equal((await remove(e)).status, 200);
+    assert.equal((await remove(p, "admin")).status, 200);
+    assert.deepEqual([event.cover_url, place.header_image_url, place.header_image_generated_id], [null, null, null]);
+  });
+
+  it("leaves every other cover: the host's own, another generated one, and one chosen since", async () => {
+    const url = "https://files.example.test/x.webp";
+    const own = item("event", { cover_url: OWN, header_image_source: "user_upload" }), other = item("event", { cover_url: url, header_image_generated_id: randomUUID() });
+    const since = item("event", { cover_url: OWN });
+    for (const event of [own, other, since]) {
+      const v = visual("event", event, { status: "ready", source_image_url: url });
+      if (event === since) event.header_image_generated_id = v.id; // saved before a chosen cover cleared this mark
+      const was = { ...event };
+      assert.equal((await remove(v)).status, 200);
+      assert.deepEqual(event, was);
+    }
+  });
+
+  it("is not reported as done while the picture is still on the event, and works on the next try", async () => {
+    const event = item("event"), v = visual("event", event);
+    await processJob(v.id);
+    justBefore("events", 1, () => { throw new Error("the connection was lost"); });
+    const r = await remove(v);
+    assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "degraded_unavailable", true]);
+    assert.ok(event.cover_url);
+    assert.equal((await remove(v)).status, 200);
+    assert.equal(event.cover_url, null);
+  });
+});
+
+describe("what the host is told about a ready picture", () => {
+  it("says whether it is the cover, and says nothing when that cannot be read", async () => {
+    const event = item("event"), a = visual("event", event);
+    await processJob(a.id);
+    const b = visual("event", event, { status: "ready", source_image_url: "https://files.example.test/b.webp" });
+    const one = async (v: { id: string }) => (await call("GET", `/visuals/${v.id}`)).body.visual.is_cover;
+    assert.deepEqual([await one(a), await one(b)], [true, false]);
+    const list = (await call("GET", `/visuals/entity/event/${event.id}`)).body.visuals as any[];
+    assert.deepEqual(Object.fromEntries(list.map((v) => [v.id, v.is_cover])), { [a.id]: true, [b.id]: false });
+    const from = w.client.from.bind(w.client);
+    let asked = 0;
+    (w.client as any).from = (t: string) => { if (t === "events" && ++asked === 2) w.readErrors.events = DOWN; return from(t as any); };
+    const r = await call("GET", `/visuals/${a.id}`);
+    assert.deepEqual([r.status, "is_cover" in r.body.visual], [200, false]);
+  });
+});
+
 describe("a trip whose changes go through the trip kernel", () => {
   beforeEach(() => flag("trip_kernel_enabled"));
 

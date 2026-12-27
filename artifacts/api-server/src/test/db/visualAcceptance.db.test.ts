@@ -154,6 +154,22 @@ describe('4379 generated header authority', { skip: PRESSED_SKIP_REASON }, () =>
     }
   });
 
+  it('a removed header leaves the event and the place that show it, and no other cover', async () => {
+    const remove = async (id: string, token: string) =>
+      (await fetch(base + '/visuals/' + id, {method:'DELETE', headers:{authorization:'Bearer ' + token}})).status;
+    const node = 'node/' + Math.floor(Math.random() * 1e12), row = await placeRow(node);
+    const shown = await fixture('event'), kept = await fixture('event'), place = await fixture('place');
+    await db.exec(`UPDATE public.generated_visuals SET source_image_url='${PICTURE}' WHERE id IN ('${shown.id}','${kept.id}','${place.id}');
+      UPDATE public.generated_visuals SET entity_id='${node}' WHERE id='${place.id}'`);
+    for (const v of [shown, kept]) assert.equal(await accept(v.id, host.token), 200);
+    assert.equal(await accept(place.id, admin.token), 200);
+    await db.exec(`UPDATE public.events SET cover_url='${OWN}' WHERE id='${kept.entity}'`);
+    for (const [v, token] of [[shown, host.token], [kept, host.token], [place, admin.token]] as const) assert.equal(await remove(v.id, token), 200);
+    assert.deepEqual(await cover('event', shown.entity), {cover:null, source:null, made:null});
+    assert.deepEqual(await cover('place', row), {cover:null, source:null, made:null});
+    assert.equal((await cover('event', kept.entity)).cover, OWN);
+  });
+
   it('osm_id names at most one place', async () => {
     const osmId = 'node/' + Math.floor(Math.random() * 1e12);
     await placeRow(osmId);

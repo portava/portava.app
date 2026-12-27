@@ -16,7 +16,7 @@ import { coerceStyle } from "../lib/visuals/styles.js";
 import {
   requestGeneration,
   categoryFallbackUrl,
-  type GenerationRequest, placeVisual, sourceOfVisual,
+  type GenerationRequest, placeVisual, sourceOfVisual, takeOffVisual, withCoverMark,
 } from "../lib/visuals/service.js";
 import { emitVisualEvent } from "../lib/visuals/analytics.js";
 import type { VisualEntityType, VisualPurpose } from "../lib/visuals/types.js";
@@ -160,7 +160,7 @@ router.get(
     if (!(await canEditEntity(sc, data.entity_type, data.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
-    return res.json({ visual: data });
+    return res.json({ visual: (await withCoverMark(sc, data.entity_type, data.entity_id, [data]))[0] });
   }),
 );
 
@@ -186,7 +186,7 @@ router.get(
       .order("created_at", { ascending: false })
       .limit(20);
     if (error) return sendError(res, "db_error");
-    return res.json({ visuals: data ?? [] });
+    return res.json({ visuals: data?.length ? await withCoverMark(sc, et as string, String(req.params.entityId), data) : [] });
   }),
 );
 
@@ -305,7 +305,7 @@ router.delete(
     if (!sc) return sendError(res, "server_not_configured");
     const { data: v, error: readErr } = await sc
       .from("generated_visuals")
-      .select("entity_type, entity_id, purpose, style")
+      .select("id, entity_type, entity_id, purpose, style, source_image_url")
       .eq("id", req.params.id)
       .maybeSingle();
     if (readErr && readErr.code !== "22P02") return sendError(res, "db_error", readErr.message); if (!v) return sendError(res, "not_found"); // 22P02: the id is not a uuid, so it names nothing
@@ -317,6 +317,8 @@ router.delete(
       .from("generated_visuals")
       .update({ status: "replaced", replaced_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq("id", req.params.id).select("id").maybeSingle(); if (writeErr) return sendError(res, "db_error", writeErr.message); if (!removed) return sendError(res, "not_found");
+    // Withdrawn first, so that nothing can put it back; removing it again is safe.
+    if (!(await takeOffVisual(sc, v))) return sendError(res, "degraded_unavailable", "The image could not be removed right now. Please try again.");
     emitVisualEvent("visual_generation_removed", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,
