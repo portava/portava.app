@@ -12188,12 +12188,12 @@ Under lead ruling P-T1 an invisible person's availability is withheld from every
 naming nobody (`lib/invisibleMode.ts`). The Location screen's "Pause sharing" switch — the control a
 person actually uses — said only "Temporarily stop all location sharing": nobody pausing their location
 could learn that friends and crew would stop seeing when they are free. NOW the switch's own line says
-it (`travel-buddy-standalone/app/profile/edit/location.tsx:352#subtitle={PAUSE_SHARING_SUBTITLE}`,
+it (`travel-buddy-standalone/app/profile/edit/location.tsx:345#subtitle={PAUSE_SHARING_SUBTITLE}`,
 `travel-buddy-standalone/src/features/telegraph/presence/invisibleMode.ts:37#export const PAUSE_SHARING_SUBTITLE =`),
 and while invisible mode is engaged by either setting this screen controls a notice says what is
 hidden, that days marked on a trip's planner stay visible to that trip (§52 F2's stated exception), and
 that the person's own map keeps working
-(`travel-buddy-standalone/app/profile/edit/location.tsx:358#{engagesInvisibleMode(prefs) && (`). The
+(`travel-buddy-standalone/app/profile/edit/location.tsx:351#{engagesInvisibleMode(prefs) && (`). The
 device's rule (`travel-buddy-standalone/src/features/telegraph/presence/invisibleMode.ts:30#export function engagesInvisibleMode(`)
 decides only what the screen says; a test reads the server file and fails on any drift.
 

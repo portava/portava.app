@@ -38,6 +38,7 @@ import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCirc
 import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
 import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
+import { defaultInMode, visibilityLine, VISIBILITY_LABELS } from '../../../src/lib/locationModeWords.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
 
@@ -56,20 +57,12 @@ const MODE_INFO: Record<LocationMode, { label: string; description: string }> = 
   },
   live_during_activity: {
     label: 'Live during activity',
-    description: 'Approximate location shared while plans or meetups are active.',
+    description: 'Your approximate location is shown only while a trip, event or meetup you joined is running. Otherwise only your city.',
   },
   trusted_circle_live: {
     label: 'Trusted circle',
-    description: 'Approximate location shared with your trusted circle. You control who sees it.',
+    description: "Only your trusted circle can see your approximate location, and only while sharing with them is on. Other travelers don't see you on the map.",
   },
-};
-
-const VISIBILITY_LABELS: Record<LocationVisibility, string> = {
-  city_only:    'City only',
-  neighborhood: 'Neighborhood',
-  venue_tagged: 'Venue tagged',
-  exact_hidden: 'Exact hidden',
-  no_location:  'No location',
 };
 
 const VISIBILITY_DESCRIPTIONS: Record<LocationVisibility, string> = {
@@ -135,7 +128,7 @@ function useLocationPrefs() {
     try {
       const change = await changeLocationPrivacy(prefs, patch); setPrefs(change.prefs); setUnsure(change.prefs ? 'no' : 'lost');
       if (change.shares !== undefined) setSharesInView(change.shares);
-      if (change.outcome === 'refused') Alert.alert('Save failed', 'Could not save preferences. Please try again.');
+      if (change.outcome === 'refused') Alert.alert('Save failed', errorCopy(change.message, 'Could not save preferences. Please try again.'));
       else if (change.outcome === 'unconfirmed' && change.prefs) Alert.alert('Change not confirmed', 'The switches show what is stored now. Look again in a moment, or try again.');
     } finally {
       saveLock.current = false;
@@ -371,6 +364,21 @@ function LocationAvailabilityScreenInner() {
               subtitle={MODE_INFO[prefs.locationMode].description}
               onPress={() => setShowModeSheet(true)}
             />
+            {prefs.locationMode === 'trusted_circle_live' && (
+              <>
+                {/* The mode alone shows the circle nothing: that is this switch, the same as under Trusted Circle below. */}
+                <SettingsDivider />
+                <ToggleRow
+                  title="Share with your trusted circle"
+                  subtitle={engagesInvisibleMode(prefs) ? "You're hidden now, so your circle sees nothing."
+                    : prefs.trustedCircleShare ? 'On. Your circle sees your approximate location.'
+                    : "Off. Your circle doesn't see your location until you switch this on."}
+                  value={prefs.trustedCircleShare}
+                  onValueChange={(v) => save({ trustedCircleShare: v })}
+                  switchTestID="location-mode-circle-switch"
+                />
+              </>
+            )}
           </SettingsSection>
 
           {/* Feature visibility overrides */}
@@ -380,13 +388,13 @@ function LocationAvailabilityScreenInner() {
           >
             <SettingsRow
               title="Pulse posts"
-              subtitle={prefs.pulseVisibility ? VISIBILITY_LABELS[prefs.pulseVisibility] : `Default (${VISIBILITY_LABELS['city_only']})`}
+              subtitle={visibilityLine('pulse', prefs.locationMode, prefs.pulseVisibility)}
               onPress={() => setShowPulseSheet(true)}
             />
             <SettingsDivider />
             <SettingsRow
               title="Discovery"
-              subtitle={prefs.discoveryVisibility ? VISIBILITY_LABELS[prefs.discoveryVisibility] : 'Default (City only)'}
+              subtitle={visibilityLine('discovery', prefs.locationMode, prefs.discoveryVisibility)}
               onPress={() => setShowDiscoverySheet(true)}
             />
           </SettingsSection>
@@ -563,16 +571,16 @@ function LocationAvailabilityScreenInner() {
         />
       )}
 
-      {showPulseSheet && (
+      {showPulseSheet && prefs && (
         <OptionSheet
           title="Pulse Visibility"
           options={[
-            { key: '__inherit__', label: 'Default (follow mode)', desc: 'Use your location mode default', selected: !prefs?.pulseVisibility },
+            { key: '__inherit__', label: 'Default (follow mode)', desc: defaultInMode('pulse', prefs.locationMode), selected: !prefs.pulseVisibility },
             ...ORDERED_VISIBILITY.map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],
               desc: VISIBILITY_DESCRIPTIONS[v],
-              selected: prefs?.pulseVisibility === v,
+              selected: prefs.pulseVisibility === v,
             })),
           ]}
           onSelect={(k) => {
@@ -583,16 +591,16 @@ function LocationAvailabilityScreenInner() {
         />
       )}
 
-      {showDiscoverySheet && (
+      {showDiscoverySheet && prefs && (
         <OptionSheet
           title="Discovery Visibility"
           options={[
-            { key: '__inherit__', label: 'Default', desc: 'City only for discovery', selected: !prefs?.discoveryVisibility },
+            { key: '__inherit__', label: 'Default (follow mode)', desc: defaultInMode('discovery', prefs.locationMode), selected: !prefs.discoveryVisibility },
             ...ORDERED_VISIBILITY.slice(0, 3).map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],
               desc: VISIBILITY_DESCRIPTIONS[v],
-              selected: prefs?.discoveryVisibility === v,
+              selected: prefs.discoveryVisibility === v,
             })),
           ]}
           onSelect={(k) => {
