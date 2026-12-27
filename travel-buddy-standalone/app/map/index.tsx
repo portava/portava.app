@@ -103,7 +103,7 @@ import type { MapMediaAsset } from '../../src/features/map/truth/contributionFlo
 import type { MediaKind } from '../../src/features/map/truth/liveTruth.ts';
 import { openInMaps } from '../../src/lib/openInMaps.ts';
 import { centroidOf } from '../../src/types/mapObjects.ts';
-import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts';
+import { MapSearchSheet } from '../../src/components/map/MapSearchSheet.tsx'; import { flyToCompassQuery } from '../../src/services/mapCompassCommands.ts'; import { useMapToLatePlace } from '../../src/hooks/useMapToLatePlace.ts';
 import { MeetHereSheet } from '../../src/components/map/MeetHereSheet.tsx';
 import { LocateFriendsPanel } from '../../src/components/map/LocateFriendsPanel.tsx';
 import {
@@ -1686,7 +1686,7 @@ function FullScreenMapScreenInner() {
   // written when the screen COMMANDS a camera move (a carousel swipe, a marker
   // tap) and describe where the camera was SENT. When the two disagree the
   // camera is the authority.
-  const worldView = (browseWithoutLocation || choosing) && !origin && !position;
+  const worldView = (browseWithoutLocation || choosing || locationState.permissionStatus !== 'unknown') && !origin && !position; useMapToLatePlace(cameraRef, { worldView, place: origin ?? position, zoom: paramZoom, moved: !!liveCamera }); // without a map nothing answers the zoom buttons or a city that is chosen
   const activeZoom = liveCamera?.zoom ?? cameraZoom ?? (worldView ? 1 : paramZoom);
   const zoomBand = zoomRenderBand(activeZoom);
 
@@ -2834,7 +2834,7 @@ function FullScreenMapScreenInner() {
         compassResults={compassOverrideEntities !== null}
         activeIndex={activeIndex}
         onIndexChange={handleCarouselIndexChange}
-        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })}
+        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' }) : undefined}
         onBeforeNavigate={() => { pushedToDetailRef.current = true; }}
         passportLoading={mode === 'passport' ? passportLoading : undefined}
         passportError={mode === 'passport' ? passportError : undefined}

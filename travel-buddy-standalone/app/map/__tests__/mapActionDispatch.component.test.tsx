@@ -994,3 +994,23 @@ describe('Protected places on the map', () => {
     expect(map().onCameraUnsettled).toBeUndefined();
   });
 });
+
+describe('a traveler without a place, who has not refused their location', () => {
+  type Card = { onChooseCity?: () => void };
+  const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
+  const card = () => jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as Card;
+  afterEach(() => { mockNowhere = false; });
+  it('gets the world map, because a city that is chosen needs a map to show it, and the card asks for a city', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(true);
+    expect(card().onChooseCity).toBeDefined();
+    await act(async () => { map().onCameraChange!({ zoom: 11, center: { lat: 13.75, lng: 100.5 } }); });
+    expect(card().onChooseCity).toBeUndefined(); // now it says what it found there
+  });
+  it('gets nothing of this with a place', async () => {
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(false);
+    expect(card().onChooseCity).toBeUndefined();
+  });
+});

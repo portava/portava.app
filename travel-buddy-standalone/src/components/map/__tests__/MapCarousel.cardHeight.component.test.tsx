@@ -20,7 +20,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import fs from 'fs';
 import path from 'path';
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';
@@ -280,5 +280,24 @@ describe('MapCarousel card height guard', () => {
       </MapStoreProvider>,
     );
     expect(screen.getByTestId('map-action-report')).toBeTruthy();
+  });
+});
+
+describe('the card without results', () => {
+  it('blames the filters only when something was looked for; without a place it asks for a city', async () => {
+    const onFilters = jest.fn(), onCity = jest.fn();
+    const card = (onChooseCity?: () => void) => (
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={onFilters} onChooseCity={onChooseCity} />
+      </MapStoreProvider>
+    );
+    const view = await render(card(onCity));
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a city' }));
+    expect(onCity).toHaveBeenCalledTimes(1);
+    await view.rerender(card());
+    expect(screen.getByText('No results nearby')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
+    expect(onFilters).toHaveBeenCalledTimes(1);
   });
 });

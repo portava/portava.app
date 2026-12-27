@@ -713,15 +713,15 @@ function StampCardBody({ payload }: { payload: PassportCountryPayload }) {
 
 // ── Empty state card ──────────────────────────────────────────────────────────
 
-function EmptyCard({ onFiltersPress }: { onFiltersPress?: () => void }) {
+/** `onChooseCity`: no place is known, so nothing was looked for, and no filter is to blame. */ function EmptyCard({ onFiltersPress, onChooseCity }: { onFiltersPress?: () => void; onChooseCity?: () => void }) {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
-      <SlidersHorizontal size={22} color={color.mute} />
-      <Text style={cs.emptyTitle}>No results nearby</Text>
-      <Text style={cs.emptyBody}>Try adjusting your filters to see more entities on the map.</Text>
-      {onFiltersPress && (
-        <Pressable accessibilityRole="button" style={cs.emptyBtn} onPress={onFiltersPress}>
-          <Text style={cs.emptyBtnText}>Adjust filters</Text>
+      {onChooseCity ? <MapPin size={22} color={color.mute} /> : <SlidersHorizontal size={22} color={color.mute} />}
+      <Text style={cs.emptyTitle}>{onChooseCity ? 'No place chosen yet' : 'No results nearby'}</Text>
+      <Text style={cs.emptyBody}>{onChooseCity ? 'Choose a city, or zoom in on the map, to see what is there.' : 'Try adjusting your filters to see more entities on the map.'}</Text>
+      {(onChooseCity ?? onFiltersPress) && (
+        <Pressable accessibilityRole="button" style={cs.emptyBtn} onPress={onChooseCity ?? onFiltersPress}>
+          <Text style={cs.emptyBtnText}>{onChooseCity ? 'Choose a city' : 'Adjust filters'}</Text>
         </Pressable>
       )}
     </View>
@@ -1062,7 +1062,7 @@ interface MapCarouselProps {
   entities: MapEntity[];
   activeIndex: number;
   onIndexChange: (index: number) => void;
-  onFiltersPress?: () => void;
+  onFiltersPress?: () => void; /** Given while no place is known: the empty card then asks for one. */ onChooseCity?: () => void;
   /** Passport mode: true while the getPassportMap fetch is in-flight. */
   passportLoading?: boolean;
   /** Passport mode: non-null when getPassportMap returned ok:false. */
@@ -1104,7 +1104,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
       entities,
       activeIndex,
       onIndexChange,
-      onFiltersPress,
+      onFiltersPress, onChooseCity,
       passportLoading,
       passportError,
       onPassportRetry,
@@ -1302,7 +1302,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         if (placesLoading)   return <PlacesLoadingCard />;
         if (placesError)     return <PlacesErrorCard onRetry={onPlacesRetry} />;
         if (placesEmpty)     return <PlacesEmptyCard onRetry={onPlacesRetry} />;
-        return <EmptyCard onFiltersPress={onFiltersPress} />;
+        return <EmptyCard onFiltersPress={onFiltersPress} onChooseCity={onChooseCity} />;
       }
       return (
         <AnimatedFlatList testID="map-card-strip" keyboardShouldPersistTaps="handled"
