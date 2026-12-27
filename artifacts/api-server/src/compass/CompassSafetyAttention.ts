@@ -230,6 +230,10 @@ export function offeredNow<T>(reading: SafetyAttentionReading, rows: readonly T[
 /** A row of `events`, read with category and title. */
 export const attendedEvent = (row: { category?: unknown; title?: unknown }): Attended => ({ type: "event", category: row.category, title: row.title });
 
+/** A kept profile is not told of a session that started or ended by way of another server. While the state cannot be read it says what it said. */
+export const withSafeReturn = <P extends { safeReturnActive: boolean }>(kept: P, reading: SafetyAttentionReading): P =>
+  reading.consulted ? { ...kept, safeReturnActive: reading.suppressed } : kept;
+
 /** The rows of such a list, or null for "could not be read": a list that is read on until it has enough asks this of every part. */
 export function offeredWhole<T>(reading: SafetyAttentionReading, rows: readonly T[] | null, of: (row: T) => Attended): T[] | null {
   const left = rows && offeredNow(reading, rows, of);

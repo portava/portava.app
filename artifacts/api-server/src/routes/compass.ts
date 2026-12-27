@@ -1809,11 +1809,11 @@ router.post("/compass/ask", async (req, res) => {
 
   // Compass pipeline items — injected as named context for the LLM to reference.
   try {
-    const profile    = await getCompassProfile(sc, user.id);
+    const { profile, safeReturn } = await profileWithSafeReturn(sc, user.id);
     const effProfile = effectiveCity ? { ...profile, currentCity: effectiveCity } : profile;
     const signals    = defaultSignals(effProfile, await localHourForRequest(sc, user.id, req));
     const ctx        = buildCompassContext(effProfile, signals);
-    const rawItems   = await hydrateCompassItems(sc, effProfile);
+    const rawItems   = offeredNow(safeReturn, await hydrateCompassItems(sc, effProfile), (item) => item).rows;
     const { section: feedSection } = await buildSection("for_you", rawItems, effProfile, ctx, sc);
     // The kernel's subjects are canonical place ids (the id the live layer keys
     // on), not the feed's `place:<id>` item keys.
@@ -1855,7 +1855,7 @@ router.post("/compass/ask", async (req, res) => {
   // Derived UI modes are made explicit for prompt weighting.
   let guardProfile: Awaited<ReturnType<typeof getCompassProfile>> | null = null;
   try {
-    const profile    = await getCompassProfile(sc, user.id);
+    const { profile } = await profileWithSafeReturn(sc, user.id);
     const effProfile = effectiveCity ? { ...profile, currentCity: effectiveCity } : profile;
     guardProfile     = effProfile;
     const signals    = defaultSignals(effProfile, await localHourForRequest(sc, user.id, req));
@@ -5163,19 +5163,19 @@ router.get("/compass/telegraph", async (req, res) => {
     }
 
     // Load caller's Compass profile for scoring/filtering
-    const viewerProfile = await getCompassProfile(sc, user.id).catch(() => null);
+    const { profile: viewerProfile, safeReturn } = await profileWithSafeReturn(sc, user.id).catch(() => ({ profile: null, safeReturn: null }));
     const effectiveProfile = viewerProfile
       ? (cityContext ? { ...viewerProfile, currentCity: cityContext } : viewerProfile)
       : null;
 
-    if (!effectiveProfile) {
+    if (!effectiveProfile || !safeReturn) {
       // Return empty gracefully when profile is unavailable
       res.json({ cards: [], city: cityContext });
       return;
     }
 
     // Hydrate compass items (uses city context from the profile)
-    const rawItems = await hydrateCompassItems(sc, effectiveProfile);
+    const rawItems = offeredNow(safeReturn, await hydrateCompassItems(sc, effectiveProfile), (item) => item).rows;
 
     // Filter to telegraph-eligible types and public-only.
     // Deny-by-default: items without an explicit visibility === "public" are
@@ -5404,7 +5404,13 @@ async function answerCardRecheck(
   if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
   res.json({ section, still });
 }
-import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { safetyAttentionFrom } from "../compass/CompassSafetyAttention.js"; import { offersThatHold } from "../compass/CompassItemStanding.js";
+import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { offeredNow, readSafetyAttention, safetyAttentionFrom, withSafeReturn } from "../compass/CompassSafetyAttention.js"; import { offersThatHold } from "../compass/CompassItemStanding.js";
+
+/** The kept profile with the Safe Return state of now: a session that started or ended by way of another server does not renew it. */
+async function profileWithSafeReturn(sc: SupabaseClient, userId: string) {
+  const [kept, safeReturn] = await Promise.all([getCompassProfile(sc, userId), readSafetyAttention(sc, userId)]);
+  return { profile: withSafeReturn(kept, safeReturn), safeReturn };
+}
 
 /** Answers with an error, and says so, when a page is empty and something could not be read: that is not "there is nothing". */
 function saidNothingUnread(res: Response, page: { sections: ReadonlyArray<{ items: readonly unknown[] }> }, unread: ReadonlySet<string>): boolean {
