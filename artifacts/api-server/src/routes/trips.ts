@@ -138,7 +138,7 @@ export async function awardTripCompletionStamps(
   trip: Record<string, any>,
   log?: StampLogger,
 ): Promise<boolean> {
-  // Only accepted participants earn completion stamps — exclude pending invitees.
+  // Only accepted participants earn completion stamps — exclude pending invitees, and viewers, who only watch the trip.
   //
   // FAIL-CLOSED, and this one MINTS A PERMANENT USER-VISIBLE CLAIM. The read
   // used to leave `error` unbound, so an unreadable trip_members produced
@@ -153,7 +153,7 @@ export async function awardTripCompletionStamps(
     .from("trip_members")
     .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
+    .in("role", ["owner", "co_host", "member"]).eq("status", "accepted");
 
   if (membersErr || !Array.isArray(membersData)) {
     log?.warn?.(

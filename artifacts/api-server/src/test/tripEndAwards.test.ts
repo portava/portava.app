@@ -495,10 +495,20 @@ it("the hourly reminder scheduler runs it, also when the reminders fail", async 
   assert.deepEqual(everything(s), ALL);
 });
 
-for (const role of ["co_host", "viewer"]) it(`a ${role} took part like everybody else, and whoever travelled with one did not travel alone`, async () => {
-  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, role)] });
+it("a co-host took part like everybody else, and whoever travelled with one did not travel alone", async () => {
+  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, "co_host")] });
   await run(s);
   assert.deepEqual(everything(s), ALL);
+});
+
+it("a viewer only watches the trip: not counted, credited or asked, and whoever travelled alone travelled alone", async () => {
+  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, "viewer"), seat(TRIP, CAM, "viewer")] });
+  await run(s);
+  assert.deepEqual(everything(s), { asked: [ANA], credited: [ANA], ana: ["first_trip_completed", "international_voyager", "solo_traveler"], ben: [] });
+  _forgetSettledTrips();
+  const byHand = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, "viewer")] });
+  await patch(byHand, { status: "completed" });
+  assert.deepEqual(everything(byHand), { asked: [ANA], credited: [ANA], ana: ["first_trip_completed", "international_voyager", "solo_traveler"], ben: [] });
 });
 
 it("who was removed and got only the record of the trip back is neither counted, credited nor asked", async () => {

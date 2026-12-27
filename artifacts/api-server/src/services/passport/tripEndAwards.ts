@@ -16,7 +16,7 @@
  *             are read here without a time limit, and who has one is not asked again.
  * A failed read gives nothing and is tried again at the next run.
  *
- * Who took part: everybody on the trip, in whatever role, never who is only invited, has left, was removed or has just the record. Stamps need
+ * Who took part: the owner, co-hosts and members, never a viewer (they watch), who is only invited, has left, was removed or has just the record. Stamps need
  * a check-in on the trip as before (tripCompletionPresence.ts); the credit and the question do not, also as before. A trip
  * that was written down after its last day gives no credit.
  */
@@ -55,7 +55,7 @@ export async function creditAndAskAfterTrip(sc: SupabaseClient, trip: EndedTrip,
   const eventId = tripStatusEventId(trip.id, "completed"); // census-telegraph T397: the trip's completion, whoever reports it
   if (!eventId) return false;
   const members = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", trip.id)
-    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
+    .in("role", ["owner", "co_host", "member"]).eq("status", "accepted");
   if (members.error || !Array.isArray(members.data)) {
     log.warn({ err: members.error, tripId: trip.id }, "trip end: the members could not be read; nobody is credited or asked");
     return false;
