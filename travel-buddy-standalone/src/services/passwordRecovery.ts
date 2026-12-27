@@ -54,7 +54,7 @@ export function presentRecovery(ownerId: string | null): boolean {
 
 export function observeRecovery(requestPresentation: () => void) {
   let observing = true;
-  type Exchange = { seen: Identity | null; conflict: boolean; recovery: boolean };
+  type Exchange = { before?: Identity | null; seen: Identity | null; conflict: boolean; recovery: boolean };
   let exchange: Exchange | null = null;
   function grant(session: Session | null) {
     const who = identity(session);
@@ -68,6 +68,9 @@ export function observeRecovery(requestPresentation: () => void) {
     if (!observing || event === 'INITIAL_SESSION') return;
     const who = identity(session);
     if (exchange) {
+      // The login that was there before the link: at a cold start the SDK announces it again, or
+      // that it has ended, while the link is already being handled. That is no second login.
+      if (exchange.before === undefined || (!exchange.seen && same(exchange.before, who))) return;
       if (!who || (exchange.seen && !same(exchange.seen, who))) exchange.conflict = true;
       exchange.seen = who;
       if (event === 'PASSWORD_RECOVERY') exchange.recovery = true;
@@ -90,6 +93,9 @@ export function observeRecovery(requestPresentation: () => void) {
     exchange = pending;
     publish('waiting');
     try {
+      // Waits for the SDK's own start, in which it reads, refreshes or gives up the stored login.
+      pending.before = identity((await supabase.auth.getSession()).data.session);
+      if (!observing) return;
       const result = action.kind === 'pkce'
         ? await supabase.auth.exchangeCodeForSession(action.code)
         : await supabase.auth.setSession({ access_token: action.accessToken, refresh_token: action.refreshToken });

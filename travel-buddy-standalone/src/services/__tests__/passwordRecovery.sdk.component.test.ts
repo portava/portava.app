@@ -27,6 +27,7 @@ const token = (id: string) => [
 const first = token('first');
 const second = token('second');
 let holdWrite: (() => Promise<void>) | null = null;
+let refuseRefresh = false;
 
 beforeEach(() => { calls.length = 0; });
 beforeAll(() => {
@@ -38,6 +39,7 @@ beforeAll(() => {
     const who = new Headers(init?.headers).get('Authorization');
     const owner = who === 'Bearer ' + first ? 'first' : who === 'Bearer ' + second ? 'second' : 'unknown';
     calls.push([init?.method, path.slice(api.length), owner].join(' '));
+    if (path.endsWith('/token') && refuseRefresh) return new Response(JSON.stringify({ code: 'refresh_token_not_found', message: 'gone' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
     if (path.endsWith('/logout') && holdLogout) await holdLogout();
     if (init?.method === 'PUT' && holdWrite) await holdWrite();
     return new Response(JSON.stringify({ id: owner }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -82,6 +84,30 @@ it('keeps a late SDK password result from restoring the previous account or sign
     observer.dispose();
     await supabase.auth.stopAutoRefresh();
   }
+});
+
+describe('a link that starts the app', () => {
+  // What the SDK finds in the secure store and announces while the link is already being handled.
+  const stored = (over: object) => JSON.stringify({ access_token: second, refresh_token: 'stored-fixture', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'second' }, ...over });
+  const start = async (session: string | null) => {
+    jest.resetModules(); mockStored.clear();
+    if (session) mockStored.set('sb-recovery-auth-token', session);
+    const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
+    const { observeRecovery, presentRecovery, recoverySnapshot } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+    const observer = observeRecovery(() => presentRecovery('first')); // at once, as the root of the app does
+    try {
+      await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
+      return [recoverySnapshot().phase, recoverySnapshot().grant?.ownerId];
+    } finally { observer.dispose(); await supabase.auth.stopAutoRefresh(); }
+  };
+  afterAll(() => { mockStored.clear(); jest.resetModules(); });
+  it('opens the form when nobody was signed in', async () => { expect(await start(null)).toEqual(['ready', 'first']); });
+  it('opens the form when an account is still signed in on this phone', async () => { expect(await start(stored({}))).toEqual(['ready', 'first']); });
+  it('opens the form when the stored login has run out and cannot be renewed', async () => {
+    refuseRefresh = true;
+    try { expect(await start(stored({ expires_at: 1, expires_in: 0 }))).toEqual(['ready', 'first']); } finally { refuseRefresh = false; }
+    expect(calls.some(call => call.includes('/token'))).toBe(true);
+  });
 });
 
 it('completes an ordinary recovery once and clears the SDK session', async () => {
