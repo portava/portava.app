@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bodyOf, fixture, guardOf, md5 } from "./proposalFixtures.ts";
+import { bodyOf, fixture, guardOf, md5, migration, rollback as undo } from "./proposalFixtures.ts";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
@@ -27,7 +27,7 @@ it("the recovery rollback requires the exact installed co-host review body", () 
   assert.notEqual(md5(body + " "), expected);
 });
 
-const FORWARD = ["bookingBuddyReleaseRehearsal", "bookingRoamExpiryRehearsal"];
+const FORWARD = [migration(4433), fixture("bookingRoamExpiryRehearsal")];
 const REFUSED = /booking_recovery_rollback_refused/;
 
 describe("PROPOSED: booking recovery installed, rolled back and installed again", { skip: !HAVE_DB }, () => {
@@ -36,6 +36,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   let claimBefore: Json, admitted: Stop, staleJob: Stop, lapsed: { a: Appointment; op: string };
   before(async () => {
     w = await bookingOwnerWorld("recovery_rollback");
+    await w.root.all(undo(4433));
     r = await roamWorld(w);
     b = await buddyWorld(w);
     x = reconfirmWorld(w, r);
@@ -43,7 +44,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   afterEach(async () => { await w?.sweep(); });
   after(async () => { try { await b?.stopApi(); } finally { await w?.close(); } });
 
-  const forward = async () => { for (const name of FORWARD) await w.root.all(fixture(name)); };
+  const forward = async () => { for (const sql of FORWARD) await w.root.all(sql); };
   const reinstallHostFunction = async () => {
     const sql = fixture("bookingRoamExpiryRehearsal");
     const start = sql.indexOf("CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts");

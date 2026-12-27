@@ -18,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { AFTER_ANSWER_SCHEDULES, AFTER_CONFIRM_WRITES, AFTER_OPERATION_CONFIRMED, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 
@@ -34,6 +35,11 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.equal(await a.attest(op), "recorded");
     assert.equal(await a.reserve(op), "held");
     return { a, op };
+  }
+  /** What an interruption left behind before 4433, on this database without it. */
+  async function before4433(run: () => Promise<void>) {
+    await w.root.all(rollback(4433));
+    try { await run(); } finally { await w.sweep(); await w.root.all(migration(4433)); }
   }
   /** The facts no interruption may change. */
   async function settled(a: Appointment, receipt: Json | null) {
@@ -156,7 +162,8 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     await settled(a, done.receipt);
   });
 
-  it("the buddy withdraws acceptance while execute waits: no confirmation, and the reservation can only be fenced", async () => {
+  /** The buddy withdraws while the coordinator's execute waits behind them. */
+  async function withdrawnBeforeExecute() {
     const { a, op } = await held();
     const buddy = await w.session(), x = await w.session();
     await buddy.all("BEGIN");
@@ -165,14 +172,28 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     const execute = a.execute(op, x);
     await w.waitingOnLock(x.pid);
     await buddy.all("COMMIT");
-    assert.deepEqual(await execute, { raised: "fresh_payer_approval_required" });
+    return { a, op, late: await execute };
+  }
+  it("the buddy withdraws acceptance while execute waits: no confirmation, and the reservation has ended with it", async () => {
+    const { a, op, late } = await withdrawnBeforeExecute();
+    assert.deepEqual([late.state, late.receipt], ["no_effect", null], JSON.stringify(late));
+    const d = await settled(a, null);
+    assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["declined", ["no_effect"]]);
+    assert.deepEqual(await a.execute(op), late);
+    assert.equal((await a.action(op, "fence")).state, "no_effect");
+    assert.deepEqual((await settled(a, null)).operations.map((o) => o.state), ["no_effect"]);
+  });
+
+  it("CONTROL: before 4433 the reservation of a withdrawn appointment can only be fenced", () => before4433(async () => {
+    const { a, op, late } = await withdrawnBeforeExecute();
+    assert.deepEqual(late, { raised: "fresh_payer_approval_required" });
     let d = await settled(a, null);
     assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["declined", ["held"]]);
     assert.deepEqual(await a.execute(op), { raised: "fresh_payer_approval_required" });
     assert.equal((await a.action(op, "fence")).state, "no_effect");
     d = await settled(a, null);
     assert.deepEqual(d.operations.map((o) => o.state), ["no_effect"]);
-  });
+  }));
 
   it("the buddy's withdrawal arrives behind a running execute: the confirmation stands and the withdrawal is refused", async () => {
     const { a, op } = await held();
@@ -190,33 +211,52 @@ describe("standalone Buddy coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.equal(d.status, "scheduled");
   });
 
-  it("the traveler's coordinator grant is switched off while execute waits: every coordinator call is refused and nothing is confirmed", async () => {
+  const grant = (a: Appointment, enabled: boolean) =>
+    w.root.all("UPDATE public.rab_source_contracts SET enabled=$2 WHERE kind='coordinator' AND subject=$1", [a.traveler, enabled]);
+  /** The traveler's coordinator grant goes off while execute waits. Every coordinator call is refused. */
+  async function grantOffWhileExecuteWaits() {
     const { a, op } = await held();
     const x = await w.session();
     const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
     // The route's first read passes; the grant ends before the locked execute.
     const execute = a.action(op, "execute", x, { version: 1, validUntil: a.start, provider: 1, party: null });
     await w.waitingOnLock(x.pid);
-    await w.root.all("UPDATE public.rab_source_contracts SET enabled=false WHERE kind='coordinator' AND subject=$1", [a.traveler]);
+    // 4433 ends the reservation under the operation's lock, which the waiting execute does not hold.
+    await grant(a, false);
     await row.release();
     assert.deepEqual(await execute, { raised: "source_not_authorized" });
     for (const refused of [await a.execute(op), await a.action(op, "read"), await a.action(op, "fence"), await a.reconcile(op)])
       assert.deepEqual(refused, { raised: "source_not_authorized" });
     assert.deepEqual(await a.reserve(op), { raised: "source_not_authorized" });
+    return { a, op };
+  }
+  it("the traveler's coordinator grant is switched off while execute waits: nothing is confirmed, and the reservation has ended for good", async () => {
+    const { a, op } = await grantOffWhileExecuteWaits();
+    const d = await settled(a, null);
+    assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["requested", ["no_effect"]]);
+    // Decision 3: switched back on, the ended operation does not execute without a fresh review.
+    await grant(a, true);
+    const restored = await a.execute(op);
+    assert.deepEqual([restored.state, restored.receipt], ["no_effect", null], JSON.stringify(restored));
+    // Decision 2: the traveler can confirm for themselves.
+    const own = await a.quote(r.service, a.traveler, "confirm", 0);
+    assert.equal(own.raised, undefined, JSON.stringify(own));
+    assert.deepEqual((await a.durable()).confirmations, [own.receipt]);
+  });
+
+  it("CONTROL: before 4433 the reservation outlives the grant, excludes the traveler, and executes when the grant returns", () => before4433(async () => {
+    const { a, op } = await grantOffWhileExecuteWaits();
     const d = await settled(a, null);
     assert.deepEqual([d.status, d.operations.map((o) => o.state)], ["requested", ["held"]]);
-    // Current behaviour, pinned so that a change is seen. Decisions 2 and 3 in
-    // docs/qualification/booking-recovery/README.md ask whether it should stay:
-    // with its coordinator's grant off, the held reservation still excludes the traveler and nobody can clear it.
     assert.deepEqual(await a.quote(r.service, a.traveler, "confirm", 0), { raised: "coordinator_reservation_active" });
     assert.deepEqual(await a.withdrawUnsubmitted(op), { raised: "source_not_authorized" });
     assert.deepEqual((await settled(a, null)).operations.map((o) => o.state), ["held"]);
     // Switched back on, the same held operation executes with no fresh review.
-    await w.root.all("UPDATE public.rab_source_contracts SET enabled=true WHERE kind='coordinator' AND subject=$1", [a.traveler]);
+    await grant(a, true);
     const restored = await a.execute(op);
     assert.equal(restored.state, "confirmed", JSON.stringify(restored));
     await settled(a, restored.receipt);
-  });
+  }));
 
   it("the payer's reservation lapses before execute: refused, with nothing written", async () => {
     const a = await r.appointment(), op = randomUUID();

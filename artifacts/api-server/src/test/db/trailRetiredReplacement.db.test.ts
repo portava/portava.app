@@ -169,8 +169,7 @@ it("keeps the archive and internal transition private", { skip: !HAVE_DB }, () =
 
 const pairedExpiry = readFileSync(new URL("./fixtures/bookingPairedExpiryRehearsal.sql", import.meta.url), "utf8");
 
-const standalone = ["BuddyRelease", "RoamExpiry"].map(name =>
-  readFileSync(new URL(`./fixtures/booking${name}Rehearsal.sql`, import.meta.url), "utf8")).join("\n");
+const standalone = readFileSync(new URL("./fixtures/bookingRoamExpiryRehearsal.sql", import.meta.url), "utf8");
 
 function rehearsal(change = "", age?: string, revoke = "") {
   // Seed the two native owners exactly as in the existing retirement tests.

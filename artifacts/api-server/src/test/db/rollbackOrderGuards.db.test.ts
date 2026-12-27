@@ -74,12 +74,12 @@ it("each guard checks an object the later file creates and its rollback removes"
 });
 
 /** Scripts that no other script waits for. Each is undone and restored on its own below. */
-const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384];
+const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384, 4433];
 
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });

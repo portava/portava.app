@@ -531,7 +531,6 @@ describe("PROPOSED: the coordinator cycle layer is installed and rolled back on 
       +(SELECT count(*) FROM pg_trigger WHERE tgname IN ('aa_roam_coordinator_turn','zz_roam_coordinator_cycle','roam_dismiss_retired_notice','roam_dismiss_deleted_notice',
         'roam_dismiss_stop_notice','roam_dismiss_recorded_notice'))::int
       +(to_regclass('public.roam_approval_cycles') IS NOT NULL)::int+(to_regclass('public.roam_approvals_shown') IS NOT NULL)::int`);
-    await w.root.all(fixture("bookingBuddyReleaseRehearsal"));
     await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     const below = await parts(), s = await r.stop();
     // Without the paired layer, which is optional, and a second time with it.

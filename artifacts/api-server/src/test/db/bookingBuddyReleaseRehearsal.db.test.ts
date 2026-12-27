@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,14 +6,14 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { AFTER_CONFIRM_WRITES, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 import { age, coordinatorPermission } from "./bookingDecisionsWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 
-describe("Proposed Buddy release in an isolated clone", { skip: !HAVE_DB }, () => {
+describe("4433: the release of Buddy reservations in an isolated clone", { skip: !HAVE_DB }, () => {
   let w: World, r: BuddyWorld;
   before(async () => {
     w = await bookingOwnerWorld("release_buddy");
-    await w.root.all(readFileSync(new URL("./fixtures/bookingBuddyReleaseRehearsal.sql", import.meta.url), "utf8"));
     r = await buddyWorld(w);
   });
   afterEach(async () => { await w?.sweep(); });
@@ -172,6 +171,23 @@ describe("Proposed Buddy release in an isolated clone", { skip: !HAVE_DB }, () =
     assert.deepEqual([d.status, d.confirmations, d.charges, d.notices, d.events, Object.fromEntries(d.operations.map((o) => [o.id, o.state]))],
       ["scheduled", [done.receipt], 0, 1, 1, { [op]: "no_effect", [fresh]: "confirmed" }]);
   });
+  it("CONTROL: before 4433 an interruption is forgotten, and the installation ends only what has no permission then", async () => {
+    await w.root.all(rollback(4433));
+    const revived = await held(), off = await held(), live = await held();
+    for (const x of [revived, off]) await coordinatorPermission(w, x.a, false);
+    await coordinatorPermission(w, revived.a, true);
+    assert.equal((await revived.a.execute(revived.op)).state, "confirmed", "the operation held across the interruption executes");
+    const states = async () => [await w.root.one("SELECT state FROM public.rab_owner_operations WHERE id=$1", [off.op]), await w.root.one("SELECT state FROM public.rab_owner_operations WHERE id=$1", [live.op])];
+    assert.deepEqual(await states(), ["held", "held"]);
+    await w.root.all(migration(4433));
+    assert.deepEqual(await states(), ["no_effect", "held"]);
+    await coordinatorPermission(w, off.a, true);
+    assert.notEqual((await off.a.execute(off.op)).state, "confirmed");
+    assert.equal((await live.a.execute(live.op)).state, "confirmed");
+    await assert.rejects(w.root.all(migration(4433)), /4433 is installed here/);
+    await w.root.all("ROLLBACK");
+  });
+
   it("a Buddy withdrawal ends the unused hold without another coordinator call", async () => {
     const { a, op } = await held();
     const withdrawn = await a.quote(r.service, a.providers[0]!, "withdraw", 0);

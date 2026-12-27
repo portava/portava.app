@@ -32,7 +32,6 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
   before(async () => {
     w = await bookingOwnerWorld("roam_notices");
     r = await roamWorld(w);
-    await w.root.all(fixture("bookingBuddyReleaseRehearsal"));
     await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     originalReader = await reader();
     await w.root.all("BEGIN");

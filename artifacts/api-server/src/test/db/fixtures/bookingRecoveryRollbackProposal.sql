@@ -3,7 +3,7 @@
 --
 -- What it rolls back, newest first:
 --   2. fixtures/bookingRoamExpiryRehearsal.sql (expiry, permission removal and co-host reconfirmation)
---   1. fixtures/bookingBuddyReleaseRehearsal.sql       (standalone Buddy release)
+--   1. 4433_rab_coordinator_hold_release.sql           (standalone Buddy release)
 -- It does not touch the paired rehearsal (bookingPairedExpiryRehearsal.sql) or the capture rehearsal
 -- (bookingCaptureRehearsal.sql). Those have their own owners and need their own rollback.
 --
