@@ -302,7 +302,7 @@ router.get("/users/:username/trips", async (req, res) => {
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at, show_exact_dates, show_destination_city, show_header_publicly")
     .eq("owner_id", target.id)
-    .eq("visibility", "public"); if (!guard.isOwner) query = query.eq("show_on_profile", true).not("status", "in", "(draft,cancelled)"); // as the Passport lists them
+    .eq("visibility", "public"); if (!guard.isOwner) query = query.eq("show_on_profile", true).not("status", "in", "(draft,cancelled,archived)"); // as the Passport lists them
 
   if (!showPast && showUpcoming) {
     query = query.gte("end_date", today);

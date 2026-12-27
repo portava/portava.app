@@ -35,7 +35,7 @@ import {
   toVisitorTripView,
   toAuthorizedTripView,
 } from "../lib/privacy/tripSerializers.js";
-import { computeTripStatus, statusAfterEdit, tripStatusAtRead, tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+import { closedToVisitors, computeTripStatus, statusAfterEdit, tripStatusAtRead, tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import {
   deriveTripLifecycle,
   TRIP_LIFECYCLE_STATES,
@@ -1877,7 +1877,7 @@ router.get("/trips/:tripId/nearby-places", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
 
   const t = trip as any, opening = (await openTrips(sc, user.id, [t])).get(tripId);
-  const isPublic = t.visibility === "public"; if (isPublic && !opening) { sendError(res, "not_found", "Trip not found"); return; } if (opening === "visitor" && t.show_destination_city === false) t.destination_city = null; // closed as its page is, by a block for example; and the places would name a town that is hidden
+  const isPublic = t.visibility === "public" && !closedToVisitors(t); if (isPublic && !opening) { sendError(res, "not_found", "Trip not found"); return; } if (opening === "visitor" && t.show_destination_city === false) t.destination_city = null; // closed as its page is, by a block for example; and the places would name a town that is hidden
   if (!isPublic) {
     const membership = await requireTripMember(sc, tripId, user.id);
     const access = await canAccessTripContent(sc, { userId: user.id }, tripId, { trip: t, role: membership?.role ?? null });

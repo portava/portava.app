@@ -149,3 +149,11 @@ export function statusAfterEdit(
   // A draft that gets its missing title is no draft any more. It was not ended either.
   return !stored.status || stored.status === "draft" ? "active" : stored.status;
 }
+
+/**
+ * Whether a trip in this state is closed to whoever is not on it, also when it is public: it is not finished, it was
+ * called off, or its organizer put it away. "Delete trip" in the app stores `archived` too. The people of the trip keep it.
+ */
+export function closedToVisitors(trip: { status?: string | null }): boolean {
+  return ["draft", "cancelled", "archived"].includes(trip.status ?? "");
+}

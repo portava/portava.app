@@ -51,7 +51,7 @@ import {
   type CanEditPlanItemResult,
 } from "../../../lib/http.js";
 import { isBlockedBetween } from "../../../lib/blockGuard.js";
-import type { TripReasonCode } from "../contracts/tripReasonCodes.js";
+import type { TripReasonCode } from "../contracts/tripReasonCodes.js"; import { closedToVisitors } from "../invariants/tripStatus.js";
 
 // ── Actors and decisions ─────────────────────────────────────────────────────
 
@@ -72,7 +72,7 @@ export const CREW_ROLES = ["owner", "co_host", "member", "viewer"] as const;
 /** §6.1 "host": the owner or an accepted co-host (kernel capability `host`, 2500). */
 export const HOST_ROLES = ["owner", "co_host"] as const;
 
-export interface TripRow { id: string; owner_id: string; visibility?: string | null }
+export interface TripRow { id: string; owner_id: string; visibility?: string | null; status?: string | null }
 
 /**
  * Inputs a route has ALREADY read. Passing them skips the read here — the
@@ -93,7 +93,7 @@ async function readTrip(client: SupabaseClient, tripId: string, given?: PolicyIn
   if (given && given.trip !== undefined) return given.trip;
   const { data, error } = await client
     .from("trips")
-    .select("id, owner_id, visibility")
+    .select("id, owner_id, visibility, status")
     .eq("id", tripId)
     .maybeSingle();
   if (error) throw new TripAccessUnavailableError("trips", describe(error));
@@ -130,7 +130,7 @@ export type ViewDecision =
  *   public                       → preview, the stripped shape — anonymous too
  *   buddies + mutual follow      → preview
  *   buddies, no mutual follow    → refused, TRIP_PRIVACY_BUDDIES_ONLY
- *   invite / private / anything  → refused, TRIP_PRIVACY_NOT_VISIBLE
+ *   invite / private / anything, or closedToVisitors → refused, TRIP_PRIVACY_NOT_VISIBLE
  *
  * Block is checked FIRST because blocking overrides every other relationship,
  * membership included — a blocked member does not get the member view.
@@ -153,7 +153,7 @@ export async function canViewTrip(
     if (role) return { allowed: true, view: "authorized", via: `crew:${role}`, trip };
   }
 
-  const vis = trip.visibility ?? "private";
+  const vis = closedToVisitors(trip) ? "private" : trip.visibility ?? "private";
   if (vis === "public") return { allowed: true, view: "preview", via: "public", trip };
 
   if (vis === "buddies") {

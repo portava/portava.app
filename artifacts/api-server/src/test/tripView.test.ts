@@ -63,7 +63,7 @@ describe("the trips of a list", () => {
       for (const [seat, place] of Object.entries({ nobody: null, member: {}, viewer: { role: "viewer" }, host: { role: "co_host" }, invited: { role: "invited" }, left: { status: "left" }, record: { permissions: RECORD } })) {
         for (const follows of [undefined, "both", "reader", "organizer"] as const) {
           for (const blocked of [undefined, "by reader", "by organizer"] as const) {
-            for (const state of ["active", "completed"]) {
+            for (const state of ["active", "completed", "draft", "cancelled", "archived"]) {
               const t = trip({ visibility, status: state }, place, { follows, blocked });
               label.set(t.id, JSON.stringify({ visibility, seat, follows, blocked, state }));
               trips.push(t);
@@ -80,8 +80,9 @@ describe("the trips of a list", () => {
       let opened = 0;
       for (const t of trips) {
         const one = await canViewTrip(w.client, { userId: viewer }, t.id);
-        const expected = !one.allowed ? undefined : one.view === "preview" ? "visitor" : one.via === "owner" ? "organizer" : t.status === "completed" && label.get(t.id)!.includes('"record"') ? "record" : "crew";
+        const expected = !one.allowed ? undefined : one.view === "preview" ? "visitor" : one.via === "owner" ? "organizer" : ["completed", "cancelled", "archived"].includes(t.status!) && label.get(t.id)!.includes('"record"') ? "record" : "crew";
         assert.equal(open.get(t.id), expected, `${viewer ? "signed in" : "signed out"} ${label.get(t.id)}`);
+        if (["draft", "cancelled", "archived"].includes(t.status!)) assert.notEqual(expected, "visitor", `closed to visitors: ${label.get(t.id)}`);
         if (one.allowed) opened += 1;
       }
       assert.ok(opened > 0 && opened < trips.length, "some are open and some are not");

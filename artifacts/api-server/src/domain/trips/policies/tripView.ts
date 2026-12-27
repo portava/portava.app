@@ -9,6 +9,7 @@
  *   organizer                    → "organizer"
  *   a block, either direction    → closed, also for somebody on the trip
  *   on the trip                  → "crew", or "record" for the record of a trip that is over
+ *   draft, cancelled, archived   → closed to everybody else
  *   public                       → "visitor", also when nobody is signed in
  *   buddies                      → "visitor" when the reader and the ORGANIZER follow each other
  *   invite, private, other       → closed
@@ -23,8 +24,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "../../../lib/blocks.js";
 import { refusedOwners } from "../../../lib/contentOwnerAccounts.js";
 import { readPlacesOnTrips } from "../../../lib/http.js";
+import { closedToVisitors } from "../invariants/tripStatus.js";
 
-/** What the rule needs of a trip. Without `status`, `end_date` and `timezone` it cannot be known to be over. */
+/** What the rule needs of a trip. Without `status`, `end_date` and `timezone` it cannot be known to be over, or to be closed to visitors. */
 export interface ListedTrip {
   id: string;
   owner_id: string | null;
@@ -77,7 +79,8 @@ export async function openTrips(
     });
   }
 
-  const organizersOf = (list: readonly ListedTrip[]) => [...new Set(list.flatMap((t) => (t.owner_id ? [t.owner_id] : [])))];
+  rest = rest.filter((t) => !closedToVisitors(t));
+  const organizersOf =(list: readonly ListedTrip[]) => [...new Set(list.flatMap((t) => (t.owner_id ? [t.owner_id] : [])))];
   const buddies = organizersOf(viewerId ? rest.filter((t) => t.visibility === "buddies") : []);
   const mutual = viewerId && buddies.length > 0 ? await mutualFollows(sc, viewerId, buddies) : new Set<string>();
   rest = rest.filter((t) => t.owner_id !== null && (t.visibility === "public" || (t.visibility === "buddies" && mutual.has(t.owner_id))));

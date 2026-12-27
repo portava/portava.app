@@ -49,7 +49,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
 import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
-import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; // the hour without a zone it does not have
+import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; import { closedToVisitors } from "../../domain/trips/invariants/tripStatus.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
 import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js"; import { eventStartText, writtenText } from "../../lib/eventStartText.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
@@ -391,7 +391,7 @@ const loadTrip: Loader = async (client, id, viewerId) => {
     if (mErr) return { state: UNAVAILABLE("unknown"), projection: null };
     authorized = Boolean(member) && (member as Row).status === "accepted";
   }
-  if (!authorized && r.visibility !== "public") return { state: UNAVAILABLE("unauthorized"), projection: null };
+  if (!authorized && (r.visibility !== "public" || closedToVisitors(r as { status?: string | null }))) return { state: UNAVAILABLE("unauthorized"), projection: null };
   let city: string | null = (r.destination_city as string | null) ?? null;
   let start: string | null = (r.start_date as string | null) ?? null;
   let cover: string | null = (r.cover_url as string | null) ?? null;

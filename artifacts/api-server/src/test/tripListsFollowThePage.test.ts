@@ -256,7 +256,8 @@ describe("trips in the search of Media", () => {
         else assert.deepEqual([x.startedAt, x.expectedEndAt], [page.startDate ?? null, page.endDate ?? null], label);
       }
     }
-    assert.deepEqual(await pages("stranger"), ["completed", "dates hidden", "draft", "not in Discover", "open", "over"], "what the page opens for a visitor");
+    // A draft has no title or no town yet. Its page is closed to visitors, as the shared link and the lists of the profile always were.
+    assert.deepEqual(await pages("stranger"), ["completed", "dates hidden", "not in Discover", "open", "over"], "what the page opens for a visitor");
     assert.deepEqual(await pages("blocked"), []);
 
     // Narrower than the page, and left so: who only follows the organizer, and who has the record of one that is over.
