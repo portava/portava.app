@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Linking, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/components/settings/SettingsUI';
-import { accountAppealContact } from '../../src/lib/accountAppealContact';
+import { ACCOUNT_REVIEW_GUIDANCE, accountAppealContact } from '../../src/lib/accountAppealContact';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { useSession } from '../../src/context/SessionContext'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { requestPushRegistration } from '../../src/services/pushTokenService';
@@ -35,7 +35,7 @@ export default function AccountAccessScreen() {
   return <SettingsScreen title="Account access & appeals">
     <SettingsSection title="If your account is restricted">
       <Text style={styles.body}>An account suspension or ban can prevent sign-in as well as activity in the app. A password reset does not overturn a moderation decision.</Text>
-      <Text style={styles.body}>Ask for a review if you believe a decision is incorrect. Include your account email or handle and any decision reference you received. Do not include your password, identity documents, or another person’s private details.</Text>
+      <Text style={styles.body}>Ask for a review if you believe a decision is incorrect. {ACCOUNT_REVIEW_GUIDANCE}</Text>
       {contact ? <SettingsRow title={busy ? 'Opening…' : 'Request an account review'} onPress={() => { void openContact(); }} disabled={busy} />
         : <Text accessibilityRole="alert" style={styles.body}>An external account-review contact is not available here yet. If you received a moderation notice, use the contact or appeal instructions in that notice.</Text>}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
