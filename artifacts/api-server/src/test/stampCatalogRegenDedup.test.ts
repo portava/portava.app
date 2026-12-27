@@ -650,7 +650,7 @@ describe("POST regenerate — audit insert for the reset-failure entry also fail
     // The fallback log must carry enough context to act on.
     const msg = auditFailureLogs[0];
     assert.ok(msg.includes(CATALOG_ID), `expected the fallback log to include the catalog_id, got: ${msg}`);
-    assert.ok(msg.includes("audit db unreachable"), `expected the fallback log to include the insert error message, got: ${msg}`);
+    assert.ok(msg.includes("PGRST000") && !msg.includes("audit db unreachable"), `expected the fallback log to include the insert error's code and not its text, got: ${msg}`);
 
     // Nothing was actually written to the audit table.
     assert.equal(

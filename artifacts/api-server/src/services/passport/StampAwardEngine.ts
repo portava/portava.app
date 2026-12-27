@@ -11,7 +11,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Logger } from "pino";
+import type { Logger } from "pino"; import { errorText } from "../../lib/logger.js";
 import { resolveOrEnqueue, resolveOrEnqueueForDefinition } from "../../lib/stamps/StampCatalogService.js";
 import { resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
@@ -581,7 +581,7 @@ async function _awardStampCore(
       console.error(JSON.stringify({
         event:    "stamp.award.catalog_link_failed",
         stamp_id: newStampId,
-        error:    e?.message ?? String(e),
+        error:    errorText(e),
       }));
     }
   }).catch(() => {});
@@ -607,7 +607,7 @@ async function _awardStampCore(
           user_id:       userId,
           definition_id: definition.id,
           code:          (rpcErr as any).code ?? null,
-          error:         (rpcErr as any).message ?? String(rpcErr),
+          error:         errorText(rpcErr),
         }));
         return;
       }
@@ -630,7 +630,7 @@ async function _awardStampCore(
           user_id:       userId,
           definition_id: definition.id,
           code:          (progErr as any).code ?? null,
-          error:         (progErr as any).message ?? String(progErr),
+          error:         errorText(progErr),
           note:          "increment skipped — an unreadable current count must not be rewritten as 1",
         }));
         return;
@@ -677,7 +677,7 @@ async function _awardStampCore(
           event:   "stamp.milestone.count_failed",
           user_id: userId,
           code:    (countErr as any).code ?? null,
-          error:   (countErr as any).message ?? String(countErr),
+          error:   errorText(countErr),
           note:    "milestone check skipped — an unreadable count must not be read as zero stamps",
         }));
         return;
@@ -707,7 +707,7 @@ async function _awardStampCore(
             user_id:         userId,
             milestone_level: level,
             code:            (existingErr as any).code ?? null,
-            error:           (existingErr as any).message ?? String(existingErr),
+            error:           errorText(existingErr),
             note:            "milestone check aborted — an unreadable table must not be read as 'not yet awarded'",
           }));
           break;
@@ -758,7 +758,7 @@ async function _awardStampCore(
         event:           "stamp.award.milestone_failed",
         user_id:         userId,
         milestone_level: activeLevel ?? null,
-        error:           e?.message ?? String(e),
+        error:           errorText(e),
       }));
     }
   }).catch(() => {});
@@ -845,7 +845,7 @@ async function _awardStampCore(
       event:    "stamp.award.trust_event_failed",
       user_id:  userId,
       stamp_id: newStampId,
-      error:    e?.message ?? String(e),
+      error:    errorText(e),
     }));
   });
 
@@ -1210,7 +1210,7 @@ export async function recalculateForUser(
         console.error(JSON.stringify({
           event: "stamp.recalculate.catalog_link_failed",
           definition_id: event.stamp_definition_id,
-          error: e?.message ?? String(e),
+          error: errorText(e),
         }));
       }
     }

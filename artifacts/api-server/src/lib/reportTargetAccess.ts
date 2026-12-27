@@ -29,7 +29,7 @@
  *     on an unchecked read.
  * A story, a highlight, a memory and a shared moment ask the rule of their own page (pageOf, below). Any other target passes through untouched.
  */
-import { sendError } from "./http.js";
+import { sendError } from "./http.js"; import { logger } from "./logger.js";
 import { historyBoundEnabled, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type ReportTargetAccess =
@@ -94,8 +94,8 @@ export async function refuseUnlessReporterSees(
 
   if (access.ok) return true;
   if (access.reason === "unreadable") {
-    (req.log?.error ?? console.error).call(
-      req.log ?? console,
+    (req.log?.error ?? logger.error).call(
+      req.log?.error ? req.log : logger,
       { err: access.err, table: access.table, targetType: target.type, targetId: target.id, userId: target.userId },
       `${access.table} read failed — refusing to file a report on an unchecked visibility read`,
     );

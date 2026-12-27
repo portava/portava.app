@@ -49,7 +49,7 @@
 import { deliverSlotAlerts, lateRescueView } from "../services/rentBuddy/AppointmentInventory.js";
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { getServiceClient } from "./supabase.js";
-import { logger as rootLogger } from "./logger.js";
+import { errorText, logger as rootLogger } from "./logger.js";
 import { notifyBookingParty } from "./bookingNotify.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { AWAITING_BUDDY_STATUSES } from "./rentBuddyBookingStatus.js";
@@ -327,7 +327,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       // sweep corrects because the booking is already 'disputed'. Skip the
       // booking; it stays no_show_pending and the next pass retries it.
       if (noShowEventErr) {
-        console.error("[sweep] no_show_reported event lookup failed for booking", bk.id, noShowEventErr);
+        console.error("[sweep] no_show_reported event lookup failed for booking", bk.id, errorText(noShowEventErr));
         continue;
       }
 
@@ -358,7 +358,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
         // Same rule as the primary read: an unreadable table is not evidence of
         // anything, so skip rather than attribute. The next pass retries.
         if (safetyEventErr) {
-          console.error("[sweep] rent_buddy_safety_events no-show lookup failed for booking", bk.id, safetyEventErr);
+          console.error("[sweep] rent_buddy_safety_events no-show lookup failed for booking", bk.id, errorText(safetyEventErr));
           continue;
         }
         reporterUserId = (safetyEvent as any)?.actor_user_id ?? null;
@@ -394,7 +394,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       // independently and in opposite directions. Skip, exactly as the insert
       // failure a few lines down does.
       if (existingDisputeErr) {
-        console.error("[sweep] existing-dispute lookup failed for booking", bk.id, existingDisputeErr);
+        console.error("[sweep] existing-dispute lookup failed for booking", bk.id, errorText(existingDisputeErr));
         continue;
       }
 
@@ -407,7 +407,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           .select("id")
           .maybeSingle();
         if (disputeInsertError) {
-          console.error("[sweep] failed to insert no_show dispute row for booking", bk.id, disputeInsertError);
+          console.error("[sweep] failed to insert no_show dispute row for booking", bk.id, errorText(disputeInsertError));
           continue;
         }
         disputeId = (newDispute as any)?.id ?? null;
@@ -422,7 +422,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
         .select("id");
 
       if (updateError) {
-        console.error("[sweep] failed to promote booking to disputed after dispute insert", bk.id, updateError);
+        console.error("[sweep] failed to promote booking to disputed after dispute insert", bk.id, errorText(updateError));
         continue;
       }
       // Zero matched rows: the booking left no_show_pending (resolved, cancelled
@@ -444,10 +444,10 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           metadata: { reason: "grace_period_expired", dispute_id: disputeId, raised_by_assumed: reporterAssumed },
         });
         if (eventInsertError) {
-          console.error("[sweep] failed to write no_show_escalated event for booking", bk.id, eventInsertError);
+          console.error("[sweep] failed to write no_show_escalated event for booking", bk.id, errorText(eventInsertError));
         }
       } catch (eventErr) {
-        console.error("[sweep] unexpected error writing no_show_escalated event for booking", bk.id, eventErr);
+        console.error("[sweep] unexpected error writing no_show_escalated event for booking", bk.id, errorText(eventErr));
       }
     }
   }

@@ -2,7 +2,7 @@
  * A story, highlight, memory or shared moment comes back after an approved appeal. Which of them may, and why the record
  * of the removal is read first: `case "story"` in resolveAppeal.ts.
  */
-import { logModerationAction } from "../../lib/moderationAudit.js";
+import { logModerationAction } from "../../lib/moderationAudit.js"; import { errorText } from "../../lib/logger.js";
 import type { Appeal, ReversalResult } from "./resolveAppeal.js";
 
 export type TakenDownKind = "story" | "highlight" | "memory" | "shared_moment";
@@ -60,6 +60,6 @@ export async function giveBackTakenDown(sc: any, appeal: Appeal, kind: TakenDown
   if (!Array.isArray(data) || data.length === 0) return noop(`${what} matched no row: it changed meanwhile, so nothing was written`); // a write that matched nothing is no error
 
   const recorded = await logModerationAction(sc, owner, appeal.moderator_id ?? null, "content_approved", appeal.resolution_note, { target_type: kind, target_id: id, appeal_id: appeal.id, restored_status: before });
-  if (!recorded.ok) console.error(`[resolveAppeal] the ${kind} is back, but the record of it was not written: ${recorded.error}. appeal=${appeal.id} target=${id}`);
+  if (!recorded.ok) console.error(`[resolveAppeal] the ${kind} is back, but the record of it was not written: ${errorText({ code: recorded.code, message: recorded.error })}. appeal=${appeal.id} target=${id}`);
   return { ok: true, action: `${kind}_restored` };
 }

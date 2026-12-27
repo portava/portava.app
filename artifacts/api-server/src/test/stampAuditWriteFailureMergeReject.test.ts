@@ -159,7 +159,7 @@ function makeClient({ auditInsertFails }: { auditInsertFails: boolean }) {
       },
       then: (resolve: any, reject: any) => {
         applyUpdate();
-        const error = insertFailed ? { message: AUDIT_ERROR_MSG } : null;
+        const error = insertFailed ? { code: "57014", message: AUDIT_ERROR_MSG } : null;
         return Promise.resolve({ data: insertFailed ? null : filtered, error, count: filtered.length }).then(resolve, reject);
       },
     };
@@ -226,7 +226,7 @@ describe("writeAuditLog failure surfacing — merge-into", () => {
     assert.ok(joined.includes('"merge"'), "log must include action=merge");
     assert.ok(joined.includes(SOURCE_ID), "log must include the source catalog_id");
     assert.ok(joined.includes(ADMIN_USER_ID), "log must include the admin_id");
-    assert.ok(joined.includes(AUDIT_ERROR_MSG), "log must include the underlying DB error");
+    assert.ok(joined.includes("57014") && !joined.includes(AUDIT_ERROR_MSG), "log must include the code of the DB error, and not its text, which can repeat a refused row");
   });
 
   it("does not log an audit-failure error when the merge audit insert succeeds", async () => {
@@ -272,7 +272,7 @@ describe("writeAuditLog failure surfacing — reject", () => {
     assert.ok(joined.includes('"reject"'), "log must include action=reject");
     assert.ok(joined.includes(REJECT_ID), "log must include the catalog_id");
     assert.ok(joined.includes(ADMIN_USER_ID), "log must include the admin_id");
-    assert.ok(joined.includes(AUDIT_ERROR_MSG), "log must include the underlying DB error");
+    assert.ok(joined.includes("57014") && !joined.includes(AUDIT_ERROR_MSG), "log must include the code of the DB error, and not its text, which can repeat a refused row");
   });
 
   it("does not log an audit-failure error when the reject audit insert succeeds", async () => {

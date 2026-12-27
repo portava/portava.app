@@ -21,7 +21,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError, optionalUserFromToken } from "../lib/http.js";
+import { requireUser, sendError, optionalUserFromToken } from "../lib/http.js"; import { errorText } from "../lib/logger.js";
 import { passportAudience } from "../services/passport/PassportAudience.js"; import { resolvePassportViewerContext, toCallerContext } from "../services/passport/PassportProjectionService.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
@@ -165,12 +165,12 @@ router.get("/me/passport/stamps", async (req, res) => {
     if (filters.visibility) cq = (cq as any).eq("visibility", filters.visibility);
     const { count, error: countError } = await cq;
     if (countError) {
-      console.error("[passport/stamps] count query failed:", countError.message ?? countError);
+      console.error("[passport/stamps] count query failed:", errorText(countError));
     } else if (typeof count === "number") {
       countedTotal = count;
     }
   } catch (e) {
-    console.error("[passport/stamps] count query threw:", e instanceof Error ? e.message : e);
+    console.error("[passport/stamps] count query threw:", errorText(e));
   }
 
   const rows = await loadStamps(client, user.id, { ...filters, limit: limitVal, offset: offsetVal } as any);

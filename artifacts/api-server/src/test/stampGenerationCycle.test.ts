@@ -196,7 +196,7 @@ interface StorageConfig {
    * returned error object and log orphan_cleanup_error rather than
    * orphan_cleanup (success).
    */
-  removeError?: { message: string };
+  removeError?: { message: string; status?: number };
 }
 
 interface StorageCall {
@@ -2357,7 +2357,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 2) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2400,7 +2400,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 4. orphan_cleanup_error must be logged — not the success event.
     const hasCleanupError = loggedErrors.some(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     const hasCleanupSuccess = loggedInfos.some((l) => l.includes('"orphan_cleanup"'));
     assert.equal(
@@ -2416,7 +2416,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 4b. orphan_cleanup_error log entry must include the affected paths array.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     let parsedCleanupError: any;
     try {
@@ -2471,7 +2471,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 3) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2496,7 +2496,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // orphan_cleanup_error must be logged with BOTH paths.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     assert.ok(cleanupErrorLine, "must log orphan_cleanup_error when remove() resolves with an error object");
     let parsed: any;
@@ -2535,7 +2535,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 2) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2587,7 +2587,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     const { sc, updates, inserts, storageCalls, deleteCalls } = makeFakeClientWithStorage({
       insertError: { message: originalInsertError },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2644,7 +2644,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 6. orphan_cleanup_error must be logged — not the success event.
     const hasCleanupError = loggedErrors.some(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     const hasCleanupSuccess = loggedInfos.some((l) => l.includes('"' + 'orphan_cleanup"'));
     assert.equal(
@@ -2660,7 +2660,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 6b. orphan_cleanup_error log entry must include the affected paths array.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     let parsedCleanupError: any;
     try {
@@ -3011,7 +3011,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
         uploadCall++;
         if (uploadCall === 2) throw new Error("Storage upload failed: server error");
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
 
     // Patch sc.from to track cleanup_error_paths writes.

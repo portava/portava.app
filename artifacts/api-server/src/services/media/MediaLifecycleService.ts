@@ -35,7 +35,7 @@ import { validAssetId, validVersion } from "../../lib/media/adaptive/types.js"; 
 import { captionArtifactPath, MAX_CAPTION_ARTIFACT_BYTES, rebaseCaptionArtifact, requirePrivateCaptionStorage, uploadCaptionArtifact, validateCaptionArtifact, type CaptionAsset } from "./AuthoredCaptionsService.js";
 import { appStorageUrlInfo, configuredStorageOrigin } from "../../lib/mediaUrl.js";
 import { memoryRecoveryStorageRef, reviewUnboundMemoryReferences } from "../memory/memoryMediaBinding.js";
-import { logger } from "../../lib/logger.js"; import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { errorText, logger } from "../../lib/logger.js"; import { isFlagEnabled } from "../../lib/featureFlags.js";
 
 /** The subset of the request logger this service needs. */
 export interface LifecycleLogger {
@@ -1050,7 +1050,7 @@ export async function claimMediaProcessing(
     if (releaseError) {
       console.warn(
         "MediaLifecycleService: a lease whose attempt row failed to persist could not be released — it will expire instead",
-        { assetId, code: (releaseError as any)?.code, message: (releaseError as any)?.message },
+        { assetId, error: errorText(releaseError) },
       );
     }
     return null;
@@ -1385,7 +1385,7 @@ export async function retryMediaProcessing(
   const { data: asset, error: readError } = await sc.from("media_assets")
     .select("id, owner_user_id, processing_status, processing_terminal, purge_status, deleted_at")
     .eq("id", assetId).maybeSingle();
-  if (readError) return { ok: false, alreadyQueued: false, dbError: readError.message }; if (!asset || asset.owner_user_id !== actorUserId || asset.deleted_at !== null || asset.purge_status !== "not_requested") {
+  if (readError) return { ok: false, alreadyQueued: false, dbError: errorText(readError) }; if (!asset || asset.owner_user_id !== actorUserId || asset.deleted_at !== null || asset.purge_status !== "not_requested") {
     return { ok: false, alreadyQueued: false };
   }
   if (asset.processing_status === "queued" || asset.processing_status === "processing") {
@@ -1400,7 +1400,7 @@ export async function retryMediaProcessing(
     processing_error: null,
     updated_at: new Date().toISOString(),
   }).eq("id", assetId).eq("owner_user_id", actorUserId).eq("processing_status", "failed").eq("purge_status", "not_requested").is("deleted_at", null).select("id, processing_status").maybeSingle();
-  return error ? { ok: false, alreadyQueued: false, dbError: error.message } : requeued?.id === assetId && requeued?.processing_status === "queued" ? { ok: true, alreadyQueued: false } : { ok: false, alreadyQueued: false, notRetryable: true };
+  return error ? { ok: false, alreadyQueued: false, dbError: errorText(error) } : requeued?.id === assetId && requeued?.processing_status === "queued" ? { ok: true, alreadyQueued: false } : { ok: false, alreadyQueued: false, notRetryable: true };
 }
 
 // ── census-media §30 (MD338): what an owner's retry may re-queue ─────────────

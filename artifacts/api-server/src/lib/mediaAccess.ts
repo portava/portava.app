@@ -1,6 +1,6 @@
 import { TELEGRAPH_MEDIA_RETENTION } from "./capability/registry.js";
 import { readRestoredMediaSource, recoveryPathStillUsable } from "./media/restoredMediaSource.js";
-import { probeSchemaReadiness } from "./capability/schemaCapability.js";
+import { probeSchemaReadiness } from "./capability/schemaCapability.js"; import { errorText, logger } from "./logger.js";
 import { filterCurrentPostAuthors } from './postAuthorAudience.js'; import { wherePlaceIs } from "./placeIdBridge.js";
 /**
  * mediaAccess — SERVER-side authorization for media BYTES (bucket privacy).
@@ -62,7 +62,7 @@ function noteLookupFailure(
   if (!error) return;
   console.warn(
     `mediaAccess: ${branch} lookup failed — this branch cannot decide and access falls through to deny`,
-    { ...ctx, code: (error as any)?.code, message: (error as any)?.message },
+    { ...ctx, error: errorText(error) },
   );
 }
 
@@ -1286,7 +1286,7 @@ async function highlightOpens(
   if (rows.length === 0) return false;
 
   const { decideHighlightOpens } = await import("../routes/highlights.js");
-  const log = { error: (detail: unknown, message: string) => console.warn(`mediaAccess: 3e ${message}`, { ...where, detail }) };
+  const log = { error: (detail: unknown, message: string) => logger.warn({ ...where, ...(detail as object) }, `mediaAccess: 3e ${message}`) };
   for (const row of rows) if ((await decideHighlightOpens(sc, viewerId, row, log)).ok) return true;
   return false;
 }

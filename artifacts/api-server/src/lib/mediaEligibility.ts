@@ -20,7 +20,7 @@
  * Fail-closed: if blocks cannot be fetched, return empty (never risk surfacing
  * content from blocked users).
  */
-import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
+import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { errorText } from "./logger.js";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { readWholeColumn } from "./feedReads.js"; import { readBlockDirection, readMuteExclusions } from "./exclusionSet.js"; // census-media §47: gate lists read whole, by key
 
 import { isFlagEnabled } from "./featureFlags.js";
@@ -274,14 +274,14 @@ export async function filterEligibleMediaCandidates(
       if (muteErr) {
         console.warn(
           "filterEligibleMediaCandidates: user_mutes read failed — mute gate is OFF for this request",
-          { viewerUserId: viewerCtx.viewerUserId, code: (muteErr as any)?.code, message: (muteErr as any)?.message },
+          { viewerUserId: viewerCtx.viewerUserId, error: errorText(muteErr) },
         );
       }
       for (const r of (muteRows as any[]) ?? []) muteSet.add(r.muted_id as string);
     } catch (err) {
       softFailed.push("user_mutes"); console.warn(
         "filterEligibleMediaCandidates: user_mutes read rejected — mute gate is OFF for this request",
-        { viewerUserId: viewerCtx.viewerUserId, err },
+        { viewerUserId: viewerCtx.viewerUserId, err: errorText(err) },
       );
     }
   }
@@ -311,7 +311,7 @@ export async function filterEligibleMediaCandidates(
       if (statusErr) {
         console.warn(
           "filterEligibleMediaCandidates: profiles account_status read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-          { creatorCount: creatorIds.length, code: (statusErr as any)?.code, message: (statusErr as any)?.message },
+          { creatorCount: creatorIds.length, error: errorText(statusErr) },
         );
         return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
       }
@@ -321,7 +321,7 @@ export async function filterEligibleMediaCandidates(
     } catch (err) {
       console.warn(
         "filterEligibleMediaCandidates: profiles account_status read rejected — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-        { creatorCount: creatorIds.length, err },
+        { creatorCount: creatorIds.length, err: errorText(err) },
       );
       return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
     }
@@ -359,14 +359,14 @@ export async function filterEligibleMediaCandidates(
     if (hideErr) {
       console.warn(
         "filterEligibleMediaCandidates: post_hides read failed — viewer hide gate is OFF for this request",
-        { viewerUserId: viewerCtx.viewerUserId, code: (hideErr as any)?.code, message: (hideErr as any)?.message },
+        { viewerUserId: viewerCtx.viewerUserId, error: errorText(hideErr) },
       );
     }
     for (const r of (hideRows as any[]) ?? []) hiddenPostIds.add(r.post_id as string);
   } catch (err) {
     softFailed.push("post_hides"); console.warn(
       "filterEligibleMediaCandidates: post_hides read rejected — viewer hide gate is OFF for this request",
-      { viewerUserId: viewerCtx.viewerUserId, err },
+      { viewerUserId: viewerCtx.viewerUserId, err: errorText(err) },
     );
   }
 
@@ -572,7 +572,7 @@ export async function loadViewerTripIds(
   if (memberOutcome.status === "fulfilled") {
     const { data, error } = (memberOutcome.value ?? {}) as { data?: any[] | null; error?: unknown };
     if (error) {
-      console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", error);
+      console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", errorText(error));
     } else {
       for (const row of data ?? []) {
         const id = (row as any)?.trip_id;
@@ -580,13 +580,13 @@ export async function loadViewerTripIds(
       }
     }
   } else {
-    console.warn("loadViewerTripIds: trip_members read rejected (non-fatal):", memberOutcome.reason);
+    console.warn("loadViewerTripIds: trip_members read rejected (non-fatal):", errorText(memberOutcome.reason));
   }
 
   if (ownerOutcome.status === "fulfilled") {
     const { data, error } = (ownerOutcome.value ?? {}) as { data?: any[] | null; error?: unknown };
     if (error) {
-      console.warn("loadViewerTripIds: trips ownership read failed (non-fatal):", error);
+      console.warn("loadViewerTripIds: trips ownership read failed (non-fatal):", errorText(error));
     } else {
       for (const row of data ?? []) {
         const id = (row as any)?.id;
@@ -594,7 +594,7 @@ export async function loadViewerTripIds(
       }
     }
   } else {
-    console.warn("loadViewerTripIds: trips ownership read rejected (non-fatal):", ownerOutcome.reason);
+    console.warn("loadViewerTripIds: trips ownership read rejected (non-fatal):", errorText(ownerOutcome.reason));
   }
 
   return tripIds;

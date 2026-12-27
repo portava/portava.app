@@ -13,7 +13,7 @@
  *  - moderation restriction  → getRestrictionState() + the send gate's rule (D-24)
  *  - session/removal/decline/rate lookups → the call tables
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../logger.js";
 import { canMessage as canMessageVerdict } from "../messagingPermissions";
 import { getRestrictionState } from "../../services/trust/TrustRestrictionService"; import { decideRestrictedSendInThread } from "../../domain/telegraph/policies/restrictionSendPolicy"; // lead ruling D-24: a call is refused where a send is
 import { isLiveTripMember } from "../http";
@@ -102,7 +102,7 @@ export async function getFullCallPreferences(
   } catch (err) {
     // Fail closed: return a deny-all preferences struct so a DB outage never
     // silently grants video calls or RAB calls that the user may have disabled.
-    console.warn("[callGateway] getFullCallPreferences failed — failing closed", err);
+    console.warn("[callGateway] getFullCallPreferences failed — failing closed", errorText(err));
     return {
       whoCanCall: "nobody" as const,
       allowRentABuddyCalls: false,
@@ -119,7 +119,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         .from("message_thread_members")
         .select("user_id")
         .eq("thread_id", threadId)
-        .is("left_at", null)); if (error) { console.warn("[callGateway] getThreadParticipants failed — could not check, not 'no such conversation'", error); return "unreadable"; }
+        .is("left_at", null)); if (error) { console.warn("[callGateway] getThreadParticipants failed — could not check, not 'no such conversation'", errorText(error)); return "unreadable"; }
       if (!data || data.length === 0) return null;
       return (data as any[]).map((r) => r.user_id as string);
     },
@@ -194,7 +194,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         return await isLiveTripMember(sc, tripId, userId);
       } catch (err) {
         // Fail closed: a DB outage must never silently grant crew membership.
-        console.warn("[callGateway] isActiveCrewMember failed — failing closed", err);
+        console.warn("[callGateway] isActiveCrewMember failed — failing closed", errorText(err));
         return false;
       }
     },
@@ -242,7 +242,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         return s === "going" || s === "maybe" ? null : "not_event_eligible";
       } catch (err) {
         // Fail closed: a DB outage must never silently grant event room access.
-        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", err); reading.unread = true;
+        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", errorText(err)); reading.unread = true;
         return "not_event_eligible";
       }
     },
@@ -302,12 +302,12 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         if (error) {
           // Fail closed: "unreadable" admits nobody, so a DB outage never lets a
           // kicked participant back into a room, and nobody is told they were removed.
-          console.warn("[callGateway] wasRemovedFromCall query failed — failing closed", error);
+          console.warn("[callGateway] wasRemovedFromCall query failed — failing closed", errorText(error));
           return "unreadable";
         }
         return (data as any)?.status === "removed";
       } catch (err) {
-        console.warn("[callGateway] wasRemovedFromCall threw — failing closed", err);
+        console.warn("[callGateway] wasRemovedFromCall threw — failing closed", errorText(err));
         return "unreadable";
       }
     },
@@ -325,7 +325,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         if (error) {
           // Fail closed: treat as if a decline just happened so the caller
           // must wait out the full cooldown — a DB outage must not lift it.
-          console.warn("[callGateway] lastDeclineAt query failed — failing closed", error);
+          console.warn("[callGateway] lastDeclineAt query failed — failing closed", errorText(error));
           return Date.now();
         }
         const row = ((data as any[]) ?? [])[0];
@@ -333,7 +333,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
         const ms = new Date(row.ended_at ?? row.started_at).getTime();
         return Number.isFinite(ms) ? ms : null;
       } catch (err) {
-        console.warn("[callGateway] lastDeclineAt threw — failing closed", err);
+        console.warn("[callGateway] lastDeclineAt threw — failing closed", errorText(err));
         return Date.now();
       }
     },
@@ -348,7 +348,7 @@ export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = 
       if (error) {
         // Fail closed: returning the ceiling denies new starts during a DB
         // outage rather than lifting the spam guard entirely.
-        console.error("[callGateway] startsInLastHour count query failed — failing closed", error);
+        console.error("[callGateway] startsInLastHour count query failed — failing closed", errorText(error));
         return CALL_CONFIG.MAX_STARTS_PER_HOUR;
       }
       return count ?? 0;

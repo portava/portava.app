@@ -33,7 +33,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { getServiceClient } from "../supabase.js";
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { buildStampPrompt, buildHeroArtPrompt, STYLE_VERSION, HERO_PROMPT_VERSION, CANDIDATE_COUNT } from "./artDirection.js";
 import { getStampImageProvider } from "./imageProvider.js";
 import type { CatalogEntryForPrompt } from "./artDirection.js";
@@ -157,7 +157,7 @@ export async function sweepStaleArtwork(scOverride?: any): Promise<number> {
       .range(offset, offset + SWEEP_PAGE_SIZE - 1);
 
     if (staleErr) {
-      console.error(JSON.stringify({ event: "stamp.sweep.stale_query_error", error: staleErr.message, page: pageIndex }));
+      console.error(JSON.stringify({ event: "stamp.sweep.stale_query_error", error: errorText(staleErr), page: pageIndex }));
       return totalEnqueued;
     }
 
@@ -234,7 +234,7 @@ async function processSweepPage(
     .in("catalog_id", staleCatalogIds);
 
   if (currentErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.current_query_error", error: currentErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.current_query_error", error: errorText(currentErr), page: pageIndex }));
     return null;
   }
 
@@ -255,7 +255,7 @@ async function processSweepPage(
     .in("status", ["queued", "generating", "review_required"]);
 
   if (jobsErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.existing_jobs_query_error", error: jobsErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.existing_jobs_query_error", error: errorText(jobsErr), page: pageIndex }));
     return null;
   }
 
@@ -285,7 +285,7 @@ async function processSweepPage(
     .insert(newJobs);
 
   if (insertErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.enqueue_error", error: insertErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.enqueue_error", error: errorText(insertErr), page: pageIndex }));
     return null;
   }
 
@@ -331,7 +331,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
     .limit(200);
 
   if (error) {
-    console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: error.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(error) }));
     return 0;
   }
 
@@ -355,7 +355,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
       .eq("status", "retryable_failed");
 
     if (permErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.permanent_fail_error", error: permErr.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.permanent_fail_error", error: errorText(permErr) }));
     } else {
       console.error(JSON.stringify({
         event:      "stamp.queue.permanently_failed",
@@ -398,7 +398,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
       .select("id");
 
     if (updErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: updErr.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(updErr) }));
       continue;
     }
     requeued += ((updated ?? []) as any[]).length;
@@ -460,7 +460,7 @@ export async function requeueStuckGeneratingJobs(scOverride?: any): Promise<numb
     .limit(200);
 
   if (error) {
-    console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: error.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(error) }));
     return 0;
   }
 
@@ -495,7 +495,7 @@ export async function requeueStuckGeneratingJobs(scOverride?: any): Promise<numb
       .select("id");
 
     if (updErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: updErr.message, job_id: r.id }));
+      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(updErr), job_id: r.id }));
       continue;
     }
     reclaimed += ((updated ?? []) as any[]).length;
@@ -583,7 +583,7 @@ async function uploadBufferToPath(
       upsert: false,
     });
 
-  if (error) throw new Error(`Storage upload failed: ${error.message}`);
+  if (error) throw new Error(`Storage upload failed: ${error.message}`, { cause: error });
 
   // Return the storage path rather than a public URL — the stamp-artwork
   // bucket will be private; callers that need a displayable URL sign via
@@ -664,7 +664,7 @@ async function autoApproveFirstCandidate(
       job_id:     jobId,
       catalog_id: catalogId,
       version_id: versionId,
-      error:      vErr.message,
+      error:      errorText(vErr),
     }));
     return false;
   }
@@ -685,7 +685,7 @@ async function autoApproveFirstCandidate(
       job_id:     jobId,
       catalog_id: catalogId,
       version_id: versionId,
-      error:      catErr.message,
+      error:      errorText(catErr),
     }));
     return false;
   }
@@ -760,7 +760,7 @@ export async function rarityForCatalog(
   triggeredByAction: string | null | undefined,
 ): Promise<{ rarity: string; basis: CatalogRarityBasis; definitionId: string | null }> {
   const unresolved = (what: string, err: any) =>
-    new Error(`rarity_unresolved: ${what} read failed for catalog ${catalogId}: ${err?.message ?? String(err)}`);
+    new Error(`rarity_unresolved: ${what} read failed for catalog ${catalogId}: ${err?.message ?? String(err)}`, { cause: err });
 
   let definitionId: string | null = null;
 
@@ -866,15 +866,15 @@ export async function persistCleanupError(
         console.error(JSON.stringify({
           event:  "stamp.generation.cleanup_error_persist_read_failed",
           job_id: jobId,
-          error:  readErr.message,
-          rpc_error: rpcErr.message,
+          error:  errorText(readErr),
+          rpc_error: errorText(rpcErr),
           skipped_paths: newPaths,
         }));
       } else {
         console.error(JSON.stringify({
           event:  "stamp.generation.cleanup_error_persist_appended_after_read_failure",
           job_id: jobId,
-          error:  readErr.message,
+          error:  errorText(readErr),
           appended_paths: newPaths,
         }));
       }
@@ -899,14 +899,14 @@ export async function persistCleanupError(
       console.error(JSON.stringify({
         event:  "stamp.generation.cleanup_error_persist_failed",
         job_id: jobId,
-        error:  ceErr.message,
+        error:  errorText(ceErr),
       }));
     }
   } catch (e: any) {
     console.error(JSON.stringify({
       event:  "stamp.generation.cleanup_error_persist_failed",
       job_id: jobId,
-      error:  e?.message,
+      error:  errorText(e),
     }));
   }
 }
@@ -932,12 +932,12 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     try {
       await requeueStaleFailedJobs(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(e) }));
     }
     try {
       await requeueStuckGeneratingJobs(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(e) }));
     }
   }
 
@@ -949,7 +949,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     try {
       await sweepStaleArtwork(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.sweep.stale_artwork_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.sweep.stale_artwork_error", error: errorText(e) }));
     }
   }
 
@@ -972,7 +972,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     .maybeSingle();
 
   if (jobErr) {
-    console.error(JSON.stringify({ event: "stamp.queue.poll_error", error: jobErr.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.poll_error", error: errorText(jobErr) }));
     return { processed: false };
   }
 
@@ -1205,7 +1205,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
       .from("stamp_artwork_versions")
       .insert(versionInserts);
 
-    if (insertErr) throw new Error(`version_insert_failed: ${insertErr.message}`);
+    if (insertErr) throw new Error(`version_insert_failed: ${insertErr.message}`, { cause: insertErr });
 
     // Auto-approve: when the feature flag is on, promote the first passing
     // candidate immediately so earned stamps show artwork without waiting for
@@ -1260,7 +1260,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
       event:      "stamp.generation.failed",
       job_id:     jobId,
       catalog_id: catalogId,
-      error:      errorMsg,
+      error:      errorText(err),
     }));
 
     // Clean up any files that were successfully uploaded before the failure so
@@ -1273,7 +1273,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
             event:      "stamp.generation.orphan_cleanup_error",
             job_id:     jobId,
             catalog_id: catalogId,
-            error:      removeErr?.message,
+            error:      errorText(removeErr),
             paths:      uploadedStoragePaths,
           }));
           // Accumulate orphaned paths on the queue row across retries and
@@ -1293,7 +1293,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
           event:      "stamp.generation.orphan_cleanup_error",
           job_id:     jobId,
           catalog_id: catalogId,
-          error:      cleanupErrMsg,
+          error:      errorText(cleanupErr),
           paths:      uploadedStoragePaths,
         }));
         // Accumulate orphaned paths on the queue row across retries and
@@ -1314,7 +1314,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         event:      "stamp.generation.permanent_error",
         job_id:     jobId,
         catalog_id: catalogId,
-        error:      errorMsg,
+        error:      errorText(err),
       }));
     } else {
       newStatus = newAttempts >= maxAttempts ? "retryable_failed" : "queued";
@@ -1723,12 +1723,12 @@ export function startWorkerLoop(intervalMs = 30_000): void {
 
   // Run immediately on start, then on interval
   runGenerationCycle().catch((e) =>
-    console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: e?.message }))
+    console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
   );
 
   _workerInterval = setInterval(() => {
     runGenerationCycle().catch((e) =>
-      console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: e?.message }))
+      console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
     );
   }, intervalMs);
 }

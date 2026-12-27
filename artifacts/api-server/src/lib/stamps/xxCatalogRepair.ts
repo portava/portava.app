@@ -24,7 +24,7 @@
  * Idempotent — safe to re-run.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../logger.js";
 import { canonicalLocationKeyFromStrings } from "./locationKey.js";
 import { resolveCountry, type ResolvedCountry } from "./countryLookup.js";
 import { geocodeCityCountry } from "./countryGeocoder.js";
@@ -83,7 +83,7 @@ export async function mergeCatalogEntry(
     .update({ catalog_id: survivorId })
     .eq("catalog_id", xxId);
   if (userStampsErr && !/does not exist/i.test(userStampsErr.message)) {
-    warn(`[xx-repair] repoint user_stamps failed:`, userStampsErr.message);
+    warn(`[xx-repair] repoint user_stamps failed:`, errorText(userStampsErr));
     return false;
   }
 
@@ -92,7 +92,7 @@ export async function mergeCatalogEntry(
     .update({ catalog_id: survivorId })
     .eq("catalog_id", xxId);
   if (passportStampsErr && !/does not exist/i.test(passportStampsErr.message)) {
-    warn(`[xx-repair] repoint passport_stamps failed:`, passportStampsErr.message);
+    warn(`[xx-repair] repoint passport_stamps failed:`, errorText(passportStampsErr));
     return false;
   }
 
@@ -101,7 +101,7 @@ export async function mergeCatalogEntry(
     .from("stamp_artwork_versions")
     .update({ catalog_id: survivorId })
     .eq("catalog_id", xxId);
-  if (artErr) warn("[xx-repair] artwork repoint failed:", artErr.message);
+  if (artErr) warn("[xx-repair] artwork repoint failed:", errorText(artErr));
 
   // Transfer earn_count to the survivor
   const { data: pair } = await sc
@@ -132,7 +132,7 @@ export async function mergeCatalogEntry(
   await sc.from("stamp_generation_queue").delete().eq("catalog_id", xxId);
   const { error: delErr } = await sc.from("universal_stamp_catalog").delete().eq("id", xxId);
   if (delErr) {
-    warn("[xx-repair] XX entry delete failed:", delErr.message);
+    warn("[xx-repair] XX entry delete failed:", errorText(delErr));
     return false;
   }
   return true;
@@ -219,7 +219,7 @@ export async function repairXXCatalogEntries(
     .eq("country_code", "XX");
 
   if (error) {
-    log.warn("[xx-repair] catalog read failed:", error.message);
+    log.warn("[xx-repair] catalog read failed:", errorText(error));
     return stats;
   }
 
@@ -248,7 +248,7 @@ export async function repairXXCatalogEntries(
     try {
       resolved = await resolver({ country: rawCountry, city: entry.city ?? null });
     } catch (e: any) {
-      log.warn(`[xx-repair] resolver failed for "${entry.city}":`, e?.message ?? String(e));
+      log.warn(`[xx-repair] resolver failed for "${entry.city}":`, errorText(e));
       continue;
     }
 
@@ -300,7 +300,7 @@ export async function repairXXCatalogEntries(
         })
         .eq("id", entry.id);
       if (updErr) {
-        log.warn(`[xx-repair] re-key failed for ${entry.canonical_location_key}:`, updErr.message);
+        log.warn(`[xx-repair] re-key failed for ${entry.canonical_location_key}:`, errorText(updErr));
       } else {
         log.info(`[xx-repair] Re-keyed ${entry.canonical_location_key} → ${newKey} (${resolved.countryCode})`);
         stats.catalogRekeyed += 1;
@@ -371,7 +371,7 @@ export async function backfillOwnershipCountries(
 
       if (error) {
         // passport_stamps may not exist in some environments
-        log.warn(`[xx-repair] ${table} read failed:`, error.message);
+        log.warn(`[xx-repair] ${table} read failed:`, errorText(error));
         break;
       }
       if (!rows || rows.length === 0) break;
@@ -390,7 +390,7 @@ export async function backfillOwnershipCountries(
             const resolved = await resolver({ country: null, city: row.city });
             country = resolved.countryCode === "XX" ? null : resolved.country;
           } catch (e: any) {
-            log.warn(`[xx-repair] resolver failed for "${row.city}":`, e?.message ?? String(e));
+            log.warn(`[xx-repair] resolver failed for "${row.city}":`, errorText(e));
             country = null;
           }
           cityCountry.set(cityKey, country);
@@ -410,7 +410,7 @@ export async function backfillOwnershipCountries(
       for (const [country, ids] of byCountry) {
         const { error: updErr } = await sc.from(table).update({ country }).in("id", ids);
         if (updErr) {
-          log.warn(`[xx-repair] ${table} update failed for ${country}:`, updErr.message);
+          log.warn(`[xx-repair] ${table} update failed for ${country}:`, errorText(updErr));
         } else {
           backfilled += ids.length;
           if (table === "user_stamps") {
@@ -483,7 +483,7 @@ export function startXXCatalogSweeper(
 
   const tick = () =>
     runSweep(getClient).catch((e) =>
-      console.warn("[xx-repair] sweep failed:", e?.message ?? String(e)),
+      console.warn("[xx-repair] sweep failed:", errorText(e)),
     );
 
   _sweepTimeout = setTimeout(tick, initialDelayMs);

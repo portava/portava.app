@@ -46,10 +46,11 @@ function errorFields(input: unknown) {
   }
 }
 
-/** For a line that is not written by this logger: the code of an error, and the rule that refused the row. */
+/** For a line that is not written by this logger: the code of an error (or of its cause), a provider's HTTP status, and the rule that refused the row. */
 export function errorText(error: unknown): string {
-  const fields = errorFields(error);
-  return [fields?.code ?? fields?.type ?? "no error", fields?.constraint].filter(Boolean).join(" ");
+  const own = errorFields(error), cause = error instanceof Error ? errorFields(error.cause) : null;
+  const fields = !own?.code && cause?.code ? cause : own, said = String((error as { message?: unknown } | null)?.message ?? ""); // a connection that failed often has no code, only one of these texts
+  return [fields?.code ?? /^(?:[A-Z]\w*Error: )?(fetch failed|socket hang up|connection refused|network error)$/i.exec(said)?.[1] ?? fields?.type ?? "no error", fields?.status && `status ${fields.status}`, fields?.constraint].filter(Boolean).join(" ");
 }
 
 // The same text also arrives under other names, as `detail: error.message` or

@@ -33,7 +33,7 @@
  * All decisions are logged to compass_notification_decisions (fire-and-forget).
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText, logger } from "../lib/logger.js";
 import type { CompassItem, CompassProfile } from "./types.js";
 import { runSafetyFilter } from "./CompassSafetyFilter.js";
 import { localMinutesOfDay } from "../services/notifications/NotificationPreferenceService.js";
@@ -575,16 +575,16 @@ export async function evaluateNotification(
       // never fires for them: without binding these, a schema/query error
       // delivers the push and leaves no trace that the check did not run.
       if (senderBlockErr || recipientBlockErr) {
-        console.warn(
-          "CompassNotificationEngine: blocked-sender check failed — push SUPPRESSED (cannot establish the block relationship)",
+        logger.warn(
           {
             userId,
             senderId,
             senderCode: (senderBlockErr as any)?.code,
             recipientCode: (recipientBlockErr as any)?.code,
-            message:
+            detail:
               (senderBlockErr as any)?.message ?? (recipientBlockErr as any)?.message,
           },
+          "CompassNotificationEngine: blocked-sender check failed — push SUPPRESSED (cannot establish the block relationship)",
         );
         // A LOG LINE IS NOT A GUARD. This branch used to name the exact outcome
         // it was about to produce — that the push was going out with no block
@@ -617,7 +617,7 @@ export async function evaluateNotification(
       // depending on whether PostgREST reported the failure or threw it.
       console.warn(
         "CompassNotificationEngine: blocked-sender check rejected — push SUPPRESSED (cannot establish the block relationship)",
-        { userId, senderId, err },
+        { userId, senderId, err: errorText(err) },
       );
       return decide("suppressed_blocked_sender", `block_state_unknown:${senderId}`);
     }
@@ -670,7 +670,7 @@ export async function evaluateNotification(
           // is FOUND; it is not how it is fixed.
           console.warn(
             "CompassNotificationEngine: sender account-state check failed — push SUPPRESSED (cannot establish suspension)",
-            { userId, senderId, code: (acctErr as any)?.code, message: (acctErr as any)?.message },
+            { userId, senderId, error: errorText(acctErr) },
           );
           return decide("suppressed_safety_filter", `account_state_unknown:${senderId}`);
         } else {
@@ -682,7 +682,7 @@ export async function evaluateNotification(
         // thrown and the rejected path must not disagree.
         console.warn(
           "CompassNotificationEngine: sender account-state check rejected — push SUPPRESSED (cannot establish suspension)",
-          { userId, senderId, err },
+          { userId, senderId, err: errorText(err) },
         );
         return decide("suppressed_safety_filter", `account_state_unknown:${senderId}`);
       }

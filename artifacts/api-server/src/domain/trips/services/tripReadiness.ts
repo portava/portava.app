@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; import { errorText } from "../../../lib/logger.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -161,8 +161,8 @@ export async function safeSelect(sc: any, run: (sc: any) => any): Promise<any[]>
 }
 
 /**
- * Report a readiness PERSISTENCE failure. This module deliberately takes no
- * logger dependency (it is imported by routes and by the reminder scheduler),
+ * Report a readiness PERSISTENCE failure. This module deliberately is handed no
+ * logger (it is imported by routes and by the reminder scheduler),
  * so the warning goes to console.warn with a stable prefix — the point is that
  * a failed write leaves a trace somewhere, which `.then(undefined, () => {})`
  * did not.
@@ -985,7 +985,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
   // shrinks. NOTE: this branch produces the same visible behaviour as an empty
   // stored set — it is annotation and a log line, not a behaviour change.
   if (existingErr) {
-    readinessPersistWarn("trip_readiness_items stale-key read failed — the stale-row sweep is skipped, so superseded readiness items stay in the table", { tripId, error: existingErr });
+    readinessPersistWarn("trip_readiness_items stale-key read failed — the stale-row sweep is skipped, so superseded readiness items stay in the table", { tripId, error: errorText(existingErr) });
   }
   const producedKeys = new Set(items.map((i) => i.dedupeKey));
   const staleKeys = ((((existingData as any) ?? []) as any[]))
@@ -1012,7 +1012,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       .upsert(rows, { onConflict: "trip_id,dedupe_key" });
     if (upsertErr) {
       upsertLanded = false;
-      readinessPersistWarn("trip_readiness_items upsert failed — this run's items are NOT stored; the stale-row sweep is skipped so the previous run's rows survive", { tripId, error: upsertErr, itemCount: rows.length });
+      readinessPersistWarn("trip_readiness_items upsert failed — this run's items are NOT stored; the stale-row sweep is skipped so the previous run's rows survive", { tripId, error: errorText(upsertErr), itemCount: rows.length });
     }
   }
   // Only sweep when the replacement rows are actually in place. Deleting the
@@ -1025,7 +1025,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       .eq("trip_id", tripId)
       .in("dedupe_key", staleKeys);
     if (sweepErr) {
-      readinessPersistWarn("trip_readiness_items stale-row sweep failed — superseded readiness items stay in the table", { tripId, error: sweepErr, staleCount: staleKeys.length });
+      readinessPersistWarn("trip_readiness_items stale-row sweep failed — superseded readiness items stay in the table", { tripId, error: errorText(sweepErr), staleCount: staleKeys.length });
     }
   }
 

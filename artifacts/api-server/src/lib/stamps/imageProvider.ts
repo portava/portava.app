@@ -9,7 +9,7 @@ import { providerModel } from "../providerVersions.js";
  * integration env vars are set; PlaceholderProvider otherwise.
  */
 
-import { openai } from "../openai.js";
+import { openai } from "../openai.js"; import { errorText } from "../logger.js";
 import { CANDIDATE_COUNT } from "./artDirection.js";
 
 export interface GeneratedImage {
@@ -100,7 +100,7 @@ export class DalleProvider implements StampImageProvider {
             provider:  STAMP_IMAGE_MODEL,
             candidate: i,
             permanent,
-            error:     err?.message ?? String(err),
+            error:     errorText(err),
           })
         );
         return null;

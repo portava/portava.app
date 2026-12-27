@@ -16,7 +16,7 @@
  * treat the result as optional.
  */
 
-import { getServiceClient } from './supabase';
+import { getServiceClient } from './supabase'; import { errorText } from './logger.js';
 
 const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
@@ -93,7 +93,7 @@ async function dbSet(destination: string, dateKey: string, entry: CacheEntry): P
     },
     { onConflict: 'destination,date_key' },
   );
-  if (error) console.warn('weatherCache: dbSet upsert failed (best-effort):', error.message);
+  if (error) console.warn('weatherCache: dbSet upsert failed (best-effort):', errorText(error));
 }
 
 /* ── Utility ──────────────────────────────────────────────────────────────── */

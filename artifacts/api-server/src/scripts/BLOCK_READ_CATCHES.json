@@ -31,9 +31,9 @@
       "reads": [
         "readPairExclusion"
       ],
-      "fingerprint": "6577d22e14843e24",
+      "fingerprint": "016293bb7959166c",
       "closedBy": "denies",
-      "why": "A thrown blocked-sender check suppresses the push (decide('suppressed_blocked_sender', 'block_state_unknown')); nothing is sent to or about a person whose block state is unknown. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the two directional maybeSingle reads in this try became one readPairExclusion, which never rejects — every block-read failure is `ok: false` and takes the unknown branch (the same log line and block_state_unknown ledger reason); this catch (unchanged) still answers any other throw in the block with the same suppression."
+      "why": "A thrown blocked-sender check suppresses the push (decide('suppressed_blocked_sender', 'block_state_unknown')); nothing is sent to or about a person whose block state is unknown. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the two directional maybeSingle reads in this try became one readPairExclusion, which never rejects — every block-read failure is `ok: false` and takes the unknown branch (the same log line and block_state_unknown ledger reason); this catch (unchanged) still answers any other throw in the block with the same suppression. Re-judged 2026-12-27: the handler now prints the error's code instead of the error itself; the suppression and its ledger reason are the same."
     },
     {
       "key": "compass/CompassProfileService.ts::buildProfile::allSettled#1",
@@ -573,9 +573,9 @@
       "reads": [
         "readPairExclusion"
       ],
-      "fingerprint": "7d78d9673476338f",
+      "fingerprint": "9da2477412c51f1f",
       "closedBy": "denies",
-      "why": "Any throw answers 'not_event_eligible'. All three callers (canJoin and canUserModerateCall in callPermissionEngine, and the event room-state route) treat a non-null answer as a denial, so nobody enters or sees a room while the block state with its host is unknown. The handler also marks the answer as unread. Only readEventPlaces looks at that: it throws, so the sweep and the join webhook take nobody out of a room on an unknown answer, and still let nobody in."
+      "why": "Any throw answers 'not_event_eligible'. All three callers (canJoin and canUserModerateCall in callPermissionEngine, and the event room-state route) treat a non-null answer as a denial, so nobody enters or sees a room while the block state with its host is unknown. The handler also marks the answer as unread. Only readEventPlaces looks at that: it throws, so the sweep and the join webhook take nobody out of a room on an unknown answer, and still let nobody in. Re-judged 2026-12-27: the handler now prints the error's code instead of the error itself; it still marks the answer as unread and answers 'not_event_eligible'."
     },
     {
       "key": "lib/discoveryCacheEligibility.ts::communityPlaceAccess::catch#1",

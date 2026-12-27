@@ -31,7 +31,7 @@
 
 import { isKillSwitchEngaged } from "./featureFlags.js";
 import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
-import { logger as rootLogger } from "./logger.js";
+import { errorText, logger as rootLogger } from "./logger.js";
 
 const log = rootLogger.child({ lib: "circleAccessGuard" });
 
@@ -73,7 +73,7 @@ const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 type MembershipVerdict = "member" | "not_member" | "unavailable";
 
 function describeReadError(error: any): string {
-  return String(error?.message ?? error?.code ?? "db_error");
+  return errorText(error ?? "db_error");
 }
 
 async function isAcceptedContextMember(
@@ -617,9 +617,9 @@ export async function canBeSeenByViewersBatch(
   // caller as a fact about a relationship nobody established.
   const blocksUnreadable = !blocksRes.ok;
   if (blocksUnreadable) {
-    console.warn(
+    log.warn(
+      { detail: blocksRes.ok ? null : blocksRes.reason },
       "canBeSeenByViewersBatch: blocks read FAILED — denying every viewer as unavailable",
-      describeReadError(blocksRes.ok ? null : blocksRes.reason),
     );
   }
   // Every counter-party of a block row touching the target, either way: the
@@ -826,9 +826,9 @@ export async function canViewCirclePresenceBatch(
   // denial says "unavailable" rather than naming a block that was never read.
   const blocksUnreadable = !blocksRes.ok;
   if (blocksUnreadable) {
-    console.warn(
+    log.warn(
+      { detail: blocksRes.ok ? null : blocksRes.reason },
       "canViewCirclePresenceBatch: blocks read FAILED — denying every target as unavailable",
-      describeReadError(blocksRes.ok ? null : blocksRes.reason),
     );
   }
   const blocks = blocksRes; // the viewer's counter-parties, either way (an ExclusionSet)

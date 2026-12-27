@@ -27,7 +27,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { errorText } from "../lib/logger.js";
 import { randomUUID } from "crypto";
 import { invalidateCatalogCache } from "../lib/stamps/StampCatalogService.js";
 import { STYLE_VERSION } from "../lib/stamps/artDirection.js";
@@ -68,7 +68,7 @@ async function writeAuditLog(
         action,
         catalog_id: opts.catalogId ?? null,
         admin_id:   adminId,
-        error:      error.message ?? String(error),
+        error:      errorText(error),
       })
     );
   }
@@ -711,7 +711,7 @@ router.post("/admin/stamps/catalog/:id/regenerate", asyncHandler(async (req, res
       "[stamp-regenerate] failed to archive candidate artwork versions",
       JSON.stringify({
         catalog_id: id,
-        error: versionArchiveErr.message ?? String(versionArchiveErr),
+        error: errorText(versionArchiveErr),
       })
     );
   }
@@ -872,7 +872,7 @@ router.post("/admin/stamps/catalog/:id/regenerate", asyncHandler(async (req, res
   if (catalogResetErr) {
     console.error(
       `[stampCatalog] regenerate: catalog status reset failed for catalog_id=${id}:`,
-      catalogResetErr.message,
+      errorText(catalogResetErr),
       `(code: ${(catalogResetErr as any).code ?? "unknown"})`,
       "— catalog status may be stale; operator review required",
     );
@@ -1338,7 +1338,7 @@ router.post("/admin/stamps/reconcile", asyncHandler(async (req, res) => {
   try {
     stats = await runReconciliation(sc);
   } catch (err: any) {
-    console.error("[stamp-reconcile] reconciliation failed:", err?.message ?? String(err));
+    console.error("[stamp-reconcile] reconciliation failed:", errorText(err));
     sendError(res, "db_error", err?.message ?? "Reconciliation failed");
     return;
   }

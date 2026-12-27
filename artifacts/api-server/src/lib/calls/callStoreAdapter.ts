@@ -7,7 +7,7 @@
  *   the associated Telegraph conversation using the foundation's
  *   callHistoryLine() formatter (mirrors emitBookingMilestone).
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../logger.js";
 import { isAcceptedMembership } from "../http.js"; import { retainedAccessOf } from "../tripRetainedRecordGuard.js";
 import type { CallStore } from "./callReconciler"; import { makeCallGateway, readEventPlaces } from "./callGatewayAdapter.js";
 import { callHistoryLine, groupCallEndLine, isTerminal } from "./callStateMachine";
@@ -256,7 +256,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
             .eq("call_id", session.id)
             .not("joined_at", "is", null);
           if (countError) {
-            console.warn("call history participant count failed (non-critical):", countError.message ?? countError);
+            console.warn("call history participant count failed (non-critical):", errorText(countError));
           }
           const { error: insError } = await sc.from("messages").insert({
             thread_id: threadId,
@@ -266,11 +266,11 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
             subtype: "call_ended",
           });
           if (insError) {
-            console.warn("call history write failed (non-critical):", insError.message ?? insError);
+            console.warn("call history write failed (non-critical):", errorText(insError));
           }
         } catch (err) {
           /* non-critical — never fail room teardown on a history write */
-          console.warn("call history write threw (non-critical):", err);
+          console.warn("call history write threw (non-critical):", errorText(err));
         }
         return;
       }
@@ -286,7 +286,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
       });
       if (histError) {
         /* non-critical — never fail call teardown on a history write */
-        console.warn("call history write failed (non-critical):", histError.message ?? histError);
+        console.warn("call history write failed (non-critical):", errorText(histError));
       }
     },
 

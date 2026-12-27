@@ -25,7 +25,7 @@ export async function logModerationAction(
   actionType: string,
   reason: string | null,
   metadata?: ModerationMetadata,
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: string; id?: string }> {
   // The row id is returned so an adjudicated trust charge can be keyed on it.
   // Without a stable key, a retried ban or a double-clicked Remove would charge
   // the user twice for one finding.
@@ -47,7 +47,7 @@ export async function logModerationAction(
     ...(metadata ? { metadata } : {}),
     ...(linkReport ? { report_id: reportId } : {}),
   }).select("id").maybeSingle();
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: error.message, code: error.code };
   return { ok: true, id: (data as any)?.id ?? undefined };
 }
 

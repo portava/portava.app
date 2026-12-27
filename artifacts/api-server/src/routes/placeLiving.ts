@@ -19,7 +19,7 @@ import { readCanonicalPlaceGroup, readCanonicalPlaceVisibility, readCanonicalPla
  *   • A background revalidation job is enqueued on every cache miss.
  */
 
-import { Router } from "express";
+import { Router } from "express"; import { errorText } from "../lib/logger.js";
 import { readLiveCrowdLevel, readLiveClaimEnvelopes, liveLabelsServable } from "../lib/liveClaimRead.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
@@ -528,7 +528,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
       { onConflict: "place_id" },
     )
     .then(({ error }: any) => {
-      if (error) console.warn("placeLiving: cache write failed:", error.message);
+      if (error) console.warn("placeLiving: cache write failed:", errorText(error));
     });
 
   // Enqueue for precompute worker (best-effort)

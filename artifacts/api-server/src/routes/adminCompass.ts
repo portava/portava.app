@@ -40,7 +40,7 @@ import { clearL1Cache, invalidate } from "../compass/CompassCacheEngine.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import { runSandbox, type TestUserType } from "../compass/CompassTestingSandbox.js";
 import { SECTION_NAMES } from "../compass/CompassFeedBuilder.js";
-import { requireAdmin } from "../lib/requireAdmin.js"; import { settledRows, settledCount, exactListCount, readEveryRow } from "../lib/moderationCounts.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { errorText } from "../lib/logger.js"; import { settledRows, settledCount, exactListCount, readEveryRow } from "../lib/moderationCounts.js";
 
 const router = Router();
 
@@ -61,9 +61,9 @@ async function logAdminAction(
       target_id:   targetId ?? null,
       payload:     payload ?? null,
     });
-    if (error) console.warn("compass admin action log failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("compass admin action log failed (non-fatal):", errorText(error));
   } catch (err) {
-    console.warn("compass admin action log threw (non-fatal):", err);
+    console.warn("compass admin action log threw (non-fatal):", errorText(err));
   }
 }
 

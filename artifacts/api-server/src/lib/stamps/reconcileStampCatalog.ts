@@ -15,7 +15,7 @@
  * needs_admin_review = true and are unaffected.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto"; import { errorText } from "../logger.js";
 import { canonicalLocationKeyFromStrings } from "./locationKey.js";
 import { resolveOrEnqueueForDefinition } from "./StampCatalogService.js";
 import { resolveCountry } from "./countryLookup.js";
@@ -70,9 +70,9 @@ async function writeRunSummary(
         ...(fatalError ? { fatal_error: fatalError } : {}),
       }),
     });
-    if (error) console.warn("[reconcile] Failed to write run summary:", error.message);
+    if (error) console.warn("[reconcile] Failed to write run summary:", errorText(error));
   } catch (e: any) {
-    console.warn("[reconcile] Failed to write run summary:", e?.message);
+    console.warn("[reconcile] Failed to write run summary:", errorText(e));
   }
 }
 
@@ -150,7 +150,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
     .select("stamp_definition_id, country, city, stamp_definitions!stamp_definition_id(stamp_type)")
     .or("country.not.is.null,city.not.is.null");
 
-  if (usErr) throw new Error(`Failed to read user_stamps: ${usErr.message}`);
+  if (usErr) throw new Error(`Failed to read user_stamps: ${usErr.message}`, { cause: usErr });
 
   buildCombosFromUserStampRows((userStamps ?? []) as any[], combos);
 
@@ -161,7 +161,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
     .or("country.not.is.null,city.not.is.null");
 
   if (psErr) {
-    console.warn("[reconcile] passport_stamps read failed (may not exist):", psErr.message);
+    console.warn("[reconcile] passport_stamps read failed (may not exist):", errorText(psErr));
   } else {
     for (const row of (passportStamps ?? []) as any[]) {
       const stampType = row.stamp_type ?? "city";
@@ -211,7 +211,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
 
       displayName = combo.city ?? resolvedCountryName ?? "Unknown";
     } catch (e: any) {
-      console.warn("[reconcile] Failed to build key:", combo, e?.message);
+      console.warn("[reconcile] Failed to build key:", combo, errorText(e));
       stats.flagged++;
       continue;
     }
@@ -233,7 +233,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
       .maybeSingle();
 
     if (existingEntryErr) {
-      console.warn("[reconcile] Catalog lookup failed:", existingEntryErr.message, combo);
+      console.warn("[reconcile] Catalog lookup failed:", errorText(existingEntryErr), combo);
       stats.flagged++;
       continue;
     }
@@ -273,14 +273,14 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
           // counted the same as a 23505 with no matching row, which is a real
           // key-collision bug. Say which happened.
           if (retryErr) {
-            console.warn("[reconcile] Catalog race re-read failed:", retryErr.message, combo);
+            console.warn("[reconcile] Catalog race re-read failed:", errorText(retryErr), combo);
             stats.flagged++;
             continue;
           }
           if (!retry) { stats.flagged++; continue; }
           catalogId = (retry as any).id;
         } else {
-          console.warn("[reconcile] Catalog insert failed:", insertErr.message, combo);
+          console.warn("[reconcile] Catalog insert failed:", errorText(insertErr), combo);
           stats.flagged++;
 
           // Log for admin review.
@@ -307,10 +307,10 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
               review_reason:      insertErr.message,
             });
             if (logErr) {
-              console.warn("[reconcile] Admin-review log write failed:", logErr.message, combo);
+              console.warn("[reconcile] Admin-review log write failed:", errorText(logErr), combo);
             }
           } catch (logThrew: any) {
-            console.warn("[reconcile] Admin-review log write threw:", logThrew?.message, combo);
+            console.warn("[reconcile] Admin-review log write threw:", errorText(logThrew), combo);
           }
 
           continue;
@@ -343,7 +343,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
       }
       const { error: usUpdateErr } = await usQuery;
       if (usUpdateErr) {
-        console.warn("[reconcile] user_stamps update failed:", usUpdateErr.message);
+        console.warn("[reconcile] user_stamps update failed:", errorText(usUpdateErr));
       }
     }
 
@@ -366,7 +366,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
     const { error: psUpdateErr } = await psQuery;
 
     if (psUpdateErr && psUpdateErr.message !== "relation does not exist") {
-      console.warn("[reconcile] passport_stamps update failed:", psUpdateErr.message);
+      console.warn("[reconcile] passport_stamps update failed:", errorText(psUpdateErr));
     }
 
     stats.resolved++;
@@ -386,7 +386,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
     .is("city", null);
 
   if (nlErr) {
-    console.error("[reconcile] Failed to read location-less user_stamps:", nlErr.message);
+    console.error("[reconcile] Failed to read location-less user_stamps:", errorText(nlErr));
   } else if ((noLocRows ?? []).length > 0) {
     console.log(`[reconcile] Found ${noLocRows!.length} location-less user_stamps rows`);
 
@@ -432,7 +432,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
         catalogId = catalogEntry.id;
         if (wasEnqueued) stats.enqueued++;
       } catch (e: any) {
-        console.warn("[reconcile] Definition catalog resolve failed:", def.slug, e?.message);
+        console.warn("[reconcile] Definition catalog resolve failed:", def.slug, errorText(e));
         stats.flagged++;
         for (const row of rows) {
           await sc.from("stamp_reconciliation_log").insert({
@@ -458,7 +458,7 @@ async function reconcile(sc: any, stats: ReconcileStats): Promise<void> {
         .eq("stamp_definition_id", defId);
 
       if (updErr) {
-        console.warn("[reconcile] location-less user_stamps update failed:", updErr.message);
+        console.warn("[reconcile] location-less user_stamps update failed:", errorText(updErr));
         stats.flagged++;
       } else {
         stats.resolved++;

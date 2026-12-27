@@ -31,7 +31,7 @@
 import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { Router } from "express";
 import { z } from "zod";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { logger } from "../lib/logger.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
@@ -614,7 +614,7 @@ function sendRetryRefusal(res: any, result: RetryProcessingResult): boolean {
     sendError(res, "feature_disabled", "Media processing is not available");
     return true;
   }
-  if (result.dbError) { (res.req?.log?.error ?? console.error).call(res.req?.log ?? console, { reason: result.dbError }, "media retry: the asset read or re-queue write failed"); sendError(res, "db_error", "Could not retry this upload right now"); return true; }  return false;  // tm-followups WP-17: an outage is never "not found"
+  if (result.dbError) { (res.req?.log?.error ?? logger.error).call(res.req?.log?.error ? res.req.log : logger, { reason: result.dbError }, "media retry: the asset read or re-queue write failed"); sendError(res, "db_error", "Could not retry this upload right now"); return true; }  return false;  // tm-followups WP-17: an outage is never "not found"
 }
 
 // ── GET /media/me/failed-uploads  (tm-followups WP-17, flow MED-F25) ──────────

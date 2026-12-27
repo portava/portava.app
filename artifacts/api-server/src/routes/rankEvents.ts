@@ -15,7 +15,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
-import { getServiceClient } from "../lib/supabase";
+import { getServiceClient } from "../lib/supabase"; import { logger } from "../lib/logger.js";
 import { asyncHandler } from "../lib/asyncHandler";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 import { RankingEvent, OUTCOME_TO_ANALYTICS_EVENT } from "../services/ranking/rankingAnalytics.js";
@@ -402,7 +402,7 @@ type RouteLog = {
 
 /** Same idiom as lib/requireAdmin.ts — a missing req.log must not become a 500. */
 function warnOn(log: RouteLog | undefined, ctx: unknown, msg: string): void {
-  (log?.warn ?? console.warn).call(log ?? console, ctx, msg);
+  (log?.warn ?? logger.warn).call(log?.warn ? log : logger, ctx, msg);
 }
 
 // ── DC-09 / DV-79 — `trip_add`, admitted by migration 2894 ───────────────────
@@ -707,7 +707,7 @@ async function settleOutcomeUpdate(
   reportRankEventsRejection(log, {
     writer: RANK_EVENTS_WRITER, err: firstErr, extra: { outcome, where: "outcome update" },
   });
-  (log?.error ?? console.error).call(log ?? console, { err: firstErr }, "rank-events/outcome: update failed");
+  (log?.error ?? logger.error).call(log?.error ? log : logger, { err: firstErr }, "rank-events/outcome: update failed");
   return { ok: false, message: String(firstErr?.message ?? "db_error") };
 }
 
@@ -1037,8 +1037,8 @@ async function handleDirectEventBatch(req: any, res: any, userId: string): Promi
       writer: RANK_EVENTS_WRITER, err: error, rows: rows.length,
       extra: { where: "direct impression batch" },
     });
-    (req.log?.error ?? console.error).call(
-      req.log ?? console,
+    (req.log?.error ?? logger.error).call(
+      req.log?.error ? req.log : logger,
       { err: error, count: rows.length },
       "rank-events: batch insert rejected — NOTHING was written",
     );
@@ -1253,7 +1253,7 @@ async function handleKeyedDirectBatch(req: any, res: any, sc: any, rows: Readonl
       writer: RANK_EVENTS_WRITER, err: error, rows: unique.length,
       extra: { where: "keyed direct impression batch" },
     });
-    (req.log?.error ?? console.error).call(req.log ?? console, { err: error, count: unique.length },
+    (req.log?.error ?? logger.error).call(req.log?.error ? req.log : logger, { err: error, count: unique.length },
       "rank-events: keyed batch insert rejected — NOTHING was written");
     sendError(res, "db_error", error.message);
     return;
@@ -1591,7 +1591,7 @@ async function readKeylessOrUpgradable(
   // nothing of a client beyond the filters the upgradable lookup already uses.
   const r = await landed.order("outcome_at", { ascending: false, nullsFirst: false }).limit(5);
   if (r?.error) {
-    (log?.error ?? console.error).call(log ?? console, { err: r.error }, "rank-events/outcome: keyless retry check failed");
+    (log?.error ?? logger.error).call(log?.error ? log : logger, { err: r.error }, "rank-events/outcome: keyless retry check failed");
     return { row: null, error: r.error, keylessReplay: false };
   }
   // The window: only a landing at or after (now − window) is a retry.
@@ -1750,14 +1750,14 @@ async function negativeSignalBanked(
     // throwing (CONTRIBUTING.md's rank_events entry), so `error` is destructured
     // and inspected. A try/catch alone would read a refusal as "no marker".
     if (error || !Array.isArray(data)) {
-      (log?.error ?? console.error).call(log ?? console,
+      (log?.error ?? logger.error).call(log?.error ? log : logger,
         { err: error ?? null, itemId, surface },
         "rank-events/outcome: the negative-signal idempotence read did not complete — negative_signal_count was NOT incremented for this dismiss");
       return "unknown";
     }
     return data.length > 0 ? "counted" : "not_counted";
   } catch (err) {
-    (log?.error ?? console.error).call(log ?? console,
+    (log?.error ?? logger.error).call(log?.error ? log : logger,
       { err, itemId, surface },
       "rank-events/outcome: the negative-signal idempotence read threw — negative_signal_count was NOT incremented for this dismiss");
     return "unknown";
@@ -1844,7 +1844,7 @@ router.post("/rank-events/undo-dismiss", asyncHandler(async (req, res) => {
   // masquerade `11` §9 forbids, and the exact shape CONTRIBUTING.md records for
   // this table (a resolved `{ error }` nobody inspected).
   if (found.error) {
-    (req.log?.error ?? console.error).call(req.log ?? console,
+    (req.log?.error ?? logger.error).call(req.log?.error ? req.log : logger,
       { err: found.error }, "rank-events/undo-dismiss: select failed");
     sendError(res, "db_error", String(found.error?.message ?? "db_error"));
     return;
@@ -1875,7 +1875,7 @@ router.post("/rank-events/undo-dismiss", asyncHandler(async (req, res) => {
     reportRankEventsRejection(req.log, {
       writer: RANK_EVENTS_WRITER, err: updateErr, extra: { where: "undo-dismiss downgrade" },
     });
-    (req.log?.error ?? console.error).call(req.log ?? console,
+    (req.log?.error ?? logger.error).call(req.log?.error ? req.log : logger,
       { err: updateErr }, "rank-events/undo-dismiss: downgrade failed — the dismissal still stands");
     sendError(res, "db_error", String(updateErr?.message ?? "db_error"));
     return;

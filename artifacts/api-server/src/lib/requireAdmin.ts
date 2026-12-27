@@ -40,7 +40,7 @@
  * Both fail closed on a query error (503: isAdmin throws), a missing profile, or a non-matching role.
  */
 
-import { requireUser } from "./http";
+import { requireUser } from "./http"; import { logger } from "./logger.js";
 import { getServiceClient, isPostgrestBackedClient } from "./supabase";
 
 export type AdminRole = "admin" | "owner";
@@ -125,8 +125,8 @@ export async function requireAdmin(
   // So the outage case is separated: still denied, never widened, but answered as
   // what it is and logged at error level so an operator sees it.
   if (error) {
-    (req.log?.error ?? console.error).call(
-      req.log ?? console,
+    (req.log?.error ?? logger.error).call(
+      req.log?.error ? req.log : logger,
       { err: error, userId: user.id },
       "requireAdmin: profiles role read failed — denying, and this is NOT a role denial",
     );
@@ -143,8 +143,8 @@ export async function requireAdmin(
   }
   const standing = accountStanding(data, client);
   if (standing === "unknown") {
-    (req.log?.error ?? console.error).call(
-      req.log ?? console, { userId: user.id }, "requireAdmin: the role was read without the account's state — denying",
+    (req.log?.error ?? logger.error).call(
+      req.log?.error ? req.log : logger, { userId: user.id }, "requireAdmin: the role was read without the account's state — denying",
     );
     res.status(503).json({ error: "db_error", message: "Could not verify admin role" });
     return null;

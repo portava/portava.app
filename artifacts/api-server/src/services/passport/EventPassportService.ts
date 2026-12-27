@@ -44,7 +44,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled } from "../../lib/featureFlags.js"; import { errorText } from "../../lib/logger.js";
 import {
   buildConsumerProjection,
   type EventPassportProjection,
@@ -290,7 +290,7 @@ export async function createEventPassportShare(
           event: "event_passport.share.restore_failed",
           owner_id: ownerId,
           event_id: eventId,
-          error: restoreErr.message,
+          error: errorText(restoreErr),
         }));
       }
     }

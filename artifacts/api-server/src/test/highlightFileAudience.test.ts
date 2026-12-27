@@ -495,11 +495,11 @@ describe("a decision that breaks", () => {
     console.warn = (...parts: unknown[]) => { said.push(JSON.stringify(parts)); };
     (w.client as any).from = (table: string) => {
       const query: any = from(table);
-      if (table === "highlights") query.select = () => { throw new Error("the decision broke"); };
+      if (table === "highlights") query.select = () => { throw Object.assign(new Error("the decision broke"), { code: "57014" }); };
       return query;
     };
     try { assert.equal(await opens("stranger"), false); } finally { console.warn = warn; (w.client as any).from = from; }
-    assert.ok(said.some((line) => line.includes("3e highlight decision") && line.includes("the decision broke")), said.join("\n"));
+    assert.ok(said.some((line) => line.includes("3e highlight decision") && line.includes("57014") && !line.includes("the decision broke")), said.join("\n"));
   });
 });
 

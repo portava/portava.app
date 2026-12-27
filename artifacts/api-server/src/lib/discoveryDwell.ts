@@ -67,7 +67,7 @@
  * does inherits §7's rule instead of re-deciding it.
  */
 import { z } from "zod";
-import { recommendationIdFor } from "./discoveryRecommendationId.js";
+import { recommendationIdFor } from "./discoveryRecommendationId.js"; import { logger } from "./logger.js";
 import {
   canonicalServedAt,
   checkEventSchemaVersion,
@@ -291,7 +291,7 @@ export async function acceptDiscoveryDwell(
 
   const picked = await readDwellExposure(sc, userId, body.recommendation_id);
   if (picked.error) {
-    (req.log?.error ?? console.error).call(req.log ?? console, { err: picked.error }, "rank-events/dwell: exposure select failed");
+    (req.log?.error ?? logger.error).call(req.log?.error ? req.log : logger, { err: picked.error }, "rank-events/dwell: exposure select failed");
     sendError(res, "db_error", String(picked.error?.message ?? "db_error"));
     return;
   }

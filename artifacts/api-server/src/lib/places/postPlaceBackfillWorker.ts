@@ -21,7 +21,7 @@
  *   gone left on the shared list (./postPlace, sweepGonePosts).
  */
 
-import { getServiceClient } from "../supabase.js";
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { resolvePostPlace, sweepGonePosts } from "./postPlace.js";
 import { classifyBuckets, incrementBucketCounts } from "./bucketClassifier.js";
 import { enqueueLivingCacheInvalidation } from "./placeCollections.js";
@@ -87,7 +87,7 @@ export async function runBackfillTick(scOverride?: any): Promise<{
   if (error) {
     console.error(JSON.stringify({
       event: "post_place_backfill.select_error",
-      error: error.message,
+      error: errorText(error),
       run: _runCount,
     }));
     return { processed: 0, updated: 0, stopped: false };
@@ -147,7 +147,7 @@ export async function runBackfillTick(scOverride?: any): Promise<{
           console.warn(JSON.stringify({
             event: "post_place_backfill.update_error",
             post_id: row.id,
-            error: updateErr.message,
+            error: errorText(updateErr),
           }));
         }
       }
@@ -156,7 +156,7 @@ export async function runBackfillTick(scOverride?: any): Promise<{
       console.warn(JSON.stringify({
         event: "post_place_backfill.resolve_error",
         post_id: row.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       }));
     }
   }
@@ -198,7 +198,7 @@ export async function runBucketClassificationTick(scOverride?: any): Promise<{
   if (error) {
     console.error(JSON.stringify({
       event: "post_bucket_backfill.select_error",
-      error: error.message,
+      error: errorText(error),
     }));
     return { processed: 0, classified: 0 };
   }
@@ -249,7 +249,7 @@ export async function runBucketClassificationTick(scOverride?: any): Promise<{
       console.warn(JSON.stringify({
         event: "post_bucket_backfill.classify_error",
         post_id: row.id,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       }));
     }
   }
@@ -277,7 +277,7 @@ export async function runGonePostSweep(scOverride?: any): Promise<{ withdrawn: n
     if (swept.withdrawn + swept.waiting + swept.failed > 0) console.log(JSON.stringify({ event: "gone_post_sweep.tick_complete", ...swept }));
     return swept;
   } catch (err) {
-    console.error(JSON.stringify({ event: "gone_post_sweep.read_error", error: err instanceof Error ? err.message : String(err) }));
+    console.error(JSON.stringify({ event: "gone_post_sweep.read_error", error: errorText(err) }));
     return none;
   }
 }

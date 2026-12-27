@@ -220,10 +220,10 @@ describe("regenerate — artwork-version archive failure is observable", () => {
       `expected exactly 1 archive-failure console.error, found ${archiveLogs.length}: ${JSON.stringify(errorCalls)}`,
     );
 
-    // The structured payload must identify the catalog and carry the error message
+    // The structured payload must identify the catalog and carry the error's code (its text can repeat a refused row)
     const payload = JSON.parse(archiveLogs[0][1]);
     assert.equal(payload.catalog_id, CATALOG_ID);
-    assert.match(payload.error, /version archive boom/);
+    assert.equal(payload.error, "PGRST000");
   });
 
   it("archive failure is non-fatal — the regenerate still queues a job", async () => {

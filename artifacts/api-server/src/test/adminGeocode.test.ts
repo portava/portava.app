@@ -3639,7 +3639,7 @@ describe("PUT /admin/geocode-cache/:city_key with repair_catalog: true", () => {
               eq: () =>
                 Promise.resolve({
                   data: null,
-                  error: { message: "artwork table locked" },
+                  error: { code: "55P03", message: "artwork table locked" },
                 }),
             }),
           };
@@ -3684,10 +3684,8 @@ describe("PUT /admin/geocode-cache/:city_key with repair_catalog: true", () => {
       artWarn !== undefined,
       `expected a warn message about artwork repoint failure, got: ${JSON.stringify(warnMessages)}`,
     );
-    assert.ok(
-      artWarn!.includes("artwork table locked"),
-      "warn message should include the DB error text",
-    );
+    // The code says what went wrong. The text of a database error can repeat the refused row, so it is not printed.
+    assert.ok(artWarn!.includes("55P03") && !artWarn!.includes("artwork table locked"), `the code and not the DB error text: ${artWarn}`);
 
     // Ownership rows must still have been attempted despite the artwork failure
     assert.ok(

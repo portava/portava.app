@@ -3209,7 +3209,7 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
               resolve({ data: [], error: null });
             } else {
               // Pass 2 — throw to simulate the DB being unreachable.
-              throw new Error("pass2_connection_refused");
+              throw Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:5432"), { code: "ECONNREFUSED" });
             }
           },
         };
@@ -3234,8 +3234,8 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
 
     const pass2ErrorEvents = parsed.filter((o) => o?.event === "stamp.country_geocode.sweep_pass2_error");
     assert.equal(pass2ErrorEvents.length, 1, "sweep_pass2_error event logged exactly once");
-    assert.equal(pass2ErrorEvents[0].error, "pass2_connection_refused",
-      "sweep_pass2_error carries the thrown error message");
+    assert.equal(pass2ErrorEvents[0].error, "ECONNREFUSED",
+      "sweep_pass2_error carries the thrown error's code, not its text");
 
     // Pass 1 succeeded — no pass1 error event.
     const pass1ErrorEvents = parsed.filter((o) => o?.event === "stamp.country_geocode.sweep_pass1_error");

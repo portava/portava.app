@@ -59,7 +59,7 @@
  */
 
 /** `rank_events.recommendation_id`'s shape CHECK, mirrored from migration 2891. */
-export const RECOMMENDATION_ID_SHAPE = /^[A-Za-z0-9_-]{22}$/;
+export const RECOMMENDATION_ID_SHAPE = /^[A-Za-z0-9_-]{22}$/; import { logger } from "./logger.js";
 
 /**
  * The conflict arbiter. BOTH columns, in index order.
@@ -271,8 +271,8 @@ export function reportRankEventsRejection(
   };
   try {
     rejection = recordRankEventsRejection({ writer: a.writer, err: a.err, rows: a.rows });
-    const emit = log?.warn ?? console.warn;
-    emit.call(log ?? console, {
+    const emit = log?.warn ?? logger.warn;
+    emit.call(log?.warn ? log : logger, {
       err:            a.err,
       writer:         rejection.writer,
       // `null` is written out rather than omitted: an absent key would read as
