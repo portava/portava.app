@@ -46,7 +46,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard } from '../features/telegraph/sharing/savedConversations.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -252,7 +252,7 @@ export function useMyThreads() {
     }
     if (mode === 'load') setLoading(true);
     if (mode !== 'poll') { pending.current = true; setError(null); setUnchecked(null); }
-    const request = ++scope.issued;
+    const request = ++scope.issued; const askedAt = Date.now(); const mayKeep = savedCopyGuard(userId);
     const res = await getMyThreads();
     if (inbox.current !== scope || request <= scope.applied) return; if (mode === 'refresh' && !signInUnchecked(res) && (!res.ok || !res.data || res.data.degraded?.length)) clearRef.current(); // a refresh drops the offline list, but not when nothing could be asked
     if (res.ok && res.data) {
@@ -263,7 +263,7 @@ export function useMyThreads() {
       if (mode !== 'poll' || scope.signature !== signature) {
         scope.signature = signature;
         setData(threads); setIncomplete(missing);
-        if (!missing) saveSnapshot(offlineInbox(threads)); // a list with conversations missing does not replace the offline one
+        if (!missing && mayKeep()) { saveSnapshot(offlineInbox(threads)); void forgetUnlistedThreads(userId, res.data.threads, askedAt); } // a list with conversations missing does not replace the offline one, and proves no conversation lost
       } else if (!pending.current) return;
       setError(null); setUnchecked(null);
     } else if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
@@ -302,18 +302,18 @@ export function useMyThreads() {
 
   // Realtime: refresh the inbox immediately when a relevant event arrives.
   useEffect(() => {
-    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
+    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => { forgetThreadLeft(userId, evt);
       if (
         evt.type === 'message.created' ||
         evt.type === 'thread.updated' ||
-        evt.type === 'member.left' ||
+        evt.type === 'member.left' || evt.type === 'access.revoked' || // it names no conversation: the list says which are left
         evt.type === 'request.accepted'
       ) {
         void silentPoll();
       }
     });
     return unsub;
-  }, [silentPoll]);
+  }, [silentPoll, userId]);
 
   return { data: visibleScope === scope && userId ? data : [], incomplete: visibleScope === scope && !!userId && incomplete, loading, refreshing, error: error ?? (visibleScope === scope && data.length ? null : unchecked), reload, refresh };
 }
@@ -401,7 +401,7 @@ export function useThreadMessages(threadId: string | null) {
     if (!threadId || !userId) return;
     setLoading(true);
     setError(null); setUnchecked(null);
-    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
+    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     scope.applied = request;
@@ -413,7 +413,7 @@ export function useThreadMessages(threadId: string | null) {
       const msgs = [...(res.data.messages ?? [])].reverse();
       setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
       // Only cache confirmed server messages — exclude optimistic entries.
-      saveSnapshot(offlineHistory(msgs));
+      if (mayKeep()) saveSnapshot(offlineHistory(msgs));
     } else {
       (signInUnchecked(res) ? setUnchecked : setError)(errorCopy(res.message, 'Failed to load messages')); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
@@ -423,7 +423,7 @@ export function useThreadMessages(threadId: string | null) {
 
   const silentPoll = useCallback(async () => {
     if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
-    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
+    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     // Fence: discard results that arrive after the user switched threads.
@@ -443,7 +443,7 @@ export function useThreadMessages(threadId: string | null) {
       setMessages(prev => mergePendingMessages(incoming, prev));
       setAccessLost(false);
       setError(null);
-      saveSnapshot(offlineHistory(incoming));
+      if (mayKeep()) saveSnapshot(offlineHistory(incoming));
       return;
     }
     if (incoming.length === 0) {
@@ -460,7 +460,7 @@ export function useThreadMessages(threadId: string | null) {
       return historyRowChanged(m, next);
     };
     // Update the cached page on a correction, never on an unchanged poll.
-    if (messagesRef.current.some(changed)) saveSnapshot(offlineHistory(incoming));
+    if (messagesRef.current.some(changed) && mayKeep()) saveSnapshot(offlineHistory(incoming));
     setMessages((prev) => {
       const existingIds = new Set(prev.map((m) => m.id));
       const fresh = incoming.filter((m) => !existingIds.has(m.id));
@@ -532,11 +532,11 @@ export function useThreadMessages(threadId: string | null) {
   // Realtime: react to events scoped to this thread.
   useEffect(() => {
     if (!threadId || !userId) return;
-    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
-      if (evt.type !== 'stream.resumed' && evt.threadId !== threadId) return;
+    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => { forgetThreadLeft(userId, evt);
+      if (evt.type !== 'stream.resumed' && evt.type !== 'access.revoked' && evt.threadId !== threadId) return;
 
       switch (evt.type) {
-        case 'member.left':
+        case 'access.revoked': case 'member.left':
         case 'message.created':
         case 'message.updated':
         case 'message.translated':

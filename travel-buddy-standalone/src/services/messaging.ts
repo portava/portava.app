@@ -17,7 +17,7 @@ import { pendingMessage } from '../features/telegraph/outbox/pendingMessages.ts'
 import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts';
+import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts'; import { forgetSavedThread } from '../features/telegraph/sharing/savedConversations.ts';
 import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
@@ -789,7 +789,7 @@ export async function leaveThread(
   if (!owner) return noSignIn(null, 'changed');
   const result = await apiPost<{ ok: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/leave`, undefined, owner);
   if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true };
-  return result;
+  if (result.ok) await forgetSavedThread(owner.ownerId, threadId); return result; // also "delete for me": nothing of it stays readable offline
 }
 
 export async function sendDiscoveryCard(
