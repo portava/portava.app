@@ -799,6 +799,7 @@ WITH measured(child,columns,parent,rule) AS (VALUES
   ('trip_crew_location_sessions','subgroup_id','trip_subgroups','n'),
   ('trip_crew_location_sessions','user_id','profiles','c'),
   ('trip_decision_tasks','assigned_user_id','profiles','n'),
+  ('trip_departure_notices','trip,person','trip_members','c'),
   ('trip_disruptions','declared_by','auth.users','c'),
   ('trip_documents','creator_id','profiles','n'),
   ('trip_goals','owner_user_id','auth.users','c'),
