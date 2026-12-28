@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { getServiceClient } from "../lib/supabase.js";
-import { notifyFollowed, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
+import { notifyFollowed, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
 import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib/publicIdentity";
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
-import { normalizedFriendshipPair } from "../lib/friendDecisions";
+import { decideFriendRequest } from "../lib/friendRequestAnswer.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, sendExclusionsUnavailable } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
@@ -67,12 +67,12 @@ router.post("/users/:userId/follow", async (req, res) => {
       // supabase-js RESOLVES on a DB error, so an unbound `error` read an
       // unreadable friend_requests table as "no request exists" and fell all
       // the way through to the INSERT at the bottom of this branch — creating a
-      // second row for a pair that already has one, which either duplicates the
-      // outgoing request or dies on the pair unique index and surfaces as an
-      // unexplained db_error instead of the idempotent 200 this branch owes.
+      // second row for a pair that already has one. What was read goes along with
+      // the decision below: a request that was answered or withdrawn since then
+      // keeps that answer.
       const { data: existing, error: existingErr } = await client
         .from("friend_requests")
-        .select("id, status")
+        .select("id, status, updated_at")
         .eq("requester_id", user.id)
         .eq("recipient_id", target)
         .maybeSingle();
@@ -83,89 +83,89 @@ router.post("/users/:userId/follow", async (req, res) => {
         return;
       }
 
-      if (existing) {
-        if (existing.status === "pending") {
-          res.status(200).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", idempotent: true });
-          return;
-        }
-        if (existing.status === "accepted") {
-          res.status(200).json({ following: false, userId: target, friendRequest: true, status: "friends" });
-          return;
-        }
-        // Re-activate declined/cancelled request
-        const now = new Date().toISOString();
-        const { error: reactivateErr } = await client
-          .from("friend_requests")
-          .update({ status: "pending", responded_at: null, updated_at: now })
-          .eq("id", existing.id);
-        if (reactivateErr) {
-          req.log.error({ err: reactivateErr }, "friend request reactivation update failed");
-          sendError(res, "db_error", reactivateErr.message);
-          return;
-        }
-        res.status(200).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", reactivated: true });
+      // From here it is a friend request like any other: one decision about the
+      // two of them, the same as POST /users/:userId/friend-request makes
+      // (lib/friendRequestAnswer.ts, migration 4469). It used to repeat that
+      // route with writes that named only the number of a request, so that a
+      // follow accepted a request that had just been withdrawn, or asked again
+      // over an answer that had just been given.
+      //
+      //   - they asked us, or both ask at the same moment: friends;
+      //   - our request is waiting: nothing, it is confirmed;
+      //   - it was declined or withdrawn, or the friendship it led to has ended:
+      //     it is asked again;
+      //   - there was none: it is created, once, however often it was tapped.
+      const { decision, error: decideErr } = await decideFriendRequest(
+        client,
+        user.id,
+        target,
+        "ask",
+        { seen: existing },
+      );
+      if (decideErr) {
+        req.log.error({ err: decideErr }, "friend request for a private profile could not be decided — nothing stored");
+        sendError(res, "db_error", decideErr.message);
         return;
       }
 
-      // Check if target already sent us a request → auto-accept both sides.
-      // supabase-js RESOLVES on a DB error, so an unbound `error` read an
-      // unreadable friend_requests table as "they never asked" and skipped the
-      // auto-accept — inserting a fresh outgoing request against a pending
-      // INCOMING one, so two people who each asked to be friends are both left
-      // waiting on each other instead of becoming friends, and no
-      // user_friendships row is ever written.
-      const { data: incoming, error: incomingErr } = await client
-        .from("friend_requests")
-        .select("id")
-        .eq("requester_id", target)
-        .eq("recipient_id", user.id)
-        .eq("status", "pending")
-        .maybeSingle();
-
-      if (incomingErr) {
-        req.log.error({ err: incomingErr }, "incoming friend_requests lookup failed — refusing to bypass auto-accept");
-        sendError(res, "db_error", incomingErr.message);
-        return;
-      }
-
-      if (incoming) {
-        const now = new Date().toISOString();
-        const { error: autoAcceptErr } = await client
-          .from("friend_requests")
-          .update({ status: "accepted", responded_at: now, updated_at: now })
-          .eq("id", incoming.id);
-        if (autoAcceptErr) {
-          req.log.error({ err: autoAcceptErr }, "friend request auto-accept update failed");
-          sendError(res, "db_error", autoAcceptErr.message);
+      // The words are those a follow of a private profile has always answered with:
+      // it is not a follow, and what became of the request.
+      const requestId = decision.request;
+      const told = { following: false, userId: target, friendRequest: true };
+      switch (decision.result) {
+        case "friends":
+          res.status(200).json({
+            ...told,
+            status: "friends",
+            ...(decision.changed ? { autoAccepted: true } : {}),
+          });
+          // The person who asked first hears that they are friends now.
+          if (decision.changed) {
+            void notifyFriendAccepted(getServiceClient(), {
+              actorId: user.id,
+              requesterId: target,
+              requestId: requestId!,
+            });
+          }
           return;
-        }
-        const [ua, ub] = normalizedFriendshipPair(user.id, target);
-        const { error: autoFriendshipErr } = await client
-          .from("user_friendships")
-          .upsert({ user_a: ua, user_b: ub, accepted_request_id: incoming.id, created_at: now });
-        if (autoFriendshipErr) {
-          req.log.error({ err: autoFriendshipErr }, "user_friendships upsert failed after auto-accept");
-          sendError(res, "db_error", autoFriendshipErr.message);
-          return;
-        }
-        res.status(200).json({ following: false, userId: target, friendRequest: true, status: "friends", autoAccepted: true });
-        return;
-      }
 
-      // Create new friend request
-      const { data: newReq, error: insertErr } = await client
-        .from("friend_requests")
-        .insert({ requester_id: user.id, recipient_id: target })
-        .select("id")
-        .single();
-      if (insertErr) {
-        req.log.error({ err: insertErr }, "Failed to create friend request for private profile");
-        sendError(res, "db_error", insertErr.message);
-        return;
+        case "pending":
+          if (!decision.changed) {
+            res.status(200).json({
+              ...told,
+              status: "outgoing_pending",
+              idempotent: true,
+            });
+            return;
+          }
+          if (decision.how === "created") {
+            res.status(201).json({ ...told, status: "outgoing_pending", requestId });
+          } else {
+            res.status(200).json({ ...told, status: "outgoing_pending", reactivated: true });
+          }
+          // Not again after a decline, or about a request that was withdrawn and re-sent.
+          if (decision.how !== "again") {
+            void notifyFriendRequested(getServiceClient(), {
+              actorId: user.id,
+              recipientId: target,
+              requestId: requestId!,
+            });
+          }
+          return;
+
+        case "answered":
+          sendError(res, "invalid_payload", `Request is already ${decision.status}`);
+          return;
+
+        case "blocked":
+          sendError(res, "forbidden");
+          return;
+
+        // The pause after a decline or a block began meanwhile.
+        default:
+          sendError(res, "invalid_payload", "Friend request not allowed");
+          return;
       }
-      res.status(201).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", requestId: (newReq as any).id });
-      void notifyFriendRequested(getServiceClient(), { actorId: user.id, recipientId: target, requestId: (newReq as any).id });
-      return;
     }
 
     if (!perms.canViewProfile) {

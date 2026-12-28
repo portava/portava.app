@@ -38,9 +38,17 @@ export default function FollowRequestsScreen() {
   async function handleRespond(requester: FollowRequest, action: 'accept' | 'decline') {
     setResponding(requester.requestId);
     const res = await respondToFollowRequest(requester.requestId, action);
+    // It may have been answered or withdrawn meanwhile, or the reply to an
+    // earlier tap was lost: the list says what is still open.
+    const open = res.ok ? null : await getMyFollowRequests();
     setResponding(null);
     if (!res.ok) {
-      Alert.alert('Error', `Could not ${action} request. Please try again.`);
+      if (open?.ok && open.data) setRequests(open.data);
+      if (open?.ok && open.data && !open.data.some((r) => r.requestId === requester.requestId)) {
+        Alert.alert('No longer open', 'This request is not waiting for an answer any more.');
+      } else {
+        Alert.alert('Error', `Could not ${action} request. Please try again.`);
+      }
       return;
     }
     // Remove the handled request from the list

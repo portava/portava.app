@@ -22,7 +22,7 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
-import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions"; import { refuseAnsweredFriendRequest } from "../lib/friendRequestAnswer.js";
+import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer } from "../lib/friendRequestAnswer.js";
 import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
   // One function for both accept routes and one for the cancel and both declines
@@ -319,27 +319,23 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { data: acceptRows, error: acceptErr } = await sc.from("friend_requests").update({ status: "accepted", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
+  // The request and the friendship are stored together, or neither is: after an
+  // error the request is still open and the same tap works again. A block, a
+  // withdrawal or a second tap at the same moment waits for this one or goes
+  // before it, and whoever comes second is told what is stored (migration 4469,
+  // the same decision as POST /friend-requests/:requestId/accept).
+  const { decision, error: acceptErr } = await decideFriendRequest(permSc, user.id, fr.requester_id, "accept", { requestId: id });
   if (acceptErr) {
-    req.log.error({ err: acceptErr }, "friend request accept update failed");
+    req.log.error({ err: acceptErr }, "friend request accept failed — nothing stored");
     sendError(res, "db_error", acceptErr.message);
     return;
-  } if (!acceptRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
-  const [ua, ub] = normalizedFriendshipPair(fr.requester_id, fr.recipient_id);
-  // If this upsert fails, the request row is already flipped to accepted but no
-  // friendship row exists. Recovery: report db_error so the client retries; the
-  // retry hits the "already accepted" guard, so the client should re-invoke the
-  // accept — the upsert is idempotent (same normalized pair), so a repaired
-  // retry or the auto-accept path can safely re-create the row.
-  const { error: friendshipErr } = await sc.from("user_friendships").upsert({ user_a: ua, user_b: ub, accepted_request_id: id, created_at: now });
-  if (friendshipErr) {
-    req.log.error({ err: friendshipErr }, "user_friendships upsert failed after accept");
-    sendError(res, "db_error", friendshipErr.message);
+  }
+  if (decision.result !== "friends") {
+    refuseFriendAnswer(res, decision, "accept");
     return;
   }
 
-  void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
+  if (decision.changed) void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
   res.status(200).json({ status: "friends", requestId: id });
 });
 
@@ -376,23 +372,21 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
     return;
   }
 
-  const nowMs = Date.now();
-  const now = new Date(nowMs).toISOString();
-  const { data: declineRows, error: declineErr } = await sc.from("friend_requests").update({ status: "declined", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
+  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a
+  // decline. It is stored with it (migration 4469); without it the decline stands.
+  const { decision, error: declineErr } = await decideFriendRequest(permScD, user.id, fr.requester_id, "decline", { requestId: id });
   if (declineErr) {
-    req.log.error({ err: declineErr }, "friend request decline update failed");
+    req.log.error({ err: declineErr }, "friend request decline failed — nothing stored");
     sendError(res, "db_error", declineErr.message);
     return;
-  } if (!declineRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
-
-  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline
-  const cooldownExpiry = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
-  await permScD.from("user_interaction_cooldowns").upsert({
-    user_id:        fr.requester_id,
-    target_user_id: user.id,
-    cooldown_type:  "friend_request",
-    expires_at:     cooldownExpiry,
-  }, { onConflict: "user_id,target_user_id,cooldown_type" }).then(undefined, () => {});
+  }
+  if (decision.result !== "declined") {
+    refuseFriendAnswer(res, decision, "decline");
+    return;
+  }
+  if (!decision.paused) {
+    req.log.error({ requestId: id }, "friend request declined, but the 24h anti-retaliation cooldown was NOT written");
+  }
 
   res.status(200).json({ status: "declined", requestId: id });
 });
@@ -430,13 +424,19 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { data: cancelRows, error: cancelErr } = await sc.from("friend_requests").update({ status: "cancelled", responded_at: now, updated_at: now }).eq("id", id).eq("status", "pending").select("id");
+  // Withdrawn only while nobody has answered it. An accept that was stored first
+  // stands: the two are friends then, and the answer says that the request is
+  // already accepted (migration 4469).
+  const { decision, error: cancelErr } = await decideFriendRequest(permScC, user.id, fr.recipient_id, "cancel", { requestId: id });
   if (cancelErr) {
-    req.log.error({ err: cancelErr }, "friend request cancel update failed");
+    req.log.error({ err: cancelErr }, "friend request cancel failed — nothing stored");
     sendError(res, "db_error", cancelErr.message);
     return;
-  } if (!cancelRows?.length) { await refuseAnsweredFriendRequest(res, sc, id); return; }
+  }
+  if (decision.result !== "cancelled") {
+    refuseFriendAnswer(res, decision, "cancel");
+    return;
+  }
   res.status(200).json({ status: "cancelled", requestId: id });
 });
 

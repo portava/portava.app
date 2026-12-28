@@ -8,7 +8,7 @@ import {
   normalizedFriendshipPair,
   isUuid,
 } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase"; import { refuseAnsweredFriendRequest } from "../lib/friendRequestAnswer.js";
+import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer } from "../lib/friendRequestAnswer.js";
 import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { announceDeparture, closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
@@ -63,14 +63,17 @@ router.post("/users/:userId/friend-request", async (req, res) => {
   if (!profile) { sendError(res, "not_found", "User not found"); return; }
 
   // Permission engine — fail-closed block + restriction gate before any DB write
+  let mayAsk = false;
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, recipientId);
+    mayAsk = perms.canAddFriend || perms.canAcceptFriendRequest;
     // Mutual-pending case: the target already sent us a pending request.
     // canAddFriend is false then (hasIncomingFriendReq), but sending a request
     // back should auto-accept — canAcceptFriendRequest covers exactly that case
     // (incoming pending + viewer not suspended; blocked users hit the ALL_FALSE
     // early return so both flags are false).
-    if (!perms.canAddFriend && !perms.canAcceptFriendRequest) {
+    // A request that is waiting already (canCancelFriendRequest) is confirmed below.
+    if (!mayAsk && !perms.canCancelFriendRequest) {
       const isBlocked = perms.reasonCodes.includes("blocked");
       sendError(res, isBlocked ? "forbidden" : "invalid_payload",
         isBlocked ? "Cannot send a friend request to this user" : "Friend request not allowed");
@@ -103,89 +106,83 @@ router.post("/users/:userId/friend-request", async (req, res) => {
     return;
   }
 
-  if (existing) {
-    if (existing.status === "pending") {
+  // Asked already, and the answer to that may have been lost: it is waiting, and
+  // nothing is sent twice. Anything else that may not be asked is refused.
+  if (!mayAsk) {
+    if (existing?.status === "pending") {
       res.status(200).json({ requestId: existing.id, status: "outgoing_pending", idempotent: true });
-      return;
+    } else {
+      sendError(res, "invalid_payload", "Friend request not allowed");
     }
-    if (existing.status === "accepted") {
-      res.status(200).json({ requestId: existing.id, status: "friends" });
-      return;
-    }
-    // Re-activate declined/cancelled, as it was read: an answer stored since then stands (the same answer again has another updated_at)
-    const now = new Date().toISOString();
-    const reactivation = sc.from("friend_requests").update({ status: "pending", responded_at: null, updated_at: now }).eq("id", existing.id).eq("status", existing.status);
-    const { data: reactivated, error: reactivateErr } = await (existing.updated_at ? reactivation.eq("updated_at", existing.updated_at) : reactivation.is("updated_at", null))
-      .select("id");
-    if (reactivateErr) {
-      req.log.error({ err: reactivateErr }, "friend request reactivation update failed");
-      sendError(res, "db_error", reactivateErr.message);
-      return;
-    } if (!reactivated?.length) { await answerSentAgain(res, sc, existing.id); return; }
-    res.status(200).json({ requestId: existing.id, status: "outgoing_pending", reactivated: true });
     return;
   }
 
-  // Check if target already sent us a request → auto-accept both sides.
-  // An unreadable friend_requests resolves as `{ data: null }`, identical to
-  // "they never asked us". Treating it that way skips the auto-accept and
-  // INSERTs a second, opposite-direction pending request: two people who both
-  // want to be friends end up with two crossed pending requests and NO
-  // user_friendships row, and neither side's UI offers an accept because each
-  // sees only its own outgoing request. Refuse rather than create that state.
-  const { data: incoming, error: incomingErr } = await sc
-    .from("friend_requests")
-    .select("id")
-    .eq("requester_id", recipientId)
-    .eq("recipient_id", user.id)
-    .eq("status", "pending")
-    .maybeSingle();
-
-  if (incomingErr) {
-    req.log.error({ err: incomingErr, recipientId }, "friend request: incoming-request check unavailable");
-    sendError(res, "degraded_unavailable", "We could not check your existing friend requests right now. Please try again shortly.");
+  // One decision about the two of them (lib/friendRequestAnswer.ts, migration
+  // 4469). `existing` goes along as it was read: a request that was answered
+  // or withdrawn since then keeps that answer. What it does:
+  //   - they asked us, or both ask at the same moment: friends;
+  //   - our request is waiting: nothing, it is confirmed;
+  //   - it was declined or withdrawn, or the friendship it led to has ended:
+  //     it is asked again;
+  //   - there was none: it is created, once, however often it was tapped.
+  const { decision: decided, error: decideErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    recipientId,
+    "ask",
+    { seen: existing },
+  );
+  if (decideErr) {
+    req.log.error({ err: decideErr, recipientId }, "friend request could not be decided — nothing stored");
+    sendError(res, "db_error", decideErr.message);
     return;
   }
 
-  accepting: if (incoming) {
-    const now = new Date().toISOString();
-    const { data: autoAcceptRows, error: autoAcceptErr } = await sc.from("friend_requests")
-      .update({ status: "accepted", responded_at: now, updated_at: now })
-      .eq("id", incoming.id).eq("status", "pending").select("id");
-    if (autoAcceptErr) {
-      req.log.error({ err: autoAcceptErr }, "friend request auto-accept update failed");
-      sendError(res, "db_error", autoAcceptErr.message);
+  const requestId = decided.request;
+  switch (decided.result) {
+    case "friends":
+      if (!decided.changed) {
+        res.status(200).json({ requestId, status: "friends" });
+        return;
+      }
+      void notifyFriendAccepted(sc, {
+        actorId: user.id,
+        requesterId: recipientId,
+        requestId: requestId!,
+      });
+      res.status(200).json({ requestId, status: "friends", autoAccepted: true });
       return;
-    } if (!autoAcceptRows?.length) { if (await alreadyFriends(res, sc, incoming.id)) return; break accepting; } // withdrawn meanwhile: this one is asked below, and waits for its answer
-    const [ua, ub] = normalizedFriendshipPair(user.id, recipientId);
-    // Half-committed recovery: request is already accepted; the upsert is
-    // idempotent on the normalized pair, so surfacing db_error lets a retry
-    // (or a later accept path) safely re-create the friendship row.
-    const { error: autoFriendshipErr } = await sc.from("user_friendships")
-      .upsert({ user_a: ua, user_b: ub, accepted_request_id: incoming.id, created_at: now });
-    if (autoFriendshipErr) {
-      req.log.error({ err: autoFriendshipErr }, "user_friendships upsert failed after auto-accept");
-      sendError(res, "db_error", autoFriendshipErr.message);
+
+    case "pending":
+      if (!decided.changed) {
+        res.status(200).json({ requestId, status: "outgoing_pending", idempotent: true });
+        return;
+      }
+      if (decided.how === "created") {
+        res.status(201).json({ requestId, status: "outgoing_pending" });
+      } else {
+        res.status(200).json({ requestId, status: "outgoing_pending", reactivated: true });
+      }
+      // The recipient hears about it (socialActivityNotifier.ts), but not again
+      // after they declined, or about a request that was withdrawn and re-sent.
+      if (decided.how !== "again") {
+        void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: requestId! });
+      }
       return;
-    }
-    void notifyFriendAccepted(sc, { actorId: user.id, requesterId: recipientId, requestId: incoming.id });
-    res.status(200).json({ requestId: incoming.id, status: "friends", autoAccepted: true });
-    return;
-  }
 
-  const { data: newReq, error } = await sc
-    .from("friend_requests")
-    .insert({ requester_id: user.id, recipient_id: recipientId })
-    .select("id")
-    .single();
+    case "answered":
+      sendError(res, "invalid_payload", `Request is already ${decided.status}`);
+      return;
 
-  if (error) {
-    req.log.error({ err: error }, "Failed to create friend request");
-    sendError(res, "db_error", error.message);
-    return;
+    case "blocked":
+      sendError(res, "forbidden", "Cannot send a friend request to this user");
+      return;
+
+    // The pause after a decline or a block began meanwhile.
+    default:
+      sendError(res, "invalid_payload", "Friend request not allowed");
+      return;
   }
-  res.status(201).json({ requestId: (newReq as any).id, status: "outgoing_pending" });
-  void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: (newReq as any).id }); // the recipient hears about it (socialActivityNotifier.ts)
 });
 
 /* ===========================================================================
@@ -224,29 +221,35 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { data: acceptRows, error: acceptErr } = await sc.from("friend_requests")
-    .update({ status: "accepted", responded_at: now, updated_at: now })
-    .eq("id", requestId).eq("status", "pending").select("id");
+  // The request and the friendship are stored together, or neither is: after an
+  // error the request is still open, and the same tap works again.
+  //
+  // A block, a withdrawal or a second tap that arrives at the same moment waits
+  // for this one or goes before it (migration 4469). Whoever comes second is
+  // told what is stored, and nothing is written for them:
+  //   - a request that was withdrawn makes nobody friends;
+  //   - no friendship is made across a block, and a block that comes in right
+  //     after this one takes the friendship away again, in its own transaction;
+  //   - two taps make one friendship and tell the other person once.
+  // Two open requests, one from each side, are both answered by this.
+  const { decision: decided, error: acceptErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.requester_id,
+    "accept",
+    { requestId },
+  );
   if (acceptErr) {
-    req.log.error({ err: acceptErr }, "friend request accept update failed");
+    req.log.error({ err: acceptErr, requestId }, "friend request accept failed — nothing stored");
     sendError(res, "db_error", acceptErr.message);
     return;
-  } if (!acceptRows?.length) { await refuseAnsweredFriendRequest(res, sc, requestId); return; }
-
-  const [ua, ub] = normalizedFriendshipPair(fr.requester_id, fr.recipient_id);
-  // Half-committed recovery: request is already accepted; the upsert is
-  // idempotent on the normalized pair, so surfacing db_error lets a retry
-  // safely re-create the friendship row.
-  const { error: friendshipErr } = await sc.from("user_friendships")
-    .upsert({ user_a: ua, user_b: ub, accepted_request_id: requestId, created_at: now });
-  if (friendshipErr) {
-    req.log.error({ err: friendshipErr }, "user_friendships upsert failed after accept");
-    sendError(res, "db_error", friendshipErr.message);
+  }
+  if (decided.result !== "friends") {
+    refuseFriendAnswer(res, decided, "accept");
     return;
   }
 
-  void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
+  if (decided.changed) void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
   res.status(200).json({ status: "friends", requestId });
 });
 
@@ -284,48 +287,38 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
     return;
   }
 
-  const nowMs = Date.now();
-  const now = new Date(nowMs).toISOString();
-  const { data: declineRows, error: declineErr } = await sc.from("friend_requests")
-    .update({ status: "declined", responded_at: now, updated_at: now })
-    .eq("id", requestId).eq("status", "pending").select("id");
+  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline.
+  // It is stored with the decline (migration 4469), and asking looks at it under
+  // the same lock: a second tap that was on its way while this decline was
+  // stored does not open the request again.
+  //
+  // A failed cooldown must not fail the decline, which is the protection that
+  // matters. The decline stands, and the failure is stated: here, in the log,
+  // and as `cooldownApplied`.
+  const { decision: decided, error: declineErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.requester_id,
+    "decline",
+    { requestId },
+  );
   if (declineErr) {
-    req.log.error({ err: declineErr }, "friend request decline update failed");
+    req.log.error({ err: declineErr, requestId }, "friend request decline failed — nothing stored");
     sendError(res, "db_error", declineErr.message);
     return;
-  } if (!declineRows?.length) { await refuseAnsweredFriendRequest(res, sc, requestId); return; }
-
-  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline.
-  //
-  // `.then(undefined, () => {})` IS A REJECTION HANDLER, AND THIS CLIENT DOES NOT
-  // REJECT. supabase-js resolves a failed write as `{ error }` -- even a network
-  // failure resolves, because postgrest-js catches fetch errors itself -- so the
-  // second argument to `.then` never ran, and the resolved `{ error }` was
-  // discarded by the empty first slot. The one row that stops the declined
-  // requester from re-sending immediately could fail to write and leave no trace
-  // anywhere: not in the response, not in the log. The person who just declined
-  // is then re-asked, and the cooldown they were owed never existed.
-  //
-  // Direction unchanged -- a failed cooldown must not fail the decline, which
-  // HAS been committed above and is the protection that matters. What changes is
-  // that the failure is now observed and stated, the same way routes/blocks.ts
-  // reports its own anti-retaliation cooldown write (`cleanup.residual`).
-  const cooldownExpiry = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
-  const { error: cooldownErr } = await sc.from("user_interaction_cooldowns").upsert({
-    user_id:        fr.requester_id,
-    target_user_id: user.id,
-    cooldown_type:  "friend_request",
-    expires_at:     cooldownExpiry,
-  }, { onConflict: "user_id,target_user_id,cooldown_type" });
-  if (cooldownErr) {
+  }
+  if (decided.result !== "declined") {
+    refuseFriendAnswer(res, decided, "decline");
+    return;
+  }
+  if (!decided.paused) {
     req.log.error(
-      { err: cooldownErr, requestId, requesterId: fr.requester_id },
-      "friend request declined, but the 24h anti-retaliation cooldown was NOT written -- " +
-        "the requester can re-send immediately",
+      { requestId, requesterId: fr.requester_id },
+      "friend request declined, but the 24h anti-retaliation cooldown was NOT written -- the requester can re-send immediately",
     );
   }
 
-  res.status(200).json({ status: "declined", requestId, cooldownApplied: !cooldownErr });
+  res.status(200).json({ status: "declined", requestId, cooldownApplied: decided.paused === true });
 });
 
 /* ===========================================================================
@@ -362,15 +355,22 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { data: cancelRows, error: cancelErr } = await sc.from("friend_requests")
-    .update({ status: "cancelled", updated_at: now })
-    .eq("id", requestId).eq("status", "pending").select("id");
+  const { decision: decided, error: cancelErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.recipient_id,
+    "cancel",
+    { requestId },
+  );
   if (cancelErr) {
-    req.log.error({ err: cancelErr }, "friend request cancel update failed");
+    req.log.error({ err: cancelErr, requestId }, "friend request cancel failed — nothing stored");
     sendError(res, "db_error", cancelErr.message);
     return;
-  } if (!cancelRows?.length) { await refuseAnsweredFriendRequest(res, sc, requestId); return; }
+  }
+  if (decided.result !== "cancelled") {
+    refuseFriendAnswer(res, decided, "cancel");
+    return;
+  }
 
   res.status(200).json({ status: "cancelled", requestId });
 });
@@ -1041,7 +1041,7 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
  * DELETE /me/friends/:friendId  — remove a friendship (unfriend)
  * ===========================================================================
  * Either party may remove the friendship.  Deletes the normalized row from
- * user_friendships.  Returns 404 if no friendship exists.
+ * user_friendships; its request closes with it (friend_pair_parted, 4469), so both can ask again.  Returns 404 if no friendship exists.
  */
 router.delete("/me/friends/:friendId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1093,23 +1093,6 @@ async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof
   req.log.error({ err: paused.unreadable, recipientId }, "circle invite: the pause after a decline is unreadable — nothing sent");
   sendError(res, "degraded_unavailable", "We could not check whether you can invite this person right now. Please try again shortly.");
   return true;
-}
-
-/** The other person's request was answered while this one was on its way. True when it was accepted, or cannot be read, and the answer is sent. */
-async function alreadyFriends(res: Response, sc: any, requestId: string): Promise<boolean> {
-  const { data, error } = await sc.from("friend_requests").select("status").eq("id", requestId).maybeSingle();
-  if (error) { sendError(res, "degraded_unavailable", "We could not check your existing friend requests right now. Please try again shortly."); return true; }
-  if (data?.status !== "accepted") return false;
-  res.status(200).json({ requestId, status: "friends" });
-  return true;
-}
-
-/** A request that was to be sent again was changed meanwhile, by another send or by an answer. That is what is stored, and it is told. */
-async function answerSentAgain(res: Response, sc: any, requestId: string): Promise<void> {
-  const { data, error } = await sc.from("friend_requests").select("status").eq("id", requestId).maybeSingle();
-  if (!error && data?.status === "pending") { res.status(200).json({ requestId, status: "outgoing_pending", idempotent: true }); return; }
-  if (!error && data?.status === "accepted") { res.status(200).json({ requestId, status: "friends" }); return; }
-  await refuseAnsweredFriendRequest(res, sc, requestId);
 }
 
 import { readByIds } from "../lib/idParts.js";

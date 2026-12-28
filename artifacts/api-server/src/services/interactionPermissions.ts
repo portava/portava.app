@@ -770,7 +770,7 @@ export async function resolveInteractionPermissions(
       // Allow friend-request writes iff the viewer is not suspended, no cooldown,
       // and no request already exists in this direction.
       canAddFriend: !isFriend && !hasOutgoingFriendReq && !hasIncomingFriendReq && !viewerSuspended && !friendReqCooldownActive,
-      canAcceptFriendRequest: hasIncomingFriendReq && !viewerSuspended,
+      canAcceptFriendRequest: hasIncomingFriendReq && !viewerSuspended, canDeclineFriendRequest: hasIncomingFriendReq && !viewerSuspended, canCancelFriendRequest: hasOutgoingFriendReq, // as for a profile everyone sees: a request of or to a private one can be refused and withdrawn
       safetyWarnings,
       reasonCodes,
       context: ctx,

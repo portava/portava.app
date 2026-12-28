@@ -25,6 +25,7 @@ import planRouter from "../routes/plan.js";
 import hiddenGemsRouter from "../routes/hiddenGems.js";
 import sharedMomentsRouter from "../routes/sharedMoments.js";
 import followsRouter from "../routes/follows.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 const USER    = "aaaaaaaa-0000-4000-a000-000000000001";
 const TARGET  = "bbbbbbbb-0000-4000-a000-000000000002";
@@ -91,6 +92,7 @@ function install(spec: any) {
   spec.users = { [TOKEN]: USER };
   spec.inserted ??= {};
   spec.updated  ??= {};
+  spec.rpc ??= { friend_request_decide: (args: any) => friendRequestFixture(spec.rows)("friend_request_decide", args) };
   _setTestClient(makeFailClosedClient(spec), true);
   return spec;
 }
@@ -291,12 +293,12 @@ describe("POST /shared-moments/:id/request — membership read", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // follows — POST /users/:userId/follow against a PRIVATE profile
 //
-// A follow of a private profile is routed into the friend-request flow. Two
-// friend_requests reads decide what happens: the outgoing lookup (2 filters)
-// and the incoming-pending lookup (3 filters). They are failed independently by
-// filter count so each test names one site — the permission engine's own
-// friend_requests probes carry the 3-filter shape, which is why the outgoing
-// test can leave them healthy and prove the refusal came from the route.
+// A follow of a private profile is routed into the friend-request flow. The
+// route reads the outgoing request (2 filters; the permission engine's own
+// probes carry a third), and then one database function decides about the pair
+// and stores what follows (friend_request_decide, migration 4469). The incoming
+// request is read in there. Each is failed on its own, so each test names one
+// site, and what is stored is asserted on the rows.
 // ═══════════════════════════════════════════════════════════════════════════
 
 function followRows(friendRequests: any[]) {
@@ -335,7 +337,7 @@ const OUTGOING_DECLINED = { id: "fr1", requester_id: USER, recipient_id: TARGET,
 describe("POST /users/:userId/follow — outgoing friend_requests lookup", () => {
   it("FAILURE: an unreadable outgoing lookup refuses instead of inserting over a declined request", async () => {
     const spec = install({
-      rows: followRows([OUTGOING_DECLINED]),
+      rows: followRows([{ ...OUTGOING_DECLINED }]),
       // 2 filters == the route's own outgoing lookup; the engine's probes all
       // carry a third (status) filter and stay healthy, so the refusal cannot
       // be the permission engine answering instead of the code under test.
@@ -346,47 +348,43 @@ describe("POST /users/:userId/follow — outgoing friend_requests lookup", () =>
     assertDbError(r);
     assert.equal(spec.inserted.friend_requests, undefined, "no second friend_requests row may be created");
     assert.equal(spec.updated.friend_requests, undefined, "and nothing may be reactivated blind");
+    assert.deepEqual(spec.rows.friend_requests, [OUTGOING_DECLINED], "the declined request is as it was");
   });
 
   it("HEALTHY: a declined request is still REACTIVATED rather than duplicated", async () => {
-    const spec = install({ rows: followRows([OUTGOING_DECLINED]) });
+    const spec = install({ rows: followRows([{ ...OUTGOING_DECLINED }]) });
     const r = await req("POST", `/api/users/${TARGET}/follow`, {});
     assert.equal(r.status, 200, `got ${JSON.stringify(r.body)}`);
     assert.equal(r.body?.status, "outgoing_pending");
     assert.equal(r.body?.reactivated, true);
-    assert.equal(spec.updated.friend_requests?.[0]?.status, "pending");
-    assert.equal(
-      spec.inserted.friend_requests, undefined,
-      "the reactivating UPDATE is the whole point — an INSERT here is the fail-open outcome",
+    assert.deepEqual(
+      spec.rows.friend_requests.map((r: any) => [r.id, r.status]), [["fr1", "pending"]],
+      "the same request is open again — a second row here is the fail-open outcome",
     );
   });
 });
 
-describe("POST /users/:userId/follow — incoming friend_requests lookup", () => {
-  it("FAILURE: an unreadable incoming lookup refuses instead of skipping auto-accept", async () => {
+describe("POST /users/:userId/follow — the decision about the pair", () => {
+  it("FAILURE: a decision that cannot be made refuses instead of skipping auto-accept", async () => {
     const spec = install({
-      rows: followRows([INCOMING_PENDING]),
-      // 3 filters covers the incoming-pending lookup. The engine's own
-      // 3-filter probes fail too, which only makes canAddFriend MORE
-      // permissive — so reaching the refusal proves it is the route's, and the
-      // 2-filter outgoing lookup stays healthy and correctly finds nothing.
-      failOn: (ctx: any) =>
-        ctx.table === "friend_requests" && ctx.filters.length >= 3 ? READ_FAIL : null,
+      rows: followRows([{ ...INCOMING_PENDING }]),
+      rpc: { friend_request_decide: () => ({ data: null, error: READ_FAIL }) },
     });
     const r = await req("POST", `/api/users/${TARGET}/follow`, {});
     assertDbError(r);
     assert.equal(spec.inserted.friend_requests, undefined, "no crossed request may be created");
     assert.equal(spec.updated.user_friendships, undefined);
+    assert.deepEqual([spec.rows.friend_requests, spec.rows.user_friendships], [[INCOMING_PENDING], []], "nothing is stored");
   });
 
   it("HEALTHY: a pending incoming request is still auto-accepted into a friendship", async () => {
-    const spec = install({ rows: followRows([INCOMING_PENDING]) });
+    const spec = install({ rows: followRows([{ ...INCOMING_PENDING }]) });
     const r = await req("POST", `/api/users/${TARGET}/follow`, {});
     assert.equal(r.status, 200, `got ${JSON.stringify(r.body)}`);
     assert.equal(r.body?.status, "friends");
     assert.equal(r.body?.autoAccepted, true);
-    assert.equal(spec.updated.friend_requests?.[0]?.status, "accepted");
-    assert.equal(spec.inserted.user_friendships?.length, 1);
+    assert.deepEqual(spec.rows.friend_requests.map((r: any) => [r.id, r.status]), [["fr2", "accepted"]]);
+    assert.equal(spec.rows.user_friendships.length, 1);
   });
 
   it("HEALTHY: with no request in either direction a new one is still created", async () => {
@@ -394,6 +392,6 @@ describe("POST /users/:userId/follow — incoming friend_requests lookup", () =>
     const r = await req("POST", `/api/users/${TARGET}/follow`, {});
     assert.equal(r.status, 201, `got ${JSON.stringify(r.body)}`);
     assert.equal(r.body?.status, "outgoing_pending");
-    assert.equal(spec.inserted.friend_requests?.length, 1);
+    assert.deepEqual(spec.rows.friend_requests.map((r: any) => [r.requester_id, r.recipient_id, r.status]), [[USER, TARGET, "pending"]]);
   });
 });
