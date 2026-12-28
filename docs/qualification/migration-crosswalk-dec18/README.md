@@ -23,12 +23,35 @@ All eight orders ran again on local PostgreSQL 16.15 and 17.11 servers, both wit
 - **Two guides ask for another order, and both ran.** [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) takes back 4411, 4403, 4441, 4440 and then 4395. The [guide for trip invitations](../trip-invitations/README.md) takes back 4443 to 4440, runs `2026-12-27-4440-return-to-previous-server.sql` and goes on with 4427 and 4329 to 4325. Each ran on a copy with every other file still installed, and the planner then put the files back. After the second, one thing differed: the column order of `message_thread_members`, because 4329 drops a column and adds it again. [written-orders.csv](evidence/written-orders.csv) has every step.
 - **The whole set still has no SQL rollback.** The replay [stops at 4394](#rollback), and a database in use can stop at many scripts before that. 4394 differs from most of them: once a payout was sent, nothing clears its refusal. The backup restore was exact, and applying all 123 files to the restored copy ended exactly where the first apply had.
 - **Certification after an apply would have failed, and is repaired.** Eight files (4405, 4407, 4418, 4427, 4450, 4451, 4455 and 4462) open with a guard that refuses a second apply. `certify:migrations` runs a file's checks again after the apply, and those guards then fail although nothing is wrong. The files are locked by their checksums, so [the certification planner](../../../artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts) now asks each guard the other way round: what it refused to find must be there. All 88 checks of the last apply pass. The number of Trips commands is also counted as it is without 4440, for the order that ends at 4406.
-- **Money and trip suites.** On `shared-ci` and `pr827-first`, without the synthetic rows, 21 database suites passed all 740 tests on PostgreSQL 16.15: seven for the present 4395, disputes, refunds and credits, one for 4460, eight for 4440 to 4443, and five for rollback order, Roam's rollout, the Trail drain, the release contracts and the second target check. None of them has an entry in [known-suite-failures.csv](known-suite-failures.csv). The other release suites have not run on these two databases since the files after 4406 were added.
+- **Money and trip suites.** On `shared-ci` and `pr827-first`, without the synthetic rows, 21 database suites passed all 740 tests on PostgreSQL 16.15: seven for the present 4395, disputes, refunds and credits, one for 4460, eight for 4440 to 4443, and five for rollback order, Roam's rollout, the Trail drain, the release contracts and the second target check. None of them has an entry in [known-suite-failures.csv](known-suite-failures.csv).
+- **All 400 release suites, on both mixed histories.** That was the first part. On December 28 every release suite ran on both, and [no test failed](#every-release-suite-on-both-mixed-histories-december-28).
 - **The six suites that only PR 827 still has.** Of its eleven, five are in this tree now. `discoveryOsmBookmark`, `discoveryRequestEventClock`, `memoryRelationTagVisibility`, `mentionNotificationConsent`, `tagMentionTokenBinding` and `verifiedTourUse` are not, so `run-suites.sh` still runs them. On PR 827 alone all 18 tests pass. On `shared-ci` and on `pr827-first`, through 4462, 14 pass and four fail:
   - `verifiedTourUse` fails with the listed error of N6.
   - The two tests of `memoryRelationTagVisibility` and the one of `mentionNotificationConsent` read `memory_relations` and `notifications` as a signed-in client. 4399 closed those tables to clients on purpose, so PostgreSQL refuses. The product is right and the fixtures are older than that rule. The three are **not** in the list, and an unchanged run stays red for them.
   - With [the reviewed fixtures for mixed histories](candidate.md), which the workflow uses with `candidate=true`, all 18 pass on both orders. They ask the consent rules themselves and first check that the tables are closed.
   - The entries for PR 827's copy of `creatorBookingRates` are gone from the list. That suite is in this tree now, with separate booking dates, and passes on both orders.
+
+### Every release suite on both mixed histories, December 28
+
+Run on one Mac with PostgreSQL 16.15, pg_cron and PostgREST 16.6, from release `dc570f4db` (files through 4462) and PR 827 at `6417cb3cc`. `run-suites.sh` replayed each order without the synthetic rows, gave each file a fresh copy of that database and ran three files at a time. GitHub Actions has not run this set.
+
+| Suites | Order | Files applied | Suite files | Tests passed | Failed, skipped or todo |
+| --- | --- | --- | --- | --- | --- |
+| release | `shared-ci` | 118, 53, then 123 | 400 | 7,428 | 0 |
+| release | `pr827-first` | 53, then 241 | 400 | 7,428 | 0 |
+| release | `merged`, the control | 294 | 400 | 7,428 | 0, after one repeat described below |
+| PR 827 | `pr827`, the control | 53 | 6 | 18 | 0 |
+| PR 827, reviewed fixtures | `shared-ci` | 118, 53, then 123 | 6 | 18 | 0 |
+| PR 827, reviewed fixtures | `pr827-first` | 53, then 241 | 6 | 18 | 0 |
+
+`compare-suites.mjs --control merged`, with the rules of `candidate=true` and so without the list of known failures, reports no finding: the same tests ran and passed on all three release orders. [The mixed-state check](candidate-state.sql) passed before the suites on both mixed orders. No migration and no server code needed a change for a mixed history, and no release fixture assumed the clean one. [known-suite-failures.csv](known-suite-failures.csv) is unchanged.
+
+Two results needed a second look, and neither came from a migration order:
+
+- **`discoveryAudience.http` was judged as missing on `shared-ci`** although its 24 tests passed. It defines them in another module, and Node reports that module's name. The reporter now names the suite that was started. I repeated this one file on a new copy of the same replay. The two later orders ran with the corrected reporter.
+- **`accountDeletionInterruption` failed once on the control**, after all 242 of its tests had passed. Its last block dropped its database when its connection pool said it had ended, which can be before the server has let the session go. The error then arrives after the last test. The run did not keep the text of that error, so this is the likely cause. Holding the session for a second gave the same failure without the repair and none with it. The block now waits for the session, as the first block of that file already did. No assertion changed. The repaired file passed all 242 tests on all three orders, and the control's row counts that repeat. The reporter now writes such an error to the shard's log.
+
+**The `release` order can no longer be the control for the whole tree.** It ends at 4406. Of eight suites tried there, `releaseContractGaps`, `targetCatalogCheck`, `tripLeave`, `roamRolloutWindow` and `rollbackOrderGuards` fail, because they need later files or PR 827's tables. The [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) still runs that order and compares with it, so its release control and its final comparison stay red until it uses `merged`. I did not change the workflow.
 
 ### The approved plan no longer fits the files
 
@@ -749,7 +772,7 @@ This plan and the rest of this report were reviewed before they were first publi
 
 ## What is not established
 
-- How the release suites do in one complete hosted run. On a clean release and on `shared-ci` every file has a result, but from two places and two PostgreSQL 16 builds. On `pr827-first` 80 files have none. The changed suite jobs have not run in GitHub Actions yet.
+- How the release suites do in one complete hosted run. Every file has a result on `shared-ci`, `pr827-first` and `merged`, [from one Mac](#every-release-suite-on-both-mixed-histories-december-28). The changed suite jobs have not run in GitHub Actions yet, and their `release` control cannot pass with files after 4406.
 - The live state of any shared target. Grants, triggers, function bodies and row counts there must be read with the verifier by someone with access.
 - Who applied the 53 files to shared CI, and whether servers from both branches run against one database.
 - Behaviour with real data. The rows here are synthetic and few.
@@ -766,6 +789,15 @@ gh workflow run migration-crosswalk.yml --repo portava/portava.app --ref <branch
 ```
 
 `<branch>` must hold this directory and the final set of migrations. Pushes to the release candidate that change migrations, rollback scripts, this directory or the replay workflow run the seven orders and comparisons on PostgreSQL 16 and 17. So do changes to the planner, the replay base and the scripts that build it. A red `indirect-tables.csv` can also come from an earlier server change, because the comparison reads the server code and server changes do not start the replay. On the release branch the full suite matrix requires manual dispatch. On `claude/rc-migration-crosswalk`, a push that changes the suites workflow or a `*suite*` file in this directory starts it too. The suites workflow works only while the release tree lacks at least one of PR 827's suites. Six are left. New release files enter the replay automatically. If PR 827 moves, change `PR827_SHA` in both workflow files.
+
+The suites also run on one computer, Linux or macOS. Put PR 827's tree with its packages in `pr827/`, apply [the fixture patch](mixed-fixtures.patch) there before its suites run on a mixed order, and have PostgreSQL 16 with PostGIS and pg_cron on the `PATH`. `TRIPS_LOCAL_POSTGREST` names the PostgREST program. On macOS also set `LC_ALL=en_US.UTF-8`. `SUITES_PORT` and `SUITES_LIMIT` replace the ports and the time limit of each file. `rabDuplicateDecisions` alone needed about 40 minutes here, twice the normal limit.
+
+```bash
+CROSSWALK_CANDIDATE=yes OUT=<folder> SUITES_LIMIT=150m bash docs/qualification/migration-crosswalk-dec18/run-suites.sh pr827-first release 3
+CROSSWALK_CANDIDATE=yes node docs/qualification/migration-crosswalk-dec18/compare-suites.mjs --in <folder> --control merged
+```
+
+Run `merged` without `CROSSWALK_CANDIDATE`, which accepts only the approved orders.
 
 A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
 
