@@ -465,13 +465,16 @@ node() {
       assert.equal(result.status, 0, result.stderr);
       const groups = result.stdout.split("\n").filter(line => line.startsWith("invocation ")).map(line =>
         line.split(" ").filter(arg => arg.startsWith("src/test/db/")).map(arg => arg.slice("src/test/db/".length)));
-      assert.equal(groups.length, 3);
       assert.deepEqual(groups[0], [first]);
       assert.deepEqual(groups.slice(1).flat().sort(), files.filter((_, index) => index % 4 === i));
+      // The suites that compare the catalog as text come next, in the jobs that have one: a snapshot lease changes how it prints.
+      const compare = ["roamRolloutWindow.db.test.ts", "targetCatalogCheck.db.test.ts"].filter(file => files.indexOf(file) % 4 === i);
+      if (compare.length) assert.deepEqual(groups.splice(1, 1), [compare]);
+      assert.equal(groups.length, 3);
       for (const file of groups[1]!) assert.match(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
       for (const file of groups[2]!) assert.doesNotMatch(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
     }
-    for (const file of [first, "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
+    for (const file of [first, "targetCatalogCheck.db.test.ts", "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
       assert.equal(run("1/1", file).status, 23, file);
     }
   } finally {
