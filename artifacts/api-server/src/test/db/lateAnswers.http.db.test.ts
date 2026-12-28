@@ -523,32 +523,47 @@ function trip(status = "planning") {
   exec(`INSERT INTO trips(id,owner_id,title,destination_city,status) VALUES('${t}','${owner}','Rome','Rome','${status}')`);
   return { t, owner, say: (word: string) => call(owner, "POST", `/trips/${t}/${word}`), status: () => scalar(`SELECT status FROM trips WHERE id='${t}'`) };
 }
+/** Runs `what` with a switch on or off, and leaves the switch as the database had it. */
+async function switched(flag: string, on: boolean, what: () => Promise<void>): Promise<void> {
+  const before = scalar(`SELECT enabled FROM feature_flags WHERE flag='${flag}'`), set = (v: unknown) => { exec(`UPDATE feature_flags SET enabled=${v} WHERE flag='${flag}'`); invalidateFlagsCache(); };
+  assert.ok(before, `${flag} is not in the database`);
+  try { set(on); await what(); } finally { set(before.startsWith("t")); }
+}
 const kernel = (on: boolean) => exec(`UPDATE feature_flags SET enabled=${on} WHERE flag='trip_kernel_enabled'`);
 const command = (who: string, t: string, type: string, payload: Row) => call(who, "POST", `/trips/${t}/commands`, { type, payload, idempotency_key: randomUUID() });
 
 function trips() {
-  it("a cancelled trip is not completed by an answer that comes later, nor a completed one cancelled into", async () => {
-    const a = trip("active");
-    const [late, first] = await during(wrote("trips"), () => a.say("complete"), () => a.say("cancel"));
-    assert.equal(first.status, 200, got(first));
-    assert.equal(a.status(), "cancelled");
-    assert.deepEqual([late.status, late.body.error], [409, "invalid_state_transition"], got(late));
-    const b = trip("active");
-    const [cancel, archive] = await during(wrote("trips"), () => b.say("cancel"), () => b.say("archive"));
-    assert.deepEqual([archive.status, b.status(), cancel.status], [200, "archived", 409], got(cancel));
-    const c = trip("active");
-    const [slow, quick] = await during(wrote("trips"), () => c.say("archive"), () => c.say("cancel"));
-    assert.deepEqual([quick.status, c.status(), slow.status], [200, "cancelled", 409], got(slow));
-  });
-  it("the same answer twice at once is one answer: 200 for both and one entry in the trip's log", async () => {
-    for (const [word, state] of [["cancel", "cancelled"], ["complete", "completed"], ["archive", "archived"]] as const) {
+  // With the kernel on, the trip is changed by one function, which reads the state again under its lock.
+  for (const on of [false, true]) {
+    const by = on ? /public\."trip_kernel_execute"/ : wrote("trips"), way = on ? ", with the kernel" : ", without the kernel";
+    it(`a cancelled trip is not completed by an answer that comes later, nor a completed one cancelled into${way}`, () => switched("trip_kernel_enabled", on, async () => {
       const a = trip("active");
-      const [late, first] = await during(wrote("trips"), () => a.say(word), () => a.say(word));
-      assert.deepEqual([first.status, late.status, late.body.status, a.status()], [200, 200, state, state], got(late));
-      assert.equal(late.body.idempotent, true, word);
-      assert.equal(Number(scalar(`SELECT count(*) FROM trip_activity_log WHERE trip_id='${a.t}' AND event_type='trip_${state}'`)), 1, word);
-    }
-  });
+      const [late, first] = await during(by, () => a.say("complete"), () => a.say("cancel"));
+      assert.equal(first.status, 200, got(first));
+      assert.equal(a.status(), "cancelled");
+      assert.deepEqual([late.status, late.body.error], [409, "invalid_state_transition"], got(late));
+      const b = trip("active");
+      const [cancel, archive] = await during(by, () => b.say("cancel"), () => b.say("archive"));
+      assert.deepEqual([archive.status, b.status(), cancel.status], [200, "archived", 409], got(cancel));
+      const c = trip("active");
+      const [slow, quick] = await during(by, () => c.say("archive"), () => c.say("cancel"));
+      // A cancelled trip may be archived. The kernel does that in one step; the other path asks for a second look first.
+      assert.deepEqual([quick.status, c.status(), slow.status], on ? [200, "archived", 200] : [200, "cancelled", 409], got(slow));
+      const d = trip("active");
+      const [stop, done] = await during(by, () => d.say("cancel"), () => d.say("complete"));
+      assert.deepEqual([done.status, d.status(), stop.status, stop.body.error], [200, "completed", 409, "invalid_state_transition"], got(stop));
+    }));
+    it(`the same answer twice at once is one answer: 200 for both and one entry in the trip's log${way}`, () => switched("trip_kernel_enabled", on, async () => {
+      for (const [word, state] of [["cancel", "cancelled"], ["complete", "completed"], ["archive", "archived"]] as const) {
+        const a = trip("active");
+        const [late, first] = await during(by, () => a.say(word), () => a.say(word));
+        assert.deepEqual([first.status, late.status, late.body.status, a.status()], [200, 200, state, state], got(late));
+        assert.equal(late.body.idempotent, true, word);
+        assert.equal(Number(scalar(`SELECT count(*) FROM trip_activity_log WHERE trip_id='${a.t}' AND event_type='trip_${state}'`)), 1, word);
+        if (on) assert.equal(Number(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${a.t}' AND type='trip.trip_${state}'`)), 1, `${word}: one event`);
+      }
+    }));
+  }
   it("the same answer to an invitation again, because its reply was lost or both are under way, is confirmed, with the kernel and without it", async () => {
     try {
       for (const on of [false, true]) for (const word of ["accept", "decline"]) for (const atOnce of [false, true]) {
@@ -1119,20 +1134,21 @@ function administrators() {
     assert.deepEqual([late.status, late.body.state], [200, "removed"], got(late));
     assert.deepEqual([(await remove(author)).body.state, scalar(`SELECT state::text FROM reviews WHERE id='${id}'`)], ["removed", "removed"]);
   });
-  it("somebody whose name was taken out of a memory does not come back by an older approval", async () => {
+  for (const on of [false, true]) it(`somebody whose name was taken out of a memory does not come back by an older approval, ${on ? "with" : "without"} the memory kernel`, () => switched("memory_kernel_enabled", on, async () => {
+    const by = on ? /public\."memory_kernel_execute"/ : wrote("memory_tags");
     const owner = person("lateowner"), tagged = person("latetagged"), id = randomUUID();
     exec(`INSERT INTO memories(id,owner_id,title,visibility,state) VALUES('${id}','${owner}','Rome','only_me','published'); INSERT INTO memory_tags(memory_id,tagged_user_id,status) VALUES('${id}','${tagged}','pending')`);
     const say = (who: string, action: string) => call(who, "PATCH", `/memories/${id}/tags/${tagged}`, { action });
     const stored = () => scalar(`SELECT status FROM memory_tags WHERE memory_id='${id}'`);
-    const [late, removed] = await during(wrote("memory_tags"), () => say(tagged, "approve"), () => say(owner, "remove"));
+    const [late, removed] = await during(by, () => say(tagged, "approve"), () => say(owner, "remove"));
     assert.deepEqual([removed.status, stored()], [200, "removed"], got(removed));
     assert.deepEqual([late.status, late.body.error], [409, "conflict"], got(late));
     assert.equal((await say(tagged, "approve")).status, 409, "nor afterwards");
     assert.equal(stored(), "removed");
     exec(`UPDATE memory_tags SET status='pending' WHERE memory_id='${id}'`);
-    const [again, once] = await during(wrote("memory_tags"), () => say(tagged, "approve"), () => say(tagged, "approve"));
+    const [again, once] = await during(by, () => say(tagged, "approve"), () => say(tagged, "approve"));
     assert.deepEqual([once.status, again.status, stored()], [200, 200, "approved"], got(again));
-  });
+  }));
 }
 
 // ── The two structures ───────────────────────────────────────────────────────

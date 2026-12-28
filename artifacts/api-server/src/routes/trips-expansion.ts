@@ -633,7 +633,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
       type: "CANCEL_TRIP",
       payload: { updated_at: new Date().toISOString() },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (r.reason === "TRIP_LIFECYCLE_INVALID_TRANSITION" && r.from === "cancelled") await answerTripMeanwhile(res, sc, tripId, "cancelled", (trip as any).status); else sendKernelRejection(res, r, req.log); return; } // the same answer, given at the same moment
     setTripVersionHeader(res, r.version);
     kernelCancelled = true;
   }
@@ -730,7 +730,7 @@ router.post("/trips/:tripId/complete", async (req, res) => {
       type: "COMPLETE_TRIP",
       payload: { updated_at: new Date().toISOString() },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (r.reason === "TRIP_LIFECYCLE_INVALID_TRANSITION" && r.from === "completed") await answerTripMeanwhile(res, sc, tripId, "completed", (trip as any).status); else sendKernelRejection(res, r, req.log); return; } // the same answer, given at the same moment
     setTripVersionHeader(res, r.version);
     kernelCompleted = true;
   }
@@ -791,7 +791,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
       type: "ARCHIVE_TRIP",
       payload: { updated_at: new Date().toISOString() },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (r.reason === "TRIP_LIFECYCLE_INVALID_TRANSITION" && r.from === "archived") await answerTripMeanwhile(res, sc, tripId, "archived", (trip as any).status); else sendKernelRejection(res, r, req.log); return; } // the same answer, given at the same moment
     setTripVersionHeader(res, r.version);
     kernelArchived = true;
   }
