@@ -376,10 +376,10 @@ router.post("/me/location-state", async (req, res) => {
 
     const besideCity = { ...patch };
     for (const c of ["manual_city", "manual_country", "source", ...PLACE_COLUMNS]) delete besideCity[c];
-    const update = (columns: Record<string, unknown>, city: string | null) => {
+    const update = (columns: Record<string, unknown>, besideAPick: boolean) => {
       let row = sc.from("user_location_state").update(columns).eq("user_id", patch.user_id as string);
       if (observedAt !== null) row = row.or(`last_known_at.is.null,last_known_at.lte.${observedAt}`);
-      if (city) row = row.or(city);
+      if (askedAt) row = besideAPick ? row.or("manual_city.not.is.null") : row.or(`manual_city.is.null,manual_selected_at.is.null,manual_selected_at.lte.${askedAt}`);
       return row.select("user_id");
     };
     // Update, else beside a city that was picked since, else insert, and all once more: the insert loses only to a row that now exists.
@@ -387,8 +387,8 @@ router.post("/me/location-state", async (req, res) => {
       if (step === "beside" && !askedAt) continue;
       const { data, error } = step === "insert"
         ? await sc.from("user_location_state").upsert(patch, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id")
-        : step === "beside" ? await update(besideCity, "manual_city.not.is.null")
-          : await update(patch, askedAt ? `manual_city.is.null,manual_selected_at.is.null,manual_selected_at.lte.${askedAt}` : null);
+        : step === "beside" ? await update(besideCity, true)
+          : await update(patch, false);
       if (error) return { error };
       if (Array.isArray(data) && data.length > 0) return { error: null, cityKept: step === "beside" };
     }

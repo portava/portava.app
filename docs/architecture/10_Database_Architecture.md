@@ -307,7 +307,7 @@ human decides per file (`:908-931`).
    migration that just worked (`migrationSqlBlocks.ts:165-223`). It did, on main run
    `35581577283`, to 2965.
 5. **`audit:schema`**, **`check:media-objects`**, **`audit:shadow-append-only`** — every ref
-   (`:727,734,755`).
+   (`:728,735,756`).
 
 ### 6.1 THE TRAP: a PR that adds a migration is red until that migration is applied out-of-band
 
