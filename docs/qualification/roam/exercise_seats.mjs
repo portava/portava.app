@@ -717,6 +717,18 @@ async function exerciseSeats() {
   sql(
     `insert into roam_trip_coordinators values ('${trip}','${f.users.manager}',now()+interval '1 hour')`,
   );
+  // From 4434 on a shortened permission ends every member's approval. Then the first handover is refused, and they
+  // approve again. A renewed one ends nothing.
+  const permissionEnds = sql("select to_regprocedure('public.roam_end_removed_permission()') is not null") === "t";
+  const shortenPermission = async (left) => {
+    const shorter = sql(`select expires_at>clock_timestamp()+interval '${left}' from roam_trip_coordinators where trip='${trip}'`) === "t";
+    sql(`update roam_trip_coordinators set expires_at=clock_timestamp()+interval '${left}' where trip='${trip}'`);
+    if (!permissionEnds || !shorter) return;
+    const { scope } = await coordinate("booker", { action: "proposal" });
+    assert.equal((await coordinate("booker", { action: "delegate", checkpoint: 1, scope }, 409)).error, "party_review_required");
+    await linkAct("booker", "consent");
+    await linkAct("attendee", "consent");
+  };
   // Wait inside the real owner, after the grant was read. For execute, block
   // the inner admission on a traveler's calendar lock, beyond the operation lock.
   const originalExpiry = sql(`select expires_at from roam_trip_coordinators where trip='${trip}'`);
@@ -733,7 +745,7 @@ async function exerciseSeats() {
     try {
       const pid = Number((await locked)[0].toString().split("|")[0]);
       assert.ok(Number.isInteger(pid) && pid > 0);
-      sql(`update roam_trip_coordinators set expires_at=clock_timestamp()+interval '3 seconds' where trip='${trip}'`);
+      await shortenPermission("3 seconds");
       const proposal = await coordinate("booker", { action: "proposal" });
       const { review } = await coordinate("booker", { action: "delegate", checkpoint: 1, scope: proposal.scope });
       const terms = { operation: key, review };
@@ -991,22 +1003,36 @@ async function exerciseSeats() {
     install(file);
     assert.equal(pendingState(),original);
   };
+  // 4434 has to go before 4391, and it does not go while a worker holds a request that was not sent. Then nothing below
+  // it goes either, and the second worker takes the lease over on the schema as it is.
+  const expiryDown = "../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql";
+  const expiryInstalled = sql("select to_regprocedure('public.roam_end_unsubmitted(uuid,text)') is not null")==="t";
+  if (expiryInstalled) {
+    refuse(expiryDown,ownerOn);
+    refuse(holdDown,/Roll back 4434 before 4391/);
+  }
   // The check of the order comes before the check of the pause.
-  refuse(withdrawalDown,holdInstalled ? /Roll back 4391 before 4363/ : retirementInstalled ? /Roll back 4369 before 4363/ : ownerOn);
+  refuse(withdrawalDown,expiryInstalled ? /Roll back 4434 before 4363/ : holdInstalled ? /Roll back 4391 before 4363/ : retirementInstalled ? /Roll back 4369 before 4363/ : ownerOn);
   refuse(down,ownerOn);
   try {
-    if (holdInstalled) undo(holdDown);
-    if (retirementInstalled) {
+    if (expiryInstalled) {
       setOwner(false);
-      refuse(withdrawalDown,/Roll back 4369 before 4363/);
-      install(retirementDown);
-      assert.equal(pendingState(),original);
+      refuse(expiryDown,/A worker still holds an unsent request/);
+      refuse(holdDown,/Roll back 4434 before 4391/);
+    } else {
+      if (holdInstalled) undo(holdDown);
+      if (retirementInstalled) {
+        setOwner(false);
+        refuse(withdrawalDown,/Roll back 4369 before 4363/);
+        install(retirementDown);
+        assert.equal(pendingState(),original);
+      }
+      undo(withdrawalDown);
+      undo("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
+      if (integrated) undo("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
+      undo("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
+      undo(down);
     }
-    undo(withdrawalDown);
-    undo("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
-    if (integrated) undo("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
-    undo("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
-    undo(down);
     const waiting=receive(paused);
     paused.send({continue:true});
     assert.equal((await waiting).state,"waiting");
@@ -1020,16 +1046,19 @@ async function exerciseSeats() {
     const reclaimed = pendingState();
     assert.ok(reclaimed);
     assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
-    install(up);
-    install("src/migrations/4330_roam_trip_replacement_consent.sql");
-    if (integrated) install("src/migrations/4334_trail_dispatch_owner.sql");
-    install("src/migrations/4343_roam_trip_access.sql");
-    install("src/migrations/4363_roam_dispatch_withdrawal.sql");
-    if (retirementInstalled) install(retirementUp);
-    if (holdInstalled) install(holdUp);
-    assert.equal(pendingState(), reclaimed);
-    log("Two workers preserved the pending reservation during flag and schema rollback", {
-      workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,
+    if (!expiryInstalled) {
+      install(up);
+      install("src/migrations/4330_roam_trip_replacement_consent.sql");
+      if (integrated) install("src/migrations/4334_trail_dispatch_owner.sql");
+      install("src/migrations/4343_roam_trip_access.sql");
+      install("src/migrations/4363_roam_dispatch_withdrawal.sql");
+      if (retirementInstalled) install(retirementUp);
+      if (holdInstalled) install(holdUp);
+      assert.equal(pendingState(), reclaimed);
+    }
+    log(expiryInstalled ? "Two workers kept the pending reservation while Roam was paused, and no rollback went past it"
+      : "Two workers preserved the pending reservation during flag and schema rollback", {
+      workers:2, newReceipts:0, refusedWhileEnabled:true, migration:expiryInstalled ? 4434 : 4323, ownershipAndGrantsPreserved:true,
     });
   } finally {
     setOwner(true);

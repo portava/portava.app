@@ -177,14 +177,23 @@ export async function exerciseMixedDispatch({
     assert.notEqual(rotated,third);
     assert.equal(dispatchClaim(),third);
     const baseline=unchanged();
-    const unsafe=migrate(down);
-    assert.notEqual(unsafe.status,0);
-    assert.match(unsafe.stderr,/Pause the Roam owner/);
+    const refused=(file,reason)=>{
+      const unsafe=migrate(file);
+      assert.notEqual(unsafe.status,0);
+      assert.match(unsafe.stderr,reason);
+      assert.equal(unchanged(),baseline);
+    };
+    // The order is asked before the pause: 4434 goes before 4391, and 4391 before 4348.
+    const expiryInstalled=sql("select to_regprocedure('public.roam_end_unsubmitted(uuid,text)') is not null")==="t";
+    refused(down,holdInstalled ? /Roll back 4391 before 4348/ : /Pause the Roam owner/);
     sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
     try {
       // 4391 also patches the native reader. Put the installed owners back while the files come off and return.
       sql("begin;"+restore+"commit;");
-      withoutHold(()=>{
+      if (expiryInstalled) {
+        refused(down,/Roll back 4391 before 4348/);
+        refused(holdDown,/Roll back 4434 before 4391/);
+      } else withoutHold(()=>{
         install(down);
         assert.equal(installed(),false);
         assert.equal(unchanged(),baseline);
@@ -198,7 +207,8 @@ export async function exerciseMixedDispatch({
       sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
     }
     assert.equal(recorded(),"1");
-    log("Preserved the submitted request, dispatch evidence and new worker through paused rollback",
+    log(expiryInstalled ? "No paused rollback goes past 4434, and the submitted request, dispatch evidence and new worker stay"
+      : "Preserved the submitted request, dispatch evidence and new worker through paused rollback",
       {rotated:true,requests:1,privateHelpers:2,unsafeRollback:"refused"});
     const decision=cmd("approve",{requestId:target.id,bookerId:booker,party:2});
     const proofCount=()=>Number(sql(`select count(*) from roam_admission_receipts where outing_id='${target.outing}' and action_key='${decision.key}'`));

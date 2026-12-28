@@ -54,11 +54,18 @@ export async function exerciseRoster({
   };
   const next = await reserve();
   assert.notEqual(next.operation,op.operation);
-  const failed=migrate(rosterDown);
-  assert.notEqual(failed.status,0);
-  assert.match(failed.stderr,/Pause the Roam owner/);
+  // 4440 needs 4343 for somebody who leaves the trip, so 4343 does not go before it, paused or not.
+  const departureInstalled = sql("select to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') is not null")==="t";
+  const refused = reason => {
+    const failed=migrate(rosterDown);
+    assert.notEqual(failed.status,0);
+    assert.match(failed.stderr,reason);
+  };
+  refused(departureInstalled ? /Roll back 4440 before 4343/ : /Pause the Roam owner/);
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    if (departureInstalled) refused(/Roll back 4440 before 4343/);
+    else {
     if (holdInstalled) install(holdDown);
     const retirement = retirementInstalled();
     if (retirement) install(retirementDown);
@@ -70,6 +77,7 @@ export async function exerciseRoster({
     install(withdrawalUp);
     if (retirement) install(retirementUp);
     if (holdInstalled) install(holdUp);
+    }
   } finally {
     sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
   }

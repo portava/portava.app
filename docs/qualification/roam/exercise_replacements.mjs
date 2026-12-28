@@ -170,6 +170,9 @@ export async function exerciseReplacements({
   const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
   const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
   const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
+  const expiryDown = "../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql";
+  const expiryUp = "src/migrations/4434_roam_unsent_expiry.sql";
+  const expiryInstalled = sql("select to_regprocedure('public.roam_end_unsubmitted(uuid,text)') is not null")==="t";
   const draftDown = "../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql";
   const draftUp = "src/migrations/4346_roam_draft_party.sql";
   const hostDown = "../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql";
@@ -197,6 +200,35 @@ export async function exerciseReplacements({
     // Each script refuses while the owner is on, with all later files already gone.
     const undo = file => { setOwner(true); refused(file,paused); setOwner(false); install(file); same(); };
     const reapply = file => { install(file); same(); };
+    // 4434 has to go first, and going it closes every request that still waits. So with 4434 installed nothing below it
+    // is taken off here: beside a waiting request the order holds, and after the last one 4434 itself goes and returns.
+    // The way below 4434 runs on a database that ends before 4428, and for every file in the migration crosswalk.
+    if (expiryInstalled) {
+      const order = () => {
+        refused(holdDown,/Roll back 4434 before 4391/);
+        refused(withdrawalDown,/Roll back 4434 before 4363/);
+      };
+      refused(expiryDown,paused);
+      order();
+      setOwner(false);
+      try {
+        order();
+        if (drained) {
+          // The time a request was queued goes with 4434 and is not invented again.
+          const rows = () => stored().replace(/"(enqueued_at|unsent_reason)": (null|"[^"]*"),? ?/g,"").replaceAll(", }","}");
+          const kept = rows();
+          install(expiryDown);
+          assert.equal(rows(),kept);
+          install(expiryUp);
+          assert.equal(rows(),kept);
+        }
+      } finally {
+        setOwner(true);
+      }
+      log(drained ? "4434 went and returned while Roam was paused, and kept the drained requests"
+        : "No rollback goes past 4434 beside a pending review", {integrated});
+      return;
+    }
     // An upgrade has no reader patches at first. The first rehearsal ends with them installed.
     const patched = integrated && sql(`select encode(sha256(convert_to(prosrc,'UTF8')),'hex')<>'76c0ea8028ef10ee064d3bdcaac35fecb4fee5960d9256039cd9a5071b75493e'
       from pg_proc where oid='public.trail_mixed_native(public.trail_mixed_recoveries)'::regprocedure`)==="t";
@@ -204,7 +236,7 @@ export async function exerciseReplacements({
     const host = integrated && hostInstalled(), retirement = integrated && retirementInstalled();
     // The check of the order comes before the check of the pause.
     if (holdInstalled) refused(holdDown,paused);
-    if (host) refused(hostDown,paused);
+    if (host) refused(hostDown,holdInstalled ? /Roll back 4391 before 4348/ : paused);
     if (rosterInstalled) {
       refused(withdrawalDown,holdInstalled ? /Roll back 4391 before 4363/ : retirement ? /Roll back 4369 before 4363/ : paused);
       refused(draftDown,paused);
