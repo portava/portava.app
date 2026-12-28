@@ -320,6 +320,11 @@ export function useMyThreads() {
 
 // ── Thread chat (with message polling) ────────────────────────────────────────
 
+/** How far one search for a message goes back before it asks: 12 pages of 50. */
+const SEEK_PAGES = 12;
+/** `further`: not in what was read, there is more. `left`: nobody is waiting for the answer any more, or the conversation says itself what is wrong. */
+export type MessageSeek = 'found' | 'missing' | 'further' | 'failed' | 'left';
+
 export function useThreadMessages(threadId: string | null) {
   const { userId, sessionRevision } = useSession();
   // Use a stable placeholder key when threadId is null so the hook call is unconditional.
@@ -328,7 +333,7 @@ export function useThreadMessages(threadId: string | null) {
   const [history, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null); const [unchecked, setUnchecked] = useState<string | null>(null); // no token could be had, so nothing was asked: told only while there is no message to show
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState(false); const [fetched, setFetched] = useState(false); // the server answered: what is shown is no longer only the stored copy
   const [accessLost, setAccessLost] = useState(false); // §6.3 T62: the server refused this thread to the viewer (no longer a member)
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const sendingRef = useRef(false);
@@ -379,7 +384,7 @@ export function useThreadMessages(threadId: string | null) {
     setVisibleScope(readScope.current);
     setMessages([]);
     setLoading(!!threadId && !!userId);
-    setError(null); setUnchecked(null); setAccessLost(false);
+    setError(null); setUnchecked(null); setAccessLost(false); setFetched(false);
     sendingRef.current = false; setSending(false);
     clearRetries();
   }, [threadId, userId, sessionRevision, clearRetries]);
@@ -417,7 +422,7 @@ export function useThreadMessages(threadId: string | null) {
     } else {
       (signInUnchecked(res) ? setUnchecked : setError)(errorCopy(res.message, 'Failed to load messages')); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
-    if (res.ok && res.data) networkFetchedRef.current = true; // without an answer the stored copy, which may still be on its way, is all there is; a refusal is denyHistory's
+    if (res.ok && res.data) { networkFetchedRef.current = true; setFetched(true); } // without an answer the stored copy, which may still be on its way, is all there is; a refusal is denyHistory's
     setLoading(false);
   }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory]);
 
@@ -432,7 +437,7 @@ export function useThreadMessages(threadId: string | null) {
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
       return;
     }
-    scope.applied = request; networkFetchedRef.current = true; setLoading(false); setUnchecked(null);
+    scope.applied = request; networkFetchedRef.current = true; setFetched(true); setLoading(false); setUnchecked(null);
     const incoming = [...(res.data.messages ?? [])].reverse();
     if (accessLost || scope.historyRevision !== res.data.historyRevision) {
       scope.historyRevision = res.data.historyRevision;
@@ -482,42 +487,50 @@ export function useThreadMessages(threadId: string | null) {
     });
   }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
 
-  // Walk the same permission-filtered pages as the conversation. Never insert a
-  // search snippet or a saved preview into history. A withdrawal invalidates the walk.
-  const seekMessage = useCallback(async (target: string, stillHere: () => boolean) => {
+  // Walk the same permission-filtered pages as the conversation. Never insert a search snippet or a saved preview
+  // into history. A withdrawal, another login or another conversation invalidates the walk. One call reads at most
+  // SEEK_PAGES pages: a link can name any message, so going on is for the reader to ask. It then starts where it stopped.
+  const seekWalk = useRef<{ key: string; older: Message[]; seen: Set<string>; cursor: Message } | null>(null);
+  const seekMessage = useCallback(async (target: string, stillHere: () => boolean): Promise<MessageSeek> => {
     const scope = readScope.current;
     const { epoch, historyRevision } = scope;
-    if (!userId || !threadId || accessLost || !networkFetchedRef.current) return false;
+    if (!userId || !threadId || accessLost || !networkFetchedRef.current) return 'left';
     const current = () => stillHere() && scope === readScope.current && scope.epoch === epoch &&
       historyRevision === scope.historyRevision && activeOwnerIdRef.current === userId && activeThreadIdRef.current === threadId;
-    const older: Message[] = [];
-    const seen = new Set(messagesRef.current.map(m => m.id));
-    let cursor = messagesRef.current.find(m => !m.deliveryStatus || !['sending', 'failed'].includes(m.deliveryStatus));
-    for (let page = 0; page < 12 && cursor && current(); page++) {
-      const result = await getThreadMessages(threadId, cursor.createdAt, 'conversation', cursor.sequence);
-      if (!current()) return false;
+    const loaded = messagesRef.current.find(m => m.id === target);
+    if (loaded) return loaded.deleted ? 'missing' : 'found';
+    const oldest = messagesRef.current.find(m => !m.deliveryStatus || !['sending', 'failed'].includes(m.deliveryStatus));
+    if (!oldest) return 'missing';
+    const key = JSON.stringify([target, epoch, historyRevision, oldest.id]);
+    const walk = seekWalk.current?.key === key ? seekWalk.current
+      : { key, older: [], seen: new Set(messagesRef.current.map(m => m.id)), cursor: oldest };
+    seekWalk.current = walk;
+    const end = (result: MessageSeek) => { if (seekWalk.current === walk) seekWalk.current = null; return result; };
+    for (let page = 0; page < SEEK_PAGES; page++) {
+      const result = await getThreadMessages(threadId, walk.cursor.createdAt, 'conversation', walk.cursor.sequence);
+      if (!current()) return 'left'; // what was read so far is kept for coming back to the same conversation
       if (!result.ok || !result.data) {
-        if (isAccessLoss(result) || result.errorKind === 'unauthenticated') denyHistory();
-        return false;
+        if (isAccessLoss(result) || result.errorKind === 'unauthenticated') { denyHistory(); return end('left'); }
+        return 'failed';
       }
-      if (result.data.historyRevision !== historyRevision || result.data.threadId !== threadId) return false;
-      const rows = result.data.messages.filter(m => m.threadId === threadId && !seen.has(m.id));
-      if (!rows.length) return false;
-      for (const row of rows) seen.add(row.id);
-      cursor = rows[rows.length - 1];
-      older.unshift(...rows.reverse());
+      if (result.data.historyRevision !== historyRevision || result.data.threadId !== threadId) return end('failed');
+      const rows = result.data.messages.filter(m => m.threadId === threadId && !walk.seen.has(m.id));
+      if (!rows.length) return end('missing');
+      for (const row of rows) walk.seen.add(row.id);
+      walk.cursor = rows[rows.length - 1];
+      walk.older.unshift(...rows.reverse());
       const match = rows.find(m => m.id === target);
       if (match) {
-        if (match.deleted || !current()) return false;
+        if (match.deleted) return end('missing');
         setMessages(previous => {
           if (!current()) return previous;
           const existing = new Set(previous.map(m => m.id));
-          return [...older.filter(m => !existing.has(m.id)), ...previous];
+          return [...walk.older.filter(m => !existing.has(m.id)), ...previous];
         });
-        return true;
+        return end('found');
       }
     }
-    return false;
+    return 'further';
   }, [userId, threadId, sessionRevision, denyHistory, accessLost]);
 
   useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => recoverPendingMessages(previous, pending)), () => { void reload(); }, setError, (ids) => setMessages((previous) => withoutPendingMessages(previous, ids)));
@@ -760,7 +773,7 @@ export function useThreadMessages(threadId: string | null) {
     reload,
     refresh,
     send,
-    retrySend, cancelSend, seekMessage,
+    retrySend, cancelSend, seekMessage, fetched,
     notifyTyping,
     retry, translationRetryState,
   };

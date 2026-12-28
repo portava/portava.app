@@ -1,7 +1,7 @@
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
-import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
+import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts'; import { useMessageJump } from '../../src/features/telegraph/lifecycle/useMessageJump.ts'; import type { MessageSeek } from '../../src/hooks/useMessaging.ts';
 import { gifProviderKey } from '../../src/features/telegraph/gifs/giphyApi.ts';
 import { GifPickerSheet } from '../../src/features/telegraph/gifs/GifPickerSheet.tsx';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -906,7 +906,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
-  const { messages, loading, error, sending, send, reload, seekMessage, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { messages, loading, error, sending, send, reload, seekMessage, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
@@ -1194,53 +1194,53 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // and omits rows owned by a different layer. Re-find the ID on a retry.
   const currentRows = useRef(listItems);
   currentRows.current = listItems;
-  const requestedJump = useRef<{ messageId: string; retried: boolean } | null>(null);
-  useFocusEffect(useCallback(() => () => { requestedJump.current = null; }, []));
-  const unavailable = () => {
-    requestedJump.current = null;
-    Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
-  };
-  function jumpToDrawerMessage(messageId: string) {
-    const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
-      row.data.id === messageId && !row.data.deleted);
-    if (index < 0 || !listRef.current) return unavailable();
-    viewport.holdPosition();
-    listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
-  }
+  const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, unavailable);
+  useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
   /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
-  function openDrawerMessage(messageId: string) {
-    requestedJump.current = {messageId, retried:false};
-    jumpToDrawerMessage(messageId);
-  }
-  function retryDrawerJump({index, averageItemLength}: {index:number; averageItemLength:number}) {
-    const jump = requestedJump.current;
-    if (!jump) return;
-    if (jump.retried || !averageItemLength) return unavailable();
-    jump.retried = true;
-    listRef.current?.scrollToOffset({offset:index * averageItemLength, animated:false});
-    requestAnimationFrame(() => {
-      if (requestedJump.current === jump && activeRoute.current) jumpToDrawerMessage(jump.messageId);
-    });
-  }
+  const openDrawerMessage = (messageId: string) => jump.open(messageId);
+  // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
   const openedResult = useRef<string | null>(null);
+  const shownFromCopy = useRef<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [lookAgain, setLookAgain] = useState(0);
   const target = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
   useFocusEffect(useCallback(() => {
     if (!target || !id || loading || error || openedResult.current === target) return;
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
+    if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
+    if (shown && shownFromCopy.current === target) {
+      if (fetched) openedResult.current = target; // still there, and the reader may have moved on
+      return;
+    }
     let active = true;
-    let frame = 0;
-    const finish = (found: boolean) => {
+    const again = (title: string, text: string, stay: string, go: string) => Alert.alert(title, text, [
+      { text: stay, style: 'cancel' },
+      { text: go, onPress: () => {
+        if (!activeRoute.current) return;
+        openedResult.current = null;
+        setLookAgain(n => n + 1);
+      } },
+    ]);
+    const finish = (result: MessageSeek) => {
       if (!active) return;
-      frame = requestAnimationFrame(() => {
-        if (!active || !activeRoute.current) return;
-        openedResult.current = target;
-        if (found) openDrawerMessage(target);
-        else unavailable();
-      });
+      setLooking(false);
+      if (result === 'left') return;
+      if (fetched) openedResult.current = target; else shownFromCopy.current = target;
+      if (result === 'found') jump.open(target, true);
+      else if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
+      else if (result === 'failed') again('Message not opened', 'We could not look for this message. Check your connection and try again.', 'Not now', 'Try again');
+      else unavailable();
     };
-    if (currentRows.current.some(row => row._t === 'msg' && row.data.id === target)) finish(true);
-    else void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish(false));
-    return () => { active = false; if (frame) cancelAnimationFrame(frame); };
-  }, [target, id, loading, error, seekMessage]));
+    if (shown) {
+      finish('found');
+    } else {
+      setLooking(true);
+      void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish('failed'));
+    }
+    return () => { active = false; setLooking(false); };
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1793,7 +1793,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
-        onScrollToIndexFailed={retryDrawerJump}
+        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={jump.stop}
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -1946,16 +1946,17 @@ function ThreadContent({ params, userId, sessionRevision }: {
             </MessageEntrance>
           );
         }}
-        onContentSizeChange={viewport.onContentSizeChange}
+        onContentSizeChange={() => { viewport.onContentSizeChange(); jump.onContentSizeChange(); }}
         onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 
+      {looking ? <Text accessibilityLiveRegion="polite" style={[styles.typingRow, styles.typingText]} testID="chat-looking">Looking for the message…</Text> : null}
       {/* Scroll-to-bottom FAB */}
       {showJumpFab && (
         <Pressable
           style={styles.jumpFab}
-          onPress={viewport.jumpToLatest}
+          onPress={() => { jump.stop(); viewport.jumpToLatest(); }}
           accessibilityRole="button"
           accessibilityLabel={viewport.newMessageCount ? `${viewport.newMessageCount} new messages. Jump to latest` : 'Jump to latest message'}
           testID="chat-new-messages"
