@@ -1,9 +1,10 @@
+import { indexedPlaces } from './lookup.ts';
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-// Render signs only a bounded, rounded place lookup. The upstream URL, path,
-// method and headers are fixed here, never copied from an incoming request.
-export async function handlePhoton(req: Request, keys: string[]): Promise<Response> {
+// Render signs only a bounded, rounded place lookup. The service never
+// accepts a caller-supplied endpoint or a free-form search.
+export async function handlePhoton(req: Request, keys: string[], heigitKey?: string): Promise<Response> {
   const reject = (status: number) => new Response(null, { status });
   if (req.method !== 'POST') return reject(405);
   const timestamp = req.headers.get('x-rumazi-time') ?? '';
@@ -39,11 +40,17 @@ export async function handlePhoton(req: Request, keys: string[]): Promise<Respon
       !(radius > 0 && radius <= 50) || tags.length < 1 || tags.length > 10 ||
       !tags.every(tag => /^[a-z_]{1,16}:[a-z_]{1,32}$/.test(tag))) return reject(400);
 
-  const url = new URL('https://photon.komoot.io/reverse');
+  const local = indexedPlaces(Number(lat), Number(lon), radius, tags);
+  if (local.features.length || !heigitKey) {
+    return Response.json(local, {headers: {'Cache-Control':'no-store'}});
+  }
+  // Optional hosted Photon for areas outside the local extract. The deployment
+  // operator supplies the provider credential. No demo server or open proxy.
+  const url = new URL('https://api.heigit.org/photon/v1/reverse');
   url.search = query.toString();
   try {
     const response = await fetch(url, {
-      headers: { 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
+      headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
       redirect: 'error', signal: AbortSignal.timeout(2300),
     });
     if (!response.ok) {
@@ -53,10 +60,11 @@ export async function handlePhoton(req: Request, keys: string[]): Promise<Respon
           'Retry-After': response.headers.get('retry-after') || '60',
         } });
       }
+      console.warn('Photon lookup failed', response.status);
       return reject(502);
     }
     return new Response(response.body, {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'x-rumazi-provider': 'heigit' },
     });
   } catch {
     return reject(502);

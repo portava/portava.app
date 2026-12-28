@@ -4714,14 +4714,13 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }
 
-import { photonPlaces } from '../lib/discoveryPhoton.js';
+import { photonPlaces, photonAttribution } from '../lib/discoveryPhoton.js';
 
 async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string) {
   const primary = await queryOverpass(lat, lng, radiusM, category);
   if (!overpassReadFailed(primary) || process.env.PORTAVA_DEPLOYMENT_ENV !== 'beta') return primary;
   const alternate = await photonPlaces(lat, lng, radiusM, category);
   if (!alternate.length) return primary;
-  const attribution = '© OpenStreetMap contributors via Photon';
-  return alternate.map(el => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution }))
+  return alternate.map(el => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution: photonAttribution(el) }))
     .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
 }

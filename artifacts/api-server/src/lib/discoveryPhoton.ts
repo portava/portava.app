@@ -41,20 +41,18 @@ function edgeLookup(body: string): {url: string; init: RequestInit} {
   };
 }
 
-// This public demo is for occasional use only. Bound misses across all
-// destinations, including parallel feed requests. Normal hits use Discovery's
-// existing L1/L2 caches and in-flight deduplication.
-const recent: number[] = [];
-function allowLookup(now: number): boolean {
-  while (recent.length && recent[0]! <= now - 3_600_000) recent.shift();
-  if (recent.length >= 12) return false;
-  recent.push(now);
-  return true;
+// Preserve data provenance through the existing place mapper and caches.
+type PhotonElement = OsmElement & { photonDate?: string; heigit?: boolean };
+export function photonAttribution(place: PhotonElement) {
+  const osm = '© OpenStreetMap contributors';
+  if (place.photonDate) return osm + ' via Photon · ' + place.photonDate;
+  if (place.heigit) return osm + ' via Photon · openrouteservice.org by HeiGIT';
+  return osm + ' via Photon';
 }
 
 // Query only a rounded destination centre. Never forward the viewer, search
 // string, authorization, or exact device position. Filter the padded circle locally.
-export async function photonPlaces(lat:number, lon:number, meters:number, category:string):Promise<OsmElement[]> {
+export async function photonPlaces(lat:number, lon:number, meters:number, category:string):Promise<PhotonElement[]> {
   if (!Object.hasOwn(categories,category) || !Number.isFinite(lat) || Math.abs(lat)>90 ||
       !Number.isFinite(lon) || Math.abs(lon)>180 || !Number.isFinite(meters) || meters<=0 ||
       active>=3 || Date.now()<retryAfter) return [];
@@ -66,9 +64,9 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
   url.searchParams.set('limit','50');
   for (const tag of tags) url.searchParams.append('osm_tag',tag);
   const edge = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME;
-  if (edge && !allowLookup(Date.now())) return [];
   active++;
   let status = 0;
+  let heigit = false;
   try {
     const request = edge ? edgeLookup(url.searchParams.toString()) : {
       url: url.href,
@@ -76,6 +74,7 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
     };
     const body = await readDiscoveryProvider<unknown>(request.url, request.init, async res => {
       status = res.status;
+      heigit = edge && res.headers.get('x-rumazi-provider') === 'heigit';
       if (status === 429) {
         const delay = res.headers.get('retry-after') ?? '';
         const until = Number.isFinite(Number(delay)) ? Date.now() + Number(delay) * 1000 : Date.parse(delay);
@@ -86,7 +85,9 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
     }, edge ? 4000 : 2300);
     if (!isRecord(body) || !Array.isArray(body.features)) return [];
     const seen = new Set<string>();
-    const out: OsmElement[] = [];
+    const out: PhotonElement[] = [];
+    const photonDate = edge && body.source === 'photon-index' && typeof body.dataDate === 'string'
+      && /^\d{4}-\d{2}-\d{2}$/.test(body.dataDate) ? body.dataDate : undefined;
     for (const feature of body.features.slice(0, 50)) {
       if (!isRecord(feature)) continue;
       const { properties, geometry } = feature;
@@ -107,7 +108,10 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
       for (const k of ['street', 'housenumber', 'city', 'postcode']) {
         if (typeof properties[k] === 'string') attrs['addr:' + k] = properties[k];
       }
-      out.push({ type, id, lat: y, lon: x, tags: attrs });
+      const place: PhotonElement = { type, id, lat: y, lon: x, tags: attrs };
+      if (photonDate) place.photonDate = photonDate;
+      if (heigit) place.heigit = true;
+      out.push(place);
     }
     return out;
   } catch (error) {
