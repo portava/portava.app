@@ -2993,7 +2993,7 @@
         "artifacts/api-server/src/routes/telegraphChat.ts": "59bd33d5c98f91ae45f2bbfb7757a5514570733e",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
         "artifacts/api-server/src/routes/compass.ts": "caa7b01a36a58535ff117b84070e5c886cd9ac94",
-        "travel-buddy-standalone/src/services/compass.ts": "dc949aef598cde9963803ad3861aee77f4f352f0",
+        "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/compass/CompassMemoryService.ts": "b11b7536b1ba8286ccae0d1a436ef1aed756e798",
         "artifacts/api-server/src/services/media/MyWorldMemoryService.ts": "25afbba9ed724e07220e778558db89ed33328900",
         "artifacts/api-server/src/compass/CompassEventAccess.ts": "861263a49d41010835daa0568c676a217cbe343f",
@@ -3060,7 +3060,7 @@
         "artifacts/api-server/src/test/tripCompassRosterProjection.test.ts": "90b67f70479dcaccb9904827d9a13cf6f0d06669",
         "travel-buddy-standalone/app/(tabs)/ai.tsx": "e20304da39623d68d6ec3ace419ea7244f2a019b",
         "travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx": "9eb650422df3b1c0613e4c652e35a216a2f02243",
-        "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "890fe628f1f85479292eb5a5b3165faf708a9982",
+        "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "b4f6e20bf3be7d6f8b16b01a988843825ca8075e",
         "artifacts/api-server/src/compass/PassportRemembersService.ts": "077442134a1584d308224c445da6af0ad2b21253",
         "artifacts/api-server/src/routes/compassAutopilot.ts": "344de0e5966f51f0a9cbad30b79b975da5f475b9",
         "artifacts/api-server/src/routes/tripDecisions.ts": "4294272f18d8181b9134531a3babfc193343b96d",
@@ -3135,7 +3135,8 @@
       "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses.",
       "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged.",
       "review20261228BuddyDependencies": "6876cce318 extends only the rent_buddy_enabled inventory in this script. All four functions also have runtime receipt checks. The 157 capability and prerequisite tests passed. Compass judgments are unchanged.",
-      "review20261228Reconciliation": "a82a5c120d. The confirmation path checks accepted trip command keys and clears pending markers when an operation can be retried. The linked suggestion evidence still concerns the same trip."
+      "review20261228Reconciliation": "a82a5c120d. The confirmation path checks accepted trip command keys and clears pending markers when an operation can be retried. The linked suggestion evidence still concerns the same trip.",
+      "review20261228PendingSuggestion": "398642207c. The app reads the existing 409 response to distinguish a pending suggestion from a closed one. This changes the explanation displayed on the card. Proposal creation, confirmation and the server\u2019s decision remain unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4814,7 +4815,7 @@
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "af27a4c80160ca419dc6107ab2f72923d8fac6b4",
         "artifacts/api-server/src/routes/compass.ts": "caa7b01a36a58535ff117b84070e5c886cd9ac94",
         "artifacts/api-server/src/routes/discovery.ts": "4d5b82a346e8abea07d659e8aa4a2ca9775be57f",
-        "travel-buddy-standalone/src/services/compass.ts": "dc949aef598cde9963803ad3861aee77f4f352f0",
+        "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
         "artifacts/api-server/src/services/intel/LocalExpertRecognition.ts": "7252ccceb62d687e0acbffcc47308674cdc9496a",
@@ -4890,7 +4891,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 23 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
       "review20261228CombinedLocal": "a9486f8982. Autopilot claims a pending proposal before execution, conditionally reopens its own failed attempt and detects a competing response. Sensing collection, retention and permissions are unchanged.",
-      "review20261228Reconciliation": "a82a5c120d. The autopilot route reconciles a proposal with stored trip commands before answering a retry. Its sensor access and consent checks are unchanged."
+      "review20261228Reconciliation": "a82a5c120d. The autopilot route reconciles a proposal with stored trip commands before answering a retry. Its sensor access and consent checks are unchanged.",
+      "review20261228PendingSuggestion": "398642207c. The changed branch reads the status of an existing proposal from an unsuccessful HTTP response. It neither samples a device signal nor changes storage, transmission or consent."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -6458,7 +6460,7 @@
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "09846aab7fd4430bdfacbbefe87b8da7e7845a3d",
         "artifacts/api-server/src/routes/compass.ts": "caa7b01a36a58535ff117b84070e5c886cd9ac94",
         "travel-buddy-standalone/src/components/TripPage.tsx": "6debdf11cf24102a660684deab50023a6f498850",
-        "travel-buddy-standalone/src/services/compass.ts": "dc949aef598cde9963803ad3861aee77f4f352f0",
+        "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "86c4bdb6073b0b911a28453f943f82dac4b24ddf",
         "artifacts/api-server/src/test/db/layoverStoredCohortRoundTrip.db.test.ts": "60460f8d92b36fd00a79402268abcb9d38d08d50",
@@ -6875,7 +6877,7 @@
         "travel-buddy-standalone/src/components/TripMembersSheet.tsx": "1c63db8c7cccdcf9064f60f268b0981b7be54da1",
         "travel-buddy-standalone/src/components/TripsTab.tsx": "67775d291561fa50839b66a27c37ff0131f0ec3f",
         "travel-buddy-standalone/src/components/__tests__/TripMembersSheet.readFailure.component.test.tsx": "eacc0396066986b3d1535a8e348815d10980281e",
-        "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "890fe628f1f85479292eb5a5b3165faf708a9982",
+        "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "b4f6e20bf3be7d6f8b16b01a988843825ca8075e",
         "travel-buddy-standalone/src/components/discovery/TripWishlistPicker.tsx": "3e49025ad3638eb3a961fb7d3c65b05ec37a473e",
         "travel-buddy-standalone/src/components/map/EntityMarkers.tsx": "0b93c3bc270bc99d33cf0ad5a04e55732ef57cd0",
         "travel-buddy-standalone/src/components/privacy/PrivateTripCard.tsx": "9b3e8805a4c5c3e3392ecf496321edbe6bcb118a",
@@ -7182,7 +7184,8 @@
       "review20261228Invite": "The plain join also waits for cancellation under 4470. The test requires the specific invite_link_closed refusal and retains the earlier assertion on older schemas.",
       "review20261228Reconciliation": "a82a5c120d. Reservation retries check for the previously inserted item. The proposal path checks trip command receipts. The new database cases cover late responses, share link counting, blocks and friend requests. Buddy moderation and tag answers check the state read before writing.",
       "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back.",
-      "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice."
+      "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice.",
+      "review20261228PendingSuggestion": "398642207c. The new message asks the person to check a pending suggestion again. It adds no action, retry or trip write. The existing confirmation endpoint and the command that changes the trip still decide the outcome."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
