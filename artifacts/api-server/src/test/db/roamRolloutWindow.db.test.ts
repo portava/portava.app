@@ -12,6 +12,7 @@
  * mixed service can be read, so no paired stop can exist.
  *
  * Not shown: a hosted database, the planner's connection, and the server's switch. A worker here is the production loop.
+ * run-tests.sh: before any suite that rebuilds the database.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";

@@ -41,10 +41,16 @@ mkdir -p "$(dirname "$OUT_FIRST")"
 # Whole-database snapshot leases reject pre-existing users. Other suites
 # intentionally keep users on this disposable database (e.g. booking chat).
 # Node sorts arguments, so partition AFTER sharding and invoke it separately.
+# A snapshot lease puts the database back from a dump. The rights and rules are
+# the same, but PostgreSQL then prints some brackets and grants in another order.
+# Suites that compare the catalog as text carry this mark and run before that.
+chain=""
 pressed=""
 ordinary=""
 for suite in $FILES; do
-  if grep -q 'pressedLayoverDb' "$suite"; then
+  if grep -q 'run-tests.sh: before any suite that rebuilds the database' "$suite"; then
+    chain="$chain $suite"
+  elif grep -q 'pressedLayoverDb' "$suite"; then
     pressed="$pressed $suite"
   elif [ "$?" = 1 ]; then
     ordinary="$ordinary $suite"
@@ -58,9 +64,11 @@ SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import ts
 rc_first=$?
 reports=("$OUT_FIRST")
 rc=0
-for FILES in "$pressed" "$ordinary"; do
+for FILES in "$chain" "$pressed" "$ordinary"; do
   [ -n "$FILES" ] || continue
-  if [ "$FILES" = "$pressed" ]; then
+  if [ "$FILES" = "$chain" ]; then
+    OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests-chain.tap"
+  elif [ "$FILES" = "$pressed" ]; then
     OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests-pressed.tap"
   else
     OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests.tap"

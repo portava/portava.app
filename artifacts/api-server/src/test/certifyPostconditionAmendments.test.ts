@@ -29,7 +29,9 @@
 import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -543,6 +545,33 @@ describe("E. scripts/local-db/run-tests.sh runs the amendments db suite first an
     assert.ok(at(/^reports=\("\$OUT_FIRST"\)$/) > first);
     assert.ok(at(/reports\+=\("\$OUT"\)/) < pack);
     assert.ok(at(/' "\$\{reports\[@\]\}"/) > pack, "all tallies are summed");
+  });
+  /** The committed script on a folder of empty suites, with a `node` that only writes down which files it was given. */
+  const order = (share = "1/1") => {
+    const root = mkdtempSync(join(tmpdir(), "run-tests-order-")), scripts = join(root, "scripts/local-db"), suites = join(root, "src/test/db"), bin = join(root, "bin");
+    try {
+      for (const folder of [scripts, suites, bin]) mkdirSync(folder, { recursive: true });
+      const source = readFileSync(resolve(HERE, "../../scripts/local-db/run-tests.sh"), "utf8");
+      writeFileSync(join(scripts, "run-tests.sh"), source);
+      writeFileSync(join(scripts, "shard.sh"), readFileSync(resolve(HERE, "../../scripts/local-db/shard.sh")));
+      writeFileSync(join(scripts, ".env.local-db"), "LOCAL_DB_URL=none\n");
+      for (const file of readdirSync(join(HERE, "db")).filter((f) => f.endsWith(".db.test.ts"))) writeFileSync(join(suites, file), readFileSync(join(HERE, "db", file)));
+      writeFileSync(join(bin, "node"), `#!/bin/sh\nfor a in "$@"; do case "$a" in src/*) printf '%s ' "$a" >> "${root}/calls";; esac; done\necho >> "${root}/calls"\nprintf '# pass 1\\n# fail 0\\n# skipped 0\\n'\n`, { mode: 0o755 });
+      const ran = spawnSync("bash", [join(scripts, "run-tests.sh")], { encoding: "utf8", env: { PATH: `${bin}:${process.env["PATH"]}`, LOCAL_DB_WORK: join(root, "work"), LOCAL_DB_SHARD: share } });
+      assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+      return readFileSync(join(root, "calls"), "utf8").trimEnd().split("\n").map((line) => line.trim().split(" ").map((file) => file.slice("src/test/db/".length, -".db.test.ts".length)));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  it("runs the suites that compare the catalog before those that rebuild the database from a dump", () => {
+    const packs = order(), where = (suite: string) => packs.findIndex((pack) => pack.includes(suite));
+    assert.deepEqual(packs[0], ["postconditionAmendments"]);
+    // A dump prints some brackets and rights in another order. The meaning stays, and a comparison by text fails.
+    for (const suite of ["roamRolloutWindow", "targetCatalogCheck"]) {
+      assert.ok(where(suite) > 0 && where(suite) < where("layoverPressedPresence"), `${suite} in pack ${where(suite)}, the first rebuild in ${where("layoverPressedPresence")}`);
+    }
+    const all = packs.flat(), files = readdirSync(join(HERE, "db")).filter((f) => f.endsWith(".db.test.ts"));
+    assert.equal(all.length, files.length); assert.equal(new Set(all).size, files.length, "every suite once");
+    assert.deepEqual([1, 2, 3, 4].flatMap((k) => order(`${k}/4`).slice(1).flat()).sort(), packs.slice(1).flat().sort(), "the four jobs together run the same suites");
   });
 });
 

@@ -5,6 +5,7 @@
  * Green says that the expected values in the file are those of the current migrations. When a migration changes one
  * of the objects, this fails and names it: run make-catalog-check.mjs again. It also fails when that script has
  * changed and the file has not. Every change below is made in the transaction that the check itself rolls back. Skipped without LOCAL_DB_URL.
+ * run-tests.sh: before any suite that rebuilds the database.
  */
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
