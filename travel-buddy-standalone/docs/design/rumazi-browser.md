@@ -69,3 +69,5 @@ Targeted tests cover URL policy on both URL runtimes, international domains, int
 The development preview uses the actual `BrowserFrame` with a local sample restaurant page and a sample trip draft. Its iframe is controlled fixture content only. Native Share and external-app actions show explicit preview feedback. It is a visual/interaction aid, not proof of WKWebView or Android WebView behavior.
 
 Before release, complete [rumazi-browser-device-checklist.md](../qa/rumazi-browser-device-checklist.md) on rebuilt iOS and Android clients. Type checking, JavaScript bundles and React tests do not substitute for native compilation or physical-device checks.
+
+The final iOS and Android Expo JavaScript exports passed. Native compilation and real-device QA remain pending. See [rumazi-browser-validation.md](../qa/rumazi-browser-validation.md) for the recorded automated results, reproducible commands and delivery status.
