@@ -2344,11 +2344,17 @@ describe('a credit that nobody asked for goes back during a deletion', { skip: !
     w = await paidChangeWorld(); await w.db.query(fixture('trailCreditReturnProposal'));
     await w.db.query("UPDATE trail_fare_instructions SET credit_look_at='infinity'"); // Payments of other cases may have come with the copy.
     const own = new URL(LOCAL_DB_URL); own.pathname = `/${await w.one<string>('SELECT current_database()')}`;
-    folder = mkdtempSync(join(tmpdir(), 'erasure-credits-')); auth = new pg.Pool({ connectionString: own.href, max: 2 });
+    folder = mkdtempSync(join(tmpdir(), 'erasure-credits-')); auth = new pg.Pool({ connectionString: own.href, max: 2, application_name: 'erasure-auth-provider' });
     providers = await openErasureProviders(join(folder, 'providers.jsonl'), async id => Boolean((await auth.query('DELETE FROM auth.users WHERE id=$1', [id])).rowCount));
     pool = erasureWorkers(own.href, providers.url); [server, eraser] = await Promise.all([w.worker(), pool.start()]);
   });
-  after(async () => { try { await pool?.close(); await providers?.close(); await auth?.end(); } finally { await w?.close(); if (folder) rmSync(folder, { recursive: true }); } });
+  after(async () => {
+    try { await pool?.close(); await providers?.close(); await auth?.end(); }
+    finally { // A pool says it has ended before the server has let its sessions go, and dropping the database under one is an error after the last test.
+      for (let wait = 0; w && wait < 50 && (await w.db.query(`SELECT 1 FROM pg_stat_activity WHERE application_name='erasure-auth-provider' AND datname=current_database()`)).rowCount; wait++) await new Promise(done => setTimeout(done, 100));
+      await w?.close(); if (folder) rmSync(folder, { recursive: true });
+    }
+  });
 
   /** Somebody who paid 12.00 for each of so many activities on other people's trips, and then asked for their account to be deleted. */
   async function payer(who: 'ben' | 'cam', ...hours: number[]) {

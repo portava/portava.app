@@ -5,6 +5,8 @@ import { basename } from 'node:path';
 const asked = process.argv.slice(1);
 export default async function* report(source) {
   for await (const { type, data } of source) {
+    // An error after the last test fails the file and names no test. Keep its text in the shard's log.
+    if (type === 'test:diagnostic' && /asynchronous activity/.test(data.message)) console.error(`${asked.join(' ')}: ${data.message}`);
     if (type !== 'test:pass' && type !== 'test:fail') continue;
     const e = data.details?.error;
     const cause = e?.cause ?? e;
