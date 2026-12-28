@@ -189,7 +189,7 @@ export const whereabouts: GroupProposals = { group: {
     table: 'location_snapshots', fate: 'goes', steps: [],
     holds: 'Exact positions from the phone, used to notice faked ones.',
     why: 'They may stay for one day only and go with the account.',
-    evidence: 'measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:314), with a check-in at a meeting point (src/routes/geofence.ts:746) and with a visit to a hidden gem. SAF-8.',
+    evidence: 'measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:319), with a check-in at a meeting point (src/routes/geofence.ts:746) and with a visit to a hidden gem. SAF-8.',
     doubt: 'The job that deletes them after 24 hours is delivered switched off (src/migrations/2129_location_snapshot_purge_flag.sql:56). Production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). On a server without it they stay until the account goes.',
   },
   {
@@ -220,7 +220,7 @@ export const whereabouts: GroupProposals = { group: {
     table: 'user_location_state', fate: 'goes', steps: [],
     holds: 'The current place of the person, one entry that is always overwritten.',
     why: 'It says where you are. It goes with the account.',
-    evidence: 'measured: user_id gone; written at src/routes/location.ts:366, :369, :374 and :376, only for the signed-in person. LOC-1.',
+    evidence: 'measured: user_id gone; written at src/routes/location.ts:372, :375, :380 and :389, only for the signed-in person. LOC-1.',
   },
   {
     table: 'user_locations', fate: 'goes', steps: [],

@@ -277,7 +277,7 @@ export const own: GroupProposals = { group: {
     table: 'delayed_post_location_events', fate: 'goes', steps: [],
     holds: 'When and where a post was held back until the person had left the place.',
     why: 'It shows your movements around a post. It goes with the account.',
-    evidence: 'measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :235, src/routes/location.ts:680 (with the exact point) and src/routes/posts.ts:1189, always with the author. POS-4.',
+    evidence: 'measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :235, src/routes/location.ts:695 (with the exact point) and src/routes/posts.ts:1189, always with the author. POS-4.',
   },
   {
     table: 'discovery_place_saves', fate: 'goes', steps: [],
@@ -419,7 +419,7 @@ export const own: GroupProposals = { group: {
     table: 'passport_contribution_events', fate: 'goes', steps: [],
     holds: 'Good marks for the passport: a checked visit, a finished trip, a safe return.',
     why: 'They count only for your own passport and go with it.',
-    evidence: 'measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:550, src/routes/geofence.ts:845, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.',
+    evidence: 'measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:565, src/routes/geofence.ts:845, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.',
   },
   {
     table: 'passport_memories', fate: 'goes', steps: [],

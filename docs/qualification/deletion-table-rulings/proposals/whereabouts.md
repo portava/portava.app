@@ -224,7 +224,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Exact positions from the phone, used to notice faked ones.
 - **Why:** They may stay for one day only and go with the account.
 - **Not certain:** The job that deletes them after 24 hours is delivered switched off (src/migrations/2129_location_snapshot_purge_flag.sql:56). Production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). On a server without it they stay until the account goes.
-- **Shown by:** measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:314), with a check-in at a meeting point (src/routes/geofence.ts:746) and with a visit to a hidden gem. SAF-8.
+- **Shown by:** measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:319), with a check-in at a meeting point (src/routes/geofence.ts:746) and with a visit to a hidden gem. SAF-8.
 
 ## `passport_stamps`
 
@@ -264,7 +264,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** The current place of the person, one entry that is always overwritten.
 - **Why:** It says where you are. It goes with the account.
-- **Shown by:** measured: user_id gone; written at src/routes/location.ts:372, :369, :374 and :376, only for the signed-in person. LOC-1.
+- **Shown by:** measured: user_id gone; written at src/routes/location.ts:372, :375, :380 and :389, only for the signed-in person. LOC-1.
 
 ## `user_locations`
 
