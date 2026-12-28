@@ -1,0 +1,4 @@
+# Private server webhook. The handler authenticates each request's timestamp
+# and complete body before it contacts Photon. No user JWT is accepted.
+[functions.discovery-photon]
+verify_jwt = false

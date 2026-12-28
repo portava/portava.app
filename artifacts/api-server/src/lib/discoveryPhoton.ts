@@ -1,0 +1,129 @@
+import { createHmac } from 'node:crypto';
+import { readDiscoveryProvider } from './discoveryProviderDeadline.js';
+import { haversineKm } from './discoveryPlaceAggregates.js';
+import type { OsmElement } from '../routes/discovery.js';
+
+const categories: Record<string,string> = {
+  for_you: 'tourism:attraction tourism:museum tourism:viewpoint tourism:gallery leisure:park natural:beach',
+  places: 'tourism:attraction tourism:museum tourism:viewpoint tourism:gallery historic:monument historic:castle',
+  food: 'amenity:restaurant amenity:cafe amenity:fast_food amenity:food_court amenity:ice_cream shop:bakery',
+  nightlife: 'amenity:bar amenity:pub amenity:nightclub amenity:casino amenity:biergarten',
+  activities: 'leisure:park leisure:sports_centre leisure:fitness_centre leisure:swimming_pool tourism:theme_park tourism:zoo tourism:aquarium',
+  events: 'amenity:marketplace amenity:community_centre amenity:events_venue amenity:theatre amenity:cinema amenity:arts_centre tourism:gallery',
+  beaches: 'natural:beach leisure:beach_resort',
+  transport: 'amenity:bus_station amenity:ferry_terminal amenity:taxi amenity:car_rental amenity:bicycle_rental railway:station railway:halt railway:tram_stop aeroway:terminal',
+};
+const types = new Map<string,OsmElement['type']>([['N','node'],['W','way'],['R','relation']]);
+let active = 0, retryAfter = 0;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// The Render network refuses direct Photon connections. Send only the
+// already rounded query to this environment's signed, single-purpose function.
+function edgeLookup(body: string): {url: string; init: RequestInit} {
+  const origin = process.env.SUPABASE_URL?.replace(/\/$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!origin || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin) || !key) {
+    throw Error('Missing Photon lookup configuration');
+  }
+  const timestamp = String(Date.now());
+  const signature = createHmac('sha256', key)
+    .update('rumazi/discovery-photon/v1\n' + timestamp + '\n' + body).digest('hex');
+  return {
+    url: origin + '/functions/v1/discovery-photon',
+    init: {
+      method: 'POST', body, redirect: 'error',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded',
+        'x-rumazi-time': timestamp, 'x-rumazi-signature': signature },
+    },
+  };
+}
+
+// This public demo is for occasional use only. Bound misses across all
+// destinations, including parallel feed requests. Normal hits use Discovery's
+// existing L1/L2 caches and in-flight deduplication.
+const recent: number[] = [];
+function allowLookup(now: number): boolean {
+  while (recent.length && recent[0]! <= now - 3_600_000) recent.shift();
+  if (recent.length >= 12) return false;
+  recent.push(now);
+  return true;
+}
+
+// Query only a rounded destination centre. Never forward the viewer, search
+// string, authorization, or exact device position. Filter the padded circle locally.
+export async function photonPlaces(lat:number, lon:number, meters:number, category:string):Promise<OsmElement[]> {
+  if (!Object.hasOwn(categories,category) || !Number.isFinite(lat) || Math.abs(lat)>90 ||
+      !Number.isFinite(lon) || Math.abs(lon)>180 || !Number.isFinite(meters) || meters<=0 ||
+      active>=3 || Date.now()<retryAfter) return [];
+  const tags = categories[category]!.split(' ');
+  const url = new URL('https://photon.komoot.io/reverse');
+  url.searchParams.set('lat',lat.toFixed(2));
+  url.searchParams.set('lon',lon.toFixed(2));
+  url.searchParams.set('radius',String(Math.min(50,meters/1000+0.8)));
+  url.searchParams.set('limit','50');
+  for (const tag of tags) url.searchParams.append('osm_tag',tag);
+  const edge = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME;
+  if (edge && !allowLookup(Date.now())) return [];
+  active++;
+  let status = 0;
+  try {
+    const request = edge ? edgeLookup(url.searchParams.toString()) : {
+      url: url.href,
+      init: { headers: { 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' }, redirect: 'error' as const },
+    };
+    const body = await readDiscoveryProvider<unknown>(request.url, request.init, async res => {
+      status = res.status;
+      if (status === 429) {
+        const delay = res.headers.get('retry-after') ?? '';
+        const until = Number.isFinite(Number(delay)) ? Date.now() + Number(delay) * 1000 : Date.parse(delay);
+        retryAfter = Math.max(retryAfter, Date.now() + 60_000, Number.isFinite(until) ? until : 0);
+      }
+      if (!res.ok) throw Error('Place lookup unavailable');
+      return res.json();
+    }, edge ? 4000 : 2300);
+    if (!isRecord(body) || !Array.isArray(body.features)) return [];
+    const seen = new Set<string>();
+    const out: OsmElement[] = [];
+    for (const feature of body.features.slice(0, 50)) {
+      if (!isRecord(feature)) continue;
+      const { properties, geometry } = feature;
+      if (!isRecord(properties) || !isRecord(geometry) || geometry.type !== 'Point' ||
+          !Array.isArray(geometry.coordinates)) continue;
+
+      const [x, y] = geometry.coordinates;
+      const { osm_type, osm_id: id, name, osm_key: key, osm_value: value } = properties;
+      const type = typeof osm_type === 'string' ? types.get(osm_type) : undefined;
+      if (!type || typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 ||
+          typeof name !== 'string' || !name.trim() ||
+          typeof key !== 'string' || typeof value !== 'string' || !tags.includes(key + ':' + value) ||
+          !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 180 || Math.abs(y) > 90 ||
+          haversineKm(lat, lon, y, x) * 1000 > meters || seen.has(type + '/' + id)) continue;
+
+      seen.add(type + '/' + id);
+      const attrs: Record<string, string> = { name: name.trim(), [key]: value };
+      for (const k of ['street', 'housenumber', 'city', 'postcode']) {
+        if (typeof properties[k] === 'string') attrs['addr:' + k] = properties[k];
+      }
+      out.push({ type, id, lat: y, lon: x, tags: attrs });
+    }
+    return out;
+  } catch (error) {
+    const code = providerErrorCode(error);
+    if (code === 'ECONNREFUSED' || code === 'ENOTFOUND') {
+      retryAfter = Math.max(retryAfter, Date.now() + 60_000);
+    }
+    if (edge) retryAfter = Math.max(retryAfter, Date.now() + 30_000);
+    console.warn('[discovery-photon] request unavailable', edge ? 'edge' : 'direct', status || code);
+    return [];
+  } finally {
+    active--;
+  }
+}
+
+export function providerErrorCode(e: unknown): string {
+  const code = (e as {cause?:{code?:unknown}})?.cause?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? code : 'no_status';
+}

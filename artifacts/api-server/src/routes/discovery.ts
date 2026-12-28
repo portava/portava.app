@@ -705,7 +705,7 @@ function queryOverpassDeduped(
   // the same destination yields byte-identical values. Rounding would merge
   // queries the caller asked to keep separate.
   const key = `${lat}:${lng}:${radiusM}:${category}`;
-  return _overpassInflight.run(key, () => queryOverpass(lat, lng, radiusM, category));
+  return _overpassInflight.run(key, () => discoverOsmPlaces(lat, lng, radiusM, category));
 }
 
 /** Category chips first, then attribute chips, capped so the card's tag row
@@ -4712,4 +4712,16 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
     const { name, category, type, tags } = place as Partial<DiscoveryPlace>;
     return { kind: "place", title: name, labels: [category, type, (tags ?? []).filter((tag) => !isInternalTag(tag))] };
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
+}
+
+import { photonPlaces } from '../lib/discoveryPhoton.js';
+
+async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string) {
+  const primary = await queryOverpass(lat, lng, radiusM, category);
+  if (!overpassReadFailed(primary) || process.env.PORTAVA_DEPLOYMENT_ENV !== 'beta') return primary;
+  const alternate = await photonPlaces(lat, lng, radiusM, category);
+  if (!alternate.length) return primary;
+  const attribution = '© OpenStreetMap contributors via Photon';
+  return alternate.map(el => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution }))
+    .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
 }
