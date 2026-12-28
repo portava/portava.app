@@ -344,16 +344,22 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
       }, async (bucket, names) => { await connection.query('INSERT INTO storage.objects(bucket_id,name) SELECT $1, unnest($2::text[])', [bucket, [...names]]); await connection.query('ANALYZE storage.objects'); }, connection);
     } finally { await connection.query('ROLLBACK'); connection.release(); }
   }
-  it('the folders of these tests answer exactly as storage.search does', async () => overStorage(async (search, put) => {
+  it('the folders of these tests answer exactly as storage.search does', async () => overStorage(async (search, put, sql) => {
+    // The C locale folds ASCII only. Probe lower() independently of the function under test.
+    const { rows: [probe] } = await sql.query<{ folded: string }>("SELECT lower('AÉ') AS folded");
+    assert.ok(probe?.folded === 'aÉ' || probe?.folded === 'aé');
+    const fold = probe.folded === 'aÉ'
+      ? (value: string) => value.replace(/[A-Z]/g, letter => letter.toLowerCase())
+      : (value: string) => value.toLowerCase();
     let state = 7; const random = (n: number) => { state = (state * 1103515245 + 12345) & 0x7fffffff; return state % n; };
     const parts = ['a', 'A', 'ab', 'a.jpg', 'a.jpg.thumb.jpg', 'a-1', 'B', 'b', 'z z', '', '..', '%2e', 'é', 'É', '1', '10', '1.mp4', '1.mp4.parts', '1.mp4.poster.jpg'], names = new Set<string>();
     for (let n = 0; n < 900; n++) names.add(`${['U', 'u', 'V'][random(3)]}/${Array.from({ length: 1 + random(3) }, () => parts[random(parts.length)]).join('/')}`);
     for (let n = 0; n < 1300; n++) { const name = `L/${String(n).padStart(5, '0')}`; names.add(name); names.add(`${name}.poster.jpg`); if (n % 400 === 3) names.add(`${name}-x/only`); }
     await put('synthetic-folders', names); let compared = 0;
     for (const folder of ['', 'U', 'u/', 'U/a', 'u/A/', 'U//', 'U/..', 'L', 'V/é', 'V/É/', 'nothing']) for (const order of ['asc', 'desc']) for (const [limit, offset, start] of [[100, 0, ''], [7, 5, ''], [7, 205, ''], [100, 700, ''], [1000, 0, ''], [1000, 1000, ''], [500, 2500, ''], [2000, 0, ''], [3, 1, '1.mp4']] as const) {
-      const alike = (list: Array<{ name: string; id: string | null }>) => list.map(({ name, id }) => `${name.toLowerCase()}${id === null ? '/' : ''}`); // of two folders that differ only in capitals Storage shows one
+      const alike = (list: Array<{ name: string; id: string | null }>) => list.map(({ name, id }) => `${fold(name)}${id === null ? '/' : ''}`); // Storage may return either spelling of a folded folder
       const real = await search(folder, { limit, offset, search: start, order });
-      assert.deepEqual(alike(listFolder(names, folder, { limit, offset, search: start, sortBy: { column: 'name', order } })), alike(real), JSON.stringify({ folder, order, limit, offset, start })); compared += real.length;
+      assert.deepEqual(alike(listFolder(names, folder, { limit, offset, search: start, sortBy: { column: 'name', order } }, undefined, fold)), alike(real), JSON.stringify({ folder, order, limit, offset, start })); compared += real.length;
     }
     assert.ok(compared > 5000, `enough was compared (${compared})`);
     // Each of the two gaps is among those pages: a name that continues the last one of a round, and a folder with one file on the way down.
