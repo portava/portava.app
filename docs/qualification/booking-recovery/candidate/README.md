@@ -31,3 +31,15 @@ BOOKING_PAIR_CANDIDATE=1 node --import tsx/esm --test --test-concurrency=1 src/t
 The suite checks the manifest, pauses Roam on each fresh clone, installs both layers and starts the API. Both replacement orders passed on PostgreSQL 16.15 and 17.11, including real restarts of PostgreSQL, PostgREST and the API. The exercise uses a simulated payment processor that survives each restart. External charges, provider outages and release deployment remain outside the evidence.
 
 Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body. A pending recovery, retained decision, approval evidence or stop notice blocks the recovery rollback. Preserve the database and reconcile the evidence. Never discard a real payment or a user notice to force a rollback.
+
+## Local rehearsal in migration order
+
+The [December 28 receipt comparison](dec28-chain.json) covers the same 21 files on PostgreSQL 16.15 and 17.11. A fresh template ended at 4434. On a private clone, the planner applied 4435 and 4436 and found nothing pending on retry. Attempting to reverse 4435 first failed and retained both receipts. Reversing 4436 then 4435 restored the original owner. The planner then applied both candidates followed by all 19 later files through 4472. The client roles could not run the operator closure. The trial commission rule stayed off.
+
+To repeat this test, build a dedicated loopback cluster using the local database harness with `LOCAL_DB_TO=4435`. Set `cron.launch_active_jobs=off` and use `postgres` as the cron database before cloning. Supply the loopback `LOCAL_DB_URL` ending in `/portava_local` and that disposable cluster's `PORTAVA_TEST_CLUSTER_ID`. Run the following from the repository root.
+
+```sh
+node docs/qualification/booking-recovery/candidate/rehearse.mjs
+```
+
+The runner creates and drops its own test database. Only the test clone receives the pause flag or synthetic receipts. The [shared-history plan](../../migration-crosswalk-dec18/dec28-combined.csv) excludes these two locally reserved candidates. Deployment still requires a separate decision and a target inventory.
