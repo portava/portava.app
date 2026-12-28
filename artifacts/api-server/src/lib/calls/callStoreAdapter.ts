@@ -181,7 +181,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
       if (onlyIfEmpty) {
         if (fromStatus !== "active" || toStatus !== "ended" || !patch.endedAt) return false;
         const {data,error} = await sc.rpc("end_empty_group_call", {p_call: callId, p_ended:patch.endedAt});
-        if (error || typeof data !== "boolean") throw new RoomReadUnavailable();
+        if (error || typeof data !== "boolean") throw new RoomReadUnavailable(error);
         return data;
       }
       const update: Record<string, unknown> = {
@@ -314,7 +314,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         p_seen_join: observed?.joinId ?? null, p_versioned: versioned,
       });
       if (error || !["joined","removed_from_room","room_terminated","changed"].includes(data))
-        throw new RoomReadUnavailable();
+        throw new RoomReadUnavailable(error);
       return data;
     },
 
@@ -444,7 +444,14 @@ export type { CallStatus };
 class RoomReadUnavailable extends Error {
   readonly code = "degraded_unavailable";
   readonly status = 503;
-  constructor() { super("Call status is temporarily unavailable."); }
+  constructor(cause?: unknown) { super("Call status is temporarily unavailable.", { cause }); }
+}
+
+export function isGroupFunctionUnavailable(error: unknown, name: "admit_group_call" | "end_empty_group_call"): boolean {
+  const failure = error instanceof RoomReadUnavailable ? error.cause : error;
+  const details = failure as { code?: string; message?: string } | undefined;
+  return details?.code === "PGRST202" || details?.code === "42883"
+    || !!details?.message?.includes("permission denied for function " + name);
 }
 
 async function readModerationAction(sc: SupabaseClient, callId: string, targetId: string, action: CallModerationAction): Promise<boolean> {

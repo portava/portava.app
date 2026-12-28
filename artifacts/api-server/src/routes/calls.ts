@@ -26,7 +26,7 @@ import {
 } from "../lib/calls/livekitService";
 import { CALL_CONFIG, type CallDenyReason } from "../lib/calls/callTypes";
 import { makeCallGateway, getFullCallPreferences, isRabBookingCallEligible } from "../lib/calls/callGatewayAdapter";
-import { GroupRoomConflictError, makeCallStore, type CallStoreEx, type StoredCallSession } from "../lib/calls/callStoreAdapter";
+import { GroupRoomConflictError, isGroupFunctionUnavailable, makeCallStore, type CallStoreEx, type StoredCallSession } from "../lib/calls/callStoreAdapter";
 
 // ── Group-start serialization (per-process layer of the one-room guard) ─────
 // Chains concurrent group starts for the same context so lookup+create runs
@@ -364,10 +364,20 @@ router.post("/calls", async (req, res) => {
         session.status = live.status;
         session.connectedAt = live.patch.connectedAt ?? nowIso;
       }
-      let admitted = false; try { const starter = await store.getParticipant(session.id, userId);
-      if (!starter) return sendDeny(res, "degraded_unavailable");
-      await sendGroupGrant(res, d, gw, store, session, userId, starter, req.body?.joinVersion === 1, true); admitted = res.statusCode === 201;
-      } finally { if (!admitted) await endUnadmittedRoom(store, session, userId); } if (!admitted) return;
+      let admitted = false;
+      let admissionUnavailable = false;
+      try {
+        const starter = await store.getParticipant(session.id, userId);
+        if (!starter) return sendDeny(res, "degraded_unavailable");
+        await sendGroupGrant(res, d, gw, store, session, userId, starter, req.body?.joinVersion === 1, true);
+        admitted = res.statusCode === 201;
+      } catch (error) {
+        admissionUnavailable = isGroupFunctionUnavailable(error, "admit_group_call");
+        throw error;
+      } finally {
+        if (!admitted) await endUnadmittedRoom(store, session, userId, admissionUnavailable);
+      }
+      if (!admitted) return;
       emitCallAnalytics("started", session);
       if (input.contextType === "trip_crew") {
         // Fire-and-forget: system message + single restrained notification.
@@ -885,19 +895,27 @@ router.get("/calls/:callId", async (req, res) => {
 
 export default router;
 
-/** D28-4: nobody was admitted to the room this request opened, so close it. A room somebody else has joined since stays open. */
-async function endUnadmittedRoom(store: CallStoreEx, session: StoredCallSession, starterId: string): Promise<void> {
+/** Release only the provisional starter, preserving anyone who joined concurrently. */
+async function endUnadmittedRoom(store: CallStoreEx, session: StoredCallSession, starterId: string, admissionUnavailable: boolean) {
   try {
-    const nowIso = new Date().toISOString();
-    await store.markParticipantLeft(session.id, starterId, nowIso, null); // only the seat that never got a join id
-    const end = transition(session, { type: "END" }, nowIso);
+    const now = new Date().toISOString();
+    // A real admission replaces the null join id. A later join must survive.
+    await store.markParticipantLeft(session.id, starterId, now, null);
+    const end = transition(session, { type: "END" }, now);
     if (!end.ok) return;
     if (session.status === "active") {
-      try { await store.applyTransition(session.id, "active", end.status, end.patch, true); return; } catch { /* 4339 is suspended as a pair: nobody can be admitted either, so the plain read below decides */ }
+      try {
+        await store.applyTransition(session.id, "active", end.status, end.patch, true);
+        return;
+      } catch (error) {
+        // Migration 4339 can have both RPCs suspended together. Only use
+        // the fallback on an unavailable function, never on a timeout.
+        if (!admissionUnavailable || !isGroupFunctionUnavailable(error, "end_empty_group_call")) throw error;
+      }
     }
-    if ((await store.getParticipants(session.id)).some((p) => p.status === "joined")) return;
+    if ((await store.getParticipants(session.id)).some(p => p.status === "joined")) return;
     await store.applyTransition(session.id, session.status, end.status, end.patch);
   } catch (err) {
-    logger.warn({ err, callId: session.id }, "group room without an admitted starter was not closed; the sweep will end it");
+    logger.warn({ err, callId: session.id }, "unconfirmed empty group room cleanup, pending sweep");
   }
 }

@@ -1,3 +1,4 @@
+import { endTripCallSeat } from "../lib/calls/tripCallDeparture.js";
 import { inviteAgain, mayInviteAgain, invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
 import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { isAcceptedStatus, isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
@@ -2461,6 +2462,15 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
       res.status(409).json({error:"membership_changed",message:"Refresh the guest list."}); return;
     }
     if (error) { req.log.error({ err: error }, "trip member remove: delete failed"); sendError(res, "db_error", error.message); return; }
+  }
+
+  // Both removal paths have committed. A failed remote disconnect is retried by the call sweep.
+  try {
+    if (!await isAcceptedTripMember(client, tripId, userId)) {
+      await endTripCallSeat(client, tripId, userId);
+    }
+  } catch (err) {
+    req.log.warn({ err, tripId, userId }, "trip member removed, call disconnect pending");
   }
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
