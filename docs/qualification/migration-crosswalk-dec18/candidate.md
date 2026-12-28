@@ -2,7 +2,7 @@
 
 Run `gh workflow run migration-crosswalk-suites.yml --ref rumazi/master-v2-upgrade -f candidate=true` on the release branch. Confirm the selected commit and the run title **Approved migration histories**. The workflow has read-only repository permissions and creates disposable PostgreSQL databases. It has no shared database credentials.
 
-The release suites and the eleven suites unique to PR 827 each run against their own control, the shared CI simulation and the PR 827 first simulation. A missing test, changed name, unexpected result, timeout, skip or failure blocks qualification. The comparison uses no expected failure list. Check the original and mixed test counts separately.
+The release suites and the suites unique to PR 827 each run against their own control, the shared CI simulation and the PR 827 first simulation. PR 827 had eleven of its own. Five are in the release tree now, and six are left. A missing test, changed name, unexpected result, timeout, skip or failure blocks qualification. The comparison uses no expected failure list. Check the original and mixed test counts separately.
 
 ## Why four fixtures differ
 
