@@ -22,6 +22,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/use
 import { getMentionPlace } from '../../src/services/tagging.ts';
 import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
 import { needsSavedPreview, savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
+import { openInAppBrowser } from '../../src/lib/inAppBrowser.ts';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -274,7 +275,9 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
             {place.website ? (
               <Pressable
                 style={fb.linkBtn}
-                onPress={() => place.website && Linking.openURL(place.website).catch(() => {})}
+                onPress={() => { if (place.website) void openInAppBrowser(place.website, {
+                  source: { title: place.name, subtitle: 'Website' },
+                }); }}
               >
                 <Globe size={15} color={color.deep} />
                 <Text style={fb.linkText} numberOfLines={1}>Website</Text>

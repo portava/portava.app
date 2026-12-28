@@ -11,6 +11,7 @@ import {
 import { Platform } from 'react-native';
 import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { openInAppBrowser } from '../../lib/inAppBrowser.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { GenerateHeaderSheet } from '../events/GenerateHeaderSheet.tsx';
@@ -201,7 +202,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const fallbackDesc = getPlaceCategoryFallback(place.category);
 
   const openWeb = () => {
-    if (place.website) Linking.openURL(place.website).catch(() => {});
+    if (place.website) void openInAppBrowser(place.website, {
+      source: { title: place.name, subtitle: 'Website' },
+      beforeNavigate: onClose,
+    });
   };
 
   const openPhone = () => {
@@ -481,7 +485,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               {wikidataEnrichment?.wikipediaUrl && (
                 <Pressable
                   style={styles.linkBtn}
-                  onPress={() => Linking.openURL(wikidataEnrichment.wikipediaUrl!).catch(() => {})}
+                  onPress={() => { void openInAppBrowser(wikidataEnrichment.wikipediaUrl!, {
+                    source: { title: place.name, subtitle: 'Wikipedia' },
+                    beforeNavigate: onClose,
+                  }); }}
                   testID="place-sheet-wikipedia"
                 >
                   <Info size={15} color={color.deep} />
@@ -491,7 +498,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               {place.wikidataId && (
                 <Pressable
                   style={styles.linkBtn}
-                  onPress={() => Linking.openURL(`https://www.wikidata.org/wiki/${place.wikidataId}`).catch(() => {})}
+                  onPress={() => { void openInAppBrowser(`https://www.wikidata.org/wiki/${place.wikidataId}`, {
+                    source: { title: place.name, subtitle: 'Wikidata' },
+                    beforeNavigate: onClose,
+                  }); }}
                   testID="place-sheet-wikidata"
                 >
                   <Info size={15} color={color.deep} />

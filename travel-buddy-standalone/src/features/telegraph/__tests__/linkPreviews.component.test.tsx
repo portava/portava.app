@@ -19,8 +19,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { Linking, Text } from 'react-native';
+import { Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+// NOTE: intentional stub — the card delegates browsing without launching native UI in Jest.
+jest.mock('../../../lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn().mockResolvedValue(true) }));
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
 
 // NOTE: intentional stubs — lib/supabase builds a client at import time and the
 // token service reaches it; the doors only need "configured" and a token.
@@ -46,6 +49,7 @@ let calls: Call[] = [];
 let respond: (c: Call) => { status: number; body: unknown } = () => ({ status: 200, body: { previews: [] } });
 
 beforeEach(() => {
+  jest.mocked(openInAppBrowser).mockClear();
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   calls = [];
   respond = () => ({ status: 200, body: { previews: [] } });
@@ -205,7 +209,7 @@ describe('T404 — the hook', () => {
 
 describe('T404 — the card', () => {
   it('C1 text only — site, title, description and the ORIGINAL host — and the link opens on the viewer\'s tap', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.mocked(openInAppBrowser);
     await render(<LinkPreviewCard preview={wire(M1)} mine={false} />);
     expect(screen.getByText('Example Site')).toBeTruthy();
     expect(screen.getByText('Example')).toBeTruthy();
@@ -224,8 +228,7 @@ describe('T404 — the card', () => {
     expect(types.filter((x) => /image/i.test(x))).toEqual([]); // nothing on the card can fetch
     expect(open).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('telegraph-link-preview'));
-    expect(open).toHaveBeenCalledWith('https://example.com/a');
-    open.mockRestore();
+    expect(open).toHaveBeenCalledWith('https://example.com/a', { source: { title: 'Telegraph', subtitle: 'Example' } });
   });
 });
 

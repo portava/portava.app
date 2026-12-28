@@ -125,7 +125,7 @@ export function identityRedactionJournal(sc: any, userId: string, earlierUnrecor
 
   /** True only when this call's own row is known to be stored. */
   async function append(entry: Entry, nonce: string = randomUUID()): Promise<boolean> {
-    const { error } = await sc.from('identity_redaction_requests').insert({ ...entry, user_id: userId, nonce });
+    const { error } = await sc.from('identity_redaction_requests').insert({ provider: entry.provider, reference: entry.reference, provider_mode: entry.provider_mode, sequence: entry.sequence, phase: entry.phase, reason: entry.reason, user_id: userId, nonce });
     if (!error) return true;
     // The insert may have committed and lost its reply. Only our own nonce proves it.
     const stored = await sc.from('identity_redaction_requests').select('nonce').eq('provider', entry.provider).eq('reference', entry.reference)

@@ -3764,8 +3764,8 @@ Start a session somewhere (§28 of census-sensing) and open another place to see
 
 - `travel-buddy-standalone/src/features/live/placeLive.ts:52#export async function fetchCompassDecision(` and the card in
   `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:56#export function PlaceLivePanel(`, mounted on
-  `travel-buddy-standalone/app/place/[id].tsx:494#<PlaceLivePanel placeId=` and
-  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:1726#<PlaceLivePanel placeId=`.
+  `travel-buddy-standalone/app/place/[id].tsx:497#<PlaceLivePanel placeId=` and
+  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:1730#<PlaceLivePanel placeId=`.
 - A WAIT that could not read live intelligence carries the line "Compass couldn't read live intelligence
   for this place, so it says Wait rather than guess" — never a bare WAIT.
 - **Server defect fixed.** A snapshot read that ERRORED was served as `no_live_evidence` with
@@ -6154,3 +6154,18 @@ An explicit request to add an item to an identified trip now checks edit access 
 Compass consumes each new navigation handoff while its tab remains mounted. It queues a handoff received during an active reply, clears the consumed route parameters, and sends the queued prompt with its media identifier after that reply finishes. The same prompt can be submitted again through a later navigation. The handoff retains its originating viewer scope and the send checks that scope (`travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current`).
 
 A viewer-scope change remounts the conversation so the previous account's transcript and cards leave the screen (`travel-buddy-standalone/app/(tabs)/ai.tsx:62#return <CompassConversation key={scope + ':' + epoch}`). Requests obtain a refreshed token through the scoped token helper (`travel-buddy-standalone/src/services/compass.ts:45#async function tokenForCompass(owner?`). Existing requirement grades remain historical pending broader product certification.
+
+### 2026-12-28 explicit database-column review — no row moves
+
+Recommendation receipts now explicitly map the seven fields already produced by
+the receipt builder (`artifacts/api-server/src/routes/compass.ts:368#.upsert(registrationRows.map(row =>`).
+Token creation, deduplication, ranking factors, conflict key and failure response
+are unchanged. The watched airport helper similarly names the existing mirror
+fields and writes only those present in its patch
+(`artifacts/api-server/src/routes/airport.ts:6082#async function writeMirrorRow(`).
+Its current full-update and retirement callers retain their values and omissions;
+the kernel path, membership checks and terminal-state rules are unchanged.
+
+These changes make bounded column sets visible to the schema-reference checker.
+They do not re-measure Compass behavior, prove a live schema or deploy a migration.
+The historical head, grades and totals remain as previously recorded.

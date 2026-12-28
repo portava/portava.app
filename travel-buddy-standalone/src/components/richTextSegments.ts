@@ -41,6 +41,49 @@ export type PlainSegment   = { kind: 'plain';   text: string };
 export type MentionSegment = { kind: 'mention'; tag: RichTextTag;         displayText: string; interactive: boolean };
 export type HashtagSegment = { kind: 'hashtag'; hashtag: RichTextHashtag; displayText: string; interactive: boolean };
 export type Segment = PlainSegment | MentionSegment | HashtagSegment;
+export type WebLinkSegment = { kind: 'webLink'; text: string; url: string };
+
+/**
+ * Find explicit web URLs only inside otherwise plain text. Callers opt in;
+ * saved mention/hashtag spans retain their own positions and permissions.
+ * This is presentation parsing, not URL approval: the opener validates on tap.
+ */
+export function withWebLinks(segments: Segment[]): (Segment | WebLinkSegment)[] {
+  return segments.flatMap((segment): (Segment | WebLinkSegment)[] => {
+    if (segment.kind !== 'plain') return [segment];
+    const text = segment.text;
+    const result: (PlainSegment | WebLinkSegment)[] = [];
+    const pattern = /https?:\/\/[^\s<>"'`\u0000-\u001f\u007f]+/gi;
+    let cursor = 0;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index;
+      // A URL embedded in another scheme or word remains ordinary text.
+      if (start > 0 && !/[\s([{<"'“‘]/.test(text[start - 1])) continue;
+      const candidate = match[0];
+      const balance: Record<string, number> = { ')': 0, ']': 0, '}': 0 };
+      for (const char of candidate) {
+        if (char === '(') balance[')']++;
+        else if (char === '[') balance[']']++;
+        else if (char === '{') balance['}']++;
+        else if (char in balance) balance[char]--;
+      }
+      let end = candidate.length;
+      while (end > 0) {
+        const last = candidate[end - 1];
+        if (/[.,!?;:…’”»]/.test(last)) { end--; continue; }
+        if (last in balance && balance[last] < 0) { balance[last]++; end--; continue; }
+        break;
+      }
+      const url = candidate.slice(0, end);
+      if (!/^https?:\/\/.+/i.test(url)) continue;
+      if (start > cursor) result.push({ kind: 'plain', text: text.slice(cursor, start) });
+      result.push({ kind: 'webLink', text: url, url });
+      cursor = start + url.length;
+    }
+    if (cursor < text.length) result.push({ kind: 'plain', text: text.slice(cursor) });
+    return result.length ? result : [segment];
+  });
+}
 
 // ── Segment builder ───────────────────────────────────────────────────────────
 

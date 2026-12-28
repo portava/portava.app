@@ -26,10 +26,11 @@ import { recordCardEvidence } from '../../src/services/eventMenuEvidence'; impor
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
-  StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
+  StyleSheet, Alert, Image, ActionSheetIOS, Platform,
   Animated, Modal,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
+import { openInAppBrowser } from '../../src/lib/inAppBrowser.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { closeThenRun } from '../../src/lib/deferredNavigate';
@@ -1151,19 +1152,14 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {event.priceType === 'external' && event.priceUrl ? (
               <Pressable
                 style={styles.ticketBtn}
-                onPress={async () => {
-                  // REV-020: only an https link is handed to the OS. A stored link with any
+                onPress={() => {
+                  // REV-020: only an https link is handed to the browser. A stored link with any
                   // other scheme (javascript:, intent:, http:) is never opened.
                   const url = openableTicketLink(event.priceUrl);
                   if (!url) { Alert.alert('Ticket link', 'This ticket link cannot be opened. Ask the host for the link.'); return; }
-                  const supported = await Linking.canOpenURL(url).catch(() => false);
-                  if (supported) {
-                    Linking.openURL(url).catch(() =>
-                      Alert.alert('Could not open link', 'Copy the URL and open it in your browser.'),
-                    );
-                  } else {
-                    Alert.alert('Ticket link', url);
-                  }
+                  void openInAppBrowser(url, {
+                    source: { title: event.title, subtitle: 'Tickets' },
+                  });
                 }}
               >
                 <Link size={14} color="#2563EB" />

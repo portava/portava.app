@@ -28,6 +28,8 @@ import {
   Animated,
 } from 'react-native';
 import { notDone } from '../lib/notDone.ts';
+import { openInAppBrowser } from '../lib/inAppBrowser.ts';
+import { RichText } from './RichText.tsx';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
@@ -386,7 +388,12 @@ function GroupMessageBubble({
             </View>
           </View>
         ) : null}
-        <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{bodyToShow}</Text><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
+        <RichText
+          content={bodyToShow}
+          style={[styles.bubbleText, mine && styles.bubbleTextMine]}
+          webLinkColor={mine ? palette.sentText : palette.operational}
+          onWebLinkPress={(url) => { void openInAppBrowser(url, { source: { title: 'Telegraph', subtitle: 'Message link' } }); }}
+        /><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
         <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}
           editedAt={item.editedAt} textStyle={[styles.bubbleTime, mine && styles.bubbleTimeMine]} />
 

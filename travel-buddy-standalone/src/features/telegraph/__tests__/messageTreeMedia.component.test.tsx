@@ -22,6 +22,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import * as ts from 'typescript';
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import { configuredStorageOrigin, messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
@@ -102,33 +103,36 @@ const MESSAGE_TREE = [
   ...telegraphFeatureFiles(),
 ];
 
-/** Every sink that fetches or opens a URL, and the expression it is handed. */
-const SINKS: ReadonlyArray<[string, RegExp]> = [
+/** Media sinks retain their existing detection; browser calls are parsed below. */
+const MEDIA_SINKS = [
   ['uri prop', /\buri=\{([^}]*)\}/g],
   ['Image source', /source=\{\{\s*uri(?::\s*([^}]*?))?\s*\}\}/g], // `{{ uri }}` shorthand names `uri`
   ['video poster', /\bposterUri=\{([^}]*)\}/g],
-  ['open in browser', /Linking\.openURL\(([^)]*)\)/g],
   ['video session', /openMessageVideo\(\{\s*mediaRef:\s*([^,}]*)/g],
   ['voice note', /<VoiceMessagePlayer[\s\S]*?\burl=\{([^}]*)\}/g],
-];
+] as const;
+
+type Sink = { kind: typeof MEDIA_SINKS[number][0] | 'open in browser'; expr: string };
 
 /**
- * Sinks whose URL is NOT taken from a message, with the reason. A profile
- * avatar is the person's profile row (served by the server's own projection),
- * not anything a sender put in a message.
+ * Profile/provider URLs are not taken from messages. Ordinary web destinations
+ * are exempt only at their viewer-tapped browser sink: they must not be fetched
+ * while drawing the message or reused as image/audio exemptions.
  */
-const EXEMPT: ReadonlyArray<{ file: string; expr: string; why: string }> = [
-  {file:'src/features/telegraph/gifs/GifPickerSheet.tsx',expr:'item.stillUrl',why:'Fresh configured-provider response after explicit search; giphyApi pins HTTPS media*.giphy.com, keeps provider URLs unmodified, caches nothing. No URL comes from a message. giphyApi and gifPicker mounted tests prove this boundary.'},
-  {file:'src/features/telegraph/gifs/ProviderGifMedia.tsx',expr:'uri',why:'An explicit Load resolves only the opaque provider id using a pinned API; the fresh response is validated by providerMediaUrl. No sender URL reaches this sink. No cache; private account/focus fences and full-screen one-image behavior are tested.'},
-  { file: 'src/components/GroupChatScreen.tsx', expr: 'm.avatarUrl', why: "a member's profile avatar in the header stack (GET members)" },
-  { file: 'src/components/GroupChatScreen.tsx', expr: 'm.senderAvatarUrl', why: "the sender's profile avatar the server joins to the row" },
-  { file: 'src/components/GroupChatScreen.tsx', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
-  { file: 'src/components/MeetupCardMessage.tsx', expr: 'creator?.avatarUrl', why: "a meetup creator's profile avatar (GET /meetups/:id)" },
-  { file: 'src/components/MeetupCardMessage.tsx', expr: 'attendee.avatarUrl', why: "a meetup attendee's profile avatar" },
-  { file: 'app/messages/[id].tsx', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
-  { file: 'app/messages/[id].tsx', expr: 'dmProfile?.avatarUrl', why: "the other person's profile avatar in the header" },
-  { file: 'src/features/telegraph/media/CompactPlaybackHost.tsx', expr: 'session.mediaRef', why: 'admitted only by openMessageVideo, which applies the rule (B4)' },
-  { file: 'src/features/telegraph/linkPreview/LinkPreviewCard.tsx', expr: 'preview.url', why: "the viewer's own tap on a stored preview's link — the URL the message text shows; drawing the card fetches nothing (text only, T404)" },
+const EXEMPT: ReadonlyArray<Sink & { file: string; why: string }> = [
+  {file:'src/features/telegraph/gifs/GifPickerSheet.tsx',kind:'Image source',expr:'item.stillUrl',why:'Fresh configured-provider response after explicit search; giphyApi pins HTTPS media*.giphy.com, keeps provider URLs unmodified, caches nothing. No URL comes from a message. giphyApi and gifPicker mounted tests prove this boundary.'},
+  {file:'src/features/telegraph/gifs/ProviderGifMedia.tsx',kind:'Image source',expr:'uri',why:'An explicit Load resolves only the opaque provider id using a pinned API; the fresh response is validated by providerMediaUrl. No sender URL reaches this sink. No cache; private account/focus fences and full-screen one-image behavior are tested.'},
+  { file: 'src/components/GroupChatScreen.tsx', kind: 'uri prop', expr: 'm.avatarUrl', why: "a member's profile avatar in the header stack (GET members)" },
+  { file: 'src/components/GroupChatScreen.tsx', kind: 'uri prop', expr: 'm.senderAvatarUrl', why: "the sender's profile avatar the server joins to the row" },
+  { file: 'src/components/GroupChatScreen.tsx', kind: 'Image source', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
+  { file: 'src/components/MeetupCardMessage.tsx', kind: 'uri prop', expr: 'creator?.avatarUrl', why: "a meetup creator's profile avatar (GET /meetups/:id)" },
+  { file: 'src/components/MeetupCardMessage.tsx', kind: 'uri prop', expr: 'attendee.avatarUrl', why: "a meetup attendee's profile avatar" },
+  { file: 'app/messages/[id].tsx', kind: 'uri prop', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
+  { file: 'app/messages/[id].tsx', kind: 'uri prop', expr: 'dmProfile?.avatarUrl', why: "the other person's profile avatar in the header" },
+  { file: 'src/features/telegraph/media/CompactPlaybackHost.tsx', kind: 'uri prop', expr: 'session.mediaRef', why: 'admitted only by openMessageVideo, which applies the rule (B4)' },
+  { file: 'src/features/telegraph/linkPreview/LinkPreviewCard.tsx', kind: 'open in browser', expr: 'preview.url', why: "the viewer's own tap on a stored preview's link — the URL the message text shows; drawing the card fetches nothing (text only, T404)" },
+  { file: 'app/messages/[id].tsx', kind: 'open in browser', expr: 'url', why: 'RichText calls onWebLinkPress only after the viewer taps a link in the message; displaying the text does not open it.' },
+  { file: 'src/components/GroupChatScreen.tsx', kind: 'open in browser', expr: 'url', why: 'RichText calls onWebLinkPress only after the viewer taps a link in the message; displaying the text does not open it.' },
 ];
 
 const RULE = 'messageTreeMediaOrNull(';
@@ -140,14 +144,115 @@ function guarded(src: string, expr: string): boolean {
   return new RegExp(`const\\s+${id.replace('$', '\\$')}\\s*=\\s*messageTreeMediaOrNull\\(`).test(src);
 }
 
-function sinksOf(file: string): Array<{ kind: string; expr: string }> {
-  const src = read(file);
-  const found: Array<{ kind: string; expr: string }> = [];
-  for (const [kind, re] of SINKS) {
+function sinksInSource(src: string, file = 'fixture.tsx'): Sink[] {
+  const found: Sink[] = [];
+  for (const [kind, re] of MEDIA_SINKS) {
     for (const m of src.matchAll(re)) found.push({ kind, expr: (m[1] ?? 'uri').trim() });
   }
+  // Parse the call boundary: nested expressions, comments and the browser's
+  // options object cannot become part of its URL or pretend to guard that URL.
+  const source = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const browser = ts.isIdentifier(callee) && callee.text === 'openInAppBrowser'
+        || ts.isPropertyAccessExpression(callee)
+          && ts.isIdentifier(callee.expression) && callee.expression.text === 'Linking'
+          && callee.name.text === 'openURL';
+      if (browser) found.push({ kind: 'open in browser', expr: node.arguments[0]?.getText(source).trim() ?? '' });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
   return found;
 }
+
+function sinksOf(file: string): Sink[] {
+  return sinksInSource(read(file), file);
+}
+
+function exempt(file: string, sink: Sink): boolean {
+  return EXEMPT.some((e) => e.file === file && e.kind === sink.kind && e.expr === sink.expr);
+}
+
+function unguardedSinks(file: string, src: string): Sink[] {
+  return sinksInSource(src, file).filter((sink) => !guarded(src, sink.expr) && !exempt(file, sink));
+}
+
+describe('T446 — browser sink detector regressions', () => {
+  it('D1 finds both browser APIs and only their first argument across multiline and nested syntax', () => {
+    const src = `
+      void Linking . openURL(
+        resolveDestination(message.url, choose({ suffix: ')', parts: ['a,b', 'c'] }))
+      );
+      void openInAppBrowser(
+        /* the tapped destination */ url,
+        { source: { title: formatTitle('Message', title) }, beforeNavigate: () => closeSheet() },
+      );
+    `;
+    expect(sinksInSource(src)).toEqual([
+      { kind: 'open in browser', expr: "resolveDestination(message.url, choose({ suffix: ')', parts: ['a,b', 'c'] }))" },
+      { kind: 'open in browser', expr: 'url' },
+    ]);
+  });
+
+  it.each(['Linking.openURL', 'openInAppBrowser'])('D2 retains the complete guarded first argument for %s', (api) => {
+    const expr = 'messageTreeMediaOrNull(choose(message.url, fallback()))';
+    const src = `${api}(${expr});`;
+    expect(sinksInSource(src)).toEqual([{ kind: 'open in browser', expr }]);
+    expect(unguardedSinks('src/features/telegraph/UnexpectedCard.tsx', src)).toEqual([]);
+  });
+
+  it('D3 does not treat a guard inside browser options as protection for an unexempted destination', () => {
+    const src = `openInAppBrowser(message.url, {
+      source: { title: messageTreeMediaOrNull(message.thumbnail) },
+    });`;
+    expect(unguardedSinks('src/features/telegraph/UnexpectedCard.tsx', src)).toEqual([
+      { kind: 'open in browser', expr: 'message.url' },
+    ]);
+  });
+
+  it('D4 ignores comments, strings and similarly named calls', () => {
+    expect(sinksInSource(`
+      // Linking.openURL(commentUrl);
+      /* openInAppBrowser(commentUrl, {}); */
+      const example = 'openInAppBrowser(textUrl, {})';
+      OtherLinking.openURL(otherUrl);
+      openInAppBrowserLater(otherUrl);
+    `)).toEqual([]);
+  });
+
+  it.each(['Linking.openURL', 'openInAppBrowser'])('D5 does not exempt new %s destinations by name or by file alone', (api) => {
+    expect(unguardedSinks('src/features/telegraph/UnexpectedCard.tsx', `${api}(url);`)).toEqual([
+      { kind: 'open in browser', expr: 'url' },
+    ]);
+    expect(unguardedSinks('src/components/GroupChatScreen.tsx', `${api}(message.url);`)).toEqual([
+      { kind: 'open in browser', expr: 'message.url' },
+    ]);
+  });
+
+  it.each([
+    ['app/messages/[id].tsx', 'url'],
+    ['src/components/GroupChatScreen.tsx', 'url'],
+    ['src/features/telegraph/linkPreview/LinkPreviewCard.tsx', 'preview.url'],
+  ])('D6 limits the tapped destination exemption in %s to browser sinks', (file, expr) => {
+    expect(unguardedSinks(file, `<Pressable onPress={() => openInAppBrowser(${expr}, { source: { title: 'Message' } })} />`)).toEqual([]);
+    const src = `<>
+      <DisplayMediaImage uri={${expr}} />
+      <Image source={{ uri: ${expr} }} />
+      <SharedVideoPlayer posterUri={${expr}} />
+      <VoiceMessagePlayer url={${expr}} />
+      <Pressable onPress={() => openMessageVideo({ mediaRef: ${expr} })} />
+    </>`;
+    expect(unguardedSinks(file, src)).toEqual([
+      { kind: 'uri prop', expr },
+      { kind: 'Image source', expr },
+      { kind: 'video poster', expr },
+      { kind: 'video session', expr },
+      { kind: 'voice note', expr },
+    ]);
+  });
+});
 
 describe('T446 — STRUCTURAL: the message tree fetches nothing a message named, except through the rule', () => {
   it('S1 the tree is the files it claims to be, and they hold sinks to check (not vacuous)', () => {
@@ -164,10 +269,7 @@ describe('T446 — STRUCTURAL: the message tree fetches nothing a message named,
   it('S2 every sink is guarded, or exempt with a reason', () => {
     const offenders: string[] = [];
     for (const file of MESSAGE_TREE) {
-      const src = read(file);
-      for (const { kind, expr } of sinksOf(file)) {
-        if (guarded(src, expr)) continue;
-        if (EXEMPT.some((e) => e.file === file && e.expr === expr)) continue;
+      for (const { kind, expr } of unguardedSinks(file, read(file))) {
         offenders.push(`${file}: ${kind} ← ${expr}`);
       }
     }
@@ -175,7 +277,7 @@ describe('T446 — STRUCTURAL: the message tree fetches nothing a message named,
   });
 
   it('S3 no exemption outlives its sink', () => {
-    const stale = EXEMPT.filter((e) => !sinksOf(e.file).some((s) => s.expr === e.expr));
+    const stale = EXEMPT.filter((e) => !sinksOf(e.file).some((s) => s.kind === e.kind && s.expr === e.expr));
     expect(stale).toEqual([]);
   });
 });

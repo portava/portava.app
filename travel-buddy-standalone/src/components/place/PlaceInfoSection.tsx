@@ -24,6 +24,7 @@ import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
 import { Phone, Globe, MapPin, Clock, Tag, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { CanonicalPlace, NormalizedOpeningHours } from '../../types/canonicalPlace.ts';
+import { openInAppBrowser } from '../../lib/inAppBrowser.ts';
 
 // ── Day labels ────────────────────────────────────────────────────────────────
 
@@ -188,11 +189,13 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
         </Pressable>
       ) : null}
 
-      {/* Website — opens in-app browser via Linking */}
+      {/* Website — preserves this place while browsing. */}
       {website ? (
         <Pressable
           style={pi.infoRow}
-          onPress={() => Linking.openURL(website).catch(() => {})}
+          onPress={() => { void openInAppBrowser(website, {
+            source: { title: place?.name ?? 'Place information', subtitle: 'Website' },
+          }); }}
           accessibilityRole="button"
           accessibilityLabel="Open website"
         >

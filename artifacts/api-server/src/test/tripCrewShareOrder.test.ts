@@ -149,6 +149,22 @@ describe("a Stop beats every start that reached the server before it", () => {
 });
 
 describe("an older change of the settings does not overwrite a newer one", () => {
+  it("writes every provided preference, including false, and omits controls a later change did not name", async () => {
+    const store = world(), now = Date.now(), sent: any[] = [];
+    store.before = (q) => { if (q.table === PREFS && q.op === "update") sent.push(q.row); };
+    assert.deepEqual(await upsertCrewPreferences(store.client, TRIP, ALICE, {
+      defaultVisibility: "city_only", ghostModeEnabled: false, shareArrivalStatus: false, shareSafeReturnStatus: true,
+    }, undefined, now), { ok: true });
+    assert.deepEqual(sent, [{
+      trip_id: TRIP, user_id: ALICE, updated_at: new Date(now).toISOString(),
+      default_visibility: "city_only", ghost_mode_enabled: false, share_arrival_status: false, share_safe_return_status: true,
+    }]);
+    sent.length = 0;
+    assert.deepEqual(await setGhostMode(store.client, TRIP, ALICE, true, undefined, now + 10), { ok: true });
+    assert.deepEqual(sent, [{ trip_id: TRIP, user_id: ALICE, updated_at: new Date(now + 10).toISOString(), ghost_mode_enabled: true }]);
+    assert.deepEqual(store.tables[PREFS]!.map(row => [row.default_visibility, row.share_arrival_status, row.share_safe_return_status]), [["city_only", false, true]]);
+  });
+
   const held: Array<[string, { method: string; path: string; body?: object }]> = [
     ["Ghost Mode off", { method: "POST", path: "ghost-mode/disable" }],
     ["a wider visibility", { method: "PUT", path: "location-preferences", body: { defaultVisibility: "nearby" } }],
@@ -169,7 +185,14 @@ describe("an older change of the settings does not overwrite a newer one", () =>
   it("a choice to hide is saved even when a newer change was, and does not turn the order back", async () => {
     const store = world(), now = Date.now();
     await upsertCrewPreferences(store.client, TRIP, ALICE, { defaultVisibility: "nearby" }, undefined, now);
+    const sent: any[] = [];
+    store.before = (q) => { if (q.table === PREFS && q.op === "update") sent.push(q.row); };
     assert.deepEqual(await setGhostMode(store.client, TRIP, ALICE, true, undefined, now - 50), { ok: true });
+    assert.deepEqual(sent, [
+      { trip_id: TRIP, user_id: ALICE, updated_at: new Date(now - 50).toISOString(), ghost_mode_enabled: true },
+      { trip_id: TRIP, user_id: ALICE, ghost_mode_enabled: true },
+    ], "the hide-over-newer write omits updated_at and all other controls rather than nulling them");
+    assert.equal(store.tables[PREFS]![0]!.updated_at, new Date(now).toISOString());
     assert.equal((await setGhostMode(store.client, TRIP, ALICE, false, undefined, now - 20)).newer, true);
     assert.equal((await setGhostMode(store.client, TRIP, ALICE, false, undefined, now)).newer, true, "of one instant: the order is unknown, so hiding stays");
     assert.equal(store.tables[PREFS]![0]!.ghost_mode_enabled, true);

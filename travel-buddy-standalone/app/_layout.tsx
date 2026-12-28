@@ -62,6 +62,7 @@ import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
 import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
+import { BrowserHost } from '../src/components/browser/BrowserHost.tsx';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
 import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate';
 import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
@@ -378,7 +379,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true }} />
                       </Stack>
                       <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
-                      <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
+                      <BrowserHost /><CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>
                     </AccountStatusGate>

@@ -1,0 +1,134 @@
+name: Browser native compilation
+
+# Compile the real Rumazi entry and patched WebView. These jobs do not launch
+# an app, exercise native interactions, sign a distributable, or deploy.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/browser-native-verify.yml'
+      - 'package.json'
+      - 'travel-buddy-standalone/src/components/browser/**'
+      - 'travel-buddy-standalone/src/components/AboveSheets.tsx'
+      - 'travel-buddy-standalone/app/_layout.tsx'
+      - 'travel-buddy-standalone/src/lib/browser*.ts'
+      - 'travel-buddy-standalone/src/lib/inAppBrowser.ts'
+      - 'travel-buddy-standalone/src/lib/__tests__/browserNativePatch.test.ts'
+      - 'travel-buddy-standalone/patches/**'
+      - 'travel-buddy-standalone/package.json'
+      - 'travel-buddy-standalone/pnpm-lock.yaml'
+      - 'travel-buddy-standalone/pnpm-workspace.yaml'
+      - 'travel-buddy-standalone/.npmrc'
+      - 'travel-buddy-standalone/app.json'
+      - 'travel-buddy-standalone/app.config.ts'
+      - 'travel-buddy-standalone/metro.config.js'
+      - 'travel-buddy-standalone/babel.config.js'
+      - 'travel-buddy-standalone/plugins/**'
+      - 'travel-buddy-standalone/modules/**'
+      - 'travel-buddy-standalone/vendor/expo-openmls/**'
+      - 'travel-buddy-standalone/scripts/eas-install-rust.sh'
+      - 'travel-buddy-standalone/scripts/check-native-package-config.mjs'
+      - 'travel-buddy-standalone/scripts/native-verification/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-native-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+  CI: '1'
+  EXPO_NO_DOTENV: '1'
+  EXPO_NO_TELEMETRY: '1'
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+  # No EAS profile or repository credentials. Build-time config is loopback.
+  EXPO_PUBLIC_SUPABASE_URL: https://localhost:8443
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+  EXPO_PUBLIC_API_BASE_URL: https://localhost:8443
+  EXPO_PUBLIC_WEB_ORIGIN: https://localhost:8443
+  EXPO_PUBLIC_SENTRY_DSN: none
+
+jobs:
+  compile:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+            name: Android release compilation (x86_64)
+          - platform: ios
+            runner: macos-15
+            name: iOS Simulator release compilation (arm64)
+    defaults:
+      run:
+        shell: bash
+        working-directory: travel-buddy-standalone
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Select the installed iOS toolchain
+        if: matrix.platform == 'ios'
+        # Listed in the official macos-15-arm64 runner image, including the
+        # iOS 18.5 Simulator SDK. Fail if that pinned installation disappears.
+        # https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md
+        run: |
+          set -euo pipefail
+          test -d /Applications/Xcode_16.4.app/Contents/Developer
+          echo 'DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer' >> "$GITHUB_ENV"
+      - name: Free unused Android runner toolchains
+        if: matrix.platform == 'android'
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Cache native dependency downloads
+        uses: actions/cache@v4
+        with:
+          # No generated native project, Rust target directory or completed
+          # APK/app bundle is restored. Gradle task-output caching is disabled.
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: browser-native-${{ matrix.platform }}-${{ runner.arch }}-${{ hashFiles('travel-buddy-standalone/pnpm-lock.yaml', 'travel-buddy-standalone/vendor/expo-openmls/Cargo.lock') }}
+          restore-keys: browser-native-${{ matrix.platform }}-${{ runner.arch }}-
+      - name: Install the frozen app and real Rust toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/browser-native-${{ matrix.platform }}"
+          corepack enable
+          pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/browser-native-${{ matrix.platform }}/install.log"
+          bash scripts/eas-install-rust.sh 2>&1 | tee "$RUNNER_TEMP/browser-native-${{ matrix.platform }}/rust-toolchain.log"
+      - name: Compile and inspect the actual app
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+        run: |
+          set -euo pipefail
+          bash scripts/native-verification/browser-native-verify.sh '${{ matrix.platform }}' "$RUNNER_TEMP/browser-native-${{ matrix.platform }}" 2>&1 | tee "$RUNNER_TEMP/browser-native-${{ matrix.platform }}/verification.log"
+      - name: Preserve compiler logs and available build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-native-${{ matrix.platform }}
+          path: ${{ runner.temp }}/browser-native-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 3

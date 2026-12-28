@@ -436,32 +436,38 @@ describe("moveLegacyReport: every outcome is said, nothing is guessed", () => {
   });
 });
 
-/**
- * The UNRESOLVED_ALLOWLIST entries for select(LEGACY_REPORT_CLOSE_READ) — admin.ts ×4,
- * adminMedia.ts ×1 — rest on one arrangement: every column the constant names is ALSO
- * selected as a literal on `reports` in adminMedia.ts, where check:write-path-columns
- * resolves it and checks it against the live schema. legacyReportClose.ts does not select
- * through its own constant, so nothing else holds that cover in place. Pinned here: a
- * column added to the constant alone turns this red instead of going unchecked.
- */
-describe("LEGACY_REPORT_CLOSE_READ's allowlist entry is earned, not assumed", () => {
-  it("every column it reads is selected as a literal on reports in a file the live check scans", async () => {
+/** Imported report-close projections now resolve at every actual close site. */
+describe("LEGACY_REPORT_CLOSE_READ is checked without an unresolved exception", () => {
+  it("checks all five imported reads against the same complete projection", async () => {
     const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const { resolve } = await import("node:path");
+    const { default: ts } = await import("typescript");
+    const { extractSchemaReferences } = await import("../scripts/lib/schemaReferenceExtract.js");
     const { LEGACY_REPORT_CLOSE_READ } = await import("../lib/legacyReportClose.js");
-    const cols = LEGACY_REPORT_CLOSE_READ.split(",").map((c) => c.trim());
-    assert.ok(cols.length > 0 && cols.every((c) => /^[a-z_]+$/.test(c)), "a plain column list, nothing embedded");
-    const media = readFileSync(new URL("../routes/adminMedia.ts", import.meta.url), "utf8");
-    const literal = new Set(
-      [...media.matchAll(/\.from\("reports"\)\s*\.select\("([^"]+)"/g)].flatMap((m) => (m[1] ?? "").split(",").map((c) => c.trim())),
-    );
-    const unchecked = cols.filter((c) => !literal.has(c));
-    assert.deepEqual(unchecked, [], `no literal list selects these, so nothing checks them live: ${unchecked.join(", ")}`);
-  });
-
-  it("the allowlist names exactly these sites — a changed count must be re-argued, not absorbed", async () => {
-    const { readFileSync } = await import("node:fs");
+    const api = fileURLToPath(new URL("../..", import.meta.url));
+    const files = ["src/routes/admin.ts", "src/routes/adminMedia.ts"];
+    const result = extractSchemaReferences(api, files.map(file => resolve(api, file)));
+    const expected = LEGACY_REPORT_CLOSE_READ.split(",").map(column => column.trim());
+    let checked = 0;
+    for (const file of files) {
+      const sf = ts.createSourceFile(resolve(api, file), readFileSync(resolve(api, file), "utf8"), ts.ScriptTarget.Latest, true);
+      const visit = (node: import("typescript").Node): void => {
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && node.expression.name.text === "select" && node.arguments[0]
+          && ts.isIdentifier(node.arguments[0]) && node.arguments[0].text === "LEGACY_REPORT_CLOSE_READ") {
+          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const site = result.sites.find(site => site.file === file && site.line === line && site.method === "select");
+          assert.ok(site && !site.unresolved, `${file}:${line} must resolve`);
+          assert.deepEqual(site.columns, expected);
+          checked++;
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    assert.equal(checked, 5);
     const guard = readFileSync(new URL("../scripts/checkWritePathColumns.ts", import.meta.url), "utf8");
-    assert.ok(guard.includes('["src/routes/admin.ts|select|select list not statically resolvable", 4],'));
-    assert.ok(guard.includes('["src/routes/adminMedia.ts|select|select list not statically resolvable", 1],'));
+    for (const file of files) assert.ok(!guard.includes(`${file}|select|select list not statically resolvable`));
   });
 });

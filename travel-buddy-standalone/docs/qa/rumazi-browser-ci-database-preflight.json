@@ -1,0 +1,308 @@
+{
+  "recorded_date": "2026-12-28",
+  "project": "portava-ci",
+  "project_id": "hwokxgbmezheskbzskfr",
+  "source": "docs/qualification/migration-crosswalk-dec18/verify-target.sql",
+  "scope": "Existing verifier through migration 4406; the current full migration plan has additional files. Executed in a read-only transaction through the connected Supabase account; psql display commands and exit-code handling omitted without altering SQL checks.",
+  "database_changed": false,
+  "results": [
+    {
+      "status": "INFO",
+      "item": "target",
+      "detail": "postgres, PostgreSQL 17.6, as postgres"
+    },
+    {
+      "status": "OK",
+      "item": "transaction is read only",
+      "detail": "on"
+    },
+    {
+      "status": "OK",
+      "item": "ledger is fully visible to this role",
+      "detail": "1072 receipts"
+    },
+    {
+      "status": "OK",
+      "item": "feature flags are fully visible to this role",
+      "detail": "280 flags"
+    },
+    {
+      "status": "INFO",
+      "item": "receipts: release 4075, 4076, 4318-4406",
+      "detail": "0 of 84 proven, 84 pending"
+    },
+    {
+      "status": "INFO",
+      "item": "receipts: PR 827",
+      "detail": "53 of 53 proven, 0 pending, applied 2026-12-16 05:56:08.535482+00 to 2026-12-16 08:09:24.719358+00"
+    },
+    {
+      "status": "INFO",
+      "item": "receipts: release 4200-4317",
+      "detail": "118 of 118 proven, 0 pending, applied 2026-12-15 15:24:48.493639+00 to 2026-12-15 15:27:38.938797+00"
+    },
+    {
+      "status": "INFO",
+      "item": "history",
+      "detail": "release 4200-4317 and PR 827 applied, the rest pending (shared CI on 2026-12-18)"
+    },
+    {
+      "status": "OK",
+      "item": "service_role SELECT on public.discovery_admin_audit_events",
+      "detail": "not granted; 4053 is proven, 4383 is pending"
+    },
+    {
+      "status": "REVIEW",
+      "item": "service_role SELECT on public.ranking_debug_samples",
+      "detail": "not granted; 4054 is proven, 4383 is pending"
+    },
+    {
+      "status": "OK",
+      "item": "service_role SELECT on public.recommendations",
+      "detail": "not granted; 4059 is proven, 4383 is pending"
+    },
+    {
+      "status": "OK",
+      "item": "service_role SELECT on public.discovery_shadow_serves",
+      "detail": "not granted; 4075 is proven, 4383 is pending"
+    },
+    {
+      "status": "OK",
+      "item": "service_role INSERT on public.creator_rule_versions",
+      "detail": "not granted; 4076 is proven, 4383 is pending"
+    },
+    {
+      "status": "STOP",
+      "item": "function body is not the expected one",
+      "detail": "public.erase_memory_for_user(uuid) (expected from the shared history)"
+    },
+    {
+      "status": "STOP",
+      "item": "function body is not the expected one",
+      "detail": "public.memory_item_source_ready() (expected from PR 827)"
+    },
+    {
+      "status": "STOP",
+      "item": "function body is not the expected one",
+      "detail": "public.memory_kernel_execute(jsonb) (expected from PR 827)"
+    },
+    {
+      "status": "STOP",
+      "item": "function body is not the expected one",
+      "detail": "public.postcard_canonical_lifecycle_ready() (expected from PR 827)"
+    },
+    {
+      "status": "OK",
+      "item": "rows: Trail audit rows whose detail 4053 reduces for good",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: trail_open events that 4055 deletes",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: undismissed tag and mention notices that 4067 and 4071 re-check",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: unsent payouts older than 23 hours, which PR 827 code will not send after 4082",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: booked chargebacks; 4344 compares each with its payment and may change that payment's state",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: disputed payments recorded before 4344 can hold their evidence",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: open Roam requests; 4330, 4343 and 4363 may withdraw their consent or delegation",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: repeated reviewer credits; 4380 refuses to apply while there are any",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: copies of a stamp that a person may hold only once; 4381 refuses to apply while there are any",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: refused Roam requests that also have an admission; 4384 refuses to apply while there are any",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: Trail payments claimed for capture with no outcome on record; 4385 refuses to apply while there are any",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: active bookings of one host that overlap, or last no time; 4200 refuses to apply while there are any",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: public reviews that 4213 hides",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: debug samples that still name a viewer",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: tour photos that only PR 827's server removes",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: tour routes in PR 827's store",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: pending host-trip requests; a release-only server approves them without the share checks",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: bookings carrying PR 827 rate, allocation or held-commission terms; a release-only server cannot charge or settle them",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: disputed payments without evidence",
+      "detail": "the table or column does not exist here"
+    },
+    {
+      "status": "OK",
+      "item": "rows: refunds marked requested with no provider reference; check each with the provider before a server starts",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent",
+      "detail": "0"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_daily_trend_history_enabled",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_trail_record_retention_enabled",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag ranking_debug_incident_capture_enabled",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_trail_open_privacy_approved",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_place_dwell_privacy_approved",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_booking_referral_pilot",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag rab_cumulative_booking_allocation",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_shadow_retention_enabled",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag creator_booking_rate_publication",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag rab_verified_booking_commission",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "PR 827 feature flag discovery_confirmed_tour_use",
+      "detail": "off"
+    },
+    {
+      "status": "OK",
+      "item": "readiness public.postcard_canonical_lifecycle_ready()",
+      "detail": "true"
+    },
+    {
+      "status": "OK",
+      "item": "readiness public.memory_item_source_ready()",
+      "detail": "true"
+    },
+    {
+      "status": "RESULT",
+      "item": "STOP",
+      "detail": "4 stop, 1 review"
+    }
+  ],
+  "definition_comparison": {
+    "source": "docs/qualification/migration-crosswalk-dec18/rehearse-memory-definitions.mjs",
+    "database_changed": false,
+    "results": [
+      {
+        "signature": "public.erase_memory_for_user(uuid)",
+        "current_sha256": "2bc20344d9f445e8127796b74e94879a8581ac7a441802613d11217e41bd6c48",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.memory_item_source_ready()",
+        "current_sha256": "86ab0141759b04a85a409823d9a5f2d5f559104039537fc27b3ea954860340ed",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.memory_kernel_execute(jsonb)",
+        "current_sha256": "680225f066f5f2aaa8af4f5b3649684945f89b6e7c4818ae8cdbd4bcae561356",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.postcard_canonical_lifecycle_ready()",
+        "current_sha256": "52d51b0e125095eda81b2248313b41ae578fb248f7e9eee8237366ee8379c24c",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      }
+    ]
+  }
+}

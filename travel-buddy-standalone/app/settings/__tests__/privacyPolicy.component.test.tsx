@@ -1,6 +1,9 @@
 import React from 'react';
-import { Linking, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, within, waitFor } from '@testing-library/react-native';
+// NOTE: intentional stub — links should reach the browser only after a deliberate tap.
+jest.mock('../../../src/lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn() }));
+import { openInAppBrowser } from '../../../src/lib/inAppBrowser.ts';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -22,6 +25,7 @@ const previousPolicyEnv = Object.fromEntries(policyKeys.map(key => [key, process
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(openInAppBrowser).mockResolvedValue(true);
   for (const key of policyKeys) delete process.env[key];
   jest.mocked(router.canGoBack).mockReturnValue(true);
   jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network is forbidden in this test'));
@@ -41,7 +45,7 @@ describe('Owner-configured privacy destinations', () => {
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = 'https://policy.example.com/privacy';
     process.env.EXPO_PUBLIC_IDENTITY_PROVIDER_PRIVACY_URL = 'https://provider.example.com/privacy';
     process.env.EXPO_PUBLIC_PRIVACY_CONTACT_URL = 'https://support.example.com/privacy';
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const open = jest.mocked(openInAppBrowser);
     const screen = await render(<PrivacyInformationScreen />);
     expect(screen.getByText('Published privacy policy')).toBeTruthy();
     expect(screen.queryByText('Not an approved privacy policy')).toBeNull();
@@ -52,7 +56,7 @@ describe('Owner-configured privacy destinations', () => {
       ['Contact about privacy', process.env.EXPO_PUBLIC_PRIVACY_CONTACT_URL],
     ]) {
       await fireEvent.press(screen.getByRole('link', { name: label }));
-      expect(open).toHaveBeenLastCalledWith(url);
+      expect(open).toHaveBeenLastCalledWith(url, { source: { title: 'Privacy information', subtitle: label } });
     }
   });
   it('withholds malformed or credential-bearing links and preserves the unavailable state', async () => {
@@ -65,9 +69,9 @@ describe('Owner-configured privacy destinations', () => {
     expect(screen.queryByRole('link', { name: 'Verification service privacy policy' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Contact about privacy' })).toBeNull();
   });
-  it('reports external-link failure without claiming the policy was opened', async () => {
+  it('reports browser failure without claiming the policy was opened', async () => {
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = 'https://policy.example.com/privacy';
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('offline'));
+    jest.mocked(openInAppBrowser).mockResolvedValueOnce(false);
     const screen = await render(<PrivacyInformationScreen />);
     await fireEvent.press(screen.getByRole('link', { name: 'Read privacy policy' }));
     await waitFor(() => expect(screen.getByText('Could not open this link. Please try again.')).toBeTruthy());

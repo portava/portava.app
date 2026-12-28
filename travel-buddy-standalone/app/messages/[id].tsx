@@ -95,6 +95,7 @@ import { MentionInput, type MentionInputHandle } from '../../src/components/Ment
 import { MentionSuggestionList } from '../../src/components/MentionSuggestionList';
 import type { AnyMentionSuggestion } from '../../src/services/tagging';
 import { RichText } from '../../src/components/RichText';
+import { openInAppBrowser } from '../../src/lib/inAppBrowser.ts';
 import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray'; import { sendSharedCard } from '../../src/features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../src/features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../../src/features/telegraph/sharing/encryptedShareText.ts'; import { FailedCardControls } from '../../src/features/telegraph/outbox/FailedCardControls.tsx'; import { compassShareRef } from '../../src/features/telegraph/sharing/shareApi.ts';
 import { checkCompassTelegraphAvailable, type CompassTelegraphCard } from '../../src/services/compass';
 import { CompassCardMessage } from '../../src/components/CompassCardMessage';
@@ -680,6 +681,8 @@ function MessageBubble({
           style={[styles.bubbleText, mine && styles.bubbleTextMine]}
           mentionColor={mine ? 'rgba(255,255,255,0.90)' : palette.operational}
           hashtagColor={mine ? 'rgba(255,255,255,0.80)' : palette.operational}
+          webLinkColor={mine ? palette.sentText : palette.operational}
+          onWebLinkPress={(url) => { void openInAppBrowser(url, { source: { title: 'Telegraph', subtitle: 'Message link' } }); }}
         /><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
 
         <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}

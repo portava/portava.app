@@ -5644,7 +5644,7 @@ sensor health — and empties the raw buffers the moment the window closes.
 `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:247#  test('no sentinel coordinate or accelerometer axis reaches `submit`', async () => {` ``
 pins that no coordinate and no axis reaches the transport; the nine features
 are pinned at `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:164#  test('a window of real samples is submitted as the nine named features', async () => {` ``.
-The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:254#    const handle = installSensingCapture();` ``,
+The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:255#    const handle = installSensingCapture();` ``,
 which starts nothing without an API base and valid consent and re-checks
 consent on every foreground.
 
@@ -6671,3 +6671,17 @@ The recording stamp certifies the uploaded video and its publication through a s
 Sensing requests use a session-aware bounded transport. The change covers local cancellation and stale results. Physical sensor availability and deployed latency still require separate measurement.
 
 Foreground area location is requested from the Area sensing settings control. Acoustic metering has a separate off-by-default control and still requires microphone permission and applicable capture consent. Session generations fence stale callbacks. Bounded transport ends waits and retries eligible transient failures. See `travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx:71#areaLocationAccess(true)`, `travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx:16#export function AcousticSensingSection` and `travel-buddy-standalone/src/services/sensing/sensingRequest.ts:16#return await Promise.race`. The transport and permission fixtures do not establish real-device measurements.
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The crew-preference writer now exposes a closed set of IDs, timestamp and four
+optional controls (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:728#type CrewPreferencesWrite =`).
+It retains false values and omits controls not supplied by the current caller.
+A hide that overtakes a newer choice still omits updated_at on its fallback write,
+so it does not turn the ordering clock back. The Compass receipt write also maps
+only the same existing seven producer fields.
+
+No position, precision, share purpose, permission, freshness or sensing rule is
+changed. This is a source-equivalence review for the column checker, not proof of
+physical observations, live schema availability or deployed behavior. No census
+row or total moves.

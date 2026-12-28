@@ -21,7 +21,10 @@
  * Two renders only (RNTL v14 + React 19 render-count limit).
  */
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
+// NOTE: intentional stub — official sources open only through the shared browser after a tap.
+jest.mock('../../../lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn().mockResolvedValue(true) }));
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
 
 // NOTE: intentional stub — Modal's native animation lifecycle corrupts
 // actScopeDepth under jest-expo; the Proxy replaces only 'Modal', every other
@@ -96,12 +99,17 @@ describe('TripEntrySection — the server contract', () => {
     expect(screen.getByText('30 days')).toBeTruthy();
     expect(screen.getByText('Official source')).toBeTruthy();
     expect(mockFetchEntry).toHaveBeenCalledTimes(1);
+    expect(openInAppBrowser).not.toHaveBeenCalled();
 
     // The trip screen re-renders; BeforeYouGoSection hands a NEW inline onLoad each time.
     await view.rerender(<TripEntrySection tripId="t1" onLoad={() => {}} />);
     await view.rerender(<TripEntrySection tripId="t1" onLoad={() => {}} />);
     await act(async () => {});
     expect(mockFetchEntry).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('link', { name: 'Official source' }));
+    expect(openInAppBrowser).toHaveBeenCalledWith('https://gov.example/visa', {
+      source: { title: 'CN entry requirements', subtitle: 'Official source' },
+    });
   });
 });
 

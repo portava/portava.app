@@ -284,11 +284,22 @@ describe("captureMessageEvidence — what gets kept, and what gets recorded when
     assert.equal(r.written, true);
     assert.equal(r.status, "captured");
     const row = c._inserted.find((i) => i.table === "telegraph_report_evidence")!.row;
-    assert.equal(row.body_snapshot, "meet me and bring cash");
-    assert.equal(row.author_id, AUTHOR_ID);
-    assert.equal(row.thread_id, THREAD_ID);
-    assert.equal(row.media_url_snapshot, "https://cdn/x.jpg");
-    assert.equal(row.capture_status, "captured");
+    assert.deepEqual(row, {
+      report_id: REPORT_ID, target_type: "message", target_id: MESSAGE_ID, capture_status: "captured",
+      thread_id: THREAD_ID, author_id: AUTHOR_ID, body_snapshot: "meet me and bring cash",
+      media_url_snapshot: "https://cdn/x.jpg", msg_type: "text", subtype: null,
+      content_created_at: "2026-05-01T00:00:00.000Z",
+    });
+  });
+
+  it("keeps nullable captured metadata as explicit null and leaves unrelated context absent", async () => {
+    const c = client({ flagOn: true, message: { id: MESSAGE_ID, body: null, deleted_at: null } });
+    await captureMessageEvidence(c as any, { reportId: REPORT_ID, messageId: MESSAGE_ID, log: silentLog });
+    assert.deepEqual(c._inserted[0]!.row, {
+      report_id: REPORT_ID, target_type: "message", target_id: MESSAGE_ID, capture_status: "captured",
+      thread_id: null, author_id: null, body_snapshot: null, media_url_snapshot: null,
+      msg_type: null, subtype: null, content_created_at: null,
+    });
   });
 
   it("a body longer than the cap is truncated to exactly the cap", async () => {
@@ -318,9 +329,10 @@ describe("captureMessageEvidence — what gets kept, and what gets recorded when
     assert.equal(r.status, "already_deleted");
     assert.equal(r.written, true);
     const row = c._inserted[0]!.row;
-    assert.equal(row.capture_status, "already_deleted");
-    assert.equal(row.body_snapshot, undefined, "a blanked body must not be stored as if it were content");
-    assert.equal(row.author_id, AUTHOR_ID, "who wrote it is still worth keeping");
+    assert.deepEqual(row, {
+      report_id: REPORT_ID, target_type: "message", target_id: MESSAGE_ID, capture_status: "already_deleted",
+      thread_id: THREAD_ID, author_id: AUTHOR_ID, content_created_at: "2026-05-01T00:00:00.000Z",
+    }, "deleted content has no body/media/context keys, while its identity and known timestamp remain");
   });
 
   it("a message that no longer exists is already_deleted too", async () => {
@@ -328,6 +340,7 @@ describe("captureMessageEvidence — what gets kept, and what gets recorded when
     const r = await captureMessageEvidence(c as any, { reportId: REPORT_ID, messageId: MESSAGE_ID, log: silentLog });
     assert.equal(r.status, "already_deleted");
     assert.equal(r.written, true);
+    assert.deepEqual(c._inserted[0]!.row, { report_id: REPORT_ID, target_type: "message", target_id: MESSAGE_ID, capture_status: "already_deleted" });
   });
 
   it("an unreadable messages table writes an 'unreadable' row rather than nothing", async () => {
@@ -337,7 +350,7 @@ describe("captureMessageEvidence — what gets kept, and what gets recorded when
     const r = await captureMessageEvidence(c as any, { reportId: REPORT_ID, messageId: MESSAGE_ID, log: silentLog });
     assert.equal(r.status, "unreadable");
     assert.equal(r.written, true);
-    assert.equal(c._inserted[0]!.row.capture_status, "unreadable");
+    assert.deepEqual(c._inserted[0]!.row, { report_id: REPORT_ID, target_type: "message", target_id: MESSAGE_ID, capture_status: "unreadable" });
   });
 
   it("a failed evidence write is reported as not written — never as success", async () => {
@@ -382,11 +395,13 @@ describe("captureThreadEvidence — bounded context, never the whole conversatio
     const r = await captureThreadEvidence(c as any, { reportId: REPORT_ID, threadId: THREAD_ID, log: silentLog });
     assert.equal(r.status, "captured");
     const row = c._inserted[0]!.row;
-    assert.equal(row.target_type, "thread");
-    assert.equal(row.context.limit, THREAD_CONTEXT_MESSAGES);
-    assert.equal(row.context.messages.length, 3);
-    assert.equal(row.context.messages[0].body, "message 1");
-    assert.equal(row.body_snapshot, undefined, "a thread report names no single message");
+    assert.deepEqual(row, {
+      report_id: REPORT_ID, target_type: "thread", target_id: THREAD_ID, thread_id: THREAD_ID, capture_status: "captured",
+      context: { window: "most_recent", limit: THREAD_CONTEXT_MESSAGES, messages: [1, 2, 3].map(i => ({
+        id: `m${i}`, authorId: AUTHOR_ID, body: `message ${i}`, msgType: "text", subtype: null,
+        createdAt: msg(i).created_at,
+      })) },
+    }, "a bounded thread context is retained without message-level body or media columns");
   });
 
   it("the window is a stated number, small enough not to be an archive", () => {
@@ -404,7 +419,7 @@ describe("captureThreadEvidence — bounded context, never the whole conversatio
     const c = client({ flagOn: true, threadError: true });
     const r = await captureThreadEvidence(c as any, { reportId: REPORT_ID, threadId: THREAD_ID, log: silentLog });
     assert.equal(r.status, "unreadable");
-    assert.equal(c._inserted[0]!.row.context, null, "an unreadable window must not be stored as an empty one");
+    assert.deepEqual(c._inserted[0]!.row, { report_id: REPORT_ID, target_type: "thread", target_id: THREAD_ID, thread_id: THREAD_ID, capture_status: "unreadable", context: null }, "an unreadable window is explicit null with no inferred content fields");
   });
 
   it("the flag OFF never names the evidence table", async () => {

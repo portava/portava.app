@@ -1,5 +1,5 @@
 /** One event on Saturday 26 December, 8 PM in Los Angeles: every page says that hour, that day and that part of the day, on every phone. */
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mapApiEvent } from '../../hooks/cityPulseUtils.ts';
@@ -12,6 +12,9 @@ const START = '2026-12-27T04:00:00+00:00', END = '2026-12-27T07:00:00+00:00', LA
 const PHONES = ['America/Bogota', LA, 'Asia/Saigon', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
 
 if (process.env.ZZ_PHONE) {
+  // The fixture must remain upcoming when this timezone test runs after 2026.
+  // Pin the child process's status clock; the venue and phone clocks still differ.
+  mock.method(Date, 'now', () => Date.parse('2026-12-25T12:00:00Z'));
   const raw = { id: 'e', title: 'Rooftop music night', startsAt: START, timezone: LA, category: 'music' };
   const ev = mapApiEvent(raw, 'Los Angeles', 'los-angeles');
   const weekly = (day: string) => ({ trips: [], weekly: { days: { [day]: ['evening'] } } }) as never;

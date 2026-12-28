@@ -576,7 +576,7 @@ export async function upsertCrewPreferences(
     shareSafeReturnStatus?: boolean;
   }, /** False once the change is too late to be written (routes/tripCrewLocation.ts). */ inTime = () => true, /** When the change reached the server. */ arrivedAt = Date.now(),
 ): Promise<{ ok: boolean; error?: string; /** A newer change was saved already, so this one was not. */ newer?: boolean }> {
-  const record: Record<string, unknown> = {
+  const record: CrewPreferencesWrite = {
     trip_id: tripId,
     user_id: userId,
     updated_at: new Date(arrivedAt).toISOString(), // the order of the changes: an older one never overwrites a newer one
@@ -725,14 +725,22 @@ function onlyHides(patch: Parameters<typeof upsertCrewPreferences>[3]): boolean 
  * choice to hide is never turned away: when something newer (or something of the same instant) is saved already, it is
  * written over that and leaves its time. Any other change is then not written.
  */
+type CrewPreferencesWrite = { trip_id: string; user_id: string; updated_at: string; default_visibility?: string; ghost_mode_enabled?: boolean; share_arrival_status?: boolean; share_safe_return_status?: boolean };
 async function writeInOrder(
-  db: SupabaseClient, tripId: string, userId: string, record: Record<string, unknown>, hides: boolean, arrivedAt: number,
+  db: SupabaseClient, tripId: string, userId: string, record: CrewPreferencesWrite, hides: boolean, arrivedAt: number,
 ): Promise<{ error: { message: string } | null; newer?: boolean }> {
-  const { data, error } = await db.from("trip_crew_location_preferences").update(record)
+  const columns = {
+    trip_id: record.trip_id, user_id: record.user_id, updated_at: record.updated_at,
+    ...("default_visibility" in record ? { default_visibility: record.default_visibility } : {}),
+    ...("ghost_mode_enabled" in record ? { ghost_mode_enabled: record.ghost_mode_enabled } : {}),
+    ...("share_arrival_status" in record ? { share_arrival_status: record.share_arrival_status } : {}),
+    ...("share_safe_return_status" in record ? { share_safe_return_status: record.share_safe_return_status } : {}),
+  };
+  const { data, error } = await db.from("trip_crew_location_preferences").update(columns)
     .eq("trip_id", tripId).eq("user_id", userId).lt("updated_at", new Date(arrivedAt).toISOString()).select("user_id");
   if (error || (data ?? []).length > 0) return { error };
   if (!hides) return { error: null, newer: true };
   // `updated_at: undefined` is not sent, so the newer time stays.
-  const over = await db.from("trip_crew_location_preferences").update({ ...record, updated_at: undefined }).eq("trip_id", tripId).eq("user_id", userId).select("user_id");
+  const over = await db.from("trip_crew_location_preferences").update({ ...columns, updated_at: undefined }).eq("trip_id", tripId).eq("user_id", userId).select("user_id");
   return { error: over.error ?? ((over.data ?? []).length > 0 ? null : { message: "the preferences row was not found" }) };
 }

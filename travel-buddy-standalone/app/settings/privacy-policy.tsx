@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { VERIFICATION_KEPT, VERIFICATION_NEVER_STORED } from '../../src/lib/verificationDisclosure';
 import { color, space, type as t, radius, layout } from '../../src/theme/tokens';
 import { publicOwnerLink } from '../../src/lib/publicOwnerLink';
+import { openInAppBrowser } from '../../src/lib/inAppBrowser.ts';
 
 function Paragraph({ children }: { children: React.ReactNode }) {
   return <Text selectable style={styles.body}>{children}</Text>;
@@ -27,14 +28,17 @@ export default function PrivacyInformationScreen() {
   const policy = publicOwnerLink(process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL);
   const providerPolicy = publicOwnerLink(process.env.EXPO_PUBLIC_IDENTITY_PROVIDER_PRIVACY_URL);
   const privacyContact = publicOwnerLink(process.env.EXPO_PUBLIC_PRIVACY_CONTACT_URL);
-  async function openLink(url: string) {
+  async function openLink(url: string, label: string) {
     setLinkError(null);
-    try { await Linking.openURL(url); }
+    try {
+      const opened = await openInAppBrowser(url, { source: { title: 'Privacy information', subtitle: label } });
+      if (!opened) setLinkError('Could not open this link. Please try again.');
+    }
     catch { setLinkError('Could not open this link. Please try again.'); }
   }
   function externalLink(label: string, url: string) {
     return <Pressable accessibilityRole="link" accessibilityLabel={label} style={styles.link}
-      onPress={() => { void openLink(url); }}><Text style={styles.linkText}>{label}</Text></Pressable>;
+      onPress={() => { void openLink(url, label); }}><Text style={styles.linkText}>{label}</Text></Pressable>;
   }
 
   function goBack() {

@@ -1996,13 +1996,13 @@ async function replyForPostcardOperation(
   const fields = ['content', 'location_name', 'location_city', 'location_country', 'location_lat',
     'location_lng', 'location_place_id', 'add_to_passport'];
   const columns = 'id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete,publish_after_exit,' + fields.join(',');
-  const lookup = (select: string) => db.from('posts').select(select as never)
+  const lookup = (withCanonicalLocation: boolean) => db.from('posts').select((withCanonicalLocation ? columns + ',canonical_location_id' : columns) as never)
     .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId!).maybeSingle();
-  let result = await lookup(columns + ',canonical_location_id');
+  let result = await lookup(true);
   // Match the legacy insert fallback only when the optional column is absent.
   const legacy = (result.error?.code === '42703' || result.error?.code === 'PGRST204') &&
     result.error.message.includes('canonical_location_id');
-  if (legacy) result = await lookup(columns);
+  if (legacy) result = await lookup(false);
   const { data, error } = result;
   if (error) {
     sendError(res, 'db_error', 'Draft could not be read. Try again.');

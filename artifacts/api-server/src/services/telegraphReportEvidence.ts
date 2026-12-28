@@ -94,7 +94,7 @@ export async function captureMessageEvidence(
   if (!(await reportEvidenceEnabled(sc))) return NOT_ATTEMPTED;
 
   let status: CaptureStatus = "captured";
-  let row: Record<string, unknown> = {
+  let row: Omit<EvidenceWrite, "capture_status"> = {
     report_id: reportId,
     target_type: "message",
     target_id: messageId,
@@ -209,13 +209,24 @@ export async function captureThreadEvidence(
  * already there and a second copy would be a second retention of the same
  * content.
  */
+type EvidenceWrite = { report_id: string; target_type: "message" | "thread"; target_id: string; capture_status: CaptureStatus; thread_id?: string | null; author_id?: string | null; body_snapshot?: string | null; media_url_snapshot?: string | null; msg_type?: string | null; subtype?: string | null; content_created_at?: string | null; context?: unknown };
 async function writeEvidence(
   sc: any,
-  row: Record<string, unknown>,
+  row: EvidenceWrite,
   status: CaptureStatus,
   log: Logger,
 ): Promise<CaptureOutcome> {
-  const { error } = await sc.from("telegraph_report_evidence").insert(row);
+  const { error } = await sc.from("telegraph_report_evidence").insert({
+    report_id: row.report_id, target_type: row.target_type, target_id: row.target_id, capture_status: row.capture_status,
+    ...("thread_id" in row ? { thread_id: row.thread_id } : {}),
+    ...("author_id" in row ? { author_id: row.author_id } : {}),
+    ...("body_snapshot" in row ? { body_snapshot: row.body_snapshot } : {}),
+    ...("media_url_snapshot" in row ? { media_url_snapshot: row.media_url_snapshot } : {}),
+    ...("msg_type" in row ? { msg_type: row.msg_type } : {}),
+    ...("subtype" in row ? { subtype: row.subtype } : {}),
+    ...("content_created_at" in row ? { content_created_at: row.content_created_at } : {}),
+    ...("context" in row ? { context: row.context } : {}),
+  });
   if (error) {
     if ((error as any)?.code === "23505") return { attempted: true, status, written: true };
     // A failed evidence write must not fail the report; it must not be silent

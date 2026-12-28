@@ -85,7 +85,7 @@ export async function storeApproximatePoint<T extends object | null>(db: Supabas
   const point = gem ? approximatePointToStore(gem as GemPoints) : null;
   if (!point) return gem;
   const id = (gem as { id?: string }).id;
-  const { error } = await db.from("hidden_gems").update(point).eq("id", id as string);
+  const { error } = await db.from("hidden_gems").update({ approx_latitude: point.approx_latitude, approx_longitude: point.approx_longitude }).eq("id", id as string);
   if (error) {
     logger.warn({ err: error, gemId: id, code: "gem_approximate_point_not_stored" }, "the gem was saved without an approximate point: others cannot find it nearby");
     return gem;

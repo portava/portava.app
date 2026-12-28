@@ -1,6 +1,7 @@
-import React, { useEffect, useReducer } from 'react';
+import React, { useEffect, useLayoutEffect, useReducer } from 'react';
 import { AppState, Keyboard, Modal, Platform, View, type ModalProps } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
+import { browserSessionStore } from '../lib/browserSessionStore.ts';
 
 /** An alert has left the screen by then. */
 const ALERT_GONE_MS = 700;
@@ -14,6 +15,14 @@ const ALERT_GONE_MS = 700;
  * Put no <Modal> into it: on iOS that would come up below this layer. An alert comes up above it.
  */
 export function AboveSheets({ visible, children, ...modal }: ModalProps) {
+  // These are call and safety surfaces. Keep ordinary browsing out of their
+  // way for the whole opening, including a link tapped while they are shown.
+  // Modal defaults to visible outside iOS; the iOS layer needs an explicit true.
+  const blocksBrowser = Platform.OS === 'ios' ? Boolean(visible) : visible !== false;
+  useLayoutEffect(() => {
+    if (!blocksBrowser) return;
+    return browserSessionStore.acquireBlock();
+  }, [blocksBrowser]);
   if (Platform.OS !== 'ios') return <Modal visible={visible} {...modal}>{children}</Modal>;
   return visible ? <Layer>{children}</Layer> : null;
 }

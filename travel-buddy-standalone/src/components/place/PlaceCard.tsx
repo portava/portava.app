@@ -25,6 +25,7 @@ import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { CanonicalPlace, PlaceStatus, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
+import { openInAppBrowser } from '../../lib/inAppBrowser.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
@@ -241,7 +242,9 @@ export function PlaceCard({ place }: PlaceCardProps) {
         {place.website && (
           <Pressable
             style={pc.infoRow}
-            onPress={() => Linking.openURL(place.website!).catch(() => {})}
+            onPress={() => { void openInAppBrowser(place.website!, {
+              source: { title: place.name, subtitle: 'Website' },
+            }); }}
             accessibilityRole="button"
           >
             <Globe size={13} color={color.deep} />
@@ -255,7 +258,9 @@ export function PlaceCard({ place }: PlaceCardProps) {
         {place.bookingUrl && (
           <Pressable
             style={pc.bookingBtn}
-            onPress={() => Linking.openURL(place.bookingUrl!).catch(() => {})}
+            onPress={() => { void openInAppBrowser(place.bookingUrl!, {
+              source: { title: place.name, subtitle: 'Booking' },
+            }); }}
             accessibilityRole="button"
           >
             <ExternalLink size={14} color="#fff" />
