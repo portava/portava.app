@@ -1,4 +1,4 @@
-import { canonicalOrigin, CANONICAL_APP_URL } from '../../../constants/canonicalUrl.ts';
+import { isAppOrigin } from '../../../constants/canonicalUrl.ts';
 import { sendDiscoveryWrite } from '../shared/discoveryApi.ts';
 
 export interface TrailSource { sourceType: 'post' | 'place' | 'event' | 'route'; sourceId: string }
@@ -15,7 +15,7 @@ export function trailSourceFromLink(value: string): TrailSource | null {
     if (url.protocol === 'travelbuddy:') path = `/${url.hostname}${url.pathname}`;
     else {
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
-      if (![canonicalOrigin(), CANONICAL_APP_URL].includes(url.origin)) return null;
+      if (!isAppOrigin(url.origin)) return null;
       path = url.pathname;
     }
     const parts = path.split('/').filter(Boolean).map(decodeURIComponent);

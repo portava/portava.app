@@ -78,6 +78,15 @@ export function canonicalOrigin(): string {
 }
 
 /**
+ * Whether a link's origin is the app's own. Links that were sent before keep the origin of their time: the public
+ * domain, or the API's host while that served the share pages.
+ */
+export function isAppOrigin(origin: string): boolean {
+  const own = [canonicalOrigin(), CANONICAL_APP_URL, (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim()];
+  return own.some((address) => { try { return new URL(address).origin === origin; } catch { return false; } });
+}
+
+/**
  * Build an absolute shareable URL from an app-relative path.
  *
  *   canonicalUrl('/posts/abc')  → 'https://rumazi.com/posts/abc'

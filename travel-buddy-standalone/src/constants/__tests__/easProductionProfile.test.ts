@@ -66,6 +66,17 @@ describe('eas.json production-backed profiles', () => {
     assert.equal(eas.build.preview.distribution, 'internal');
   });
 
+  it('development never reaches production: it is staging as a whole, and passes the gate', () => {
+    const env = eas.build.development.env ?? {};
+    for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_WEB_ORIGIN']) {
+      assert.equal(env[name], eas.build.beta.env?.[name], name);
+    }
+    assert.equal(deploymentConsistencyProblem({
+      supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: env.EXPO_PUBLIC_API_BASE_URL,
+      webOrigin: env.EXPO_PUBLIC_WEB_ORIGIN, publishableKey: env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    }), null);
+  });
+
   it('build numbers are counted by EAS, not by whichever checkout ran the build', () => {
     // With the default (local) source, autoIncrement rewrites app.json in the building checkout only: a build from Replit
     // and one from a laptop would both upload buildNumber 3, and App Store Connect refuses the second.
