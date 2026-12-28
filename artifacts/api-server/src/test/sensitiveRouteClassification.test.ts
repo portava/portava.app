@@ -330,6 +330,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET (site) /invite/:token",
     "GET (site) /memory/:id",
     "GET (site) /passport/:username",
+    "GET (site) /passport/event/:token",
     "GET (site) /place/:id",
     "GET (site) /plan/:id",
     "GET (site) /posts/:id",
