@@ -14840,7 +14840,7 @@ a database, and run under `run-tests.sh`.
     production shape, which is built inside the transaction. It restores
     nothing the shape did not hold and deletes the ledger row. 3364 then
     re-applies identically.
-- `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts`, 6 tests:
+- `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts`, 7 tests:
   - `artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts:137#it("G5-0` —
     anonymous clients cannot write. On release, authenticated clients can insert
     14 descriptor fields and update 12. With 4047 they can update only caption

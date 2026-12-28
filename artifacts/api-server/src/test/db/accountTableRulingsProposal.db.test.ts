@@ -358,12 +358,12 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
   });
 
   it("changes no more rows than asked in one call, over both steps, and says when nothing is left", async () => {
-    const c = await leaving(), ana = await person("ana"), left = async () => (await witness.query("SELECT count(*)::int AS n FROM public.friend_requests WHERE $1 IN (requester_id,recipient_id)", [c.user])).rows[0].n;
-    for (let n = 0; n < 5; n++) await add("friend_requests", n % 2 ? { requester_id: ana, recipient_id: c.user } : { requester_id: c.user, recipient_id: ana });
+    const c = await leaving(), left = async () => (await witness.query("SELECT count(*)::int AS n FROM public.friend_requests WHERE $1 IN (requester_id,recipient_id)", [c.user])).rows[0].n;
+    for (let n = 0; n < 5; n++) { const ana = await person("ana"); await add("friend_requests", n % 2 ? { requester_id: ana, recipient_id: c.user } : { requester_id: c.user, recipient_id: ana }); } // one person asks another once (4469)
     const seen: unknown[] = [];
     for (let calls = 0; calls < 3; calls++) seen.push([await apply(c, "friend_requests", { limit: 2 }), await left()]);
     assert.deepEqual(seen, [[{ touched: 2, done: false }, 3], [{ touched: 2, done: false }, 1], [{ touched: 1, done: true }, 0]]);
-    for (const limit of [0, -5, null]) { await add("friend_requests", { requester_id: c.user, recipient_id: ana }); await add("friend_requests", { requester_id: c.user, recipient_id: ana }); assert.deepEqual([await apply(c, "friend_requests", { limit }), await left()], [{ touched: 1, done: false }, 1], `${limit} counts as one`); await apply(c, "friend_requests"); }
+    for (const limit of [0, -5, null]) { for (const label of ["ana", "ben"]) await add("friend_requests", { requester_id: c.user, recipient_id: await person(label) }); assert.deepEqual([await apply(c, "friend_requests", { limit }), await left()], [{ touched: 1, done: false }, 1], `${limit} counts as one`); await apply(c, "friend_requests"); }
   });
 
   // ── Whose deletion it is ────────────────────────────────────────────────────
@@ -467,7 +467,7 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
   });
 
   it("names the table and the rule when one refuses, says nothing of the row, and changes nothing", async () => {
-    const c = await leaving(); for (const status of ["pending", "SYNTHETIC SECRET"]) await add("friend_requests", { requester_id: c.user, recipient_id: operator, status });
+    const c = await leaving(); for (const status of ["pending", "SYNTHETIC SECRET"]) await add("friend_requests", { requester_id: c.user, recipient_id: await person("asked"), status });
     await owner.query(`CREATE FUNCTION public.synthetic_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.status='pending' THEN RETURN OLD; END IF; RAISE EXCEPTION 'no: %',OLD.status USING DETAIL=OLD.requester_id; END $$;
       CREATE TRIGGER synthetic_rule BEFORE DELETE ON public.friend_requests FOR EACH ROW EXECUTE FUNCTION public.synthetic_rule()`);
     try {
