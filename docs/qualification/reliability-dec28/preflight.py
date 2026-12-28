@@ -13,7 +13,7 @@ CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
 FORWARD_PIN = "65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2"
-ROLLBACK_PIN = "6086bce041c54fe48139b7a9a4576f70a21fba52d71b972e64c2d257745077e7"
+ROLLBACK_PIN = "1a0357234cab6e72c65ef0d0e6f5395304d65b1203127570b2e5e9f6b0ec28e6"
 RESTORE_PIN = "b31fefa07206a90b77d4140d831b3d9f8ae8a6704728a300b535e9f57cef62c1"
 INVENTORY = {
     MIG: "a082338d8f88ebb2e4fa050ce3bd1572b78d4c68290cfb465c2fbd9887cef9cf",

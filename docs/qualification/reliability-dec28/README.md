@@ -2,6 +2,12 @@
 
 These tools keep release qualification on hold. They inspect the [reconciled qualification](../migration-crosswalk-dec18/dec28-reconciled.md) following the combined candidate at `56a13ccd60`. They do not connect to hosted services or modify a release plan.
 
+## Rollback 4440 after the December 28 merge
+
+The joined revision `df59dbd570` includes the [trip leave reversal](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) that refuses while the 4471 proposal change remains installed. Undo 4471 and 4441 before 4440. The rollback manifest now pins that reviewed script. The 129 forward files are unchanged.
+
+Fresh local PostgreSQL 16.15 and 17.11 rehearsals reproduced the [recorded restore results](../migration-crosswalk-dec18/dec28-reconciled-rehearsal.jsonl) exactly. Four financial reversals refused and eight receipts remained after reversal. Both rehearsals restored the backup, compared 36 populated tables and 1,072 receipts, then reapplied all 129 files with no differences in 26,307 catalog facts. Keep the backup requirement and the release hold in force.
+
 ## Reproduce the checks locally
 
 Run from the repository root with Python 3 and the existing API Node dependencies.

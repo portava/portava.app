@@ -219,7 +219,7 @@
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "0fbc3a560bd5e8a41e440bcfc077e26a0c15cc12",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "1714f22338d7ac92c02b37bcc64901ed622753fb",
         "artifacts/api-server/src/routes/sharedMoments.ts": "759ab4a18a6530949fd424157b2cc353df6dd42c",
         "artifacts/api-server/src/routes/trips.ts": "7a16a91aa7b85232ddb69fb437ccd6f5ffb5d0ef",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -317,7 +317,8 @@
       "review20261228CombinedLocal": "a9486f8982. Following a private profile uses the same single friend decision as a request. Suspended viewers cannot act. Buddy review eligibility follows the booking and publication rule. This changes neither the stamp award owner nor the Passport audience.",
       "review20261228Reconciliation": "a82a5c120d. Buddy flag confirmations use a stable event ID for the penalty. The tag withdrawal change and this event insert leave Passport credit decisions intact.",
       "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged.",
-      "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable."
+      "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable.",
+      "review20261228Joined": "df59dbd570. The reactivation write is conditional on the account and profile states that the administrator read. It does not award, edit, verify or publish a passport stamp."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2360,7 +2361,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "269468ef86d224c73b60fe8f2f548dee4ff02f37",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "c083548cb49370cefaa6e7541189f6b101af1ebd",
-        "artifacts/api-server/src/routes/events.ts": "47aef7d11d4c771884b0203ad6442b57c6c31845",
+        "artifacts/api-server/src/routes/events.ts": "a9c7e1ca3adaf852570ceef069258fca1a2b0e12",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "fd717d1a690cb25afdd77dfe2ae0b84feb629a10",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "1bcd15ed1fe944ecc22b9cd876b66922091e040b",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "777248b886dd1d0b76faeb5b712dc5759f5fec0f",
@@ -2724,7 +2725,8 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, SharedContextService.ts, notifications.ts.",
       "review20261228CombinedLocal": "a9486f8982. Friend requests, event approvals, invitations, meetups and tag responses now check the stored decision before another notice or write. Failed reads and blocks remain distinct from successful actions. This review does not establish device delivery. The test gateway supplies the stored friend decision and models the missing meetup RPC on older schemas.",
       "review20261228LastChanges": "a00760bc. Both friend acceptance routes send a notice only for a new friendship. The two-door database test preserves an existing friendship while closing the obsolete request silently.",
-      "review20261228Reconciliation": "a82a5c120d. The event route counts link use atomically and reconstructs prior approvals. Meetup cancellation sends its system message before invite cleanup. The test harness retains both the friendship and account fixtures."
+      "review20261228Reconciliation": "a82a5c120d. The event route counts link use atomically and reconstructs prior approvals. Meetup cancellation sends its system message before invite cleanup. The test harness retains both the friendship and account fixtures.",
+      "review20261228Joined": "df59dbd570. The two event request paths now read the existing decision after a duplicate. Only an inserted request takes the notification path. Membership and chat access rules are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4178,7 +4180,7 @@
         "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "16723087c3e493ae3395bde59f474febcabaff32",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "2d5c602331e6a03e05a16a43b62eb0a3de260a6d",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
-        "artifacts/api-server/scripts/required-ci-test-registration.mjs": "f70b696f06b1aec4cf515d0d92588c44219614c7",
+        "artifacts/api-server/scripts/required-ci-test-registration.mjs": "d48be4cdae354945d1d2d4a88db89d6c78fe1e72",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
         "artifacts/api-server/src/lib/delayedPostPublisher.ts": "5dde73c773da087b3066bfd0cac885102ab1a0db",
         "artifacts/api-server/src/lib/inputAssistance/creation.ts": "673d2b1a967732980e21890e3539b041ab91fe8b",
@@ -4215,7 +4217,7 @@
         "artifacts/api-server/src/test/mediaWorldProjection.test.ts": "f509babf9eb007dbd45ed35ff5481be948766928",
         "artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts": "0d690d75f2710b880dde073987541fdda9262a14",
         "artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts": "6181b86d94d02ad95e37e26a6d2ae7e8d5e1e8aa",
-        "artifacts/api-server/src/test/requiredCiTestRegistration.test.ts": "9854c39fcec8e415a71085384ef1c64e5373bf40",
+        "artifacts/api-server/src/test/requiredCiTestRegistration.test.ts": "19ed58aebee63472c9572bad0fb67d260f9e80ef",
         "tools/media-dubbing/test-store.mts": "74041bb7616a33e3b6e1cbec1d7cfb44eabce53c",
         "tools/media-worker/test-integration.mjs": "53eed999a7f2438601beed29e122ae996b60e815",
         "travel-buddy-standalone/app/_layout.tsx": "ac996f768f86f38c8b205c3d9bdbe957cc9e0fac",
@@ -4523,7 +4525,8 @@
       "review20261227": "MD282 and MD284. Both Android modules are in the tree. The rows stay open: resumable upload is off and no run on a real phone is recorded. What changed in each of the 184 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 134 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, mediaCanonicalLayers.test.ts, mediaPeopleLensPopulations.test.ts, mediaVisibility.ts, schemaStrictSupabase.ts, sharedMoments.ts, sharedMoments.ts, smallListsAcrossABlock.test.ts.",
-      "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners."
+      "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners.",
+      "review20261228Joined": "df59dbd570. The mandatory database suite list adds four tests covering time slots, friends and delayed replies. I compared all 127 previous entries and the four additions with the registration check. No media suite was removed and media access is unchanged."
     },
     {
       "census": "census-sensing.md",
@@ -6291,7 +6294,7 @@
         "db/rollback/2026-12-27-4442-trip-return-chat-recovery-rollback.sql": "9c5d77f083486204bf034b469b9ed05571c7bae9",
         "artifacts/api-server/src/test/db/tripMemberLimit.db.test.ts": "d9d4b98b0b22ba9eaa0fb99c32940a91661045dc",
         "artifacts/api-server/src/test/db/tripReturnChatRecovery.db.test.ts": "c8d1d3c7e0ca4b3adb8ee485b781e2d4d0263b35",
-        "artifacts/api-server/src/test/db/proposalFixtures.ts": "2b000c2f6a543a98d287562c52da48d1d15034fe",
+        "artifacts/api-server/src/test/db/proposalFixtures.ts": "4e9bca1c9a96c0fe94c566ec9f202772661182a5",
         "db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql": "13578de12dd821fb8cb3ddcb6de14db7fe61217b",
         "artifacts/api-server/src/test/db/releaseContractGaps.db.test.ts": "0d93190e5a16e5fd21c43dd16cd5d9e73b7cd570",
         "artifacts/api-server/src/test/db/roamRetirementReconciliation.db.test.ts": "7133cca976deb2f9bc96705021928ea7e975b49a",
@@ -6375,7 +6378,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "825f45cb191da26e775eef5180eeaf2a8834f7ed",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "fd546a160367bf158192a546589e06435bb1640a",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "5391b1b4827c3e9936c75030685a39f58f1a5fbc",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -6551,8 +6554,8 @@
         "artifacts/api-server/src/domain/trips/services/tripCounts.ts": "065dccc2930e35ae3a7a4ddb99f3b06e494a8376",
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "24272493cd64e7e875f37712e6fa436b407b9382",
         "artifacts/api-server/src/migrations/4440_trip_leave.sql": "904b53f85caad58dd66d66b39abfdc57dc4b1028",
-        "db/rollback/2026-12-27-4440-trip-leave-rollback.sql": "8a8aadb61598ad9a19840a6f146b103deb232003",
-        "artifacts/api-server/src/test/db/tripLeave.db.test.ts": "494c479d6e2210d709f0abf74f1dbf314bfde6bf",
+        "db/rollback/2026-12-27-4440-trip-leave-rollback.sql": "f617bfbe075d91611aa2f9ce0a58d626ee600edf",
+        "artifacts/api-server/src/test/db/tripLeave.db.test.ts": "657f36d34d5013961c793a32cb2a9830164b5640",
         "artifacts/api-server/src/test/db/pushEndedSessions.db.test.ts": "8db4ae82dec30d246b8153c11407c20e42aa2e33",
         "artifacts/api-server/src/test/db/tripRemovedChatReturn.db.test.ts": "81d57568bac430f62019a155b3e375a943ebcb63",
         "artifacts/api-server/src/test/db/roamStopAndHostNotices.db.test.ts": "db01601bc71c366bfe02169471e3ca0a84d5a726",
@@ -6784,7 +6787,7 @@
         "artifacts/api-server/src/test/db/roamPublicReplay.http.db.test.ts": "a0a693750c778419250dd06ddff24ec1ab547133",
         "artifacts/api-server/src/test/db/roamRestartProcess.ts": "649d67aa4fae194d065ef52724b515b6cffd1fda",
         "artifacts/api-server/src/test/db/roamRestartWorld.ts": "fcd35d51c0124ef046b39086bf88fe3ef35e436e",
-        "artifacts/api-server/src/test/db/roamRolloutWindow.db.test.ts": "cb888c84fa7204f123089b4d993fd3241503d098",
+        "artifacts/api-server/src/test/db/roamRolloutWindow.db.test.ts": "88faff7f16cb8d346bc75a7c718ee813061e2e18",
         "artifacts/api-server/src/test/db/roamRoutesWorld.ts": "3d0f607ec01484f562f425fb33c1125c95cd00bf",
         "artifacts/api-server/src/test/db/roamUnsentNotices.db.test.ts": "afaa37ad388fa204448b27f773b2becede793bfa",
         "artifacts/api-server/src/test/db/safeReturnShareEndTime.db.test.ts": "39fbe618f63aa10d97a28243aef69939a53388b2",
@@ -6794,10 +6797,10 @@
         "artifacts/api-server/src/test/db/signOutApiProcess.ts": "7ab2f510afbcdb2e47c254e644d60ac007d7aa8e",
         "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "4ec76f46920df7e59cd7ccbef7a999208393f79d",
         "artifacts/api-server/src/test/db/trailDepartureLostDispute.db.test.ts": "f838029e3c0581c504347a1099bae90c5eddc6f5",
-        "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "380f63def1b18831eda67a09e1a30a5db20ccaf2",
+        "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "86eb72f9d9b198308b69c494a8923fbdccee02f8",
         "artifacts/api-server/src/test/db/tripChatEveryRole.db.test.ts": "9cc2b32a3877779ced54eddd3f97f69fc7c5854c",
         "artifacts/api-server/src/test/db/tripDecisionRouteChain.db.test.ts": "ee701990e4be8663f18f338a8082b6d1850cbea9",
-        "artifacts/api-server/src/test/db/tripLeave.http.db.test.ts": "cefd88163b370b0c7b63288b5da32fc0a4aac718",
+        "artifacts/api-server/src/test/db/tripLeave.http.db.test.ts": "68c56fdf1d3e756b33ff973e9c7cac6dc85b0122",
         "artifacts/api-server/src/test/db/waitingPostMentions.db.test.ts": "6b454332c10b5c6aa62f04489e7c1686b2e62baf",
         "artifacts/api-server/src/test/db/withdrawnAcrossProcesses.db.test.ts": "2eaca81ebf4d23e9e93c23eb39f68509811f4564",
         "artifacts/api-server/src/test/db/withdrawnApiProcess.ts": "b8a52acd0c6313fb4e0db036751f3c2d0ed583a4",
@@ -6835,7 +6838,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/locateFriends.ts": "b9f63c32fb3b615baa5ba0d260a2ceb1db298add",
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "0fbc3a560bd5e8a41e440bcfc077e26a0c15cc12",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "1714f22338d7ac92c02b37bcc64901ed622753fb",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "7a28ae0fda34a3d7b32a5e4aec5030e93cf63dc0",
         "artifacts/api-server/src/routes/trips-expansion.ts": "e0d1192927b51ba8acff7e57e5a19d6118e5020a",
@@ -6923,7 +6926,7 @@
         "artifacts/api-server/src/routes/tripDecisions.ts": "4294272f18d8181b9134531a3babfc193343b96d",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "d4f725091623eb586120a6dd688e3df394fff9c5",
         "artifacts/api-server/src/test/db/friendRequestDecisions.db.test.ts": "2ee19a7a4209e6c1244d239ee15b4972bf09326e",
-        "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "d366f4706671fc299fbfde54a91a8290dc4b33a9",
+        "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "712136d01719a94d989469ac746fea04bdd02bf1",
         "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "163cb14cef12ff95e5b1d24891f0e947475137cd",
         "artifacts/api-server/src/test/db/postMediaTriggerHistory.ts": "225187e4c2181acecbf44855ff8c78360c34bac7",
         "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "137ac55e4ac01c31a8a88c31356476056d1f546c",
@@ -7185,7 +7188,8 @@
       "review20261228Reconciliation": "a82a5c120d. Reservation retries check for the previously inserted item. The proposal path checks trip command receipts. The new database cases cover late responses, share link counting, blocks and friend requests. Buddy moderation and tag answers check the state read before writing.",
       "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back.",
       "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice.",
-      "review20261228PendingSuggestion": "398642207c. The new message asks the person to check a pending suggestion again. It adds no action, retry or trip write. The existing confirmation endpoint and the command that changes the trip still decide the outcome."
+      "review20261228PendingSuggestion": "398642207c. The new message asks the person to check a pending suggestion again. It adds no action, retry or trip write. The existing confirmation endpoint and the command that changes the trip still decide the outcome.",
+      "review20261228Joined": "df59dbd570. The 4440 reversal now refuses while 4471 is installed. The test fixtures and rollback coverage account for 4471 before undoing departure logic. The HTTP cases cover duplicate event requests and competing Buddy administrator actions. The new Buddy condition guards reactivation. These changes leave forward trip migration bytes and the approval authority unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8526,7 +8530,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "5d2cddfef4ec1116484e8b1d241f435e97a240a1",
         "artifacts/api-server/src/lib/http.ts": "619e3ee1ab1ba5cc116b8acf09f8ac11f6ab1f8e",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
-        "artifacts/api-server/src/routes/events.ts": "47aef7d11d4c771884b0203ad6442b57c6c31845",
+        "artifacts/api-server/src/routes/events.ts": "a9c7e1ca3adaf852570ceef069258fca1a2b0e12",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "91c16be6ef425e1d28cd3dd5f1070db275fe16bd",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "0fa41e9627552622f30c46cff09d7c2619c4124b",
@@ -8588,7 +8592,7 @@
         "artifacts/api-server/src/routes/messaging.ts": "00de17505048d13b20bc97a78d78b286ea22fb73",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
         "artifacts/api-server/src/routes/profile.ts": "e6888995f75bdb72e8671b2c2e55638b89e1b0a3",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "0fbc3a560bd5e8a41e440bcfc077e26a0c15cc12",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "1714f22338d7ac92c02b37bcc64901ed622753fb",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "c077af8262f26bc46954763cc34790845ce0965a",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "0b88d18dbcc197a9760cf0e46b8b26272f4749cd",
         "artifacts/api-server/src/routes/requests.ts": "b6e172adc394171d7374307755d294d237fcc935",
@@ -8732,7 +8736,8 @@
       "review20261228LastChanges": "a00760bc. Both friend acceptance routes send a notice only for a new friendship. The two-door database test preserves an existing friendship while closing the obsolete request silently.",
       "review20261228Reconciliation": "a82a5c120d. A repeated confirmation records at most one penalty per flag. The phone service verifies the consumed challenge and matching profile before returning an earlier success. The event and meetup changes affect recovery of admission and cancellation.",
       "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged.",
-      "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable."
+      "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable.",
+      "review20261228Joined": "df59dbd570. Both event request paths respect a stored approval or refusal and avoid another host notification. Buddy reactivation now compares the account and both prior states, distinguishes a read failure, accepts a concurrent activation and refuses to replace a later decision."
     },
     {
       "census": "census-wall.md",
@@ -8940,7 +8945,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "08ef8fa6ad4d87066f0e3c72da177fdcb70e2e48",
         "artifacts/api-server/src/routes/posts.ts": "7934a186709080ffae9f44d2cf371a74e2a2244f",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "0fbc3a560bd5e8a41e440bcfc077e26a0c15cc12",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "1714f22338d7ac92c02b37bcc64901ed622753fb",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/wall/ContextThreadService.ts": "4f40a5043cc697442c7311bd9949d94c7799a734",
@@ -8982,7 +8987,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 32 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
       "review20261228CombinedLocal": "a9486f8982. Buddy review eligibility and release are tied to the booking. An older client requesting anonymity gets an explicit refusal before a write. The wall visibility and moderation paths are unchanged.",
-      "review20261228Reconciliation": "a82a5c120d. Removed tag consents can be requested again only following withdrawal by the requester. A concurrent refusal still prevents that request. A deleted account loses the excerpt when an administrator resolves a flag."
+      "review20261228Reconciliation": "a82a5c120d. Removed tag consents can be requested again only following withdrawal by the requester. A concurrent refusal still prevents that request. A deleted account loses the excerpt when an administrator resolves a flag.",
+      "review20261228Joined": "df59dbd570. The change guards an administrator's reactivation of a Buddy profile. It does not add a Wall publication, change an audience or change reporting."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -10254,7 +10260,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "5250e12a57b6c33627b1a2650bc15142b8fcfe7e",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "1bbdfd0ab5d35fbf4765b65e690d601f7baeee6f",
         "artifacts/api-server/src/routes/postcards.ts": "08ef8fa6ad4d87066f0e3c72da177fdcb70e2e48",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "0fbc3a560bd5e8a41e440bcfc077e26a0c15cc12",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "1714f22338d7ac92c02b37bcc64901ed622753fb",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
         "artifacts/api-server/src/services/airport/LayoverExperienceService.ts": "47e773ec14b8df370e491ac4fd12ab54b79a6e3c",
@@ -10393,7 +10399,8 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: notifications.ts.",
       "review20261228CombinedLocal": "a9486f8982. Buddy booking changes now recheck the booking under lock after the existing Layover certification and blocked-date checks. Eligibility to review and timing of public release remain separate from attendance. A certified change carries its earlier terms and allowed time interval into the locked decision. The city average uses released public reviews.",
       "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
-      "review20261228Reconciliation": "a82a5c120d. The Buddy changes cover report decisions, repeat requests for a tag and withdrawal. The Layover payment and certification boundaries in this route are unchanged."
+      "review20261228Reconciliation": "a82a5c120d. The Buddy changes cover report decisions, repeat requests for a tag and withdrawal. The Layover payment and certification boundaries in this route are unchanged.",
+      "review20261228Joined": "df59dbd570. The administrator must still see the same Buddy, account and approval state when reactivating a profile. This update does not change Layover booking eligibility or the itinerary commands."
     }
   ],
   "retired": [
