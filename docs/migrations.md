@@ -7742,3 +7742,163 @@ when they register.
 **Proofs.** `src/test/layoverReturnReminders.test.ts` holds the rules of the sender, and
 `src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
 rollback on PostgreSQL. No push was sent to a phone.
+
+## Pending: 4472 one release rule for Buddy reviews (December 28)
+
+`4472_rab_review_one_release_rule.sql` is applied nowhere. A database may carry an earlier design of the Buddy reviews
+beside 4210 and 4310: the trigger `rb_set_review_deadline`, anonymous reviews and a rating kept by triggers. No file here
+makes those. The two designs contradict each other: the review of a disputed or unconfirmed booking was offered and then
+refused, a second review published the first before both were approved, one approved anonymous review stopped the worker
+for every booking, and the stars were counted in two ways. **Needs** 4210, 4310 and 4380.
+
+The file removes the trigger, whose other duties `rab_bind_review` already does, lets both counts of the stars use one
+rule, and keeps anonymous reviews private. The worker no longer waits for a review that somebody is deciding about. Where
+the earlier design is not, only the functions change and one index is added. Two faults of 4310 go everywhere: a review that
+came out could drop from the stars when an earlier decision ended later, and the worker never found an approved review with
+an open objection from before the policy.
+
+**Rows.** A deadline that the trigger had set goes back to the one of the policy, earlier or later. A review that came out
+too early is withheld until it is due. It stays out when the decisions and holds on record show that both reviews were
+cleared at one moment. Where the last decision on record is not the present state of a review, the record proves nothing
+and the review waits; a decision that was never recorded and is hidden by a later one cannot be seen. Without the earlier
+design no row changes. A trust credit that was already given stays, and is not given twice. A review from before 4210 keeps
+its deadline.
+
+**Order.** Apply the file, then release the server. The older server is safe with the new functions. The new server without
+the file still meets the refusals on a database with the earlier design.
+
+**Guard.** It refuses a function, trigger or view that is not the text it was written for, and an earlier design that is
+only partly there. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4472-rab-review-one-release-rule-rollback.sql`. On a database with the earlier design
+it refuses while a review policy is on record, because the trigger would publish reviews early again: repair forward there.
+Corrected deadlines and stars stay.
+
+**Proofs.** `src/test/db/rabReviewOneReleaseRule.db.test.ts` runs the real routes and the worker on the database as
+migrated, on one with the earlier design before the file, where each fault has to show, and on that one afterwards.
+
+## Pending: 4467 one answer to a change of a Buddy booking (December 28)
+
+`4467_rab_one_change_decision.sql` is applied nowhere. The server read a pending change request, changed the booking and then
+wrote the answer. Two answers at once were both taken, a failure in between left new terms with an open request, and a
+request past its deadline could still be accepted and stood in the way of a new one. **Needs** 3894 and 4372.
+
+`rab_decide_booking_change` changes the booking and records the answer in one transaction, or does neither. It locks the
+profile, the booking and the request, checks who answers, the state of the booking, the value the request was raised on,
+blocked days and the certified time of a layover, and reads the clock of the database after its last wait.
+`rab_raise_booking_change` files a request under the same lock, one open request for each booking and field, which a unique
+index holds as well. `rab_suggest_booking_changes` follows both rules: a newer suggestion replaces an open one for the same
+field, whoever made that one.
+
+**Rows.** Open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
+
+**Order.** Apply the file, then release the server: without the file the new server answers 503 to a raised or answered
+change. An older server beside the file works and still has the faults, so keep Rent a Buddy closed until the new one runs.
+
+**Guard.** It refuses a function that is not the text it was written for. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql`. Answers that were given stay. The rollback
+of 4372 refuses while 4467 is installed.
+
+**Proofs.** `src/test/db/rabOneChangeDecision.db.test.ts` runs the real routes on PostgreSQL: answers at the same moment in
+both orders, a cancellation or a failure in the middle, retries, and the time before, at and after the deadline, also while
+an answer waits for a lock.
+
+## Pending: 4468 a Buddy's exact appointments in a repeated hour (December 28)
+
+`4468_rab_exact_slots_only.sql` is applied nowhere. A database may carry an earlier rule, `rb_accepted_slot_overlap`, beside
+the three of 4202. It compares local clock times, so when the clocks go back it refused the second of two appointments that
+follow each other, and one at the same clock time in another time zone. **Needs** 4200 and 4202 with their own definitions.
+
+The file retires that rule and adds `rab_local_booking_no_overlap`. It compares the local clock as before, and lets two
+bookings stand only when both come from a reviewed quote and their instants do not overlap. The three rules of 4202 stay as
+they are: legacy bookings, a legacy one beside an exact one, days without a start time, setup and turnaround.
+
+**Rows.** None changes.
+
+**Order.** In any order with the server.
+
+**Guard.** It refuses when one of the three rules, or what they rest on, is not there with the definition this file knows,
+when an active quoted booking has a local time that is not that of its instant, and when active bookings already break the
+new rule. It locks the table of bookings while it works and gives up after three seconds. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4468-rab-exact-slots-only-rollback.sql`. It puts the earlier rule back where there was
+one. It refuses while two active bookings are apart in time and share clock times. Keep 4468 then; no booking is cancelled
+for a rollback.
+
+**Proofs.** `src/test/db/rabRepeatedHourSlots.db.test.ts` books both occurrences of the repeated hour, neighbours, overlaps,
+setup and turnaround, legacy and mixed bookings and simultaneous confirmations on PostgreSQL, on the database as migrated
+and on one with the earlier rule before and after the file.
+
+## Pending: 4469 one decision between two people about a friend request (December 28)
+
+`4469_friend_request_decisions.sql` is applied nowhere. The server wrote a request and the friendship in separate steps.
+Two taps stored two requests that nobody could answer, an accept that stopped halfway could not be repeated, a request
+stayed accepted after the friendship had ended, a block that came in between left two people friends across it, and two
+people who asked each other at once waited for each other. **Needs** the tables of requests, friendships, blocks and pauses.
+
+`friend_request_decide` asks, accepts, declines and withdraws under one lock for the pair, and stores the request and the
+friendship together. Triggers carry a block and the end of a friendship to the other tables, and refuse a friendship while a
+block stands, whoever writes it. A unique index allows one request in each direction.
+
+**Rows.** Friendships and requests across a block go. A friendship stored in the wrong order is turned round, and a double
+one merged with the earlier date. Repeated requests are merged. An open request beside a friendship becomes accepted. An
+accepted one without a friendship becomes cancelled, because nobody may be made the friend of somebody who left them; that
+person can ask again. A notice tells the counts. Nobody becomes a friend by this file.
+
+**Order.** Apply the file, release the server, and when no older server runs any more **apply the file once more**: until
+then the older one can leave an accepted request without a friendship and a request across a block. After that all four
+numbers must be 0:
+
+```sql
+SELECT (SELECT count(*) FROM user_friendships f JOIN blocks b ON (f.user_a,f.user_b) IN ((b.blocker_id,b.blocked_id),(b.blocked_id,b.blocker_id))),
+  (SELECT count(*) FROM friend_requests r JOIN blocks b ON (r.requester_id,r.recipient_id) IN ((b.blocker_id,b.blocked_id),(b.blocked_id,b.blocker_id))),
+  (SELECT count(*) FROM friend_requests r WHERE status='accepted' AND NOT EXISTS (SELECT FROM user_friendships f
+     WHERE f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id))),
+  (SELECT count(*) FROM user_friendships WHERE user_a>user_b);
+```
+
+The new server without the file stores nothing and answers an error to every request, accept, decline and withdrawal.
+
+**Rollback.** `db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql`, after the older server is back. Rows that
+were merged or removed do not return.
+
+**Proofs.** `src/test/db/friendRequestDecisions.db.test.ts` runs the real routes on PostgreSQL: taps and answers at the same
+moment, blocks in between, rows in every state, an older server beside the file, a second run and the rollback.
+
+## Pending: 4470 meetup times, trip invite links and event share links (December 28)
+
+`4470_meetup_confirm_and_invite_link.sql` is applied nowhere. A meetup that was cancelled while its time was being confirmed
+came back, and two confirmations at once marked two times. Somebody could still join a trip by a link that had been revoked
+or had run out a moment before. Uses of an event share link at the same time counted as one. **Needs** the text of
+`claim_invite_link_slot_for_user` that the earlier files leave.
+
+`confirm_meetup_time` does the confirmation in one step after it has locked the meetup, and an index allows one confirmed
+time for each meetup. Claiming a place looks at the end of the link again under its lock, and a trigger on `trip_members`
+refuses a link that ends after the claim. `count_event_share_link_use` counts in one statement.
+
+**Rows.** A meetup with several confirmed times keeps the one it starts at, otherwise the newest; the others are proposals
+again, with their votes. Nothing else changes.
+
+**Order.** Apply the file, then release the server. The new server works without it, with one gap: while the Trip Kernel is
+off, a link that ends at the last moment of a join still lets that person in. An older server works on beside the file.
+
+**Rollback.** `db/rollback/2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql`.
+
+**Proofs.** `src/test/db/lateAnswersMigrations.db.test.ts` holds the database rules, a second run and the rollback.
+`src/test/db/lateAnswers.http.db.test.ts` runs the real routes with and without 4470 and 4471.
+
+## Pending: 4471 a trip proposal ends at its time (December 28)
+
+`4471_trip_proposal_expiry.sql` is applied nowhere. `trip_kernel_execute` never read `trip_proposals.expires_at`: a proposal
+whose time was over took votes and could still change the plan. **Needs** 4440.
+
+Two passages are added to the function. A vote and an acceptance after the time are refused with
+`TRIP_PROPOSAL_NOT_PENDING` and the state `expired`, by the clock after the row is locked. Rejecting stays possible. The
+stored state stays `pending`; the server shows such a proposal as expired. No row changes.
+
+**Order.** In any order with the server, which knows the refusal already.
+
+**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it.
+
+**Proofs.** The same two suites as 4470.

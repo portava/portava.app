@@ -191,4 +191,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4460_trail_departure_after_lost_dispute.sql", "785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985", ["trail_departure_facts()"]],
   ["4461_event_community_assignment.sql", "a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414", ["assign_event_menu_community()", "event_menu_community_assignments"]],
   ["4462_layover_server_return_reminders.sql", "812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c", ["notification_devices.layover_return_reminders_capable"]],
+  ["4467_rab_one_change_decision.sql", "4fc2b9a63fb84be82337d32bea976b5a7074540d1873d2f05ef88f4aca5f1b73", ["rab_decide_booking_change()", "rab_raise_booking_change()"]],
+  ["4469_friend_request_decisions.sql", "9c2baf0cb052e4c0eede9cf6cb46338e6b23dc0e146acebba554368411d95209", ["friend_request_decide()"]],
+  ["4472_rab_review_one_release_rule.sql", "b0a6b98b421013312c7732b520d9c612573990bc0f8c5133e5e6524034a9b599", ["rab_set_public_rating()"]],
 ];

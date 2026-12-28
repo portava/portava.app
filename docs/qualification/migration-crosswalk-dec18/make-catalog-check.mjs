@@ -101,7 +101,7 @@ const SCOPE = [
   ['relation', 'public.rank_events', '200', '4399'],
   ['relation', 'public.rank_event_outcome_receipts', '200', '3420'],
   ['relation', 'public.profiles', '200', '4399'],
-  ['relation', 'public.blocks', '200', '4399'],
+  ['relation', 'public.blocks', '200', '4469'],
   ['relation', 'public.user_mutes', '200', '4399'],
   ['trigger', 'public.rank_events.discovery_community_rank_write', '200', '4355'],
   ['trigger', 'public.rank_events.rank_events_outcome_receipt', '200', '3420'],

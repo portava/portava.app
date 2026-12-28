@@ -68,8 +68,8 @@ type Name = string;
  *   routes/tags.ts           trips(name, destination) → title, destination_city (9894cfa75)
  *   lib/fsq/fsqPlaces.ts     ten columns fsq_places never had → only its 0184 columns
  *                            (fsqPlacesProductionColumns.test.ts)
- *   routes/reviews.ts        rent_buddy_bookings.buddy_user_id → booking.buddy_id, then
- *                            rent_buddy_profiles.user_id (reviewsRentBuddyBookingEligibility.test.ts)
+ *   routes/reviews.ts        rent_buddy_bookings.buddy_user_id → the read is gone: a Buddy booking is not
+ *                            reviewed there any more (reviewsRentBuddyBookingEligibility.test.ts)
  *   lib/places/placeCollectionsWorker.ts  places.post_count → active posts counted from
  *                            posts (placeCollectionsStaleSweep.test.ts)
  * A new entry carries the catalog query that settles it.
@@ -325,7 +325,7 @@ describe("class A / dropped: a name production lacks that no unapplied migration
     // Controls: the fixed reads are still read by the scan, on their real columns.
     const has = (file: string, table: string, name: string) => scan.refs.some((r) => r.file === file && r.table === table && r.name === name);
     assert.ok(has("src/lib/fsq/fsqPlaces.ts", "fsq_places", "dataset_date"));
-    assert.ok(has("src/routes/reviews.ts", "rent_buddy_bookings", "buddy_id") && has("src/routes/reviews.ts", "rent_buddy_profiles", "user_id"));
+    assert.ok(has("src/routes/reviews.ts", "reviews", "reviewer_id") && has("src/routes/reviews.ts", "trip_members", "user_id"));
     assert.ok(has("src/lib/places/placeCollectionsWorker.ts", "posts", "canonical_place_id"));
   });
 });

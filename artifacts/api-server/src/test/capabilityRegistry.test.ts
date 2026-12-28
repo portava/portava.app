@@ -158,6 +158,21 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  // A file that looks for PGRST202 has another way without the function. It never gets there when its request is stopped here, unless it knows that answer too.
+  it("does not stop a request that the server can do without its migration", async () => {
+    const guarded = new Set(migrationContracts.flatMap(([, , operations]) => operations));
+    const calls = JSON.parse(readFileSync(join(SRC, "test/fixtures/unappliedSchemaReads.json"), "utf8")) as { file: string; verdict: string; names: string[] }[];
+    const text = (file: string) => readFileSync(join(PKG_ROOT, file), "utf8");
+    const functions = calls.filter((entry) => entry.verdict === "fail-soft" && text(entry.file).includes('"PGRST202"')).flatMap((entry) => entry.names.filter((name) => name.startsWith("function ")).map((name) => [entry.file, name.slice(9)] as const));
+    assert.ok(functions.some(([file, name]) => file === "src/routes/meetups.ts" && name === "confirm_meetup_time") && functions.some(([, name]) => name === "count_event_share_link_use"));
+    assert.deepEqual(functions.filter(([file, name]) => guarded.has(`${name}()`) && !text(file).includes("SCHEMA_MISSING")), []);
+    // 4470 and 4471 may come after the server: meetup times, event links, invitations and proposals go on without them.
+    const send = withV2SchemaCapability(base, async (input) => String(input).includes("schema_migration_ledger")
+      ? Response.json(ledger.filter((row) => row.filename < "4468")) : Response.json({}));
+    for (const path of ["rpc/confirm_meetup_time", "rpc/count_event_share_link_use"]) assert.equal((await send(url + path, { method: "POST", body: "{}" })).status, 200, path);
+    for (const type of ["INVITE_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "REMOVE_PARTICIPANT", "CAST_PROPOSAL_VOTE", "ACCEPT_PROPOSAL"])
+      assert.equal((await send(url + "rpc/trip_kernel_execute", { method: "POST", body: JSON.stringify({ p_command: { type } }) })).status, 200, type);
+  });
   const reviewedRequests: [string, string[]][] = [
     ['4263', ['event_menu_private_hides?select=event&viewer=eq.x&event=in.(a,b)']],
     ['4302', ['compass_served_recommendations?select=first_visible_at,revoked_at']],
@@ -203,6 +218,9 @@ describe("v2 migration checks on the service client", () => {
     ['4455', ['rpc/release_interrupted_account_deletion']],
     ['4460', ['rpc/trail_departure_facts']],
     ['4462', ['notification_devices?select=layover_return_reminders_capable','notification_devices?select=push_token,layover_return_reminders_capable']],
+    ['4467', ['rpc/rab_decide_booking_change','rpc/rab_raise_booking_change']],
+    ['4469', ['rpc/friend_request_decide']],
+    ['4472', ['rpc/rab_set_public_rating']],
     ['4461', ['rpc/assign_event_menu_community','event_menu_community_assignments?select=command_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
