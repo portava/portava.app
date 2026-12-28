@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksumOf, listMigrationFiles, MIGRATIONS_DIR, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase } from './local-database.mjs';
+import { readRollback, rollbackOf, WRITTEN_ORDERS } from './rollback-files.mjs';
 import { judge, knownFailures, LIST } from './suite-results.mjs';
 import { leftOut, overrides, overridesWith4383, REPAIR, WITHDRAWALS } from './trees.mjs';
 
@@ -140,6 +141,17 @@ test('the plan is checked in a job of its own, and every other test before the r
   // Its failure stays visible, and nothing waits for it or switches it off.
   assert.doesNotMatch(jobs, /continue-on-error|needs:/);
   assert.doesNotMatch(job.plan, /^ {4}if:|^ {8}if:/m);
+});
+
+// run-again-and-return.mjs rehearses these lists. A guide that changes its order has to change the rehearsal too.
+test('the rehearsed orders are the ones their guides write down', () => {
+  const [drain, trips] = WRITTEN_ORDERS.map((o) => readFileSync(join(ROOT, o.guide), 'utf8'));
+  assert.match(drain, /undo 4411 and then 4403 .*If 4440 is installed, undo it next \(4441 before it.*\n(?:.*\n)*4\. When the preflight reports ready.*\n\s+run `db\/rollback\/2026-12-18-4395-/);
+  assert.deepEqual(WRITTEN_ORDERS[0].steps, ['4411', '4403', '4441', '4440', '4395']);
+  const back = trips.split('The way back:')[1].split('Each file is one transaction.')[0];
+  const steps = [...back.matchAll(/^\d\. (?:The rollback files? of ([\d, and]+)\.|`(2026-[\w-]+\.sql)`)/gm)].flatMap(([, files, script]) => script ?? files.match(/\d{4}/g));
+  assert.deepEqual(WRITTEN_ORDERS[1].steps, steps);
+  for (const s of WRITTEN_ORDERS.flatMap((o) => [...o.steps, ...o.forward])) assert.ok(readRollback(/^\d{4}$/.test(s) ? rollbackOf(s) : s).includes('BEGIN;'), s);
 });
 
 test('every finding named by the list of known failures exists, and every entry says which error to expect', () => {

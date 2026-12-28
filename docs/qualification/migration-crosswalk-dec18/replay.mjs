@@ -90,7 +90,8 @@ function changes(before, after) {
   const out = [];
   for (const [k, v] of after) if (!before.has(k)) out.push(['add', k]); else if (before.get(k) !== v) out.push(['change', k]);
   for (const k of before.keys()) if (!after.has(k)) out.push(['remove', k]);
-  return out.map(([op, k]) => ({ op, kind: k.split('\t')[0], key: k.split('\t')[1] }));
+  // `was` is the fingerprint before, so that a rollback can be asked whether it brought the fact back.
+  return out.map(([op, k]) => ({ op, kind: k.split('\t')[0], key: k.split('\t')[1], ...(before.has(k) && { was: before.get(k) }) }));
 }
 
 // DDL seen by the server, so dynamic SQL inside DO blocks and replacements that
