@@ -1,3 +1,4 @@
+import { wakeStagingApi, stagingStartup } from '../../lib/stagingWake.ts';
 import { getDiscoveryPlaces, getDiscoveryCategoryCounts, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_FEED_TIMEOUT_MS } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
@@ -111,4 +112,37 @@ it('retries an empty upstream failure once but preserves real results and non-re
     await visibleFood();
     expect(fetch).toHaveBeenCalledTimes(1);
   }
+});
+
+it('shares one staging wake-up, cancels stale screens, and leaves the normal deadline for the list', async () => {
+
+  expect(wakeStagingApi()).toBeUndefined();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-staging.onrender.com';
+  let wake!: (res: Response) => void;
+  globalThis.fetch = jest.fn(async () => page()).mockImplementationOnce(() => new Promise<Response>(ok => { wake = ok; }));
+  const ready = wakeStagingApi();
+  expect(wakeStagingApi()).toBe(ready);
+  const stop = new AbortController();
+  const old = stagingStartup(stop.signal);
+  stop.abort();
+  await old;
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(76_000);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(fetch).mock.calls[0][0]).toBe('https://rumazi-staging.onrender.com/api/healthz');
+  wake({ ok: true, json: async () => ({ status: 'ok' }) } as Response);
+  expect((await result).ok).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(wakeStagingApi()).toBeUndefined();
+  expect(jest.getTimerCount()).toBe(0);
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-production-api.onrender.com';
+  await jest.advanceTimersByTimeAsync(901_000);
+  expect(wakeStagingApi()).toBeUndefined();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-staging.onrender.com';
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const stalled = wakeStagingApi();
+  await jest.advanceTimersByTimeAsync(105_001);
+  await stalled;
+  expect(jest.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
 });

@@ -8,6 +8,7 @@ import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, v
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
+import { stagingStartup } from '../lib/stagingWake.ts';
 import { beginVisiblePage, readBadges, readFirstPage } from './discoveryRequests.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -809,6 +810,8 @@ export async function getDiscoveryPlaces(
   const requested = currentDiscoveryScope();
   const foreground = page === 1 && request?.foreground;
   const finish = foreground ? beginVisiblePage() : undefined;
+  const startup = stagingStartup(request?.signal);
+  if (startup) await startup;
   const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal);
   try {
     const token = await deadline.wait(freshToken);
@@ -826,7 +829,7 @@ export async function getDiscoveryPlaces(
       return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
     };
     const read = async (budget: typeof deadline) => {
-      const init: RequestInit = { ...lease.init, cache: 'no-store', signal: budget.signal };
+      const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: budget.signal };
       const res = await budget.wait(() => fetch(`${base}/api/discovery?${params}`, init));
       const body: unknown = res.ok ? await budget.wait(() => res.json()) : undefined;
       return { res, body };
