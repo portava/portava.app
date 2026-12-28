@@ -80,6 +80,7 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
       return Response.json(results, {headers});
     } catch {
       console.warn('Place archive unavailable');
+      return;
     }
   }
   if (regional || skip) {
