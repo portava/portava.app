@@ -76,9 +76,11 @@ jest.mock('../conversation/conversationProjection.ts', () => ({
 jest.mock('../sharedContext/api.ts', () => ({
   ...jest.requireActual('../sharedContext/api.ts'), fetchConversationHeader: jest.fn(),
 }));
+/** The server no longer has any message that is not shown. */
+const mockSeek = jest.fn(async (_id: string) => 'missing');
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockReload, retrySend: mockRetrySend, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ fetched: true, seekMessage: mockSeek, messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockReload, retrySend: mockRetrySend, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
   useOutgoingRequestStatus: jest.fn(() => ({ pending: mockPending })),
 }));
@@ -361,7 +363,8 @@ it('opens a current message at its grouped list position and never jumps to a de
   await open('deleted');
   await open('missing');
   expect(scroll).toHaveBeenCalledTimes(1);
-  expect(alert).toHaveBeenCalledTimes(2);
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Message unavailable', 'Message unavailable']);
+  expect(mockSeek.mock.calls.map(([id]) => id)).toContain('missing'); // said only after the older ones were read
   await fireEvent.press(view.getByTestId('telegraph-open-content-drawer'));
   await fireEvent.changeText(view.getByTestId('telegraph-drawer-search-input'), 'first');
   await fireEvent(view.getByTestId('telegraph-drawer-search-input'), 'submitEditing');

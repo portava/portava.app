@@ -335,7 +335,7 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     await open(kind); await fireEvent.press(ui.getByText('Current thread'));
     const send = capturedPress('Send');
     const close = [...mockPressable.mock.calls].reverse().find(([props]) => kind === 'ShareSheet'
-      ? props.accessibilityLabel === 'Close share sheet' : props.hitSlop === 8)?.[0].onPress;
+      ? props.accessibilityLabel === 'Close share sheet' : props.hitSlop === 13)?.[0].onPress;
     expect(close).toEqual(expect.any(Function));
     await act(async () => { close(); });
     expect(mockClose).toHaveBeenCalledTimes(1);
