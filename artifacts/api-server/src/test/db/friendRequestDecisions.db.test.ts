@@ -213,6 +213,13 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
       assert.deepEqual([await stored(a, b), await told(a)], [{ requests: ["a:accepted"], friends: 1 }, ["friend_accepted"]]);
     });
 
+    it(`accepting in the ${door} what an older server left open beside a friendship closes it, and tells nobody that they are friends`, async () => {
+      const a = await person(), b = await person(), id = await asked(a, b);
+      await w.root.all("INSERT INTO public.user_friendships(user_a,user_b) VALUES (least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid))", [a, b]);
+      assert.deepEqual((await answer(b, "accept", id, door)).said, [200, "friends"]);
+      assert.deepEqual([await stored(a, b), await told(a)], [{ requests: ["a:accepted"], friends: 1 }, []]);
+    });
+
     it(`a refusal in the ${door} is stored with the pause after it, and stands without it`, async () => {
       const pauses = (who: string) => w.root.one("SELECT count(*)::int FROM public.user_interaction_cooldowns WHERE user_id=$1 AND cooldown_type='friend_request' AND expires_at BETWEEN now()+interval '23 hours' AND now()+interval '25 hours'", [who]);
       const a = await person(), b = await person(), c = await person(), first = await asked(a, b), second = await asked(c, b);

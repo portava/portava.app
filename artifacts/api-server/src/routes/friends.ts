@@ -249,7 +249,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
 
-  void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
+  if (decided.changed) void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
   res.status(200).json({ status: "friends", requestId });
 });
 

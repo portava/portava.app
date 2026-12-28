@@ -335,7 +335,7 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
     return;
   }
 
-  void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
+  if (decision.changed) void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
   res.status(200).json({ status: "friends", requestId: id });
 });
 
