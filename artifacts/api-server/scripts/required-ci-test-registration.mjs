@@ -181,6 +181,6 @@ import { createHash } from "node:crypto";
 
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "d21d26132c8b3cadf6226b8c112219cc770800e69fca8a43134fa84eb8c0904b") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "ff6f46b2d8839f926ae754fb50e99df85b2795502bd16b13a2b35406a3da776b") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
 }
