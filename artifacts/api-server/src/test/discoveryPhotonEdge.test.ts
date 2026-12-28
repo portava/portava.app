@@ -4,6 +4,12 @@ import { createHmac } from 'node:crypto';
 import { handlePhoton } from '../../../../supabase/functions/discovery-photon/handler.ts';
 import { photonPlaces, photonAttribution } from '../lib/discoveryPhoton.js';
 
+async function responseFeatures(response: Response) {
+  const data = await response.json() as { features?: unknown };
+  assert.ok(Array.isArray(data?.features));
+  return data.features;
+}
+
 const secret = 'test-only-signing-key';
 const origin = 'https://abcdefghijklmnopqrst.supabase.co';
 const endpoint = origin + '/functions/v1/discovery-photon';
@@ -72,7 +78,7 @@ test('outside the extract only an explicitly configured Photon service is querie
   const query = valid.replace('41.15','52.52').replace('-8.61','13.40');
   const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({features:[]}));
   const r = await handlePhoton(signed(query),[secret]);
-  assert.equal((await r.json()).features.length,0);
+  assert.equal((await responseFeatures(r)).length,0);
   assert.equal(upstream.mock.callCount(),0);
   const managed = await handlePhoton(signed(query),[secret],'provider-only');
   assert.equal(managed.headers.get('x-rumazi-provider'),'heigit');
@@ -118,8 +124,8 @@ test('daily limit falls back on the same search, preserves the index, and resume
   assert.equal(photonAttribution(first[0]!),'© OpenStreetMap contributors via Protomaps · 2026-03-31');
   clock+=3500_000;
   assert.deepEqual(await query(),first);
-  assert.ok((await photonPlaces(41.15,-8.61,2000,'places')).every(r=>r.photonDate));
-  assert.ok((await photonPlaces(41.15,-8.61,2000,'places')).length>0);
+  const local = await photonPlaces(41.15,-8.61,2000,'places');
+  assert.ok(local.length>0 && local.every(r=>r.photonDate));
   assert.equal(hosted,1);
   assert.equal(backup.mock.callCount(),2);
   clock+=101_000;
@@ -146,7 +152,7 @@ test('last credit succeeds and sends reset, quota errors never expose provider r
     assert.equal(reply.status,200);
     assert.equal(reply.headers.get('x-rumazi-hosted-retry'),String(delay));
     assert.equal(reply.headers.get('x-rumazi-provider'),status===200?'heigit':'protomaps');
-    assert.deepEqual((await reply.json()).features,[museum]);
+    assert.deepEqual(await responseFeatures(reply),[museum]);
     stub.mock.restore();
   }
 });
@@ -156,9 +162,9 @@ test('an unavailable archive neither invents matches nor disables the local inde
   const failing=async()=>{throw Error('unavailable')};
   const reply=await handlePhoton(signed(overseas),[secret],'credential',failing);
   assert.equal(reply.headers.get('x-rumazi-hosted-retry'),'60');
-  assert.deepEqual((await reply.json()).features,[]);
+  assert.deepEqual(await responseFeatures(reply),[]);
   const next=await handlePhoton(signed(valid+'&skip_hosted=1'),[secret],'credential',failing);
-  assert.ok((await next.json()).features.length);
+  assert.ok((await responseFeatures(next)).length);
   assert.equal(upstream.mock.callCount(),1);
 });
 
