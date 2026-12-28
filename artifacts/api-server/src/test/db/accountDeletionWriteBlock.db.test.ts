@@ -186,9 +186,15 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     };
     const preferences = async () => (await all(`SELECT sharing_paused,location_mode FROM location_preferences WHERE user_id='${s.user}'`))[0];
     await db.exec(`INSERT INTO location_preferences(user_id,sharing_paused,location_mode) VALUES('${s.user}',false,'nearby') ON CONFLICT(user_id) DO UPDATE SET sharing_paused=false,location_mode='nearby'`);
+    const stored = `locate_friends_positions WHERE session_id='${map}' AND user_id='${s.user}'`;
+    const put = (table: string, column: string, value: string) => db.exec(`UPDATE ${table} SET ${column}='${value}' WHERE ${table === 'profiles' ? 'id' : 'user_id'}='${s.user}'`);
+    await put('user_deletion_requests', 'status', 'cancelled'); await put('profiles', 'account_status', 'active');
+    assert.deepEqual(await shown(), ['ok', true], 'an open account is on the map of the friend');
+    await put('user_deletion_requests', 'status', 'pending'); await put('profiles', 'account_status', 'deactivated');
     assert.equal((await erase(s, undefined, { mode: 'refused', at: nth('rpc/erase_memory_for_user') })).ok, false);
-    assert.deepEqual(await shown(), ['ok', true], 'the friend still sees where they are');
-    assert.deepEqual([(await call(s.token, 'DELETE', `/locate-friends/sessions/${map}/membership`)).status, await shown(), await count(`locate_friends_positions WHERE session_id='${map}' AND user_id='${s.user}'`)], [200, ['ok', false], 0]);
+    // The request closed the account, and a closed account is on nobody's map. The place itself stays until they leave.
+    assert.deepEqual([(await h.content(s.user)).account, await shown(), await count(stored)], ['deactivated', ['ok', false], 1], 'the friend does not see them, and the place is still stored');
+    assert.deepEqual([(await call(s.token, 'DELETE', `/locate-friends/sessions/${map}/membership`)).status, await shown(), await count(stored)], [200, ['ok', false], 0]);
     assert.deepEqual([(await call(s.token, 'PATCH', sharing, { sharingPaused: true })).status, (await call(s.token, 'PATCH', sharing, { locationMode: 'off' })).status, await preferences()], [200, 200, { sharing_paused: true, location_mode: 'off' }]);
     for (const other of [{ sharingPaused: false }, { locationMode: 'nearby' }, { locationMode: 'off', sharingPaused: false }, { sharingPaused: true, trustedCircleShare: true }]) assert.deepEqual((await call(s.token, 'PATCH', sharing, other)).said, REFUSED, JSON.stringify(other));
     assert.deepEqual(await preferences(), { sharing_paused: true, location_mode: 'off' });
