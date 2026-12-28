@@ -58,7 +58,12 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     scope.current.jumped = true;
     list.current?.scrollToEnd({ animated: false });
   }, [list]);
+  const holdPosition = useCallback(() => {
+    scope.current.follow = false;
+    scope.current.jumped = false;
+    scope.current.away = true;
+  }, []);
   const jumpToLatest = useCallback(() => { scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
   const visibleMessageIds = view.identity === identity ? view.visible : [];
-  return { visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
+  return { holdPosition, visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
 }

@@ -563,3 +563,34 @@ describe('outgoing request after a refusal', () => {
     expect(result.current.requestId).toBe('r');
   });
 });
+
+describe('opening an older saved or searched message', () => {
+  const page = (messages: unknown[], historyRevision = 'allowed') => ({
+    ok: true, data: { threadId: 't-1', messages, historyRevision },
+  });
+  async function latest() {
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('new', 'latest'), sequence: 20 }]));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    await waitFor(() => expect(result.current.messages[0]?.id).toBe('new'));
+    return result;
+  }
+  it('uses authorized history, not the snippet, without repeating an overlapping row', async () => {
+    const result = await latest();
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('mid', 'middle'), sequence: 19 }]))
+      .mockResolvedValueOnce(page([M('mid', 'repeat'), M('old', 'authorized body')]));
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe(true); });
+    expect(result.current.messages.map(row => row.body)).toEqual(['authorized body', 'middle', 'latest']);
+    expect(mockGetThreadMessages).toHaveBeenLastCalledWith('t-1', '2026-08-01T10:00:00Z', 'conversation', 19);
+  });
+  it.each(['deleted', 'withdrawn', 'other thread', 'left screen', 'repeated page'])('refuses %s', async reason => {
+    const result = await latest();
+    let active = true;
+    mockGetThreadMessages.mockImplementationOnce(async () => {
+      if (reason === 'left screen') active = false;
+      const hit = { ...M('old', 'never show'), deleted: reason === 'deleted', threadId: reason === 'other thread' ? 't-2' : 't-1' };
+      return page([reason === 'repeated page' ? M('new', 'repeat') : hit], reason === 'withdrawn' ? 'changed' : 'allowed');
+    });
+    await act(async () => { expect(await result.current.seekMessage('old', () => active)).toBe(false); });
+    expect(result.current.messages.map(row => row.id)).toEqual(['new']);
+  });
+});

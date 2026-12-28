@@ -114,7 +114,7 @@ import { canonicalMediaLink } from '../../src/features/telegraph/sharing/canonic
 import { ThreadSharePlaybackContext, SHARED_MEDIA_VIEWABILITY, useThreadSharePlayback } from '../../src/features/telegraph/sharing/threadSharePlayback.tsx';
 import { useDataSaver } from '../../src/features/telegraph/hooks/useDataSaver'; import { reportThreadSend, reportMeetAtSend } from '../../src/features/telegraph/composer/composerTaskOutcome.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { useLinkPreviews } from '../../src/features/telegraph/linkPreview/useLinkPreviews.ts'; import { LinkPreviewCard } from '../../src/features/telegraph/linkPreview/LinkPreviewCard.tsx'; import { LINK_PREVIEWS_FLAG, type LinkPreview } from '../../src/features/telegraph/linkPreview/linkPreviewApi.ts'; // census T404, one line: this file is cited by line
 import * as Haptics from 'expo-haptics';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset';
 import * as Clipboard from 'expo-clipboard';
 import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingThreadHeader';
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
@@ -873,7 +873,7 @@ interface MeetupSheetCtx {
 }
 
 export default function TelegraphThread() {
-  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string }>();
+  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string }>();
   const { userId, sessionRevision } = useSession();
   // Do not retain drafts, open sheets or pending prompts across navigations or logins.
   return <ThreadContent key={JSON.stringify([params.id, userId, sessionRevision])}
@@ -881,12 +881,13 @@ export default function TelegraphThread() {
 }
 
 function ThreadContent({ params, userId, sessionRevision }: {
-  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string };
+  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string };
   userId: string | null;
   sessionRevision: number;
 }) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const { id, muted } = params;
+  const keyboardOpen = useKeyboardVisible();
   const insets = useSafeAreaInsets();
   const telegraphHeader = useConversationHeader(id);
   const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event or a trip keeps its id while this chat is open
@@ -905,7 +906,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
-  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { messages, loading, error, sending, send, reload, seekMessage, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
@@ -1203,6 +1204,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
       row.data.id === messageId && !row.data.deleted);
     if (index < 0 || !listRef.current) return unavailable();
+    viewport.holdPosition();
     listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
   }
   /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
@@ -1220,6 +1222,25 @@ function ThreadContent({ params, userId, sessionRevision }: {
       if (requestedJump.current === jump && activeRoute.current) jumpToDrawerMessage(jump.messageId);
     });
   }
+  const openedResult = useRef<string | null>(null);
+  const target = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
+  useFocusEffect(useCallback(() => {
+    if (!target || !id || loading || error || openedResult.current === target) return;
+    let active = true;
+    let frame = 0;
+    const finish = (found: boolean) => {
+      if (!active) return;
+      frame = requestAnimationFrame(() => {
+        if (!active || !activeRoute.current) return;
+        openedResult.current = target;
+        if (found) openDrawerMessage(target);
+        else unavailable();
+      });
+    };
+    if (currentRows.current.some(row => row._t === 'msg' && row.data.id === target)) finish(true);
+    else void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish(false));
+    return () => { active = false; if (frame) cancelAnimationFrame(frame); };
+  }, [target, id, loading, error, seekMessage]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1744,12 +1765,12 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
-      {quickActionBar()}
+      {!keyboardOpen && quickActionBar()}
 
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
           canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
+      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id && !keyboardOpen ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
       {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
         CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
         ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
@@ -1762,7 +1783,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
+      {id && !keyboardOpen ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList

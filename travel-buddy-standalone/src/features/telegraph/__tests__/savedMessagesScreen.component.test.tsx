@@ -76,7 +76,7 @@ it('tapping a saved message opens its conversation', async () => {
   await render(<SavedMessagesScreen />);
   await waitFor(() => expect(screen.getByTestId('saved-message-m-1')).toBeTruthy());
   await fireEvent.press(screen.getByTestId('saved-message-m-1'));
-  expect(mockPush).toHaveBeenCalledWith('/messages/t-1');
+  expect(mockPush).toHaveBeenCalledWith('/messages/t-1?messageId=m-1');
 });
 
 it('Remove takes the row away only when the server removed it', async () => {

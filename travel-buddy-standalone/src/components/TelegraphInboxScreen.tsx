@@ -85,7 +85,7 @@ function timeAgo(iso: string): string {
   return `${Math.floor(d / 7)}w`;
 }
 
-function navigateToThread(item: ThreadSummary) {
+function navigateToThread(item: ThreadSummary, messageId?: string) {
   const isRentBuddy = item.threadType === 'rent_buddy_booking';
   const otherForTitle = item.otherMembers[0];
   const title = item.threadType === 'direct' || isRentBuddy
@@ -94,6 +94,7 @@ function navigateToThread(item: ThreadSummary) {
         : (isRentBuddy ? 'Buddy Booking' : ''))
     : (item.title ?? '');
   const params = new URLSearchParams({ title, threadType: item.threadType }); if (item.mutedAt) params.set('muted', '1'); // the thread opens showing the mute the server holds
+  if (messageId) params.set('messageId', messageId);
   if (item.tripId) params.set('contextId', item.tripId);
   else if (item.circleOwnerId) params.set('contextId', item.circleOwnerId);
   else if (isRentBuddy && (item as any).bookingId) params.set('contextId', (item as any).bookingId);
@@ -528,9 +529,16 @@ export function TelegraphInboxScreen({ topInset }: Props) {
                 initialQuery={search.trim()}
                 onClose={() => setMessageSearchOpen(false)}
                 conversationName={(id) => { const thread = threads.find((th) => th.id === id); return thread ? conversationName(thread) : null; }}
+                senderName={(hit) => {
+                  if (hit.senderId === userId) return 'You';
+                  if (highlightExclusions.has(hit.senderId)) return null;
+                  const member = threads.find(t => t.id === hit.conversationId)?.otherMembers.find(m => m.id === hit.senderId);
+                  return member ? primaryIdentityText({ name: member.name, handle: member.handle }) : null;
+                }}
                 onOpenMessage={(hit) => {
                   setMessageSearchOpen(false); const thread = threads.find((th) => th.id === hit.conversationId);
-                  if (thread) navigateToThread(thread); else router.push(`/messages/${hit.conversationId}`);
+                  if (thread) navigateToThread(thread, hit.messageId);
+                  else router.push(`/messages/${encodeURIComponent(hit.conversationId)}?messageId=${encodeURIComponent(hit.messageId)}`);
                 }}
               />
             </View>

@@ -482,6 +482,44 @@ export function useThreadMessages(threadId: string | null) {
     });
   }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
 
+  // Walk the same permission-filtered pages as the conversation. Never insert a
+  // search snippet or a saved preview into history. A withdrawal invalidates the walk.
+  const seekMessage = useCallback(async (target: string, stillHere: () => boolean) => {
+    const scope = readScope.current;
+    const { epoch, historyRevision } = scope;
+    if (!userId || !threadId || accessLost || !networkFetchedRef.current) return false;
+    const current = () => stillHere() && scope === readScope.current && scope.epoch === epoch &&
+      historyRevision === scope.historyRevision && activeOwnerIdRef.current === userId && activeThreadIdRef.current === threadId;
+    const older: Message[] = [];
+    const seen = new Set(messagesRef.current.map(m => m.id));
+    let cursor = messagesRef.current.find(m => !m.deliveryStatus || !['sending', 'failed'].includes(m.deliveryStatus));
+    for (let page = 0; page < 12 && cursor && current(); page++) {
+      const result = await getThreadMessages(threadId, cursor.createdAt, 'conversation', cursor.sequence);
+      if (!current()) return false;
+      if (!result.ok || !result.data) {
+        if (isAccessLoss(result) || result.errorKind === 'unauthenticated') denyHistory();
+        return false;
+      }
+      if (result.data.historyRevision !== historyRevision || result.data.threadId !== threadId) return false;
+      const rows = result.data.messages.filter(m => m.threadId === threadId && !seen.has(m.id));
+      if (!rows.length) return false;
+      for (const row of rows) seen.add(row.id);
+      cursor = rows[rows.length - 1];
+      older.unshift(...rows.reverse());
+      const match = rows.find(m => m.id === target);
+      if (match) {
+        if (match.deleted || !current()) return false;
+        setMessages(previous => {
+          if (!current()) return previous;
+          const existing = new Set(previous.map(m => m.id));
+          return [...older.filter(m => !existing.has(m.id)), ...previous];
+        });
+        return true;
+      }
+    }
+    return false;
+  }, [userId, threadId, sessionRevision, denyHistory, accessLost]);
+
   useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => recoverPendingMessages(previous, pending)), () => { void reload(); }, setError, (ids) => setMessages((previous) => withoutPendingMessages(previous, ids)));
 
   // T233 (§17.2): catch up from the last acknowledged sequence before the ordinary poll, so a gap longer
@@ -722,7 +760,7 @@ export function useThreadMessages(threadId: string | null) {
     reload,
     refresh,
     send,
-    retrySend, cancelSend,
+    retrySend, cancelSend, seekMessage,
     notifyTyping,
     retry, translationRetryState,
   };
