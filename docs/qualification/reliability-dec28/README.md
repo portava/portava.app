@@ -1,0 +1,42 @@
+# December 28 reliability checks
+
+These tools keep release qualification on hold. They inspect the combined candidate at `56a13ccd60` and the local capability fixes that follow it. They do not connect to hosted services or modify a release plan.
+
+## Reproduce the checks locally
+
+Run from the repository root with Python 3 and the existing API Node dependencies.
+
+```sh
+q=docs/qualification/reliability-dec28
+python3 -B "$q/preflight.py"
+python3 -B "$q/test_reliability.py" -v
+node --import ./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs "$q/concurrency.mjs"
+```
+
+The preflight compares the forward plan, 129 migration hashes, 128 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The stored rehearsal records eight retained receipts and four refused reversals (4386 and 4392–4394). Keep backup recovery available. Continue withholding 4383.
+
+The concurrency check uses the Supabase SDK with a simulated transport for six operations. It checks one ledger probe per burst, refusal of malformed or missing evidence, recovery after transient failures and isolation between features. The measurements include injected delays. They cannot establish service throughput.
+
+## Reproduce the rollback rehearsal package offline
+
+```sh
+umask 077
+scratch=$(mktemp -d)
+node --import ./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs "$q/chain.mjs" |
+  python3 -B "$q/pack.py" "$scratch/package"
+```
+
+Generation requires the reviewed chain digest. It collects the baseline and 868 ordered migration inputs ending at 4399. A private schema holds empty structures and checksummed SQL fragments so the final transaction uses fewer locks. Three enum labels appear in the baseline to allow their use inside the transaction. Preparation and fragment storage commit private scratch objects. The replay renames schemas inside a transaction, checks four direct-access boundaries, then rolls back. Cleanup uses explicit names and RESTRICT. The local storage shim is only for empty synthetic PostgreSQL fixtures.
+
+The package contains no remote runner. Its only approved hosted context was the confirmed empty, isolated disposable project. The recorded rehearsal restored that project and removed the scratch objects. It does not establish seed-dependent behavior, external sign-in, a persistent schema for the five protected tests or the release upgrade path. No shared CI, beta or production use is authorized.
+
+## Build a private report
+
+The evidence directories stay outside Git. The audit directory holds the requirements register, impact list, handoff and original inventory. The lab directory holds reviewed input hashes, generated package, database comparison and test logs. Supply a new output directory. The optional result files are filled copies of the 60-row handoff.
+
+```sh
+python3 -B "$q/readiness.py" --audit "$audit" --lab "$lab" \
+  --inventory "$inventory" --out "$new_output" --results "$owner_results"
+```
+
+The report separates the baseline revision from the inspected revision. It groups duplicate results by requirement and flags incomplete or conflicting submissions. A check failure returns a nonzero exit code. A successful report still leaves the release on hold. Only reviewed acceptance decisions change the verified count. Draft differences compare file hashes in two inventories and cannot show work outside the sampled checkouts.

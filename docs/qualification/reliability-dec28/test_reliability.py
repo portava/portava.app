@@ -1,0 +1,162 @@
+"""Offline regression checks. Never run the generated SQL or read other worktrees."""
+
+import csv
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+import pack
+import preflight as pf
+from readiness import BASE, claims, measure, write_rows
+
+
+class PlanTests(unittest.TestCase):
+    def test_baseline(self):
+        result = pf.inspect()
+        self.assertEqual(result["errors"], [])
+        self.assertEqual((result["forward"], result["reverse"]), (129, 128))
+        self.assertEqual(result["paired"], ["4362", "4387"])
+        self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
+        self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
+        self.assertTrue(result["release_hold"] and result["requires_backup"])
+
+    def test_changed_file(self):
+        with (pf.ROOT / pf.CROSS / "dec28-combined.csv").open() as f:
+            first = next(csv.DictReader(f))
+        for path in [pf.MIG / first["migration"], pf.UNDO / first["rollback_file"]]:
+            with self.subTest(path=path):
+
+                def read(p):
+                    return (pf.ROOT / p).read_bytes() + (b"-- changed" if p == path else b"")
+
+                errors = pf.inspect(read=read)["errors"]
+                self.assertEqual(len(errors), 1)
+                self.assertIn(str(path), errors[0])
+
+    def test_changed_plan(self):
+        for name in (
+            "rollback.sha256",
+            "dec28-combined.csv",
+            "dec28-combined-rehearsal.jsonl",
+            "SHARED_PREFIXES.json",
+            "ORDER_OVERRIDES.json",
+        ):
+            with self.subTest(name=name):
+
+                def read(p):
+                    return (pf.ROOT / p).read_bytes() + (b" " if p.name == name else b"")
+
+                with self.assertRaisesRegex(ValueError, "differs from the reviewed record"):
+                    pf.inspect(read=read)
+
+    def test_unplanned_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for directory in [pf.MIG, pf.UNDO]:
+                (root / directory).mkdir(parents=True)
+            (root / pf.MIG / "4075_extra.sql").touch()
+            (root / pf.UNDO / "2026-12-28-4387-other-rollback.sql").touch()
+            result = pf.inspect(root=root, read=lambda p: (pf.ROOT / p).read_bytes())
+            messages = "\n".join(result["errors"])
+            self.assertIn("collision", messages)
+            self.assertIn("unreviewed rollback candidate", messages)
+            self.assertEqual(messages.count("inventory changed"), 2)
+
+    def test_pack_rejects_new_content(self):
+        with self.assertRaisesRegex(ValueError, "unreviewed chain"):
+            pack.build("new content", "0123456789abcdef")
+
+    def test_pack_and_rollback(self):
+        raw = subprocess.check_output(
+            [
+                "node",
+                "--import",
+                "./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs",
+                str(pf.HERE / "chain.mjs"),
+            ],
+            cwd=pf.ROOT,
+            text=True,
+        )
+        with self.assertRaisesRegex(ValueError, "identifier"):
+            pack.build(raw, "invalid namespace")
+        files = pack.build(raw, "0123456789abcdef")
+        self.assertEqual(len(files), 7)
+        for script in files.values():
+            self.assertLess(len(script.encode()), 3_000_000)
+            self.assertTrue(script.startswith(pack.EMPTY))
+        replay = files["80-replay.sql"]
+        self.assertEqual(re.findall(r"(?im)^\s*(ROLLBACK|COMMIT)\s*;", replay), ["ROLLBACK"])
+        self.assertLess(replay.index("incomplete or changed parts"), replay.index("ALTER SCHEMA public"))
+        self.assertNotIn("-- 4383_", raw)
+        self.assertIn("-- 4399_", raw)
+        cleanup = files["90-clean.sql"]
+        self.assertNotIn("CASCADE", cleanup)
+        self.assertEqual(cleanup.count(" RESTRICT;"), 3)
+
+
+class ReportTests(unittest.TestCase):
+    current = "1" * 40
+    verified = dict(
+        item="285",
+        result="Verified",
+        assignee="Tester",
+        environment_or_build="fixture",
+        tested_sha=current,
+        checked_at="2026-12-28",
+        evidence_link="log.txt",
+        open_condition="",
+    )
+
+    def records(self, *changes):
+        return claims([dict(self.verified, **edit) for edit in changes], {285}, self.current)
+
+    def test_repeat_submission(self):
+        self.assertEqual(self.records({}, {}, {"assignee": "Second"}), {285: "Review evidence"})
+        self.assertEqual(self.records({"result": "Pending review"}), {})
+
+    def test_revisions(self):
+        self.assertEqual(self.records({"tested_sha": BASE})[285], "Review baseline evidence")
+        self.assertEqual(self.records({"tested_sha": BASE}, {})[285], "Compare tested revisions")
+        for edit in [
+            {"tested_sha": "unrelated"},
+            {"open_condition": "needs hosted check"},
+            {"checked_at": ""},
+            {"evidence_link": ""},
+        ]:
+            self.assertEqual(self.records(edit)[285], "Incomplete or different revision")
+
+    def test_conflict(self):
+        for status in ("Blocked", "Failed", "In progress elsewhere"):
+            self.assertEqual(self.records({}, {"result": status})[285], "Resolve conflicting reports")
+
+    def test_scope(self):
+        for edit in [{"item": "369"}, {"result": "accepted"}, {"baseline_revision": "other"}]:
+            with self.assertRaises(ValueError):
+                self.records(edit)
+
+    def test_benchmark_shape(self):
+        fixture = dict(
+            summary=[dict(mode="ok", requests=5, probes=1, statuses=[200], elapsedMs=9, forwarded=5)]
+            * 31,
+            faults=[],
+            isolatedMismatchCases=10,
+        )
+        self.assertFalse(measure(fixture)[0])
+
+    def test_inventory_and_csv(self):
+        with tempfile.TemporaryDirectory() as temp:
+            a, b = Path(temp) / "a", Path(temp) / "b"
+            record = dict(branch="draft", file="db/rollback/x.sql", content="123", note=" =1+2")
+            write_rows(a, [record])
+            self.assertIn("' =1+2", a.read_text())
+            write_rows(b, [dict(record, content="456")])
+            self.assertEqual(pf.changed_drafts(a, b)[0]["kind"], "rollback")
+            write_rows(b, [record, record])
+            with self.assertRaises(ValueError):
+                pf.changed_drafts(a, b)
+
+
+if __name__ == "__main__":
+    unittest.main()
