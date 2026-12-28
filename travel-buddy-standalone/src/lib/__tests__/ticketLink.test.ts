@@ -127,9 +127,10 @@ describe('the screens use it', () => {
   it('the event screen opens the link only through openableTicketLink', () => {
     assert.match(eventScreen, /const url = openableTicketLink\(event\.priceUrl\);\s*\n\s*if \(!url\) \{ Alert\.alert\(/);
     assert.doesNotMatch(eventScreen, /const url = event\.priceUrl!;/, 'the stored link is handed to the OS unchecked again');
-    const opens = [...eventScreen.matchAll(/Linking\.(?:openURL|canOpenURL)\(([^)]*)\)/g)].map((m) => m[1]!.trim());
-    assert.ok(opens.length >= 2, 'the event screen no longer opens any link: this pin proves nothing');
-    assert.ok(!opens.some((arg) => /priceUrl/.test(arg)), `Linking is called on the stored link directly: ${opens.join(' | ')}`);
+    const opens = [...eventScreen.matchAll(/(?:Linking\.(?:openURL|canOpenURL)|openInAppBrowser)\(([^,)]*)/g)].map((m) => m[1]!.trim());
+    assert.match(eventScreen, /openInAppBrowser\(url,\s*\{/, 'the validated ticket link must reach the shared browser opener');
+    assert.ok(opens.length >= 1, 'the event screen no longer opens any link: this pin proves nothing');
+    assert.ok(!opens.some((arg) => /priceUrl/.test(arg)), `a link opener is called on the stored link directly: ${opens.join(' | ')}`);
   });
 
   it('the create screen asks for the scheme the server will accept', () => {

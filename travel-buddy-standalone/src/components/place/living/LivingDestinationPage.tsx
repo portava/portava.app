@@ -34,6 +34,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
 import {
   ChevronDown,
   ChevronUp,
@@ -658,9 +659,10 @@ const dr = StyleSheet.create({
 
 interface PlaceOfficialInfoCardProps {
   info: PlaceLivingResponse['officialInfo'];
+  placeName: string;
 }
 
-function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
+function PlaceOfficialInfoCard({ info, placeName }: PlaceOfficialInfoCardProps) {
   const [expanded, setExpanded] = useState(false);
 
   const hasContent =
@@ -711,7 +713,9 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
           {info.website ? (
             <Pressable
               style={oc.row}
-              onPress={() => info.website && Linking.openURL(info.website).catch(() => {})}
+              onPress={() => { if (info.website) void openInAppBrowser(info.website, {
+                source: { title: placeName, subtitle: 'Website' },
+              }); }}
             >
               <Globe size={14} color={color.deep} />
               <Text style={[oc.rowText, oc.link]} numberOfLines={1}>Website</Text>
@@ -1745,7 +1749,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         ) : null}
 
         {/* ── Official info card ── */}
-        <PlaceOfficialInfoCard info={living.officialInfo} />
+        <PlaceOfficialInfoCard info={living.officialInfo} placeName={place.name} />
 
         {/* ── AI summary ── */}
         {living.aiSummary ? (

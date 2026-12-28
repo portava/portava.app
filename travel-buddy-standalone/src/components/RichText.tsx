@@ -16,7 +16,7 @@
  *
  * Fallback behaviour:
  *   When BOTH `tags` and `hashtagUsages` are absent (or empty arrays), the content
- *   renders as plain `<Text>` with no regex processing and no interactivity.
+ *   renders as plain `<Text>` unless a caller explicitly opts into web links.
  *
  * Short-press → navigate; long-press → TagPreviewSheet mini-card.
  * Navigation routes:
@@ -39,11 +39,11 @@ import { navigateToProfile } from '../lib/navigateToProfile.ts';
 import { TagPreviewSheet, type PreviewEntityType } from './TagPreviewSheet.tsx';
 import { removeSelfTag } from '../services/tagging.ts';
 import {
-  buildSegments, mentionNavigationRoute,
+  buildSegments, mentionNavigationRoute, withWebLinks,
   type RichTextEntityType,
   type RichTextTag,
   type RichTextHashtag,
-  type Segment,
+  type Segment, type WebLinkSegment,
 } from './richTextSegments.ts';
 import { errorCopy } from '../lib/errorCopy.ts';
 
@@ -52,9 +52,9 @@ export type { RichTextEntityType, RichTextTag, RichTextHashtag };
 
 export interface RichTextProps {
   content: string;
-  /** @mention spans from the API. When absent AND hashtagUsages absent → plain text. */
+  /** @mention spans from the API; web-link opt-in is independent of these annotations. */
   tags?: RichTextTag[];
-  /** #hashtag spans from the API. When absent AND tags absent → plain text. */
+  /** #hashtag spans from the API; web-link opt-in is independent of these annotations. */
   hashtagUsages?: RichTextHashtag[];
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
@@ -64,6 +64,10 @@ export interface RichTextProps {
   mentionColor?: string;
   /** Colour override for #hashtags on dark/inverted backgrounds. */
   hashtagColor?: string;
+  /** Opt-in web URL taps. Other consumers keep their existing text behavior. */
+  onWebLinkPress?: (url: string) => void;
+  /** A readable link color for the caller's background. */
+  webLinkColor?: string;
   /**
    * When provided, long-pressing the viewer's own @mention shows a
    * "Remove this tag" action (calls DELETE /api/tags/:id).
@@ -109,6 +113,8 @@ export function RichText({
   disableNavigation,
   mentionColor,
   hashtagColor,
+  onWebLinkPress,
+  webLinkColor,
   currentUserId,
 }: RichTextProps) {
   const [selectedPreview, setPreview] = useState<PreviewState | null>(null);
@@ -117,7 +123,11 @@ export function RichText({
   const hasTags     = (tags?.length ?? 0) > 0;
   const hasHashtags = (hashtagUsages?.length ?? 0) > 0;
 
-  const segments = hasTags || hasHashtags ? buildSegments(content, tags ?? [], hashtagUsages ?? []) : [];
+  const webLinksEnabled = Boolean(onWebLinkPress && !disableNavigation);
+  const baseSegments: Segment[] = hasTags || hasHashtags
+    ? buildSegments(content, tags ?? [], hashtagUsages ?? [])
+    : [{ kind: 'plain', text: content }];
+  const segments = webLinksEnabled ? withWebLinks(baseSegments) : baseSegments;
   // A refreshed post can withdraw access while the sheet is still open.
   const target = selectedPreview?.kind === 'tag' && ['event', 'place'].includes(selectedPreview.tag.type) ? selectedPreview.tag : null;
   const withdrawn = target && !segments.some(seg =>
@@ -126,16 +136,25 @@ export function RichText({
   const preview = withdrawn ? null : selectedPreview;
   if (withdrawn) setPreview(null);
 
-  // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
-  if (!hasTags && !hasHashtags) {
+  // ── Plain-text fast-path — existing consumers remain unchanged ──────────
+  if (!hasTags && !hasHashtags && !webLinksEnabled) {
     return <Text style={style} numberOfLines={numberOfLines}>{content}</Text>;
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
 
-  function renderSegment(seg: Segment, i: number): React.ReactNode {
+  function renderSegment(seg: Segment | WebLinkSegment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
       return <Text key={i}>{seg.text}</Text>;
+    }
+    if (seg.kind === 'webLink') {
+      return <Text
+        key={i}
+        style={[_s.webLink, webLinkColor ? { color: webLinkColor } : null]}
+        accessibilityRole="link"
+        onPress={() => onWebLinkPress?.(seg.url)}
+        suppressHighlighting
+      >{seg.text}</Text>;
     }
 
     if (seg.kind === 'mention') {
@@ -214,6 +233,11 @@ export function RichText({
     );
   }
 
+  // Plain chat messages do not need to mount a mention-preview sheet.
+  if (!hasTags && !hasHashtags) {
+    return <Text style={style} numberOfLines={numberOfLines}>{segments.map(renderSegment)}</Text>;
+  }
+
   function handleSheetNavigate() {
     const p = preview;
     if (p?.kind === 'tag' && (p.tag.type === 'event' || p.tag.type === 'place')) {
@@ -271,4 +295,5 @@ export function RichText({
 const _s = StyleSheet.create({
   mention: { color: color.signal, fontWeight: '600' },
   hashtag: { color: color.deep,   fontWeight: '600' },
+  webLink: { color: color.deep, textDecorationLine: 'underline' },
 });

@@ -18,10 +18,10 @@ import {
   Modal,
   FlatList,
   StyleSheet,
-  Linking,
 } from 'react-native';
 import { notDone } from '../../lib/notDone.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { openInAppBrowser } from '../../lib/inAppBrowser.ts';
 import { ShieldCheck, ChevronRight, Globe, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import {
@@ -170,9 +170,11 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
 function CallerStatusCard({
   traveler,
   disclaimer,
+  destinationCountry,
 }: {
   traveler: TripEntryTraveler;
   disclaimer: string;
+  destinationCountry: string | null;
 }) {
   const req = traveler.requirement as Record<string, unknown> | null | undefined;
   // `requirement` is the raw entry_requirements row (snake_case). The card read allowedStayDays / sourceUrl,
@@ -211,7 +213,10 @@ function CallerStatusCard({
       {sourceUrl ? (
         <Pressable
           style={card.sourceRow}
-          onPress={() => Linking.openURL(sourceUrl).catch(() => {})}
+          onPress={() => { void openInAppBrowser(sourceUrl, {
+            source: { title: destinationCountry ? `${destinationCountry} entry requirements` : 'Entry requirements', subtitle: 'Official source' },
+          }); }}
+          accessibilityRole="link"
         >
           <Globe size={13} color={color.signal} />
           <Text style={card.sourceText}>Official source</Text>
@@ -326,6 +331,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
         <CallerStatusCard
           traveler={selfTraveler}
           disclaimer={entryData.disclaimer}
+          destinationCountry={entryData.destinationCountry}
         />
       ) : null}
 

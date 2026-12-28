@@ -12,9 +12,13 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render, fireEvent } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { PlaceCard } from '../PlaceCard.tsx';
 import type { CanonicalPlace } from '../../../types/canonicalPlace.ts';
+// NOTE: intentional stub — website/booking actions should hand off to the shared browser.
+jest.mock('../../../lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn().mockResolvedValue(true) }));
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -53,6 +57,22 @@ function makePlace(overrides: Partial<CanonicalPlace> = {}): CanonicalPlace {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+it('keeps websites and bookings in the browser while phone calls use the dialer', async () => {
+  const dial = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const place = makePlace({ website: 'https://cafe.example/menu', bookingUrl: 'https://cafe.example/book', phone: '+630001234' });
+  const view = await render(<PlaceCard place={place} />);
+  expect(openInAppBrowser).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByText('cafe.example/menu'));
+  expect(openInAppBrowser).toHaveBeenLastCalledWith(place.website, { source: { title: 'Test Café', subtitle: 'Website' } });
+  await fireEvent.press(view.getByText('Book Now'));
+  expect(openInAppBrowser).toHaveBeenLastCalledWith(place.bookingUrl, { source: { title: 'Test Café', subtitle: 'Booking' } });
+  expect(dial).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByTestId('place-card-phone'));
+  expect(dial).toHaveBeenCalledWith('tel:+630001234');
+  expect(openInAppBrowser).toHaveBeenCalledTimes(2);
+  dial.mockRestore();
+});
 
 describe('PlaceCard — null prop', () => {
   it('renders nothing when place is null', async () => {

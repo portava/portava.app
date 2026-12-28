@@ -13,7 +13,7 @@ import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, TextInput,
-  ActivityIndicator, ScrollView, Alert, Linking,
+  ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
 import { X, ShieldAlert } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -30,6 +30,7 @@ import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { MediaAttachmentTray } from './ui/MediaAttachmentTray.tsx';
 import { errorCopy } from '../lib/errorCopy.ts';
+import { openInAppBrowser } from '../lib/inAppBrowser.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -310,7 +311,10 @@ export function ReportSheet({
                     <Text style={rs.safetySub}>
                       Contact local emergency services (911 / 999 / 112) or reach out via Safe Return in your settings.
                     </Text>
-                    <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
+                    <Pressable accessibilityRole="link" onPress={() => { void openInAppBrowser('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html', {
+                      source: { title: 'Safety resources', subtitle: 'Emergency resources' },
+                      beforeNavigate: onClose,
+                    }); }}>
                       <Text style={rs.safetyLink}>Emergency resources →</Text>
                     </Pressable>
                   </View>

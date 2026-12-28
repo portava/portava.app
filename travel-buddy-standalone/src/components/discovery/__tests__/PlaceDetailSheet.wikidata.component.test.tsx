@@ -3,7 +3,7 @@
  *
  * Confirms that:
  *   1. When wikidataId is set, the Wikidata link row (testID="place-sheet-wikidata") is present.
- *   2. Pressing the Wikidata link calls Linking.openURL with the correct wikidata.org URL.
+ *   2. Pressing the Wikidata link opens the correct URL in Rumazi's browser.
  *   3. When wikidataId is null/absent, the Wikidata link row is not rendered.
  *   4. When getWikidataEnrichment returns a wikipediaUrl, a Wikipedia link appears.
  *   5. Both links are present at the same time when enrichment has a Wikipedia URL.
@@ -36,11 +36,13 @@ jest.mock('react-native', () => {
 });
 
 import React from 'react';
-import { Linking } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { PlaceDetailSheet } from '../PlaceDetailSheet.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 import { getWikidataEnrichment } from '../../../services/discovery.ts';
+// NOTE: intentional stub — verifies browser handoff without presenting another native surface.
+jest.mock('../../../lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn().mockResolvedValue(true) }));
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -114,12 +116,12 @@ const BASE_PLACE: DiscoveryPlace = {
 
 // ── Mount helper ──────────────────────────────────────────────────────────────
 
-async function mountSheet(place: DiscoveryPlace) {
+async function mountSheet(place: DiscoveryPlace, onClose = jest.fn()) {
   return render(
     <PlaceDetailSheet
       place={place}
       visible
-      onClose={jest.fn()}
+      onClose={onClose}
       onAddToPlan={jest.fn()}
     />,
   );
@@ -130,12 +132,6 @@ async function mountSheet(place: DiscoveryPlace) {
 const mockGetWikidataEnrichment = getWikidataEnrichment as jest.MockedFunction<typeof getWikidataEnrichment>;
 
 describe('PlaceDetailSheet — Wikidata link', () => {
-  let openURLSpy: jest.SpyInstance;
-
-  beforeEach(() => {
-    openURLSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-  });
-
   afterEach(() => jest.clearAllMocks());
 
   it('shows the wikidata link row when wikidataId is set', async () => {
@@ -148,19 +144,22 @@ describe('PlaceDetailSheet — Wikidata link', () => {
     });
   });
 
-  it('calls Linking.openURL with the correct wikidata.org URL when pressed', async () => {
+  it('opens Wikidata with the place context and preserves the source sheet', async () => {
     const WIKIDATA_ID = 'Q243';
     const place: DiscoveryPlace = { ...BASE_PLACE, wikidataId: WIKIDATA_ID };
 
-    const { getByTestId } = await mountSheet(place);
+    const onClose = jest.fn();
+    const { getByTestId } = await mountSheet(place, onClose);
 
     await waitFor(() => getByTestId('place-sheet-wikidata'));
 
-    fireEvent.press(getByTestId('place-sheet-wikidata'));
+    await fireEvent.press(getByTestId('place-sheet-wikidata'));
 
-    expect(openURLSpy).toHaveBeenCalledWith(
+    expect(openInAppBrowser).toHaveBeenCalledWith(
       `https://www.wikidata.org/wiki/${WIKIDATA_ID}`,
+      { source: { title: 'Eiffel Tower', subtitle: 'Wikidata' }, beforeNavigate: onClose },
     );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('does not show the wikidata link row when wikidataId is null', async () => {
@@ -186,12 +185,6 @@ describe('PlaceDetailSheet — Wikidata link', () => {
 });
 
 describe('PlaceDetailSheet — Wikidata enrichment (Wikipedia link)', () => {
-  let openURLSpy: jest.SpyInstance;
-
-  beforeEach(() => {
-    openURLSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-  });
-
   afterEach(() => jest.clearAllMocks());
 
   it('shows a Wikipedia link when enrichment provides a wikipediaUrl', async () => {
@@ -225,7 +218,7 @@ describe('PlaceDetailSheet — Wikidata enrichment (Wikipedia link)', () => {
     });
   });
 
-  it('calls Linking.openURL with the Wikipedia URL when the Wikipedia link is pressed', async () => {
+  it('opens Wikipedia with the place context when its link is pressed', async () => {
     const WIKIPEDIA_URL = 'https://en.wikipedia.org/wiki/Eiffel_Tower';
     mockGetWikidataEnrichment.mockResolvedValueOnce({
       description: null,
@@ -237,9 +230,11 @@ describe('PlaceDetailSheet — Wikidata enrichment (Wikipedia link)', () => {
     const { getByTestId } = await mountSheet(place);
 
     await waitFor(() => getByTestId('place-sheet-wikipedia'));
-    fireEvent.press(getByTestId('place-sheet-wikipedia'));
+    await fireEvent.press(getByTestId('place-sheet-wikipedia'));
 
-    expect(openURLSpy).toHaveBeenCalledWith(WIKIPEDIA_URL);
+    expect(openInAppBrowser).toHaveBeenCalledWith(WIKIPEDIA_URL, {
+      source: { title: 'Eiffel Tower', subtitle: 'Wikipedia' }, beforeNavigate: expect.any(Function),
+    });
   });
 
   it('does not show a Wikipedia link when enrichment returns no wikipediaUrl', async () => {
