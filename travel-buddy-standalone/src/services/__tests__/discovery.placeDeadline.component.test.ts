@@ -1,4 +1,4 @@
-import { getDiscoveryPlaces, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_FEED_TIMEOUT_MS } from '../discovery.ts';
+import { getDiscoveryPlaces, getDiscoveryCategoryCounts, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_FEED_TIMEOUT_MS } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
 const realFetch = globalThis.fetch;
@@ -40,3 +40,75 @@ for (const [name, read] of Object.entries(reads)) {
     expect(jest.getTimerCount()).toBe(0);
   });
 }
+
+const filters = { radiusKm: 10, openNow: false, minRating: null };
+function visibleFood(controller = new AbortController()) {
+  return getDiscoveryPlaces('Melbourne', 'food', filters, 1, 'in_city', 'any', null, null,
+    -37.81, 144.96, null, null, false, { foreground: true, signal: controller.signal });
+}
+const page = (places: unknown[] = [{ id: 'node/1' }], refusal?: unknown) =>
+  ({ ok: true, status: 200, json: async () => ({ places, total: places.length, refusal }) } as Response);
+const unavailable = { class: 'upstream_unavailable', code: 'overpass_unavailable', coverage: 'partial' };
+
+it('gives the visible page priority, limits background reads to two and cancels stale city counts', async () => {
+  const stop = new AbortController();
+  let show!: (res: Response) => void;
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { show = resolve; }));
+  const food = visibleFood();
+  const badges = getDiscoveryCategoryCounts('Melbourne', filters, 'near_me', 'any', null, null,
+    -37.81, 144.96, stop.signal);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  show(page());
+  expect((await food).ok).toBe(true);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  stop.abort();
+  expect(await badges).toEqual({});
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [, init] of jest.mocked(fetch).mock.calls.slice(1)) expect(init?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('recovers from a stalled Melbourne first page before the original deadline', async () => {
+  globalThis.fetch = jest.fn(async () => page()).mockImplementationOnce(() => new Promise<Response>(() => {}));
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(10_001);
+  expect(await result).toMatchObject({ ok: true, data: { total: 1 } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('keeps both attempts inside the original deadline', async () => {
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(DISCOVERY_FEED_TIMEOUT_MS + 1);
+  expect(await result).toMatchObject({ ok: false, error: expect.stringContaining('too long') });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('does not retry after a city change', async () => {
+  const controller = new AbortController();
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const result = visibleFood(controller);
+  await jest.advanceTimersByTimeAsync(50);
+  controller.abort();
+  expect((await result).ok).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('retries an empty upstream failure once but preserves real results and non-retryable responses', async () => {
+  globalThis.fetch = jest.fn(async () => page()).mockResolvedValueOnce(page([], unavailable));
+  expect(await visibleFood()).toMatchObject({ ok: true, data: { total: 1 } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const response of [page([]), page([{ id: 'node/2' }], unavailable),
+    { ok: false, status: 403 } as Response, { ok: false, status: 429 } as Response]) {
+    globalThis.fetch = jest.fn(async () => response);
+    await visibleFood();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }
+});

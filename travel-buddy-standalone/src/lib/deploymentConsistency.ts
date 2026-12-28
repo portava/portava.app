@@ -14,9 +14,8 @@
  * shows a clear error screen instead of the app.
  *
  *   - Each address is mapped to a KNOWN deployment when it names one
- *     (production: Supabase ref ajrurzioarfkagpuxfnb, hosts portava.replit.app
- *     and rumazi.com, the public domain in front of the same deployment since
- *     2026-11; beta: ref emfpckykpzfturllshly, host portava-beta.replit.app).
+ *     (production: Supabase ref ajrurzioarfkagpuxfnb; beta: ref
+ *     emfpckykpzfturllshly; their hosts are listed below).
  *     Addresses that name none (a dev server, localhost, a test origin) are not judged.
  *     The publishable key is mapped the same way (production's is the one
  *     .replit commits, beta's the one eas.json's `beta` profile carries; both are
@@ -24,6 +23,8 @@
  *     key rotation never bricks a build; a known key of the OTHER deployment is
  *     a half-overridden build whose every request would be refused (401).
  *   - Two known deployments among the four → refused.
+ *   - The public website (rumazi.com) as the API → refused: it is production's
+ *     web origin, but it answers no /api request.
  *   - EXPO_PUBLIC_DEPLOYMENT_ENV (set only by the `beta` profile in eas.json, so
  *     no EAS environment can supply it) demands that every address name that
  *     deployment: a beta build fully overridden to production is refused too.
@@ -35,15 +36,17 @@
 export interface KnownDeployment {
   name: 'production' | 'beta';
   supabaseRef: string;
-  /** Every host the deployment's API / web origin answers on. The first is the Replit name; the rest are custom domains. */
+  /** Every host the deployment's API answers on; each may be its web origin too. */
   apiHosts: readonly string[];
+  /** Hosts that are only its public website. */
+  webHosts: readonly string[];
   /** The project's PUBLISHABLE key (public by design). src/lib/__tests__/deploymentConsistency.test.ts pins both to their sources. */
   publishableKey: string;
 }
 
 export const KNOWN_DEPLOYMENTS: readonly KnownDeployment[] = [
-  { name: 'production', supabaseRef: 'ajrurzioarfkagpuxfnb', apiHosts: ['portava.replit.app', 'rumazi.com'], publishableKey: 'sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS' },
-  { name: 'beta', supabaseRef: 'emfpckykpzfturllshly', apiHosts: ['portava-beta.replit.app'], publishableKey: 'sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC' },
+  { name: 'production', supabaseRef: 'ajrurzioarfkagpuxfnb', apiHosts: ['portava.replit.app', 'rumazi-production-api.onrender.com'], webHosts: ['rumazi.com', 'www.rumazi.com'], publishableKey: 'sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS' },
+  { name: 'beta', supabaseRef: 'emfpckykpzfturllshly', apiHosts: ['portava-beta.replit.app', 'rumazi-staging.onrender.com'], webHosts: [], publishableKey: 'sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC' },
 ];
 
 export interface DeploymentAddresses {
@@ -90,7 +93,7 @@ export function deploymentConsistencyProblem(a: DeploymentAddresses): string | n
   const webHost = hostOf(a.webOrigin);
   const byRef = KNOWN_DEPLOYMENTS.find((d) => d.supabaseRef === ref)?.name ?? null;
   const byApi = apiHost === null ? null : KNOWN_DEPLOYMENTS.find((d) => d.apiHosts.includes(apiHost))?.name ?? null;
-  const byWeb = webHost === null ? null : KNOWN_DEPLOYMENTS.find((d) => d.apiHosts.includes(webHost))?.name ?? null;
+  const byWeb = webHost === null ? null : KNOWN_DEPLOYMENTS.find((d) => d.apiHosts.includes(webHost) || d.webHosts.includes(webHost))?.name ?? null;
   const key = (a.publishableKey ?? '').trim();
   const byKey = key ? KNOWN_DEPLOYMENTS.find((d) => d.publishableKey === key)?.name ?? null : null;
 
@@ -107,6 +110,9 @@ export function deploymentConsistencyProblem(a: DeploymentAddresses): string | n
     return wrong.length ? `This is a ${want.name} build, but ${wrong.join(' and ')} ${wrong.length > 1 ? 'are' : 'is'} not ${want.name}'s.` : null;
   }
 
+  if (apiHost !== null && KNOWN_DEPLOYMENTS.some((d) => d.webHosts.includes(apiHost))) {
+    return `This build's API address (${apiHost}) is the public website, which has no API.`;
+  }
   const names = new Set([byRef, byApi, byWeb, byKey].filter((n): n is KnownDeployment['name'] => n !== null));
   if (names.size > 1) {
     return `This build's database is ${byRef ?? 'unknown'} but its API is ${byApi ?? 'unknown'}${byWeb ? ` and its web origin is ${byWeb}` : ''}${byKey ? ` and its publishable key is ${byKey}'s` : ''}.`;
