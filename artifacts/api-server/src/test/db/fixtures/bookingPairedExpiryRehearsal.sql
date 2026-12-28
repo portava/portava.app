@@ -25,6 +25,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $deadl
 $deadline$;
 REVOKE ALL ON FUNCTION public.trail_pair_deadline(public.trail_mixed_recoveries) FROM PUBLIC,anon,authenticated,service_role;
 
+-- The 15 minutes limit work that was not sent. Once the Buddy is confirmed and the outing recorded the request, the
+-- pair waits for the host until the deadline the outing gave its party, whatever the age of the job (4348; 4434 does
+-- the same for a standalone request). This only keeps the pair readable: it permits no write and approves nobody.
+CREATE FUNCTION public.trail_pair_sent(x public.trail_mixed_recoveries) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $sent$
+ SELECT coalesce((SELECT f->'assigned'='true' AND (f->'admitted'='true' OR (
+     f->>'roamState'='submitted' AND public.roam_request_recorded(l.id,f->'roamReceipt')
+     AND EXISTS(SELECT FROM public.roam_parties p WHERE p.outing_id=l.outing_id AND p.request_id=l.id
+       AND p.state IN ('pending','waitlisted','held','approved','reconfirm') AND p.deadline>clock_timestamp())))
+   FROM public.trail_mixed_native(x) f, public.roam_core_jobs j JOIN public.roam_trip_links l ON l.id=j.link
+   WHERE j.operation=x.roam),false)
+$sent$;
+REVOKE ALL ON FUNCTION public.trail_pair_sent(public.trail_mixed_recoveries) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.trail_stop_pair(target uuid,revoked boolean DEFAULT false,reset_approval boolean DEFAULT false) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $stop$
 DECLARE x public.trail_mixed_recoveries; a public.rab_owner_operations; b public.rent_buddy_bookings;
@@ -37,9 +51,9 @@ BEGIN
  SELECT * INTO j FROM public.roam_core_jobs WHERE operation=x.roam FOR UPDATE;
  SELECT * INTO l FROM public.roam_trip_links WHERE id=j.link FOR UPDATE;
  facts:=public.trail_mixed_native(x);
- -- A crash after both commits needs only the existing completion read.
- -- Never issue a new lease at cutover for a job of unknown age.
- IF x.enqueued_at IS NOT NULL AND facts->'assigned'='true' AND facts->'admitted'='true' THEN
+ -- A crash after both commits needs only the existing completion read, also
+ -- for a job of unknown age at cutover: nothing of it is left to execute.
+ IF facts->'assigned'='true' AND facts->'admitted'='true' THEN
    RETURN false;
  END IF;
  expired:=coalesce(public.trail_pair_deadline(x)<=clock_timestamp(),true);
@@ -47,7 +61,7 @@ BEGIN
  -- host's approval. Both owners already committed. Only the recorded request
  -- on this link permits recovery while waiting for the host. The ordinary
  -- claim still checks the trip, review and generation before reconciling.
- IF NOT expired AND NOT revoked AND facts->'assigned'='true'
+ IF (NOT expired OR public.trail_pair_sent(x)) AND NOT revoked AND facts->'assigned'='true'
     AND facts->>'roamState'='submitted'
     AND public.roam_request_recorded(l.id,facts->'roamReceipt')
     AND facts->'roamReceipt' @> jsonb_build_object('requestId',l.id,'party',cardinality(l.people))
@@ -93,7 +107,8 @@ LANGUAGE plpgsql SET search_path=pg_catalog,public AS $clock$
 BEGIN
  IF NEW.enqueued_at IS DISTINCT FROM OLD.enqueued_at THEN RAISE EXCEPTION 'immutable_pair_enqueue_time'; END IF;
  IF OLD.stopped_for IS NOT NULL AND NEW IS DISTINCT FROM OLD THEN RAISE EXCEPTION 'pair_requires_review'; END IF;
- IF NEW.lease IS NOT NULL AND NEW.status<>'completed' THEN
+ -- With nothing left to send, a lease ending in the past would only put this pair before every other one.
+ IF NEW.lease IS NOT NULL AND NEW.status<>'completed' AND NOT public.trail_pair_sent(NEW) THEN
    NEW.due:=least(NEW.due,NEW.enqueued_at+interval '15 minutes');
  END IF;
  RETURN NEW;
@@ -153,8 +168,10 @@ BEGIN
       AND OLD.expires_at>decision_time AND NEW.expires_at>=OLD.expires_at THEN RETURN NULL; END IF;
    renew:=TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
      AND OLD.expires_at<=decision_time;
-   FOR target IN SELECT id FROM public.trail_mixed_recoveries WHERE trip=OLD.trip AND principal=OLD.principal
-     AND status<>'completed' AND stopped_for IS NULL ORDER BY id LOOP
+   -- A sent request did not end with the permission, so a renewal has nothing of it to stop. A submission holds the
+   -- permission's row, so none can commit between this read and the stop.
+   FOR target IN SELECT m.id FROM public.trail_mixed_recoveries m WHERE m.trip=OLD.trip AND m.principal=OLD.principal
+     AND m.status<>'completed' AND m.stopped_for IS NULL AND NOT (renew AND public.trail_pair_sent(m)) ORDER BY m.id LOOP
      PERFORM public.trail_stop_pair(target,true,NOT renew);
    END LOOP;
    -- The members approved the earlier coordinator. A renewal after the permission
