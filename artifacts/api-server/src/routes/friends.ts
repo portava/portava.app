@@ -6,9 +6,9 @@ import {
   decideDeclineRequest,
   decideCancelRequest,
   normalizedFriendshipPair,
-  isUuid,
+  isUuid, inLowerCase,
 } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer } from "../lib/friendRequestAnswer.js";
+import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided } from "../lib/friendRequestAnswer.js";
 import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { announceDeparture, closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
@@ -27,7 +27,7 @@ import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../l
 // TODO: friends system not in spec — if it is dropped, unregister this router
 // in routes/index.ts and remove user_friendships/friend_requests references
 // across the codebase.
-const router = Router();
+const router = Router(); for (const id of ["userId", "friendId", "requestId"]) router.param(id, inLowerCase);
 
 const PROFILE_PUBLIC = "id, handle, name, avatar_url";
 
@@ -133,8 +133,8 @@ router.post("/users/:userId/friend-request", async (req, res) => {
     { seen: existing },
   );
   if (decideErr) {
-    req.log.error({ err: decideErr, recipientId }, "friend request could not be decided — nothing stored");
-    sendError(res, "db_error", decideErr.message);
+    refuseUndecided(req, res, decideErr,
+      { action: "ask", recipientId });
     return;
   }
 
@@ -148,7 +148,7 @@ router.post("/users/:userId/friend-request", async (req, res) => {
       void notifyFriendAccepted(sc, {
         actorId: user.id,
         requesterId: recipientId,
-        requestId: requestId!,
+        requestId: requestId!, at: decided.at,
       });
       res.status(200).json({ requestId, status: "friends", autoAccepted: true });
       return;
@@ -166,7 +166,7 @@ router.post("/users/:userId/friend-request", async (req, res) => {
       // The recipient hears about it (socialActivityNotifier.ts), but not again
       // after they declined, or about a request that was withdrawn and re-sent.
       if (decided.how !== "again") {
-        void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: requestId! });
+        void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: requestId!, at: decided.at });
       }
       return;
 
@@ -240,8 +240,8 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     { requestId },
   );
   if (acceptErr) {
-    req.log.error({ err: acceptErr, requestId }, "friend request accept failed — nothing stored");
-    sendError(res, "db_error", acceptErr.message);
+    refuseUndecided(req, res, acceptErr,
+      { action: "accept", requestId });
     return;
   }
   if (decided.result !== "friends") {
@@ -249,7 +249,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
 
-  if (decided.changed) void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
+  if (decided.changed) void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId, at: decided.at });
   res.status(200).json({ status: "friends", requestId });
 });
 
@@ -303,8 +303,8 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
     { requestId },
   );
   if (declineErr) {
-    req.log.error({ err: declineErr, requestId }, "friend request decline failed — nothing stored");
-    sendError(res, "db_error", declineErr.message);
+    refuseUndecided(req, res, declineErr,
+      { action: "decline", requestId });
     return;
   }
   if (decided.result !== "declined") {
@@ -363,8 +363,8 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
     { requestId },
   );
   if (cancelErr) {
-    req.log.error({ err: cancelErr, requestId }, "friend request cancel failed — nothing stored");
-    sendError(res, "db_error", cancelErr.message);
+    refuseUndecided(req, res, cancelErr,
+      { action: "cancel", requestId });
     return;
   }
   if (decided.result !== "cancelled") {

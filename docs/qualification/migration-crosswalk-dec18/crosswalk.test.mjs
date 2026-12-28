@@ -109,6 +109,8 @@ test('the report has no unfilled placeholder and every local link works', () => 
 test('the replay job checks out every file the report links to', () => {
   const [, list] = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8').match(/sparse-checkout: \|\n((?: {12}\S.*\n)+)/);
   const out = list.trim().split(/\s+/);
+  // The report needs one file of that folder. The cases that are kept there for other tests stay out of this job.
+  assert.deepEqual(out.filter((p) => /^docs\/qualification\/roam/.test(p)), ['docs/qualification/roam/apply-4428-4432.md']);
   const missing = (text, dir) => [...text.matchAll(/\]\((?!https?:|#)([^)#\s]+)[^)]*\)/g)].map(([, link]) => relative(ROOT, join(dir, link))).filter((f) => !out.some((p) => f === p || f.startsWith(`${p}/`)));
   for (const f of ['README.md', 'evidence/README.md']) assert.deepEqual(missing(readFileSync(join(HERE, f), 'utf8'), join(HERE, dirname(f))), [], f);
   assert.deepEqual(missing('[a](README.md) [b](../../../artifacts/api-server/package.json)', HERE), ['artifacts/api-server/package.json']);
@@ -130,28 +132,61 @@ test('the replay workflow starts for every file the replay reads outside this di
 });
 
 // The two plan files wait for the owner. While they do not fit, their tests are red and the replay still has to run.
-test('the plan is checked in a job of its own, and every other test before the replay', () => {
+test('each plan is checked in a job of its own, and every other test before the replay', () => {
   const jobs = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8').split('\njobs:\n')[1];
   const job = Object.fromEntries(jobs.split(/^ {2}(?=\w+:$)/m).slice(1).map((text) => [text.slice(0, text.indexOf(':')), text]));
-  assert.deepEqual(Object.keys(job), ['replay', 'plan', 'suites']);
-  const own = ['verify-release-plan', 'propose-plan'];
-  assert.ok(job.replay.includes(`          shopt -s extglob\n          node --test "$CROSSWALK"/!(${own.join('|')}).test.mjs\n`));
+  assert.deepEqual(Object.keys(job), ['replay', 'plan', 'qualification', 'suites']);
+  const own = ['verify-release-plan', 'propose-plan'], local = 'verify-qualification-plan';
+  assert.ok(job.replay.includes(`          shopt -s extglob\n          node --test "$CROSSWALK"/!(${[...own, local].join('|')}).test.mjs\n`));
   assert.ok(job.plan.includes(`        run: node --test ${own.map((f) => `"$CROSSWALK/${f}.test.mjs"`).join(' ')}\n`));
-  for (const f of own) assert.ok(readdirSync(HERE).includes(`${f}.test.mjs`), f);
+  // The list that nobody approved is a check beside the approved one. It never replaces it.
+  assert.ok(job.qualification.includes(`        run: node --test "$CROSSWALK/${local}.test.mjs"\n`));
+  assert.ok(job.qualification.includes('        run: python3 -B docs/qualification/reliability-dec28/preflight.py\n'));
+  assert.doesNotMatch(job.plan, /qualification-plan|preflight/);
+  for (const f of [...own, local]) assert.ok(readdirSync(HERE).includes(`${f}.test.mjs`), f);
   // Its failure stays visible, and nothing waits for it or switches it off.
   assert.doesNotMatch(jobs, /continue-on-error|needs:/);
-  assert.doesNotMatch(job.plan, /^ {4}if:|^ {8}if:/m);
+  assert.doesNotMatch(job.plan + job.qualification, /^ {4}if:|^ {8}if:/m);
+});
+
+test('the rollback rehearsal holds the run to the local list and then to the approved plan', () => {
+  const end = readFileSync(join(HERE, 'rehearse-rollback.mjs'), 'utf8').split('// Compare after writing the report')[1];
+  assert.match(end, /\n {2}verifyQualificationPlan\(run, report\);\n[\s\S]*\n {2}verifyReleasePlan\(run, report\);\n/);
+  assert.match(readFileSync(join(HERE, 'verify-release-plan.mjs'), 'utf8'), /export function verifyReleasePlan\(run, rollback, plan = recordedPlan\) \{\n {2}verifyPlan\(run, rollback, plan, 83\);\n\}/);
 });
 
 // run-again-and-return.mjs rehearses these lists. A guide that changes its order has to change the rehearsal too.
 test('the rehearsed orders are the ones their guides write down', () => {
   const [drain, trips] = WRITTEN_ORDERS.map((o) => readFileSync(join(ROOT, o.guide), 'utf8'));
-  assert.match(drain, /undo 4411 and then 4403 .*If 4440 is installed, undo it next \(4441 before it.*\n(?:.*\n)*4\. When the preflight reports ready.*\n\s+run `db\/rollback\/2026-12-18-4395-/);
-  assert.deepEqual(WRITTEN_ORDERS[0].steps, ['4411', '4403', '4441', '4440', '4395']);
+  assert.match(drain, /undo 4411 and then 4403 .*If 4440 is installed, undo it next \(4471 and 4441 before it, .*\n(?:.*\n)*4\. When the preflight reports ready.*\n\s+run `db\/rollback\/2026-12-18-4395-/);
+  assert.deepEqual(WRITTEN_ORDERS[0].steps, ['4411', '4403', '4471', '4441', '4440', '4395']);
   const back = trips.split('The way back:')[1].split('Each file is one transaction.')[0];
   const steps = [...back.matchAll(/^\d\. (?:The rollback files? of ([\d, and]+)\.|`(2026-[\w-]+\.sql)`)/gm)].flatMap(([, files, script]) => script ?? files.match(/\d{4}/g));
   assert.deepEqual(WRITTEN_ORDERS[1].steps, steps);
   for (const s of WRITTEN_ORDERS.flatMap((o) => [...o.steps, ...o.forward])) assert.ok(readRollback(/^\d{4}$/.test(s) ? rollbackOf(s) : s).includes('BEGIN;'), s);
+});
+
+test('the recorded rehearsal ran every step of the written orders', () => {
+  const lines = readFileSync(join(HERE, 'evidence/written-orders.csv'), 'utf8').trimEnd().split('\n').slice(1);
+  for (const o of WRITTEN_ORDERS) {
+    const own = lines.filter((l) => l.startsWith(`${o.name},`)), steps = [...o.steps, ...o.forward].map((s) => (/^\d{4}$/.test(s) ? rollbackOf(s) : s));
+    assert.deepEqual(own.slice(0, -1), steps.map((script, i) => `${o.name},${o.guide},${i + 1},${script},ran`));
+    assert.match(own.at(-1), /,the planner,"\d+ files applied again, same end[^"]*"$/);
+  }
+});
+
+// Whoever has to undo a release reads this section. A file that it does not name is a file without a way back.
+test('the report says for every file from 4395 on what stops its rollback, and in which order the last six come off', () => {
+  const section = readFileSync(join(HERE, 'README.md'), 'utf8').split('### What stops a rollback on a database in use\n')[1].split('\n### ')[0];
+  const files = listMigrationFiles().filter((f) => f >= '4395').map((f) => f.slice(0, 4));
+  const named = new Set([...section.matchAll(/\b(4\d{3}) to (4\d{3})\b/g)].flatMap(([, a, b]) => files.filter((f) => f >= a && f <= b)).concat(section.match(/\b4\d{3}\b/g)));
+  assert.deepEqual(files.filter((f) => !named.has(f)), []);
+  assert.match(section, /4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
+  // The two orders that the scripts themselves enforce: each older script asks for the newer one to be gone.
+  for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467']]) {
+    assert.ok(readRollback(rollbackOf(older)).includes(`Roll back ${newer} before ${older}`), `${older} asks for ${newer}`);
+    assert.ok(section.includes(`${newer} before ${older}`), `${newer} before ${older}`);
+  }
 });
 
 test('every finding named by the list of known failures exists, and every entry says which error to expect', () => {

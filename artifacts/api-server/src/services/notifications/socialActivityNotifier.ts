@@ -60,7 +60,7 @@ interface Delivery {
   params: Record<string, string>;
   /** Overrides the template's title; given the actor's @handle. */
   title?: (actor: string) => string;
-  actionUrl?: string; /** Each call is something new: an earlier notice about the same source does not stand for it. */ eachTime?: boolean;
+  actionUrl?: string; /** The moment of what is told. A notice about the same source from before it does not stand for this one; one from after it does. */ since?: string;
 }
 
 /**
@@ -84,7 +84,7 @@ export async function deliverSocialNotification(sc: SupabaseClient | null, d: De
       sourceId: d.sourceId,
       params: { actor, ...d.params },
       ...(d.title ? { title: d.title(actor) } : {}),
-      ...(d.actionUrl ? { actionUrl: d.actionUrl } : {}), ...(d.eachTime ? { dedupNotBefore: new Date().toISOString() } : {}),
+      ...(d.actionUrl ? { actionUrl: d.actionUrl } : {}), ...(d.since ? { dedupNotBefore: d.since } : {}),
     });
     if (!row) return false;
     await new NotificationRouter(sc).route(row);
@@ -191,10 +191,10 @@ export function notifyFollowed(
   });
 }
 
-/** Someone asked to connect (a friend request, or a follow of a private profile). Called once for each time it is asked (friend_request_decide says for which call): after a friendship that ended it has the number of the first time, and is told as well. */
+/** Someone asked to connect (a friend request, or a follow of a private profile). Told once for each time it is asked, which was `at` (friend_request_decide): after a friendship that ended it has the number of the first time, and is told as well. */
 export function notifyFriendRequested(
   sc: SupabaseClient | null,
-  a: { actorId: string; recipientId: string; requestId: string },
+  a: { actorId: string; recipientId: string; requestId: string; at?: string },
 ): Promise<boolean> {
   return deliverSocialNotification(sc, {
     recipientId: a.recipientId,
@@ -202,20 +202,20 @@ export function notifyFriendRequested(
     eventType: "trip_crew.friend_request",
     sourceType: "friend_request",
     sourceId: a.requestId,
-    params: {}, eachTime: true,
+    params: {}, since: a.at ?? new Date().toISOString(),
     // The incoming-requests screen is where they are accepted or declined.
     actionUrl: "/follow-requests",
   });
 }
 
-/** A friend request was accepted, by its recipient or because both had asked: tell the person who asked first. Called once for each friendship, so one that began again minutes later is told as well. */
+/** A friend request was accepted, by its recipient or because both had asked: tell the person who asked first. Told once for each friendship, which began `at`, so one that began again minutes later is told as well. */
 export function notifyFriendAccepted(
   sc: SupabaseClient | null,
-  a: { actorId: string; requesterId: string; requestId: string },
+  a: { actorId: string; requesterId: string; requestId: string; at?: string },
 ): Promise<boolean> {
   return deliverSocialNotification(sc, {
     recipientId: a.requesterId, actorId: a.actorId, eventType: "trip_crew.friend_accepted",
-    sourceType: "friend_request", sourceId: a.requestId, params: { userId: a.actorId }, eachTime: true,
+    sourceType: "friend_request", sourceId: a.requestId, params: { userId: a.actorId }, since: a.at ?? new Date().toISOString(),
   });
 }
 

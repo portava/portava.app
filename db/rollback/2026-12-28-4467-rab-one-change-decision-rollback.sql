@@ -1,27 +1,39 @@
 -- Rollback of artifacts/api-server/src/migrations/4467_rab_one_change_decision.sql.
 --
--- It removes the two functions that raise and answer a change, and the rule of one open request for each field, and puts
--- 4372's rab_suggest_booking_changes back. The API that belongs to 4467 then refuses to raise or answer a change (503). An
--- older API works again with the faults that 4467 describes: two answers at once are both taken, and a request past its
--- deadline can be accepted. Close Rent a Buddy for that time (rent_buddy_enabled off).
+-- It removes the two functions that raise and answer a change with the two that they ask, and the rule of one open request
+-- for each field, and puts 4372's rab_suggest_booking_changes back. The API that belongs to 4467 then refuses to raise or
+-- answer a change (503). An older API works again with the faults that 4467 describes: two answers at once are both taken,
+-- and a request past its deadline can be accepted. Close Rent a Buddy for that time (rent_buddy_enabled off).
+--
+-- It refuses when one of the five functions is no longer the text of 4467: a later migration changed it, undo that one first.
 --
 -- Not undone: answers that were given, and requests that 4467 closed. Afterwards 4467 can be applied again.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
+DECLARE known record; installed text;
 BEGIN
   IF to_regprocedure('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)') IS NULL THEN
     RAISE EXCEPTION '4467 is not installed';
   END IF;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)'))
-     IS DISTINCT FROM '51a2ab170cb68fa793a0e17fd5c57ea1' THEN
-    RAISE EXCEPTION 'rab_suggest_booking_changes is not the text of 4467: roll back what replaced it first';
-  END IF;
+  FOR known IN SELECT * FROM (VALUES
+      ('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)','fa061dafd6b8f5b93b35970bfa2e093b'),
+      ('public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)','ea106807f35c4c2d6a287ad69e350bbd'),
+      ('public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)','944f9899f38e6075c39b7f951cc1776e'),
+      ('public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)','d09cef643f89948f96a80d0a2f89ea5f'),
+      ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)','02d5db4803d51bf2e4117eb044cd18bc')) v(name,body) LOOP
+    SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
+    IF installed IS DISTINCT FROM known.body THEN
+      RAISE EXCEPTION '% is not the text of 4467 (found %): undo what changed it later first',known.name,coalesce(installed,'none');
+    END IF;
+  END LOOP;
 END
 $guard$;
 DROP INDEX public.buddy_booking_change_requests_one_open;
 DROP FUNCTION public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb);
 DROP FUNCTION public.rab_raise_booking_change(uuid, uuid, text, jsonb, text);
+DROP FUNCTION public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb);
+DROP FUNCTION public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamptz);
 
 CREATE OR REPLACE FUNCTION public.rab_suggest_booking_changes(
   p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text DEFAULT NULL)

@@ -22,7 +22,7 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
-import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer } from "../lib/friendRequestAnswer.js";
+import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided } from "../lib/friendRequestAnswer.js";
 import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
   // One function for both accept routes and one for the cancel and both declines
@@ -324,10 +324,10 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
   // withdrawal or a second tap at the same moment waits for this one or goes
   // before it, and whoever comes second is told what is stored (migration 4469,
   // the same decision as POST /friend-requests/:requestId/accept).
-  const { decision, error: acceptErr } = await decideFriendRequest(permSc, user.id, fr.requester_id, "accept", { requestId: id });
+  const { decision, error: acceptErr } = await decideFriendRequest(permSc, user.id, fr.requester_id, "accept", { requestId: fr.id });
   if (acceptErr) {
-    req.log.error({ err: acceptErr }, "friend request accept failed — nothing stored");
-    sendError(res, "db_error", acceptErr.message);
+    refuseUndecided(req, res, acceptErr,
+      { action: "accept", requestId: id });
     return;
   }
   if (decision.result !== "friends") {
@@ -335,7 +335,7 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
     return;
   }
 
-  if (decision.changed) void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
+  if (decision.changed) void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: fr.id, at: decision.at });
   res.status(200).json({ status: "friends", requestId: id });
 });
 
@@ -374,10 +374,10 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
 
   // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a
   // decline. It is stored with it (migration 4469); without it the decline stands.
-  const { decision, error: declineErr } = await decideFriendRequest(permScD, user.id, fr.requester_id, "decline", { requestId: id });
+  const { decision, error: declineErr } = await decideFriendRequest(permScD, user.id, fr.requester_id, "decline", { requestId: fr.id });
   if (declineErr) {
-    req.log.error({ err: declineErr }, "friend request decline failed — nothing stored");
-    sendError(res, "db_error", declineErr.message);
+    refuseUndecided(req, res, declineErr,
+      { action: "decline", requestId: id });
     return;
   }
   if (decision.result !== "declined") {
@@ -427,10 +427,10 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
   // Withdrawn only while nobody has answered it. An accept that was stored first
   // stands: the two are friends then, and the answer says that the request is
   // already accepted (migration 4469).
-  const { decision, error: cancelErr } = await decideFriendRequest(permScC, user.id, fr.recipient_id, "cancel", { requestId: id });
+  const { decision, error: cancelErr } = await decideFriendRequest(permScC, user.id, fr.recipient_id, "cancel", { requestId: fr.id });
   if (cancelErr) {
-    req.log.error({ err: cancelErr }, "friend request cancel failed — nothing stored");
-    sendError(res, "db_error", cancelErr.message);
+    refuseUndecided(req, res, cancelErr,
+      { action: "cancel", requestId: id });
     return;
   }
   if (decision.result !== "cancelled") {

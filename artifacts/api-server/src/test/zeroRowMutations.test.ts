@@ -154,7 +154,7 @@ function makeClient(tables: Record<string, Row[]>): { db: Db; client: any } {
     db,
     client: {
       from,
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (fn: string) => ({ data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn}` } }),
       auth: { getUser: async () => ({ data: { user: { id: CURRENT_USER } }, error: null }) },
       storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     },

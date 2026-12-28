@@ -269,7 +269,7 @@ export function BookingLifecyclePanel({
                 onPress: () => run('complete', () => completeBooking(booking.id),
                   party === 'buddy'
                     ? { title: 'Marked complete', body: 'Waiting for the traveller to confirm.' }
-                    : { title: 'Session complete', body: 'Thanks — you can leave a review now.' },
+                    : { title: 'Session complete', body: `Thanks. ${REVIEW_IS_HERE}` },
                   'Could not complete the session.'),
               },
             ],
@@ -293,7 +293,7 @@ export function BookingLifecyclePanel({
               disabled={busy !== null}
               testID="lifecycle-confirm"
               onPress={() => run('confirm', () => travelerConfirmComplete(booking.id),
-                { title: 'Confirmed', body: 'The booking is complete. You can leave a review now.' },
+                { title: 'Confirmed', body: `The booking is complete. ${REVIEW_IS_HERE}` },
                 'Could not confirm the booking.')}
             >
               {busy === 'confirm' ? <ActivityIndicator color={color.onInk} /> : <ThumbsUp size={16} color={color.onInk} />}
@@ -488,3 +488,6 @@ const m = StyleSheet.create({
   send: { flex: 1, alignItems: 'center', padding: space.md, borderRadius: radius.md, backgroundColor: color.ink },
   sendText: { ...t.bodyStrong, color: color.onInk },
 });
+
+/** Whether there is a review only the server knows. The booking page asks it and shows the button (ServiceReceiptPanel). */
+const REVIEW_IS_HERE = 'If this booking can be reviewed, "Leave a review" is on this page.';

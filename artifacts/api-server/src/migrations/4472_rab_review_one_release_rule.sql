@@ -17,6 +17,11 @@
 -- a decision that had begun earlier and ended later left out a review that had come out in between. And an approved review
 -- with an open objection from before the policy was never found by the worker, although an objection hides nothing.
 --
+-- And two answers that were wrong, on every database. A session that was disputed while it ran has no end on record, because
+-- the two may still be together, so nobody could review it, not even after the decision: the moment of the dispute is now the
+-- end of what is proven, as it is for a booking in a plan (4406). And a hold that had been decided was answered as if it
+-- held the review again: that is a conflict now. One administrator holds a review once; another one can, or reject it.
+--
 -- What rb_set_review_deadline did, and what does it from here:
 --   who may write, and in which role     rab_bind_review (4210), for each status with a verified served segment
 --   the lock on the booking              rab_bind_review
@@ -53,10 +58,10 @@ BEGIN
       ('public.rab_refresh_review_release(uuid)',true,ARRAY['e9eebb602acd8f15996760a011ab7808','07c669cbdb7f347e8a693ec6a5706a68']),
       ('public.rab_release_due_reviews()',true,ARRAY['2a5d1772b69bb74d140379bf05313c9d','98c96680ce6d7df6af729f9c89a5bd6c']),
       ('public.rab_bind_review()',true,ARRAY['4338da2756d5af66a8cb7eb5737455ef']),
-      ('public.rab_review_right(uuid,uuid)',true,ARRAY['17ee4ebf263616850d8e501555f24802']),
+      ('public.rab_review_right(uuid,uuid)',true,ARRAY['17ee4ebf263616850d8e501555f24802','9b1e3ae810c7d587f655c9e32e15fe76']),
       ('public.rab_review_changed()',true,ARRAY['97eab0863b7fc50cc2851935ac6b71eb']),
       ('public.rab_review_under_hold(uuid,boolean)',true,ARRAY['e3652353db709251458b3fee901c70d5']),
-      ('public.rab_hold_review(uuid,uuid,text,text)',true,ARRAY['19099202cd5f9453f5ce1ded95f8a30a']),
+      ('public.rab_hold_review(uuid,uuid,text,text)',true,ARRAY['19099202cd5f9453f5ce1ded95f8a30a','bc373dcdde8f6342897c48383df03b5a']),
       ('public.rab_appeal_review(uuid,uuid,text)',true,ARRAY['b71f745de1451b3e25ea338ea3b7b3da']),
       ('public.rab_decide_review_appeal(uuid,uuid,boolean,text)',true,ARRAY['dc30007ae2f0d6be1e86ccc67e5c0f61']),
       ('public.rab_review_effect_eligible(public.rent_buddy_reviews)',true,ARRAY['08403d044ae7440bf78048ecbafeb856']),
@@ -151,6 +156,40 @@ BEGIN
   IF EXISTS(SELECT FROM public.rent_buddy_reviews WHERE booking_id=p_booking) THEN PERFORM public.rab_set_public_rating(owner); END IF;
 END $$;
 
+-- Who may review, and from when to when the service is proven. The offer and rab_bind_review both ask this.
+CREATE OR REPLACE FUNCTION public.rab_review_right(p_actor uuid,p_booking uuid)
+RETURNS TABLE(subject_id uuid,direction text,began_at timestamptz,ended_at timestamptz)
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT CASE WHEN p_actor=b.traveler_id THEN bp.user_id ELSE b.traveler_id END,
+    CASE WHEN p_actor=b.traveler_id THEN 'traveler' ELSE 'buddy' END, meet.verified_at,served.until
+  FROM public.rent_buddy_bookings b JOIN public.rent_buddy_profiles bp ON bp.id=b.buddy_id
+  JOIN public.rab_rescue_meetups meet ON meet.offer_id=b.id AND meet.generation=b.rab_generation AND meet.verified_at=b.started_at
+  LEFT JOIN public.rab_served_segments s ON s.booking_id=b.id AND s.buddy_id=b.buddy_id AND s.began_at=meet.verified_at
+  CROSS JOIN LATERAL (SELECT coalesce(s.ended_at,b.completed_at,(SELECT min(d.created_at) FROM public.rent_buddy_disputes d
+    WHERE d.booking_id=b.id AND d.created_at>meet.verified_at)) AS until) served
+  WHERE b.id=p_booking AND p_actor IN (bp.user_id,b.traveler_id) AND bp.user_id<>b.traveler_id
+    AND b.status IN ('completed','completed_pending_traveler_confirmation','disputed')
+    AND served.until>meet.verified_at;
+$$;
+
+-- A hold that somebody has decided holds nothing: the same request again is no success.
+CREATE OR REPLACE FUNCTION public.rab_hold_review(p_actor uuid,p_review uuid,p_basis text,p_reason text) RETURNS uuid
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+DECLARE booking uuid; held public.rab_review_appeals;
+BEGIN
+ IF p_actor IS NULL OR p_basis IS NULL OR p_basis NOT IN ('attendance','delivered_segment','eligibility')
+    OR nullif(trim(p_reason),'') IS NULL OR length(p_reason)>2000 THEN RAISE EXCEPTION 'invalid_decision'; END IF;
+ SELECT b.id INTO STRICT booking FROM public.rent_buddy_reviews r JOIN public.rent_buddy_bookings b ON b.id=r.booking_id
+   JOIN public.rab_review_policies p ON p.id=r.rab_policy_id
+   WHERE r.id=p_review AND p.version='rab-review-v1.0' FOR UPDATE OF b;
+ INSERT INTO public.rab_review_appeals(review_id,appellant,reason,hold_basis)
+   VALUES(p_review,p_actor,p_reason,p_basis) ON CONFLICT(review_id,appellant) DO NOTHING;
+ SELECT * INTO STRICT held FROM public.rab_review_appeals WHERE review_id=p_review AND appellant=p_actor;
+ IF held.decided_at IS NOT NULL OR (held.hold_basis,held.reason) IS DISTINCT FROM (p_basis,p_reason) THEN RAISE EXCEPTION 'decision_conflict'; END IF;
+ PERFORM public.rab_refresh_review_release(booking);
+ RETURN held.id;
+END $$;
+
 -- An anonymous review has nothing to publish, and one without a policy is not due: neither may hold a place in the queue.
 -- Who decides about a review holds its row and then wants the booking, so the worker does not wait for a row: the booking
 -- stays due for the next run. Buddies come in one order, or two workers could wait for each other.
@@ -237,11 +276,16 @@ END
 $rows$;
 DROP TRIGGER IF EXISTS rb_set_review_deadline ON public.rent_buddy_reviews;
 DROP FUNCTION IF EXISTS public.rb_set_review_deadline();
+-- The rollback let nobody approve a policy beside that trigger.
+DROP TRIGGER IF EXISTS rab_policy_waits_for_4472 ON public.rab_review_policies;
+DROP FUNCTION IF EXISTS public.rab_policy_waits_for_4472();
 
 DO $post$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_refresh_review_release(uuid)'::regprocedure)<>'07c669cbdb7f347e8a693ec6a5706a68'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_release_due_reviews()'::regprocedure)<>'98c96680ce6d7df6af729f9c89a5bd6c'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_review_right(uuid,uuid)'::regprocedure)<>'9b1e3ae810c7d587f655c9e32e15fe76'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_hold_review(uuid,uuid,text,text)'::regprocedure)<>'bc373dcdde8f6342897c48383df03b5a'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.rb_cache_visible_review_rating(uuid)'))<>'37c14463c93a65893995f189efbcff08' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4472): a function was not written as expected';
   END IF;
@@ -255,7 +299,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
        WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('rab_review_anonymous','rab_review_counts','rab_set_public_rating',
-         'rab_refresh_review_release','rab_release_due_reviews') AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid)) THEN
+         'rab_refresh_review_release','rab_release_due_reviews','rab_review_right','rab_hold_review') AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid)) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4472): only the server may run the review functions';
   END IF;
   -- Whatever made the row: before the policy's date only an allowed early end may show a review.

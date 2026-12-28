@@ -19,7 +19,17 @@ python3 -B "$q/test_reliability.py" -v
 node --import ./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs "$q/concurrency.mjs"
 ```
 
-The preflight compares the forward plan, 129 migration hashes, 128 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The stored rehearsal records eight retained receipts and four refused reversals (4386 and 4392–4394). Keep backup recovery available. Continue withholding 4383.
+The preflight compares the forward plan, 129 migration hashes, 128 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The pins of four reversals were renewed on December 28, after the recorded PostgreSQL 16 and 17 rehearsals:
+
+- 4440 refuses while 4471 is installed, and its header names 4471.
+- 4467 and 4472 refuse when any function they replace was changed since. 4472 also locks the review policies before it looks for one.
+- 4471 accepts the function also where 4417 or 4421 was taken back first. Before that neither 4471 nor 4440 could be taken back then.
+
+The guards change nothing when the files come off newest first. The present texts ran on local PostgreSQL 16.15, on copies of a clean and of an upgraded database: newest first from 4472 to 4440 with every script started twice, in both [written orders](../migration-crosswalk-dec18/README.md#the-two-written-orders-with-4471-december-28), and with 4417 and 4421 before 4471. The migrations put the same catalog back each time, apart from the owner's rights on two tables, which are written out or implied. That comparison does not look at the order of columns. `rollbackOrderGuards` has a test for each guard. PostgreSQL 17 has not run the present texts.
+
+The stored rehearsal records eight retained receipts and four refused reversals (4386 and 4392–4394). Keep backup recovery available. Continue withholding 4383.
+
+The job "local qualification record matches the files" of the [replay workflow](../../../.github/workflows/migration-crosswalk.yml) runs the preflight whenever a migration or a rollback file changes on the branches that it watches. Nothing runs `test_reliability.py` or `concurrency.mjs` by itself. They need the installed API packages: run them by hand after a change to this folder.
 
 The concurrency check uses the Supabase SDK with a simulated transport for six operations. It checks one ledger probe per burst, refusal of malformed or missing evidence, recovery after transient failures and isolation between features. The measurements include injected delays. They cannot establish service throughput.
 

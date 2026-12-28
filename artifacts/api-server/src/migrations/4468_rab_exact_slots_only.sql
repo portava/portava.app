@@ -17,8 +17,8 @@
 -- an instant without a quote, but the table takes one, with any local time beside it, and there the three rules of 4202
 -- would miss what the earlier one refused.
 --
--- Nothing is retired unless all of this is installed with the definitions written below, and unless the bookings that
--- are active now agree with it. A database without the earlier rule only gets the new one. No row is changed.
+-- Nothing is retired unless all of this is installed with the definitions written below, the guard and its trigger too,
+-- and unless the bookings that are active now agree with it. A database without the earlier rule only gets the new one. No row is changed.
 -- Safe to run again. Rollback: db/rollback/2026-12-28-4468-rab-exact-slots-only-rollback.sql; read its limits first.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -92,12 +92,36 @@ BEGIN
       AND tgname IN ('rab_apply_quote_guard','rab_lock_active_schedule'))<>2 THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4468): rab_apply_quote_guard and rab_lock_active_schedule must be switched on';
   END IF;
+  -- What PostgreSQL prints after the name, without 'public.', which it prints or not as the search path has it.
+  FOR known IN SELECT * FROM (VALUES
+    ('rab_apply_quote_guard','BEFORE INSERT OR UPDATE ON rent_buddy_bookings FOR EACH ROW EXECUTE FUNCTION rab_apply_quote_guard()'),
+    ('rab_lock_active_schedule','BEFORE INSERT OR UPDATE ON rent_buddy_bookings FOR EACH ROW WHEN ((new.status = ANY (ARRAY[''scheduled''::rent_buddy_booking_status, ''confirmed''::rent_buddy_booking_status, ''in_progress''::rent_buddy_booking_status]))) EXECUTE FUNCTION rab_lock_active_schedule()')
+  ) v(name,def) LOOP
+    SELECT split_part(replace(pg_get_triggerdef(oid),'public.',''),' '||tgname||' ',2) AS def,tgfoid=to_regprocedure('public.'||known.name||'()') AS own INTO installed
+      FROM pg_trigger WHERE tgrelid='public.rent_buddy_bookings'::regclass AND tgname=known.name;
+    IF installed.def<>known.def OR installed.own IS NOT TRUE THEN
+      RAISE EXCEPTION 'PRECONDITION FAILED (4468): % is not the trigger this file knows (found %)',known.name,installed.def;
+    END IF;
+  END LOOP;
+  -- Every text of the guard that ties the two: of 4202, of 4259, and of 4259 with the line of 4419. That line lets a change
+  -- pass when the last two say that it only takes a person out. Before 4419 those two are not there.
+  FOR known IN SELECT * FROM (VALUES
+    ('rab_apply_quote_guard','rab_apply_quote_guard()',ARRAY['f50e2fee9ec4950bb1406bdc05452ef3','23cd257bb6abe8040b99cc89638e0d29','47c9e7bf435bee772e6c56bb11ebf2fb']),
+    ('rab_lock_active_schedule','rab_lock_active_schedule()',ARRAY['723a58b08d86ada22f7a9dc41cdc3bdc']),
+    ('booking_loses_person','booking_loses_person(public.rent_buddy_bookings,public.rent_buddy_bookings)',ARRAY['a2dc87d60838d2ee75ccd7c879d66412']),
+    ('row_only_loses_person','row_only_loses_person(jsonb,jsonb,text[],text[])',ARRAY['dd491d05d5ecb33fd3f885d0f5e625a1'])
+  ) v(name,signature,texts) LOOP
+    SELECT md5(prosrc) AS def INTO installed FROM pg_proc WHERE oid=to_regprocedure('public.'||known.signature);
+    IF installed.def<>ALL(known.texts) THEN
+      RAISE EXCEPTION 'PRECONDITION FAILED (4468): % does not have a text this file knows (found %)',known.name,installed.def;
+    END IF;
+  END LOOP;
   IF 'rb_accepted_slot_overlap'=ANY(present) THEN
     SELECT count(*) INTO n FROM public.rent_buddy_bookings
       WHERE status IN ('scheduled','confirmed','in_progress') AND rab_quote_version IS NOT NULL
         AND (rab_starts_at AT TIME ZONE rab_zone) IS DISTINCT FROM booking_date+start_time;
     IF n>0 THEN
-      RAISE EXCEPTION 'PRECONDITION FAILED (4468): the local time of % active quoted booking(s) is not the time of their instant. Repair them first',n;
+      RAISE EXCEPTION 'PRECONDITION FAILED (4468): the local time of % active quoted booking(s) is not the time of their instant. The terms of a quote cannot be changed afterwards (immutable_appointment_terms). Leave the earlier rule until these bookings are over or were ended in the app, then run this again',n;
     END IF;
   ELSIF 'rab_local_booking_no_overlap'<>ALL(present) THEN
     -- Where the earlier rule never was, two bookings may stand that the new one refuses.

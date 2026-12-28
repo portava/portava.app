@@ -1328,24 +1328,25 @@ describe("SEC-01 — suspended user cannot create friend request via follow on p
   });
 });
 
-describe("SEC-01 — follow of private profile blocked when outgoing request already pending", () => {
+describe("SEC-01 — follow of private profile when outgoing request already pending", () => {
   let url: string;
   let close: () => Promise<void>;
+  // The client keeps its rows in this array: what is stored is read from it.
+  const waiting = { id: "req-001", requester_id: BOB_ID, recipient_id: ALICE_ID, status: "pending", created_at: "2026-01-01T00:00:00.000Z" };
+  const friend_requests = [{ ...waiting }];
 
   before(async () => {
     const { default: followsRouter } = await import("../routes/follows.js");
     // Alice is private; Bob already has a pending outgoing request.
-    // canAddFriend=false (!hasOutgoingFriendReq), canAcceptFriendRequest=false
-    // → same behaviour as friends.ts: invalid_payload (400).
+    // canAddFriend=false (!hasOutgoingFriendReq), canAcceptFriendRequest=false,
+    // canCancelFriendRequest=true → same behaviour as friends.ts: it is confirmed.
     const client = makeClient({
       users:    baseUsers(),
       profiles: [
         { id: ALICE_ID, handle: "alice", name: "Alice", is_private: true, tag_permission: "everyone" },
         { id: BOB_ID,   handle: "bob",   name: "Bob",   is_private: false, tag_permission: "everyone" },
       ],
-      friend_requests: [
-        { id: "req-001", requester_id: BOB_ID, recipient_id: ALICE_ID, status: "pending", created_at: new Date().toISOString() },
-      ],
+      friend_requests,
     });
     _setTestClient(client, true);
     const srv = await startServer(makeApp(followsRouter));
@@ -1353,16 +1354,16 @@ describe("SEC-01 — follow of private profile blocked when outgoing request alr
   });
   after(() => close());
 
-  it("36. follow with existing pending request returns 400 — same gate as friends route", async () => {
+  it("36. follow with existing pending request confirms it and stores nothing — same gate as friends route", async () => {
     const res = await fetch(`${url}/api/users/${ALICE_ID}/follow`, {
       method: "POST",
       headers: bearer("bob-tok"),
     });
-    // canAddFriend=false because a pending outgoing request already exists;
-    // canAcceptFriendRequest=false (no incoming request). Permission gate fires.
-    assert.equal(res.status, 400, "must not create a duplicate request when one is already pending");
-    const body = await res.json() as any;
-    assert.ok(body.error, "error body must have an error code");
+    // The answer to the first one may have been lost. 201 or `reactivated` would
+    // mean that something was written.
+    assert.equal(res.status, 200, "a request that is waiting is confirmed");
+    assert.deepEqual(await res.json(), { following: false, userId: ALICE_ID, friendRequest: true, status: "outgoing_pending", idempotent: true });
+    assert.deepEqual(friend_requests, [waiting], "must not create a duplicate request when one is already pending");
   });
 });
 

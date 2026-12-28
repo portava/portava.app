@@ -78,6 +78,17 @@ for (const f of joint) for (const { kind, key, op } of f.changes) {
   if (op === 'add' && /^(table|view|sequence|function)$/.test(kind)) for (const role of CLIENTS) lastFile.set(`grant-${kind === 'function' ? kind : 'relation'}\t${key} TO ${role}`, f.filename);
 }
 const objects = [...lastFile].map(([k, file]) => [file, ...k.split('\t'), factHash(k)]);
+// What a file takes away where a database has it. No committed file makes these, so no replay can show them, and the
+// list is written by hand. Once the file is recorded, the object has to be gone.
+const RETIRED = [
+  ['4468', 'constraint', 'public.rent_buddy_bookings.rb_accepted_slot_overlap'],
+  ['4472', 'trigger', 'public.rent_buddy_reviews.rb_set_review_deadline'],
+];
+for (const [number, kind, key] of RETIRED) {
+  const file = followups.find((f) => f.startsWith(`${number}_`));
+  if (!file || latest.has(`${kind}\t${key}`)) throw new Error(`${key}: ${number} does not retire it here`);
+  objects.push([file, kind, key, '']);
+}
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.sort((a, b) => (a.join() < b.join() ? -1 : 1)).map((r) => `  (${r.map(q).join(',')})`).join(',\n');
 

@@ -158,6 +158,12 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  // The server never calls rab_set_public_rating, so no request asks for the receipt of 4472. The list of what the switch needs is where it is named.
+  it("names the answer and the review release among what Rent a Buddy needs", () => {
+    const { providedBy, requires } = capabilityFor("rent_buddy_enabled")!;
+    for (const file of ["4467_rab_one_change_decision.sql", "4472_rab_review_one_release_rule.sql"]) assert.ok(providedBy.includes(file), file);
+    assert.ok(requires.functions?.includes("rab_set_public_rating"));
+  });
   // A file that looks for PGRST202 has another way without the function. It never gets there when its request is stopped here, unless it knows that answer too.
   it("does not stop a request that the server can do without its migration", async () => {
     const guarded = new Set(migrationContracts.flatMap(([, , operations]) => operations));
@@ -169,8 +175,8 @@ describe("v2 migration checks on the service client", () => {
     // 4470 and 4471 may come after the server: meetup times, event links, invitations and proposals go on without them.
     const send = withV2SchemaCapability(base, async (input) => String(input).includes("schema_migration_ledger")
       ? Response.json(ledger.filter((row) => row.filename < "4468")) : Response.json({}));
-    for (const path of ["rpc/confirm_meetup_time", "rpc/count_event_share_link_use"]) assert.equal((await send(url + path, { method: "POST", body: "{}" })).status, 200, path);
-    for (const type of ["INVITE_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "REMOVE_PARTICIPANT", "CAST_PROPOSAL_VOTE", "ACCEPT_PROPOSAL"])
+    for (const path of ["rpc/confirm_meetup_time", "rpc/count_event_share_link_use", "rpc/seat_approved_guest", "rpc/queue_approved_guest", "rpc/leave_event"]) assert.equal((await send(url + path, { method: "POST", body: "{}" })).status, 200, path);
+    for (const type of ["INVITE_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "REMOVE_PARTICIPANT", "VOTE_ON_PROPOSAL", "ACCEPT_PROPOSAL"])
       assert.equal((await send(url + "rpc/trip_kernel_execute", { method: "POST", body: JSON.stringify({ p_command: { type } }) })).status, 200, type);
   });
   const reviewedRequests: [string, string[]][] = [
@@ -235,7 +241,8 @@ describe("v2 migration checks on the service client", () => {
   ];
   for (const [prefix, paths] of reviewedRequests) {
     it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
-      for (const mode of ['missing', 'wrong', 'unknown', 'verified']) {
+      // Two rows for one file prove nothing, also when one of them, or each, has the right checksum.
+      for (const mode of ['missing', 'wrong', 'unknown', 'duplicate', 'right then wrong', 'wrong then right', 'verified']) {
         const sent: string[] = [];
         let reads = 0;
         const guarded = withV2SchemaCapability(base, async input => {
@@ -243,8 +250,12 @@ describe("v2 migration checks on the service client", () => {
           if (path.includes('schema_migration_ledger')) {
             reads++;
             if (mode === 'unknown') throw Error('Synthetic ledger unavailable');
-            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix + '_') && mode !== 'verified'
-              ? mode === 'missing' ? [] : [{...row, checksum: 'mismatch'}] : [row]));
+            return Response.json(ledger.flatMap(row => {
+              const wrong = {...row, checksum: 'mismatch'};
+              if (!row.filename.startsWith(prefix + '_') || mode === 'verified') return [row];
+              return mode === 'missing' ? [] : mode === 'duplicate' ? [row, row]
+                : mode === 'right then wrong' ? [row, wrong] : mode === 'wrong then right' ? [wrong, row] : [wrong];
+            }));
           }
           sent.push(path);
           return Response.json([]);

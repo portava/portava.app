@@ -1459,6 +1459,7 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('4467_rab_one_change_decision.sql','grant-function','public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO service_role','5d76688e2261e6805ee36ad961b3fa7a'),
   ('4467_rab_one_change_decision.sql','index','public.buddy_booking_change_requests_one_open','cb46c239c3968ce45416b7a8cd2aa440'),
   ('4468_rab_exact_slots_only.sql','constraint','public.rent_buddy_bookings.rab_local_booking_no_overlap','02610195befc682d19932a46ab11b47f'),
+  ('4468_rab_exact_slots_only.sql','constraint','public.rent_buddy_bookings.rb_accepted_slot_overlap',''),
   ('4468_rab_exact_slots_only.sql','index','public.rab_local_booking_no_overlap','bb2beb4b18860fa5a728d47078ec6281'),
   ('4469_friend_request_decisions.sql','grant-function','public.friend_pair_blocked() TO PUBLIC',''),
   ('4469_friend_request_decisions.sql','grant-function','public.friend_pair_blocked() TO anon',''),
@@ -1502,7 +1503,8 @@ WITH expected(part, filename, sha256) AS (VALUES
   ('4472_rab_review_one_release_rule.sql','grant-function','public.rab_set_public_rating(p_user uuid) TO anon',''),
   ('4472_rab_review_one_release_rule.sql','grant-function','public.rab_set_public_rating(p_user uuid) TO authenticated',''),
   ('4472_rab_review_one_release_rule.sql','grant-function','public.rab_set_public_rating(p_user uuid) TO service_role','5d76688e2261e6805ee36ad961b3fa7a'),
-  ('4472_rab_review_one_release_rule.sql','index','public.rab_reviews_subject','62eb4084ce917c7a2aa121d20f151e3f')
+  ('4472_rab_review_one_release_rule.sql','index','public.rab_reviews_subject','62eb4084ce917c7a2aa121d20f151e3f'),
+  ('4472_rab_review_one_release_rule.sql','trigger','public.rent_buddy_reviews.rb_set_review_deadline','')
 ), ns AS (
   SELECT oid, nspname, nspacl, nspowner FROM pg_namespace
   WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema','extensions','crosswalk','topology','tiger','tiger_data')

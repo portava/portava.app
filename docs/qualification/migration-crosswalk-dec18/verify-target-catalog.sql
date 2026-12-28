@@ -7,7 +7,8 @@
 --
 -- The expected values come from a disposable local PostgreSQL database. The local harness
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
--- through 4472. The comparison matched on PostgreSQL 16 and 17.
+-- through 4472. The comparison matched on PostgreSQL 16 and 17. The four constraints of
+-- rent_buddy_bookings and the two release functions of 4472 were added later and have run on 16 only.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
@@ -26,7 +27,7 @@
 -- Deliberately NOT compared:
 --   what a trigger function in turn calls, reads or writes, unless a row names that function
 --   columns, defaults, constraints, indexes, sequences and types, and functions that only these
---     call, except the columns and indexes that a row names
+--     call, except the columns, constraints and indexes that a row names
 --   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
 --     ones are stand-ins
 --   rights on a schema, default privileges and the attributes of a role
@@ -53,6 +54,10 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','393','last set by 4467'),
   ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','393','last set by 4467'),
   ('index','public.rab_local_booking_no_overlap','393','last set by 4468'),
+  ('constraint','public.rent_buddy_bookings.rab_active_positive_duration','393','last set by 4200'),
+  ('constraint','public.rent_buddy_bookings.rab_active_booking_no_overlap','393','last set by 4202'),
+  ('constraint','public.rent_buddy_bookings.rab_mixed_booking_no_overlap','393','last set by 4202'),
+  ('constraint','public.rent_buddy_bookings.rab_exact_booking_no_overlap','393','last set by 4202'),
   ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','393','last set by 4469'),
   ('index','public.friend_requests_one_per_direction','393','last set by 4469'),
   ('trigger','public.user_friendships.friend_pair_joined','393','last set by 4469'),
@@ -63,6 +68,8 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('index','public.meetup_time_options_one_confirmed','393','last set by 4470'),
   ('function','public.trip_kernel_execute(jsonb)','393','last set by 4471'),
   ('function','public.rab_set_public_rating(uuid)','393','last set by 4472'),
+  ('function','public.rab_refresh_review_release(uuid)','393','last set by 4472'),
+  ('function','public.rab_release_due_reviews()','393','last set by 4472'),
   ('function','public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)','98','last set by 4340'),
   ('function','public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)','98','last set by 4342'),
   ('function','public.trail_review_binding_matches(uuid, jsonb, jsonb)','129','last set by 4349'),
@@ -202,6 +209,9 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('relation','public.trip_notes','393','used by public.trip_kernel_execute'),
   ('function','public.rab_review_counts(public.rent_buddy_reviews)','393','used by public.rab_set_public_rating'),
   ('relation','public.rent_buddy_reviews','147, 393','used by public.rab_set_public_rating'),
+  ('function','public.rab_review_under_hold(uuid, boolean)','147, 393','used by public.rab_refresh_review_release'),
+  ('function','public.rab_review_anonymous(public.rent_buddy_reviews)','393','used by public.rab_refresh_review_release'),
+  ('relation','public.rab_review_policies','147, 393','used by public.rab_refresh_review_release'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint)','98, 166, 169','used by public.reviewed_trail_options'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint, boolean)','98, 166, 169','used by public.reviewed_trail_options'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint, boolean, boolean)','98, 166, 169','used by public.reviewed_trail_options'),
@@ -214,8 +224,6 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.trail_itinerary_binding(uuid, uuid, uuid, uuid, uuid[], uuid[], bigint, jsonb, jsonb)','98, 129, 166, 169','used by public.trail_request_current'),
   ('relation','public.event_menu_contexts','98, 129, 166, 169','used by public.open_trail_itinerary'),
   ('relation','public.trail_itinerary_layouts','98, 129, 166, 169','used by public.open_trail_itinerary'),
-  ('function','public.rab_review_under_hold(uuid, boolean)','147, 393','used by public.rab_review_effect_eligible'),
-  ('relation','public.rab_review_policies','147, 393','used by public.rab_review_effect_eligible'),
   ('function','public.roam_can_view(public.roam_occurrences, uuid)','166, 169','used by public.roam_recovery_action'),
   ('function','public.roam_recovery_candidates(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb)','166, 169','used by public.roam_recovery_action'),
   ('function','public.roam_party_view(public.roam_parties, public.roam_occurrences, timestamp with time zone)','166, 169','used by public.roam_recovery_action'),
@@ -276,7 +284,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','authz.plan_item_audience_admits(uuid, uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
   ('function','authz.private_anchor_granted(uuid, uuid, uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
   ('function','authz.accepted_trip_role(uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
-  ('function','public.rab_review_anonymous(public.rent_buddy_reviews)','393','used by public.rab_review_counts'),
+  ('relation','public.rab_review_appeals','147, 393','used by public.rab_review_under_hold'),
   ('function','public.trail_person_calendar(public.trail_itinerary_requests, uuid, jsonb)','98, 166, 169','used by public.ready_whole_trail'),
   ('function','public.trip_group_review_members_ok(uuid, uuid, uuid[])','98, 129, 166, 169','used by public.trip_group_review_current'),
   ('function','public.trip_group_review_source(uuid, uuid, bigint)','98','used by public.trip_group_review_current'),
@@ -284,7 +292,6 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.trail_route_binding_material(uuid, uuid, uuid, uuid, uuid[], uuid[], bigint, jsonb, jsonb)','98, 129, 166, 169','used by public.trail_itinerary_binding'),
   ('function','public.trail_stop_is_public(uuid)','98, 129, 166, 169','used by public.trail_itinerary_binding'),
   ('relation','public.event_menu_private_hides','98, 129, 166, 169','used by public.trail_itinerary_binding'),
-  ('relation','public.rab_review_appeals','147, 393','used by public.rab_review_under_hold'),
   ('function','public.roam_moment_access(uuid, uuid, uuid)','166, 169','used by public.roam_can_view'),
   ('function','public.roam_recovery_room(uuid, integer, timestamp with time zone, integer)','166, 169','used by public.roam_recovery_candidates'),
   ('function','public.roam_final_room(public.roam_occurrences, public.roam_assistance_grants, timestamp with time zone, text, uuid)','98, 129, 166, 169','used by public.roam_recovery_candidates'),
@@ -395,6 +402,10 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('column','public.compass_served_recommendations.revoked_at','column','timestamp with time zone'),
   ('column','public.roam_core_jobs.enqueued_at','column','timestamp with time zone default clock_timestamp()'),
   ('column','public.roam_core_jobs.unsent_reason','column','text'),
+  ('constraint','public.rent_buddy_bookings.rab_active_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, tsrange(((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) + (( CASE WHEN (start_time IS NULL) THEN GREATEST(duration_h, (24)::numeric) ELSE duration_h END)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE (((rab_starts_at IS NULL) AND (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_active_positive_duration','constraint','CHECK (((status <> ALL (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])) OR (duration_h > (0)::numeric))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_exact_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, tsrange(((rab_starts_at AT TIME ZONE ''UTC''::text) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((rab_starts_at AT TIME ZONE ''UTC''::text) + ((duration_h)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE (((rab_starts_at IS NOT NULL) AND (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_mixed_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, (((rab_starts_at IS NULL))::integer) WITH <>, tsrange(((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) + (( CASE WHEN (start_time IS NULL) THEN GREATEST(duration_h, (24)::numeric) ELSE duration_h END)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE ((status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status]))), valid'),
   ('function','authz.accepted_trip_ids(uuid)','body','cf0024e79fb9cf31ce3f1000fae22da010b7bc169000a0f8018522a197ca084f'),
   ('function','authz.accepted_trip_ids(uuid)','form','(u_id uuid) sql stable returns SETOF uuid'),
   ('function','authz.accepted_trip_ids(uuid)','grant to PUBLIC','EXECUTE'),
@@ -778,6 +789,18 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_read_party_fence(uuid, uuid)','owner','postgres'),
   ('function','public.rab_read_party_fence(uuid, uuid)','search_path','pg_catalog, public'),
   ('function','public.rab_read_party_fence(uuid, uuid)','security','SECURITY INVOKER'),
+  ('function','public.rab_refresh_review_release(uuid)','body','b224c786f179364d6dd7615053b1cef22e3795220bbd24e0fdd020ab21aaf9cf'),
+  ('function','public.rab_refresh_review_release(uuid)','form','(p_booking uuid) plpgsql volatile returns void'),
+  ('function','public.rab_refresh_review_release(uuid)','grant to service_role','EXECUTE'),
+  ('function','public.rab_refresh_review_release(uuid)','owner','postgres'),
+  ('function','public.rab_refresh_review_release(uuid)','search_path','pg_catalog, public'),
+  ('function','public.rab_refresh_review_release(uuid)','security','SECURITY INVOKER'),
+  ('function','public.rab_release_due_reviews()','body','c50ca77367d3ca473380f51ef1e2839dbc856c48df7b66dc8934f579324bf190'),
+  ('function','public.rab_release_due_reviews()','form','() plpgsql volatile returns integer'),
+  ('function','public.rab_release_due_reviews()','grant to service_role','EXECUTE'),
+  ('function','public.rab_release_due_reviews()','owner','postgres'),
+  ('function','public.rab_release_due_reviews()','search_path','pg_catalog, public'),
+  ('function','public.rab_release_due_reviews()','security','SECURITY INVOKER'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','body','ae7c6a60eb5cac7f11779311b26e53d76b8263c88257b8ef6881bc1f520b3baf'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','form','(p_actor uuid, p_booking uuid, p_buddy uuid, p_quote integer, p_generation integer, p_action text, p_key text) plpgsql volatile returns jsonb'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','grant to service_role','EXECUTE'),
@@ -2559,6 +2582,8 @@ END)) WHERE (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status
   ('public.roam_host_invites(uuid, uuid, jsonb)','4248','d020f59502dfd3e1a4b406db1495f93c8a3206d1a4005c2815f0d917a320a647'),
   ('public.roam_host_invites(uuid, uuid, jsonb)','4391','8025807065a2b238273d0b5a95aa10eff517e0c37fde6457bc81830270c5e27c'),
   ('public.compass_note_visible(uuid, text, text)','4302','b918b2dc07fbdd7fde8bc597904327336825ddba600ac9b0b793b0d362b20c3d')
+), retired(kind, key, rows, note) AS (VALUES
+  ('constraint','public.rent_buddy_bookings.rb_accepted_slot_overlap','393','4468 retires it')
 ), role(oid, name) AS (
   SELECT 0::oid, 'PUBLIC'::text UNION ALL SELECT oid, rolname::text FROM pg_roles
 ), fn AS (
@@ -2610,12 +2635,17 @@ END)) WHERE (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status
   UNION ALL SELECT s.kind, s.key, 'column', format('%s%s%s', format_type(a.atttypid, a.atttypmod), CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''))
     FROM scope s JOIN pg_attribute a ON a.attrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND a.attname = split_part(s.key, '.', 3) AND a.attnum > 0 AND NOT a.attisdropped
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE s.kind = 'column'
+  UNION ALL SELECT s.kind, s.key, 'constraint', format('%s, %s', regexp_replace(pg_get_constraintdef(k.oid), '\s+', ' ', 'g'), CASE WHEN k.convalidated THEN 'valid' ELSE 'not valid' END)
+    FROM scope s JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND k.conname = split_part(s.key, '.', 3) WHERE s.kind = 'constraint'
 ), present AS (SELECT DISTINCT kind, key FROM found
 ), report(object, item, detail) AS (
   SELECT '', 'the transaction is not read only', 'nothing was changed, but run this file as it is' WHERE current_setting('transaction_read_only') <> 'on'
   UNION ALL
   SELECT s.key, s.kind || ' missing', format('%s (row %s): %s', s.key, s.rows, s.note)
   FROM scope s WHERE NOT EXISTS (SELECT FROM present p WHERE (p.kind, p.key) = (s.kind, s.key))
+  UNION ALL
+  SELECT r.key, 'retired ' || r.kind || ' still present', format('%s (row %s): %s', r.key, r.rows, r.note)
+  FROM retired r JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(r.key, '\.[^.]+$', '')) AND k.conname = split_part(r.key, '.', 3) WHERE r.kind = 'constraint'
   UNION ALL
   SELECT p.key, 'unexpected function of the same name', p.key
   FROM present p WHERE NOT EXISTS (SELECT FROM scope s WHERE (s.kind, s.key) = (p.kind, p.key))

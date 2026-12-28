@@ -11,19 +11,28 @@
 -- rab_decide_booking_change   the only writer of an answer. It locks the Buddy's profile, the booking and the request, in
 --   this order, which is the one of rab_answer_open_request (4372). Then it looks at the clock and checks who answers, that
 --   the request is still open, and for an acceptance that the booking may change, still has the value that the request
---   recorded, and is not moved to a day that the Buddy has blocked. It looks at the clock again after its last write: an
---   answer that waited past the deadline is rolled back and refused. A request is open strictly before expires_at.
+--   recorded, and is not moved to a day that the Buddy has blocked. It looks at the blocked days and the clock again after
+--   its last write: an answer that waited past the deadline, or while the Buddy blocked the day, is rolled back and refused.
+--   A request is open strictly before expires_at. The history gets its line of the answer in the same transaction.
 --   A waiting booking has the close of 4372 as well: its own deadline or the end of its day, whichever is earlier. An offer
 --   that was taken back is not changed either. Otherwise a new date would open a booking again that is over.
 --   Other writers take these locks in other orders (rab_set_turnover, rab_attach_booking_addons), and no one order suits all
 --   of them. Of two that wait for each other PostgreSQL ends one, with nothing written, and the API asks once more.
 --   A layover booking still goes through layover_buddy_accept_change (3894), inside the same transaction.
--- rab_raise_booking_change    files a request, one open request for each booking and field.
--- rab_suggest_booking_changes 4372's text, with three differences: suggestions for one booking now wait for each other, a
+-- rab_raise_booking_change    files a request, one open request for each booking and field. It looks at the clock again after
+--   that: a waiting booking that closed in the meantime takes none. An open request that nobody can accept any more, because
+--   the booking has another value by now or cannot have the one that is asked for, is closed and does not stand in the way.
+-- rab_suggest_booking_changes 4372's text, with these differences: suggestions for one booking now wait for each other, a
 --   newer suggestion takes the place of an open one for the same field, whoever made that one, and the present value is
 --   the one of the locked booking. The one that the API read could be old, and such a suggestion could never be accepted.
+-- rab_change_refusal          what all three ask about the new value: a day that is over everywhere, 24:00 and a package of
+--   another Buddy are no terms, and a package that was bought with the booking (4222) is not exchanged.
+-- rab_change_is_current       whether the booking still has the value that a request recorded.
+-- Each of the three writes its line of the history itself. A reply that is lost takes none with it, and the API reads
+-- afterwards what was filed.
 --
--- `expired` stands for both: a request past its deadline, and one that a newer suggestion replaced.
+-- `expired` stands for a request past its deadline, one that a newer suggestion replaced, and one that a new
+-- request found and nobody could accept any more.
 --
 -- A request does not record the present meeting place, because an account deletion would not find it there (current_value
 -- stays {}). One open request for each field is what keeps an old place from coming back.
@@ -43,9 +52,12 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.rent_buddy_bookings') AND tgname='layover_buddy_booking_guard' AND tgdeferrable) THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4467): install 3894 first';
   END IF;
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.rent_buddy_bookings'::regclass AND attname='rab_experience_receipt' AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'PRECONDITION FAILED (4467): install 4222 first';
+  END IF;
   -- Nothing is replaced or built on that is not the text this file was written for.
   FOR known IN SELECT * FROM (VALUES
-      ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)',ARRAY['5f6ca324ca8688737e509c1c5f0571b0','51a2ab170cb68fa793a0e17fd5c57ea1']),
+      ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)',ARRAY['5f6ca324ca8688737e509c1c5f0571b0','02d5db4803d51bf2e4117eb044cd18bc']),
       ('public.layover_buddy_accept_change(uuid,uuid,uuid,text,timestamptz,timestamptz,jsonb)',ARRAY['ae60d035a9ca7b97878d8d76d12e4297']),
       ('public.rab_answer_window_closes_at(timestamptz,timestamptz,date)',ARRAY['9a109ea7b21d0c36f61df5121b550c45']),
       ('public.rab_answer_window_open(timestamptz,timestamptz)',ARRAY['cd3488b9940c5e815603fe4518cf2acf'])) v(name,texts) LOOP
@@ -58,6 +70,56 @@ END
 $guard$;
 LOCK TABLE public.buddy_booking_change_requests IN SHARE ROW EXCLUSIVE MODE;
 
+-- Whether the booking still has the value that a request recorded. A meeting place is not recorded.
+CREATE OR REPLACE FUNCTION public.rab_change_is_current(b public.rent_buddy_bookings, p_field text, p_recorded jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
+BEGIN
+  RETURN CASE p_field
+    WHEN 'date' THEN p_recorded ? 'date' AND (p_recorded->>'date')::date IS NOT DISTINCT FROM b.booking_date
+    WHEN 'start_time' THEN p_recorded ? 'start_time' AND (p_recorded->>'start_time')::time IS NOT DISTINCT FROM b.start_time
+    WHEN 'duration_h' THEN p_recorded ? 'duration_h' AND (p_recorded->>'duration_h')::numeric IS NOT DISTINCT FROM b.duration_h
+    WHEN 'service' THEN p_recorded ? 'service_id' AND (p_recorded->>'service_id')::uuid IS NOT DISTINCT FROM b.package_id
+    WHEN 'price_usd' THEN p_recorded ? 'price_usd' AND (p_recorded->>'price_usd')::numeric IS NOT DISTINCT FROM b.total_usd
+    ELSE p_field = 'meeting_place' END;
+EXCEPTION WHEN data_exception THEN RETURN false;
+END
+$$;
+
+-- Why the booking cannot get a proposed value, or NULL when it can.
+CREATE OR REPLACE FUNCTION public.rab_change_refusal(b public.rent_buddy_bookings, p_field text, p_proposed jsonb, p_at timestamptz)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $$
+DECLARE
+  usable boolean := false;
+  package uuid;
+BEGIN
+  CASE p_field
+    WHEN 'date' THEN
+      IF p_proposed->>'date' ~ '^\d{4}-\d{2}-\d{2}$' THEN
+        IF NOT public.rab_answer_window_open(public.rab_answer_window_closes_at(NULL, NULL, (p_proposed->>'date')::date), p_at) THEN RETURN 'day_over'; END IF;
+        usable := true;
+      END IF;
+    WHEN 'start_time' THEN
+      -- PostgreSQL also has the time 24:00, and rounds 23:59:60 or 23:59:59.9999999 up to it. The day has no such start.
+      IF p_proposed->>'start_time' ~ '^\d{1,2}:\d{2}' THEN usable := (p_proposed->>'start_time')::time < '24:00'::time; END IF;
+    WHEN 'duration_h' THEN
+      usable := round((p_proposed->>'duration_h')::numeric, 1) > 0 AND round((p_proposed->>'duration_h')::numeric, 1) < 1000;
+    WHEN 'service' THEN
+      package := (p_proposed->>'service_id')::uuid;
+      -- What was bought with the booking stays on it (rab_save_experience_receipt, 4222).
+      IF b.rab_experience_receipt IS NOT NULL AND package IS DISTINCT FROM b.package_id THEN RETURN 'service_fixed'; END IF;
+      IF package IS NOT NULL AND NOT EXISTS (SELECT FROM public.rent_buddy_packages WHERE id = package AND buddy_id = b.buddy_id) THEN RETURN 'service_not_offered'; END IF;
+      usable := package IS NOT NULL;
+    WHEN 'price_usd' THEN
+      usable := round((p_proposed->>'price_usd')::numeric, 2) >= 0 AND round((p_proposed->>'price_usd')::numeric, 2) < 100000000;
+    WHEN 'meeting_place' THEN
+      usable := jsonb_typeof(p_proposed->'meeting_place') = 'string' AND btrim(regexp_replace(p_proposed->>'meeting_place', '\s+', ' ', 'g')) <> '';
+    ELSE usable := false;
+  END CASE;
+  RETURN CASE WHEN usable IS NOT TRUE THEN 'unusable' END;
+EXCEPTION WHEN data_exception THEN RETURN 'unusable';
+END
+$$;
+
 CREATE OR REPLACE FUNCTION public.rab_decide_booking_change(
   p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text DEFAULT NULL, p_layover jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
@@ -69,8 +131,7 @@ DECLARE
   c public.buddy_booking_change_requests;
   booking_closes timestamptz;
   at_write timestamptz;
-  same_terms boolean := false;
-  usable boolean := false;
+  refusal text;
   new_date date;
   new_start time;
   new_hours numeric;
@@ -124,44 +185,17 @@ BEGIN
     IF c.requested_by IS NULL OR c.requested_by IS DISTINCT FROM (CASE WHEN p_actor = b.traveler_id THEN buddy_user ELSE b.traveler_id END) THEN
       RETURN jsonb_build_object('outcome','stale');
     END IF;
-    BEGIN
-      same_terms := CASE c.change_field
-        WHEN 'date' THEN c.current_value ? 'date' AND (c.current_value->>'date')::date IS NOT DISTINCT FROM b.booking_date
-        WHEN 'start_time' THEN c.current_value ? 'start_time' AND (c.current_value->>'start_time')::time IS NOT DISTINCT FROM b.start_time
-        WHEN 'duration_h' THEN c.current_value ? 'duration_h' AND (c.current_value->>'duration_h')::numeric IS NOT DISTINCT FROM b.duration_h
-        WHEN 'service' THEN c.current_value ? 'service_id' AND (c.current_value->>'service_id')::uuid IS NOT DISTINCT FROM b.package_id
-        WHEN 'price_usd' THEN c.current_value ? 'price_usd' AND (c.current_value->>'price_usd')::numeric IS NOT DISTINCT FROM b.total_usd
-        ELSE c.change_field = 'meeting_place' END;
-    EXCEPTION WHEN data_exception THEN same_terms := false;
-    END;
-    IF NOT same_terms THEN RETURN jsonb_build_object('outcome','stale'); END IF;
-    BEGIN
-      CASE c.change_field
-        WHEN 'date' THEN
-          IF c.proposed_value->>'date' ~ '^\d{4}-\d{2}-\d{2}$' THEN new_date := (c.proposed_value->>'date')::date; END IF;
-          usable := new_date IS NOT NULL;
-        WHEN 'start_time' THEN
-          IF c.proposed_value->>'start_time' ~ '^\d{1,2}:\d{2}' THEN new_start := (c.proposed_value->>'start_time')::time; END IF;
-          usable := new_start IS NOT NULL;
-        WHEN 'duration_h' THEN
-          new_hours := round((c.proposed_value->>'duration_h')::numeric, 1);
-          usable := new_hours > 0 AND new_hours < 1000;
-        WHEN 'service' THEN
-          new_package := (c.proposed_value->>'service_id')::uuid;
-          usable := new_package IS NOT NULL;
-        WHEN 'price_usd' THEN
-          new_price := round((c.proposed_value->>'price_usd')::numeric, 2);
-          usable := new_price >= 0 AND new_price < 100000000;
-        WHEN 'meeting_place' THEN
-          IF jsonb_typeof(c.proposed_value->'meeting_place') = 'string' THEN
-            new_place := btrim(regexp_replace(c.proposed_value->>'meeting_place', '\s+', ' ', 'g'));
-          END IF;
-          usable := new_place <> '';
-        ELSE usable := false;
-      END CASE;
-    EXCEPTION WHEN data_exception THEN usable := false;
-    END;
-    IF usable IS NOT TRUE THEN RETURN jsonb_build_object('outcome','unusable'); END IF;
+    IF NOT public.rab_change_is_current(b, c.change_field, c.current_value) THEN RETURN jsonb_build_object('outcome','stale'); END IF;
+    refusal := public.rab_change_refusal(b, c.change_field, c.proposed_value, at_write);
+    IF refusal IS NOT NULL THEN RETURN jsonb_build_object('outcome',refusal); END IF;
+    CASE c.change_field
+      WHEN 'date' THEN new_date := (c.proposed_value->>'date')::date;
+      WHEN 'start_time' THEN new_start := (c.proposed_value->>'start_time')::time;
+      WHEN 'duration_h' THEN new_hours := round((c.proposed_value->>'duration_h')::numeric, 1);
+      WHEN 'service' THEN new_package := (c.proposed_value->>'service_id')::uuid;
+      WHEN 'price_usd' THEN new_price := round((c.proposed_value->>'price_usd')::numeric, 2);
+      ELSE new_place := btrim(regexp_replace(c.proposed_value->>'meeting_place', '\s+', ' ', 'g'));
+    END CASE;
     IF new_date IS NOT NULL THEN
       SELECT e.exception_type::text INTO blocked FROM public.buddy_availability_exceptions e
        WHERE e.buddy_id = b.buddy_id AND e.exception_date <= new_date AND coalesce(e.end_date, e.exception_date) >= new_date LIMIT 1;
@@ -197,18 +231,32 @@ BEGIN
     UPDATE public.buddy_booking_change_requests
        SET status = CASE WHEN accepting THEN 'approved' ELSE 'declined' END::public.rent_buddy_change_request_status,
            responded_by = p_actor, response_note = p_note, responded_at = at_write WHERE id = c.id;
+    -- Here, not in the API: a reply that is lost on its way to the API takes no line of the history with it.
+    INSERT INTO public.buddy_booking_events (booking_id, actor_user_id, event, from_status, to_status, metadata, created_at)
+    VALUES (b.id, p_actor, CASE WHEN accepting THEN 'change_request_approved' ELSE 'change_request_declined' END, b.status, b.status,
+      jsonb_build_object('change_request_id', c.id, 'change_field', c.change_field, 'decision', p_decision, 'response_note', p_note), at_write);
     -- 3894's deferred guard locks and checks a layover booking. Run it here, not at COMMIT, so its wait is counted.
     SET CONSTRAINTS public.layover_buddy_booking_guard IMMEDIATE;
     -- After the last write and every wait it met.
+    IF new_date IS NOT NULL THEN
+      SELECT e.exception_type::text INTO blocked FROM public.buddy_availability_exceptions e
+       WHERE e.buddy_id = b.buddy_id AND e.exception_date <= new_date AND coalesce(e.end_date, e.exception_date) >= new_date LIMIT 1;
+    END IF;
     at_write := clock_timestamp();
     IF c.expires_at <= at_write OR NOT public.rab_answer_window_open(booking_closes, at_write) THEN
       RAISE EXCEPTION USING ERRCODE = 'RB005', MESSAGE = 'rab_answer_after_close';
+    END IF;
+    IF blocked IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'RB006', MESSAGE = 'rab_day_blocked_meanwhile'; END IF;
+    IF new_date IS NOT NULL AND NOT public.rab_answer_window_open(public.rab_answer_window_closes_at(NULL, NULL, new_date), at_write) THEN
+      RAISE EXCEPTION USING ERRCODE = 'RB007', MESSAGE = 'rab_day_over_meanwhile';
     END IF;
     SET CONSTRAINTS public.layover_buddy_booking_guard DEFERRED;
   EXCEPTION WHEN SQLSTATE 'RB005' THEN
     IF c.expires_at > at_write THEN RETURN jsonb_build_object('outcome','request_expired'); END IF;
     UPDATE public.buddy_booking_change_requests SET status = 'expired' WHERE id = c.id;
     RETURN jsonb_build_object('outcome','expired');
+  WHEN SQLSTATE 'RB006' THEN RETURN jsonb_build_object('outcome','buddy_unavailable','exceptionType',blocked);
+  WHEN SQLSTATE 'RB007' THEN RETURN jsonb_build_object('outcome','day_over');
   END;
   RETURN jsonb_build_object('outcome','ok','status',CASE WHEN accepting THEN 'approved' ELSE 'declined' END,'field',c.change_field,
     'requestedBy',c.requested_by,'bookingStatus',b.status,'decidedAt',at_write);
@@ -223,7 +271,9 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pu
 DECLARE
   b public.rent_buddy_bookings;
   c public.buddy_booking_change_requests;
+  booking_closes timestamptz;
   at_write timestamptz;
+  refusal text;
 BEGIN
   IF p_actor IS NULL OR p_booking IS NULL OR p_proposed IS NULL OR p_field IS NULL
      OR p_field NOT IN ('date','start_time','duration_h','service','price_usd') THEN
@@ -240,23 +290,39 @@ BEGIN
   IF b.status::text NOT IN ('pending','requested','confirmed','scheduled') THEN
     RETURN jsonb_build_object('outcome','invalid_transition','status',b.status);
   END IF;
-  IF b.status::text IN ('pending','requested') AND (b.rab_quote_retired IS TRUE
-     OR NOT public.rab_answer_window_open(public.rab_answer_window_closes_at(b.expires_at, b.rab_starts_at, b.booking_date), at_write)) THEN
-    RETURN jsonb_build_object('outcome','request_expired');
+  IF b.status::text IN ('pending','requested') THEN
+    booking_closes := public.rab_answer_window_closes_at(b.expires_at, b.rab_starts_at, b.booking_date);
+    IF b.rab_quote_retired IS TRUE OR NOT public.rab_answer_window_open(booking_closes, at_write) THEN
+      RETURN jsonb_build_object('outcome','request_expired');
+    END IF;
   END IF;
+  refusal := public.rab_change_refusal(b, p_field, p_proposed, at_write);
+  IF refusal IS NOT NULL THEN RETURN jsonb_build_object('outcome',refusal); END IF;
+  -- Past its deadline, about a value that the booking does not have any more, or for one that it cannot have: nobody can accept it.
   UPDATE public.buddy_booking_change_requests SET status = 'expired'
-   WHERE booking_id = b.id AND change_field = p_field AND status = 'pending' AND expires_at <= at_write;
+   WHERE booking_id = b.id AND change_field = p_field AND status = 'pending'
+     AND (expires_at <= at_write OR NOT public.rab_change_is_current(b, change_field, current_value)
+       OR public.rab_change_refusal(b, change_field, proposed_value, at_write) IS NOT NULL);
   IF EXISTS (SELECT FROM public.buddy_booking_change_requests WHERE booking_id = b.id AND change_field = p_field AND status = 'pending') THEN
     RETURN jsonb_build_object('outcome','open_request');
   END IF;
-  INSERT INTO public.buddy_booking_change_requests (booking_id, requested_by, change_field, current_value, proposed_value, reason)
-  VALUES (b.id, p_actor, p_field, CASE p_field
-      WHEN 'date' THEN jsonb_build_object('date', b.booking_date)
-      WHEN 'start_time' THEN jsonb_build_object('start_time', b.start_time)
-      WHEN 'duration_h' THEN jsonb_build_object('duration_h', b.duration_h)
-      WHEN 'service' THEN jsonb_build_object('service_id', b.package_id)
-      ELSE jsonb_build_object('price_usd', b.total_usd) END, p_proposed, p_reason)
-  RETURNING * INTO c;
+  BEGIN
+    INSERT INTO public.buddy_booking_change_requests (booking_id, requested_by, change_field, current_value, proposed_value, reason)
+    VALUES (b.id, p_actor, p_field, CASE p_field
+        WHEN 'date' THEN jsonb_build_object('date', b.booking_date)
+        WHEN 'start_time' THEN jsonb_build_object('start_time', b.start_time)
+        WHEN 'duration_h' THEN jsonb_build_object('duration_h', b.duration_h)
+        WHEN 'service' THEN jsonb_build_object('service_id', b.package_id)
+        ELSE jsonb_build_object('price_usd', b.total_usd) END, p_proposed, p_reason)
+    RETURNING * INTO c;
+    INSERT INTO public.buddy_booking_events (booking_id, actor_user_id, event, from_status, to_status, metadata, created_at)
+    VALUES (b.id, p_actor, 'change_request_raised', b.status, b.status,
+      jsonb_build_object('change_field', p_field, 'proposed_value', p_proposed, 'change_request_id', c.id), at_write);
+    IF NOT public.rab_answer_window_open(booking_closes, clock_timestamp()) THEN
+      RAISE EXCEPTION USING ERRCODE = 'RB005', MESSAGE = 'rab_answer_after_close';
+    END IF;
+  EXCEPTION WHEN SQLSTATE 'RB005' THEN RETURN jsonb_build_object('outcome','request_expired');
+  END;
   RETURN jsonb_build_object('outcome','ok','status',b.status,'request',to_jsonb(c));
 END
 $$;
@@ -274,6 +340,8 @@ DECLARE
   at_write timestamptz;
   decided timestamptz;
   stored integer;
+  refusal text;
+  asked jsonb;
 BEGIN
   IF p_actor IS NULL OR p_booking IS NULL OR jsonb_typeof(p_changes) IS DISTINCT FROM 'array' THEN
     RETURN jsonb_build_object('outcome','invalid');
@@ -299,6 +367,10 @@ BEGIN
   ELSIF b.status::text NOT IN ('confirmed','scheduled') THEN
     RETURN jsonb_build_object('outcome','invalid_transition','status',b.status);
   END IF;
+  at_write := clock_timestamp();
+  SELECT r.why INTO refusal FROM jsonb_array_elements(p_changes) AS e(c)
+    CROSS JOIN LATERAL (SELECT public.rab_change_refusal(b, e.c->>'field', e.c->'proposed', at_write) AS why) r WHERE r.why IS NOT NULL LIMIT 1;
+  IF refusal IS NOT NULL THEN RETURN jsonb_build_object('outcome',refusal,'status',b.status); END IF;
   BEGIN
     -- The newest suggestion for a field is the one that can be answered.
     UPDATE public.buddy_booking_change_requests SET status = 'expired'
@@ -312,6 +384,11 @@ BEGIN
       FROM jsonb_array_elements(p_changes) WITH ORDINALITY AS e(c, n)
      ORDER BY e.n;
     GET DIAGNOSTICS stored = ROW_COUNT;
+    -- A suggested place is not repeated here: it goes with its request when one of the two leaves.
+    SELECT coalesce(jsonb_object_agg(e.c->>'field', e.c->'proposed'->(e.c->>'field')), '{}'::jsonb) INTO asked FROM jsonb_array_elements(p_changes) AS e(c);
+    INSERT INTO public.buddy_booking_events (booking_id, actor_user_id, event, from_status, to_status, metadata, created_at)
+    VALUES (b.id, p_actor, 'changes_suggested', b.status, b.status, jsonb_build_object('proposed_date', asked->'date',
+      'proposed_time', asked->'start_time', 'proposed_duration_h', asked->'duration_h', 'message', p_reason), at_write);
     decided := clock_timestamp();
     IF awaiting AND NOT public.rab_answer_window_open(closes, decided) THEN
       RAISE EXCEPTION USING ERRCODE = 'RB005', MESSAGE = 'rab_answer_after_close';
@@ -319,13 +396,17 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'RB005' THEN
     RETURN jsonb_build_object('outcome','request_expired','status',b.status,'closesAt',closes,'checkedAt',clock_timestamp());
   END;
-  RETURN jsonb_build_object('outcome','ok','status',b.status,'stored',stored,'closesAt',closes,'decidedAt',decided);
+  RETURN jsonb_build_object('outcome','ok','status',b.status,'stored',stored,'recorded',true,'closesAt',closes,'decidedAt',decided);
 END
 $$;
 
-REVOKE ALL ON FUNCTION public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb),
+REVOKE ALL ON FUNCTION public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb),
+  public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamptz),
+  public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb),
   public.rab_raise_booking_change(uuid, uuid, text, jsonb, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb),
+GRANT EXECUTE ON FUNCTION public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb),
+  public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamptz),
+  public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb),
   public.rab_raise_booking_change(uuid, uuid, text, jsonb, text) TO service_role;
 
 DO $rows$
@@ -345,13 +426,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS buddy_booking_change_requests_one_open
 
 DO $post$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)'::regprocedure)<>'51a2ab170cb68fa793a0e17fd5c57ea1'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)'::regprocedure)<>'c52698724aa6e8d35c317dcd5db2665b'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)'::regprocedure)<>'b3489cff482e17fa0e4f231ea3df7593' THEN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)'::regprocedure)<>'02d5db4803d51bf2e4117eb044cd18bc'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)'::regprocedure)<>'fa061dafd6b8f5b93b35970bfa2e093b'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)'::regprocedure)<>'ea106807f35c4c2d6a287ad69e350bbd'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)'::regprocedure)<>'944f9899f38e6075c39b7f951cc1776e'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)'::regprocedure)<>'d09cef643f89948f96a80d0a2f89ea5f' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4467): a function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('rab_decide_booking_change','rab_raise_booking_change','rab_suggest_booking_changes')
+       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('rab_decide_booking_change','rab_raise_booking_change','rab_suggest_booking_changes','rab_change_is_current','rab_change_refusal')
          AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid))
      OR NOT has_function_privilege('service_role','public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)','EXECUTE') THEN

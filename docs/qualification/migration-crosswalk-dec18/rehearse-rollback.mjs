@@ -161,6 +161,9 @@ if (!report.ran) fail('no rollback file ran');
 for (const s of steps) if (s.rollback && !s.paired && s.outcome !== 'ran') console.log(`refused\t${s.file}\t${s.outcome}`);
 // Compare after writing the report so a mismatch preserves the restore evidence.
 if (at > 0) {
-  const { verifyReleasePlan } = await import('./verify-release-plan.mjs');
+  const { verifyQualificationPlan, verifyReleasePlan } = await import('./verify-release-plan.mjs');
+  verifyQualificationPlan(run, report);
+  console.log('the run matches dec28-reconciled.csv, the local record that nobody has approved');
+  // The approved plan comes last. It is expected to fail here until the owner decides (README, "The approved plan").
   verifyReleasePlan(run, report);
 }

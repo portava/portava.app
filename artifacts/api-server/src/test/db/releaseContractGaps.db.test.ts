@@ -66,7 +66,9 @@ describe("Rollbacks refuse or pause as their headers say", { skip }, () => {
   });
 
   it("the 4330 rollback refuses while Roam is on", () => {
-    const run = rehearse(`INSERT INTO public.feature_flags(flag,enabled) VALUES('shared_moments_enabled',true)
+    // A receipt of 4428 stops the script earlier, and rollbackOrderGuards has that case.
+    const run = rehearse(`DELETE FROM public.schema_migration_ledger WHERE filename='4428_roam_retirement_reconciliation.sql';
+      INSERT INTO public.feature_flags(flag,enabled) VALUES('shared_moments_enabled',true)
         ON CONFLICT (flag) DO UPDATE SET enabled=true;
       ${statementsOf("../../../../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql")}`);
     assert.notEqual(run.status, 0);

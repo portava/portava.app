@@ -101,14 +101,16 @@ async function raiseChange(db: Client, a: any): Promise<Result> {
   const { data: open, error: unread } = await db.from(REQUESTS).select("*")
     .eq("booking_id", a.p_booking).eq("change_field", a.p_field).eq("status", "pending").maybeSingle();
   if (unread) return { data: null, error: unread };
-  if (open && !past(open.expires_at)) return { data: { outcome: "open_request" }, error: null };
-  if (open) await closeOpen(db, a.p_booking, a.p_field);
   const [key, column] = TERMS[a.p_field]!;
+  if (open && !past(open.expires_at) && (open.current_value?.[key] ?? null) === (b[column] ?? null)) return { data: { outcome: "open_request" }, error: null };
+  if (open) await closeOpen(db, a.p_booking, a.p_field);
   const { data: request, error: refused } = await db.from(REQUESTS).insert({
     booking_id: a.p_booking, requested_by: a.p_actor, change_field: a.p_field, status: "pending",
     current_value: { [key]: b[column] ?? null }, proposed_value: a.p_proposed, reason: a.p_reason ?? null,
   }).select().maybeSingle();
   if (refused) return { data: null, error: refused };
+  await db.from("buddy_booking_events").insert({ booking_id: a.p_booking, actor_user_id: a.p_actor, event: "change_request_raised", from_status: b.status, to_status: b.status,
+    metadata: { change_field: a.p_field, proposed_value: a.p_proposed, change_request_id: request?.id } });
   return { data: { outcome: "ok", status: b.status, request }, error: null };
 }
 
@@ -142,6 +144,8 @@ async function decideChange(db: Client, a: any): Promise<Result> {
   const { error: refused } = await db.from(REQUESTS)
     .update({ status, responded_by: a.p_actor, response_note: a.p_note ?? null, responded_at: at }).eq("id", a.p_request);
   if (refused) return { data: null, error: refused };
+  await db.from("buddy_booking_events").insert({ booking_id: a.p_booking, actor_user_id: a.p_actor, event: `change_request_${status}`, from_status: b.status, to_status: b.status,
+    metadata: { change_request_id: a.p_request, change_field: c.change_field, decision: a.p_decision, response_note: a.p_note ?? null } });
   return say("ok", { status, field: c.change_field, requestedBy: c.requested_by, bookingStatus: b.status });
 }
 

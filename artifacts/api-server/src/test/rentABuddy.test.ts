@@ -2453,6 +2453,19 @@ describe("Rent a Buddy — reviews: moderation and duplicate guard", () => {
     assert.equal(((state as any).reviewNotes ?? []).length, 0);
   });
 
+  it("a review that loses a deadlock against a decision about the other one is sent again, and stored once", async () => {
+    setupReviewState([]);
+    state.insertErrorOverrides = { rent_buddy_reviews: { code: "40P01", message: "deadlock detected" } };
+    const r = await req("POST", `/api/rent-a-buddy/bookings/${COMPLETED_BOOKING_ID}/review`, { rating: 5, body: "Good day" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(state.reviews?.length, 1);
+    // Any other failure is not repeated.
+    setupReviewState([]);
+    state.insertErrorOverrides = { rent_buddy_reviews: { code: "57014", message: "statement timeout" } };
+    const failed = await req("POST", `/api/rent-a-buddy/bookings/${COMPLETED_BOOKING_ID}/review`, { rating: 5, body: "Good day" });
+    assert.deepEqual([failed.status, state.reviews], [500, []]);
+  });
+
   it("second review submission returns 409 already_reviewed", async () => {
     // Pre-seed an existing review for this booking+reviewer
     setupReviewState([{

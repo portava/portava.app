@@ -3175,8 +3175,8 @@ router.delete("/events/:id/rsvp", async (req, res) => {
 
   if (!existing) { sendError(res, "not_found", "No RSVP found"); return; }
 
-  const { data: ended, error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id).select("user_id");
-  if (removalError) { sendAdmissionFailure(res, removalError); return; } if (affectedRows(ended) > 0) await recordPlaceChange(req, sc, id, user.id, "left"); // a duplicate delivery ended nothing
+  const { error: removalError, had } = await leaveEvent(req, sc, id, user.id, "place");
+  if (removalError) { sendAdmissionFailure(res, removalError); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3187,7 +3187,7 @@ router.delete("/events/:id/rsvp", async (req, res) => {
   // first, hasActiveWaitlistOffer would still be false (no offer yet) and the
   // event would flip to 'open' — letting a walk-in RSVP steal the promoted
   // user's seat before they can accept. Sync AFTER, so the reservation holds.
-  let seatHeld: boolean | "offered" = false; if ((existing as any).status === "going") {
+  let seatHeld: boolean | "offered" = false; if ((had ?? (existing as any).status) === "going") {
     const waitlistFlag = await readWaitlistFlagForFreedSeat(sc, id, req); seatHeld = waitlistFlag === "unknown";
     if (waitlistFlag === "on") {
       seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
@@ -3320,14 +3320,15 @@ router.post("/events/:id/leave", async (req, res) => {
     sendError(res, "not_found", "No active RSVP found"); return;
   }
 
-  const { data: removed, error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id).select("user_id");
+  const { error: removalError, had } = await leaveEvent(req, sc, id, user.id, "place");
   if (removalError) { sendAdmissionFailure(res, removalError); return; }
-  if (Array.isArray(removed) && removed.length === 0) {
+  if (had === null) {
     // A duplicate delivery: another request removed this RSVP after our read.
     // That request owns the release effects and the "left" entry.
     await settleReleasedSeat(sc, id);
     res.json({ ok: true }); return;
   }
+
   { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); } await withdrawFromEventCall(sc, id, user.id);
 
   const going = await getGoingCount(sc, id);
@@ -3335,13 +3336,11 @@ router.post("/events/:id/leave", async (req, res) => {
 
   // Promote BEFORE syncing state so the freed seat is reserved by an active
   // offer (see DELETE /rsvp) — otherwise syncEventState reopens to a walk-in.
-  let seatHeld: boolean | "offered" = false; if ((existing as any).status === "going") {
+  let seatHeld: boolean | "offered" = false; if (had === "going") {
     const waitlistFlag = await readWaitlistFlagForFreedSeat(sc, id, req); seatHeld = waitlistFlag === "unknown";
     if (waitlistFlag === "on") seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
   }
   await syncEventState(sc, id, seatHeld);
-
-  await recordPlaceChange(req, sc, id, user.id, "left");
 
   res.json({ ok: true });
 });
@@ -3651,7 +3650,7 @@ router.delete("/events/:id/waitlist", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { error: removalError } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error: removalError } = await leaveEvent(req, sc, id, user.id, "queue");
   if (removalError) {
     req.log?.warn({ code: removalError.code, eventId: id }, "waitlist leave: deletion unconfirmed");
     sendError(res, "degraded_unavailable", "We could not confirm that you left the waitlist. Check the event again.");
@@ -3792,109 +3791,109 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
 
   const action = z.enum(["approve", "deny"]).parse(req.body.action);
 
-  // On approval: run gate checks before committing the RSVP
   if (action === "approve") {
-    const { data: evFull, error: evFullErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evFullErr) throw new EventAccessUnavailableError("events", evFullErr); // wave 5 (event reads): was 404
-    if (!evFull) { sendError(res, "not_found", "Event not found"); return; }
-
-    // Eligibility: ban / block / trust / age / verified
-    const approveElig = await checkEventEligibility(sc, evFull as any, userId);
-    if (!approveElig.ok) {
-      sendError(res, approveElig.errorCode as any, approvalRefusal(approveElig)); return;
-    }
-
-    // Mark request as approved.
-    //
-    // Nothing above this line reads event_join_requests: the handler checks
-    // that the caller may manage attendance and that the TARGET is eligible,
-    // then writes. So an approval for a user who never asked to join matched
-    // ZERO rows — which supabase-js resolves as `{ data: null, error: null }`,
-    // indistinguishable from an approval that landed — and the handler carried
-    // straight on to seat them: an unrequested `going` RSVP, a going_count
-    // bump, a chat-thread add and a "You're in! 🎉" push. `.select()` makes the
-    // statement RETURNING so the request's existence is PROVEN by the write
-    // that approves it. Only an open request is approved: one that was denied
-    // stays denied, and somebody who was approved before and has left is not
-    // put back. earlierApproval tells those apart; one that stopped halfway goes on here.
-    let approvedAt = new Date().toISOString(); const { data: approvedReq, error: approveErr } = await sc.from("event_join_requests").update({
-      status: "approved",
-      reviewed_by: user.id,
-      reviewed_at: approvedAt,
-    }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
-    if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
-    if (affectedRows(approvedReq) === 0) {
-      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no open join request — no RSVP created");
-      const unfinished = await earlierApproval(res, sc, id, userId); if (!unfinished) return; approvedAt = unfinished;
-    }
-
-    // Capacity check: if full, route to waitlist (when enabled) instead of going
-    const maxAtt = (evFull as any).max_attendees ?? null;
-    const currentGoing = maxAtt != null ? await getGoingCount(sc, id) : 0; if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "requests:approve"); return; }  // census-trust §30.8
-    if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(evFull))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
-      if (await isGoingAttendee(sc, id, userId)) { res.json({ ok: true, eventId: id, userId, action }); return; } if ((evFull as any).waitlist_enabled) { // the seat may be their own, from another approval at the same time
-        // Add to waitlist if not already there
-        const seated = await addToEventWaitlist(sc, id, userId);
-        if (!seated.ok) { sendWaitlistFailure(req, res, id, "requests:approve", seated); return; }
-        if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req); await recordApproval(req, sc, id, user.id, userId, "waitlisted", approvedAt);
-        res.json({ ok: true, eventId: id, userId, action, status: "waitlisted" }); return;
-      }
-      // Waitlist disabled and event full — still approve the request but don't auto-RSVP
-      res.json({ ok: true, eventId: id, userId, action, status: "approved_pending_capacity" }); return;
-    }
-
-    // Capacity OK — create Going RSVP
-    const { error: seatError, seated: seatedNow } = await seatApproved(
-      sc, id,
-      userId,
-    );
-    if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; } await recordApproval(req, sc, id, user.id, userId, "going", approvedAt);
-    await syncEventState(sc, id);
-    const going = await getGoingCount(sc, id);
-    if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
-    await syncAttendee(sc, id, userId, "going");
-
-    // Add to chat
-    if ((evFull as any)?.chat_thread_id && (evFull as any)?.chat_enabled) {
-      await addUserToChatThread(sc, (evFull as any).chat_thread_id, userId);
-    } if (!seatedNow) { res.json({ ok: true, eventId: id, userId, action }); return; } // another approval at the same time seated them, and tells them
-  } else {
-    // Deny: just update the request status — and the same rule applies. A deny
-    // that matched nothing used to answer {ok:true, action:"deny"} and send the
-    // "Join request declined" push to a user who had not requested anything.
-    const { data: deniedReq, error: denyErr } = await sc.from("event_join_requests").update({
-      status: "denied",
-      reviewed_by: user.id,
-      reviewed_at: new Date().toISOString(),
-    }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
-    if (denyErr) { sendAdmissionFailure(res, denyErr); return; }
-    if (affectedRows(deniedReq) === 0) {
-      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no open join request");
-      await answerLateDenial(res, sc, id, userId); return; // an approval stands, with its seat
-    }
+    await approveRequest(req, res, sc, id, userId, user.id, {
+      where: "requests:approve",
+      say: (status) => {
+        res.json({ ok: true, eventId: id, userId, action, ...(status !== "approved" && { status }) });
+      } });
+    return;
   }
 
-  // Notify the requester (fire-and-forget)
-  void (async () => {
-    try {
-      const { data: evData, error: evDataErr } = await sc.from("events").select("title").eq("id", id).maybeSingle(); if (evDataErr) req.log?.warn({ err: evDataErr, eventId: id }, "request-decision push: event title unreadable");
-      const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "request-decision push: requester token unreadable — not sent");
-      if ((hp as any)?.expo_push_token && await mayStillHear(sc, id, userId) === true) { // not across a block with the host, nor out of the circle or trip the event is for by now
-        await sendPushWithRetry(sc, { userId, tokens: [(hp as any).expo_push_token] }, {
-          title: action === "approve" ? "You're in! 🎉" : "Join request declined",
-          body: action === "approve"
-            ? `Your request to join "${(evData as any)?.title}" was approved.`
-            : `Your request to join "${(evData as any)?.title}" was declined.`,
-          data: { eventId: id, type: "event_request_decision", decision: action },
-        });
-      }
-    } catch (err) {
-      // resolves-not-throws-ok: fire-and-forget push — best-effort, logged.
-      req.log?.warn({ err, eventId: id }, "request-decision push notify failed");
-    }
-  })();
+  // Deny: just update the request status — and the rule of approveRequest applies. A deny
+  // that matched nothing used to answer {ok:true, action:"deny"} and send the
+  // "Join request declined" push to a user who had not requested anything.
+  const { data: deniedReq, error: denyErr } = await sc.from("event_join_requests").update({
+    status: "denied",
+    reviewed_by: user.id,
+    reviewed_at: new Date().toISOString(),
+  }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
+  if (denyErr) { sendAdmissionFailure(res, denyErr); return; }
+  if (affectedRows(deniedReq) === 0) {
+    req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no open join request");
+    await answerLateDenial(res, sc, id, userId); return; // an approval stands, with its seat
+  }
+  void tellRequester(req, sc, id, userId, action);
 
   res.json({ ok: true, eventId: id, userId, action });
 });
+
+/** Tells the person who asked to join what became of it. Nobody waits for this. */
+async function tellRequester(req: any, sc: any, id: string, userId: string, action: "approve" | "deny"): Promise<void> {
+  try {
+    const { data: evData, error: evDataErr } = await sc.from("events").select("title").eq("id", id).maybeSingle(); if (evDataErr) req.log?.warn({ err: evDataErr, eventId: id }, "request-decision push: event title unreadable");
+    const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "request-decision push: requester token unreadable — not sent");
+    if ((hp as any)?.expo_push_token && await mayStillHear(sc, id, userId) === true) { // not across a block with the host, nor out of the circle or trip the event is for by now
+      await sendPushWithRetry(sc, { userId, tokens: [(hp as any).expo_push_token] }, {
+        title: action === "approve" ? "You're in! 🎉" : "Join request declined",
+        body: action === "approve"
+          ? `Your request to join "${(evData as any)?.title}" was approved.`
+          : `Your request to join "${(evData as any)?.title}" was declined.`,
+        data: { eventId: id, type: "event_request_decision", decision: action },
+      });
+    }
+  } catch (err) {
+    // resolves-not-throws-ok: fire-and-forget push — best-effort, logged.
+    req.log?.warn({ err, eventId: id }, "request-decision push notify failed");
+  }
+}
+
+/**
+ * Ends somebody's place at an event, or their place in its queue, and records it. `had` is what they gave up: their
+ * answer, "waiting", or null when there was nothing. One step in the database (leave_event, 4470), under the lock that
+ * an approval takes. Without that function the record follows the leaving, and an approval in between does not see it.
+ */
+async function leaveEvent(req: any, sc: any, eventId: string, userId: string, from: "place" | "queue"): Promise<{ error: any; had: string | null }> {
+  const { data, error: refused } = await settledLockedSeatRpc(() => sc.rpc("leave_event", { p_event_id: eventId, p_user_id: userId, p_queue: from === "queue" }));
+  if (!refused) return typeof data === "string" ? { error: null, had: data === "nothing" ? null : data } : { error: { message: "leave_event gave no answer" }, had: null };
+  if (typeof sc.rpc === "function" && !isLockedSeatFunctionAbsent(refused)) return { error: refused, had: null };
+  const { data: ended, error } = from === "queue"
+    ? await sc.from("event_waitlist").delete().eq("event_id", eventId).eq("user_id", userId).select("user_id")
+    : await sc.from("event_rsvps").delete().eq("event_id", eventId).eq("user_id", userId).select("status");
+  if (error || affectedRows(ended) === 0) return { error, had: null };
+  await recordPlaceChange(req, sc, eventId, userId, from === "queue" ? "left_waitlist" : "left");
+  return { error: null, had: from === "queue" ? "waiting" : endedAnswer(ended) ?? "" };
+}
+
+/** One of the two ways to approve a request: how it answers, and the request it names, where it names one. */
+interface ApprovalDoor { where: string; requestId?: string; say: (status: "approved" | "waitlisted" | "approved_pending_capacity") => void }
+
+/**
+ * Gives an approved guest their seat and records it: `seated`; `present` when they have it already, and whoever seated them
+ * tells them; or `ended` when they left, answered otherwise or were removed after `approvedAt`, and nothing was changed.
+ * One step in the database (seat_approved_guest, 4470). Without that function an answer that is stored is respected, but
+ * somebody who left between the check before (earlierApproval) and this write is seated again.
+ */
+async function seatApproved(req: any, sc: any, eventId: string, userId: string, approvedAt: string, actorId: string): Promise<{ error: any; outcome: "seated" | "present" | "ended" | null }> {
+  const { data: outcome, error: refused } = await sc.rpc("seat_approved_guest", { p_event_id: eventId, p_user_id: userId, p_approved_at: approvedAt, p_actor_id: actorId });
+  if (!refused) return ["seated", "present", "ended"].includes(outcome) ? { error: null, outcome } : { error: { message: "seat_approved_guest gave no answer" }, outcome: null };
+  if (refused.code !== "PGRST202" && refused.code !== "42883") return { error: refused, outcome: null };
+  const going = { status: "going", updated_at: new Date().toISOString() };
+  let seat = await sc.from("event_rsvps").upsert({ event_id: eventId, user_id: userId, ...going }, { onConflict: "event_id,user_id", ignoreDuplicates: true }).select("user_id");
+  if (!seat.error && affectedRows(seat.data) === 0) { // an earlier "maybe" becomes a seat, a newer answer stays
+    seat = await sc.from("event_rsvps").update(going).eq("event_id", eventId).eq("user_id", userId).neq("status", "going").lt("updated_at", approvedAt).select("user_id");
+  }
+  if (seat.error) return { error: seat.error, outcome: null };
+  const seated = affectedRows(seat.data) > 0;
+  if (!seated && !await isGoingAttendee(sc, eventId, userId)) return { error: null, outcome: "ended" };
+  await recordApproval(req, sc, eventId, actorId, userId, "going", approvedAt);
+  return { error: null, outcome: seated ? "seated" : "present" };
+}
+
+/**
+ * Puts an approved guest into the queue of a full event and records it: `queued`, `waiting` when they are in it already,
+ * `present` when they have a seat, or `ended` as in seatApproved. One step in the database (queue_approved_guest, 4470).
+ * Without that function somebody who left the queue between the check before and this write is put into it again.
+ */
+async function queueApproved(req: any, sc: any, eventId: string, userId: string, approvedAt: string, actorId: string): Promise<{ error: any; outcome: "queued" | "waiting" | "present" | "ended" | null }> {
+  const { data: outcome, error: refused } = await sc.rpc("queue_approved_guest", { p_event_id: eventId, p_user_id: userId, p_approved_at: approvedAt, p_actor_id: actorId });
+  if (!refused) return ["queued", "waiting", "present", "ended"].includes(outcome) ? { error: null, outcome } : { error: { message: "queue_approved_guest gave no answer" }, outcome: null };
+  if (!isLockedSeatFunctionAbsent(refused)) return { error: refused, outcome: null };
+  const added = await addToEventWaitlist(sc, eventId, userId);
+  if (!added.ok) return { error: added.error ?? { message: "the queue could not be read" }, outcome: null };
+  await recordApproval(req, sc, eventId, actorId, userId, "waitlisted", approvedAt);
+  return { error: null, outcome: added.alreadyPresent ? "waiting" : "queued" };
+}
 
 // ── POST /api/events/:id/roles ─────────────────────────────────────────────────
 
@@ -5509,67 +5508,63 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
     sendError(res, "forbidden", "Only host/moderator can approve join requests"); return;
   }
 
-  const { data: jr, error: jrErr } = await sc.from("event_join_requests").select("*").eq("id", requestId).eq("event_id", id).maybeSingle(); if (jrErr) throw new EventAccessUnavailableError("event_join_requests", jrErr); // wave 5 (event reads): was 404
+  const { data: jr, error: jrErr } = await sc.from("event_join_requests").select("user_id, status").eq("id", requestId).eq("event_id", id).maybeSingle(); if (jrErr) throw new EventAccessUnavailableError("event_join_requests", jrErr); // wave 5 (event reads): was 404
   if (!jr) { sendError(res, "not_found", "Join request not found"); return; }
-  if ((jr as any).status !== "pending") { sendError(res, "invalid_payload", "Request is no longer pending"); return; }
+  if (!["pending", "approved"].includes((jr as any).status)) { sendError(res, "invalid_payload", "Request is no longer pending"); return; }
 
-  const targetId = (jr as any).user_id;
+  await approveRequest(req, res, sc, id, (jr as any).user_id, user.id, { where: "join-requests:approve", requestId, say: (status) => { res.json({ ok: true, status }); } });
+});
 
-  const { data: evFull, error: evFullErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evFullErr) throw new EventAccessUnavailableError("events", evFullErr); // wave 5 (event reads): was 404
-  if (!evFull) { sendError(res, "not_found", "Event not found"); return; }
+/**
+ * Approves a request to join, gives the guest their place, and answers. That the person asked is PROVEN by the write that approves:
+ * one that matches no row resolves without an error, and used to seat people who never asked. earlierApproval tells what was
+ * denied or approved before from an approval that stopped halfway, which goes on here.
+ */
+async function approveRequest(req: any, res: any, sc: any, id: string, userId: string, actorId: string, door: ApprovalDoor): Promise<void> {
+  const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  // Eligibility: ban / block / trust / age / verified
+  const elig = await checkEventEligibility(sc, ev, userId);
+  if (!elig.ok) { sendError(res, elig.errorCode as any, approvalRefusal(elig)); return; }
 
-  const approveElig = await checkEventEligibility(sc, evFull as any, targetId);
-  if (!approveElig.ok) { sendError(res, approveElig.errorCode as any, approvalRefusal(approveElig)); return; }
-
-  const { data: approved, error: approvalError } = await sc.from("event_join_requests").update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId).eq("event_id", id).eq("user_id", targetId).eq("status", "pending").select("user_id");
-  if (approvalError) { sendAdmissionFailure(res, approvalError); return; }
-  if (approved?.length !== 1 || approved[0].user_id !== targetId) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
-
-  const maxAtt = (evFull as any).max_attendees ?? null;
-  const currentGoing = maxAtt != null ? await getGoingCount(sc, id) : 0; if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "join-requests:approve"); return; }  // census-trust §30.8
-  // Capacity is the OUTER condition; waitlist_enabled only selects WHICH
-  // full-event outcome is returned. Both branches must return, because the
-  // going-upsert below is unconditional: when these were ANDed, a full event
-  // with waitlisting DISABLED fell through and seated an attendee past
-  // max_attendees. The legacy sibling PATCH /events/:id/requests/:userId
-  // already nests it this way.
-  if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(evFull))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
-    if ((evFull as any).waitlist_enabled) {
-      const seated = await addToEventWaitlist(sc, id, targetId);
-      if (!seated.ok) { sendWaitlistFailure(req, res, id, "join-requests:approve", seated, "Request approved. "); return; }
-      if (!seated.alreadyPresent) await offerSeatFreedBeforeQueueing(sc, id, req);
-      await logEventActivity(sc, id, user.id, "join_request_approved", { targetUserId: targetId, outcome: "waitlisted" });
-      res.json({ ok: true, status: "waitlisted" }); return;
-    }
-
-    // Full, and the host turned waitlisting OFF. Not an error: the join-request
-    // row was already flipped to approved above, and that approval is what lets
-    // the user seat themselves via POST /events/:id/join once a slot frees, so
-    // nothing is lost — a 4xx here would lie about state we have persisted.
-    //
-    // Deliberately NOT a waitlist row either. That would be worse than the
-    // overbook it replaces: promoteNextWaitlisted is gated on the GLOBAL
-    // events_waitlist_enabled flag, not this event's, so a fabricated row on an
-    // event whose host disabled waitlisting would later receive a real offer.
-    await logEventActivity(sc, id, user.id, "join_request_approved", { targetUserId: targetId, outcome: "pending_capacity" });
-    res.json({ ok: true, status: "approved_pending_capacity" }); return;
+  let approvedAt = new Date().toISOString();
+  const open = sc.from("event_join_requests").update({ status: "approved", reviewed_by: actorId, reviewed_at: approvedAt }).eq("event_id", id).eq("user_id", userId).eq("status", "pending");
+  const { data: approved, error: approveErr } = await (door.requestId ? open.eq("id", door.requestId) : open).select("user_id");
+  if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
+  const first = affectedRows(approved) > 0;
+  if (!first) {
+    req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no open join request — no RSVP created");
+    const unfinished = await earlierApproval(res, sc, id, userId, door); if (!unfinished) return; approvedAt = unfinished;
   }
-
-  const { error: seatError } = await sc.from("event_rsvps").upsert(
-    { event_id: id, user_id: targetId, status: "going", updated_at: new Date().toISOString() },
-    { onConflict: "event_id,user_id" },
-  );
-  if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; }
+  const maxAtt = ev.max_attendees ?? null;
+  const currentGoing = maxAtt != null ? await getGoingCount(sc, id) : 0; if (currentGoing === null) { sendCapacityUnavailable(req, res, id, door.where); return; }  // census-trust §30.8
+  // Capacity is the OUTER condition; waitlist_enabled only selects WHICH full-event outcome is returned, and every branch
+  // returns: a full event with waitlisting DISABLED must not fall through to the seat.
+  if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(ev))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
+    if (await isGoingAttendee(sc, id, userId)) { door.say("approved"); return; } // the seat may be their own, from another approval at the same time
+    if (ev.waitlist_enabled) {
+      const { error, outcome } = await queueApproved(req, sc, id, userId, approvedAt, actorId);
+      if (error) { sendWaitlistFailure(req, res, id, door.where, { ok: false, error }, "Request approved. "); return; }
+      if (outcome === "ended") { sendError(res, "invalid_state_transition", PLACE_ENDED); return; }
+      if (outcome === "queued") { await recountEventWaitlist(sc, id, req); await offerSeatFreedBeforeQueueing(sc, id, req); }
+      door.say(outcome === "present" ? "approved" : "waitlisted"); return;
+    }
+    // Full, and the host turned waitlisting OFF. Not an error: the approval stands, and it lets the person seat themselves
+    // via POST /events/:id/join once a seat is free. Deliberately NOT a waitlist row: promoteNextWaitlisted is gated on the
+    // GLOBAL events_waitlist_enabled flag, not this event's, so such a row would later receive a real offer.
+    if (first) await logEventActivity(sc, id, actorId, "join_request_approved", { targetUserId: userId, outcome: "pending_capacity" });
+    door.say("approved_pending_capacity"); return;
+  }
+  const { error: seatError, outcome: seat } = await seatApproved(req, sc, id, userId, approvedAt, actorId);
+  if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; } if (seat === "ended") { sendError(res, "invalid_state_transition", PLACE_ENDED); return; } // they left or answered while this approval was under way
   await syncEventState(sc, id);
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
-  await syncAttendee(sc, id, targetId, "going");
-
-  await logEventActivity(sc, id, user.id, "join_request_approved", { targetUserId: targetId, outcome: "going" });
-
-  res.json({ ok: true, status: "approved" });
-});
+  await syncAttendee(sc, id, userId, "going");
+  if (ev.chat_thread_id && ev.chat_enabled) await addUserToChatThread(sc, ev.chat_thread_id, userId);
+  if (seat === "seated") void tellRequester(req, sc, id, userId, "approve"); // else another approval at the same time seated them, and tells them
+  door.say("approved");
+}
 
 // ── POST /api/events/:id/join-requests/:requestId/decline ─────────────────────
 
@@ -8272,7 +8267,7 @@ const endedAnswer = (rows: unknown): string | null => (Array.isArray(rows) ? row
  * without the record, a person who withdrew still looks removed, and an answer that a host changed looks like their own.
  * The change itself stands already, so a record that fails twice is reported to the staff and refuses nothing.
  */
-async function recordPlaceChange(req: import("express").Request, sc: any, eventId: string, actorId: string, action: PlaceAction, metadata: Record<string, unknown> = {}): Promise<void> {
+async function recordPlaceChange(req: import("express").Request, sc: any, eventId: string, actorId: string, action: PlaceAction | "left_waitlist", metadata: Record<string, unknown> = {}): Promise<void> {
   if (await logEventActivity(sc, eventId, actorId, action, metadata) || await logEventActivity(sc, eventId, actorId, action, metadata)) return;
   req.log?.error({ eventId, action }, "the activity log misses a change of a place at an event: an appeal about it will not show who made it");
 }
@@ -8329,42 +8324,35 @@ async function answerLateDenial(res: any, sc: any, eventId: string, userId: stri
  * place, when it was given, and the caller finishes it. What the first approval gave is recorded (recordApproval), and so
  * is every end of a place, so somebody who has left is not put back. Nobody is told or seated twice.
  */
-async function earlierApproval(res: any, sc: any, eventId: string, userId: string): Promise<string | null> {
-  const [request, seat, queue] = await Promise.all([
-    sc.from("event_join_requests").select("status, reviewed_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
-    sc.from("event_rsvps").select("status, updated_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
-    sc.from("event_waitlist").select("user_id").eq("event_id", eventId).eq("user_id", userId).limit(1),
-  ]);
-  const unread = [request, seat, queue].find((r) => r.error);
-  if (unread) throw new EventAccessUnavailableError("event_join_requests", unread.error);
+async function earlierApproval(res: any, sc: any, eventId: string, userId: string, door: ApprovalDoor): Promise<string | null> {
+  const request = await sc.from("event_join_requests").select("status, reviewed_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (request.error) throw new EventAccessUnavailableError("event_join_requests", request.error);
   const status = request.data?.status;
+  if (door.requestId && status !== "approved") { sendError(res, "conflict", "This request changed. Refresh the event."); return null; } // read as open or approved a moment ago
   if (!status || status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return null; }
   if (status !== "approved") { sendError(res, "invalid_state_transition", `Request is already ${status}`); return null; }
-  const answer = { ok: true, eventId, userId, action: "approve" };
-  if (seat.data?.status === "going") { await settleCommittedSeat(sc, eventId); res.json(answer); return null; }
-  if (queue.data?.length) { res.json({ ...answer, status: "waitlisted" }); return null; }
 
   const approvedAt: string = request.data.reviewed_at ?? new Date(0).toISOString(), since = Date.parse(approvedAt), log = () => sc.from("event_activity_log").select("action, metadata, created_at").eq("event_id", eventId).order("created_at", { ascending: false });
   const [own, about] = await Promise.all([
-    log().eq("actor_id", userId).eq("action", "left").limit(1),
+    log().eq("actor_id", userId).in("action", ["left", "left_waitlist"]).limit(1),
     log().eq("metadata->>targetUserId", userId.toLowerCase()).in("action", ["join_request_approved", "attendee_removed", "user_blocked"]).limit(50),
   ]);
   if (own.error || about.error) throw new EventAccessUnavailableError("event_activity_log", own.error ?? about.error);
+  // The place is read after the log: the other way round, a place that another approval gives in between is in the log only, and looks like one that was left.
+  const [seat, queue] = await Promise.all([
+    sc.from("event_rsvps").select("status, updated_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
+    sc.from("event_waitlist").select("user_id").eq("event_id", eventId).eq("user_id", userId).limit(1),
+  ]);
+  if (seat.error || queue.error) throw new EventAccessUnavailableError("event_rsvps", seat.error ?? queue.error);
+  if (seat.data?.status === "going") { await settleCommittedSeat(sc, eventId); door.say("approved"); return null; }
+  if (queue.data?.length) { door.say("waitlisted"); return null; }
   const hadAPlace = Date.parse(seat.data?.updated_at ?? "") >= since // their own answer, given after the approval
     || [...(own.data ?? []), ...(about.data ?? [])].some((row: any) => row.metadata?.outcome !== "pending_capacity" && (Date.parse(row.created_at) >= since || Date.parse(row.metadata?.approvedAt) === since));
   if (!hadAPlace) return approvedAt;
-  sendError(res, "invalid_state_transition", "This request was approved before. They have left, answered otherwise or lost the place since, so nothing was changed. They can join again themselves.");
+  sendError(res, "invalid_state_transition", PLACE_ENDED);
   return null;
 }
-
-/** Gives an approved guest their seat. `seated` is false when another approval at the same time has done it: whoever seats them tells them. */
-async function seatApproved(sc: any, eventId: string, userId: string): Promise<{ error: any; seated: boolean }> {
-  const going = { status: "going", updated_at: new Date().toISOString() };
-  const made = await sc.from("event_rsvps").upsert({ event_id: eventId, user_id: userId, ...going }, { onConflict: "event_id,user_id", ignoreDuplicates: true }).select("user_id");
-  if (made.error || affectedRows(made.data) > 0) return { error: made.error, seated: !made.error };
-  const changed = await sc.from("event_rsvps").update(going).eq("event_id", eventId).eq("user_id", userId).neq("status", "going").select("user_id"); // an earlier "maybe"
-  return { error: changed.error, seated: affectedRows(changed.data) > 0 };
-}
+const PLACE_ENDED = "This request was approved before. They have left, answered otherwise or lost the place since, so nothing was changed. They can join again themselves.";
 
 /** What an approval gave, so that the same approval again can tell a guest who has left from one who never got a place (earlierApproval). */
 async function recordApproval(req: any, sc: any, eventId: string, actorId: string, userId: string, outcome: "going" | "waitlisted", approvedAt: string): Promise<void> {

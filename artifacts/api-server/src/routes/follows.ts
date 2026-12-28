@@ -3,14 +3,14 @@ import { getServiceClient } from "../lib/supabase.js";
 import { notifyFollowed, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
 import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib/publicIdentity";
-import { decideUnfollow, isUuid } from "../lib/followDecisions";
-import { decideFriendRequest } from "../lib/friendRequestAnswer.js";
+import { decideUnfollow, isUuid } from "../lib/followDecisions"; import { inLowerCase } from "../lib/friendDecisions";
+import { decideFriendRequest, refuseUndecided } from "../lib/friendRequestAnswer.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, sendExclusionsUnavailable } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
 import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { readWhoIsShown } from "../lib/mapTravelers"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
-const router = Router();
+const router = Router(); router.param("userId", inLowerCase);
 
 /* Helper: does a profile exist? (service-role read) */
 async function profileExists(client: any, userId: string): Promise<boolean> {
@@ -55,10 +55,12 @@ router.post("/users/:userId/follow", async (req, res) => {
     // Enforce the same capability gate as POST /users/:userId/friend-request:
     // canAddFriend  — stranger can create a new request (not suspended, no cooldown,
     //                 no existing request in either direction)
-    // canAcceptFriendRequest — target already has an incoming request from the viewer,
+    // canAcceptFriendRequest — the target has asked the viewer already,
     //                 so we auto-accept rather than create a duplicate.
+    // canCancelFriendRequest — the viewer's own request is waiting: it is confirmed below.
     if (!perms.canViewProfile && perms.reasonCodes.includes("private_profile")) {
-      if (!perms.canAddFriend && !perms.canAcceptFriendRequest) {
+      const mayAsk = perms.canAddFriend || perms.canAcceptFriendRequest;
+      if (!mayAsk && !perms.canCancelFriendRequest) {
         sendError(res, "invalid_payload", "Friend request not allowed");
         return;
       }
@@ -83,6 +85,17 @@ router.post("/users/:userId/follow", async (req, res) => {
         return;
       }
 
+      // Asked already, and the answer to that may have been lost: it is waiting,
+      // and nothing is sent twice. Anything else that may not be asked is refused.
+      if (!mayAsk) {
+        if (existing?.status === "pending") {
+          res.status(200).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", idempotent: true });
+        } else {
+          sendError(res, "invalid_payload", "Friend request not allowed");
+        }
+        return;
+      }
+
       // From here it is a friend request like any other: one decision about the
       // two of them, the same as POST /users/:userId/friend-request makes
       // (lib/friendRequestAnswer.ts, migration 4469). It used to repeat that
@@ -103,8 +116,8 @@ router.post("/users/:userId/follow", async (req, res) => {
         { seen: existing },
       );
       if (decideErr) {
-        req.log.error({ err: decideErr }, "friend request for a private profile could not be decided — nothing stored");
-        sendError(res, "db_error", decideErr.message);
+        refuseUndecided(req, res, decideErr,
+          { action: "ask", recipientId: target });
         return;
       }
 
@@ -124,7 +137,7 @@ router.post("/users/:userId/follow", async (req, res) => {
             void notifyFriendAccepted(getServiceClient(), {
               actorId: user.id,
               requesterId: target,
-              requestId: requestId!,
+              requestId: requestId!, at: decision.at,
             });
           }
           return;
@@ -148,7 +161,7 @@ router.post("/users/:userId/follow", async (req, res) => {
             void notifyFriendRequested(getServiceClient(), {
               actorId: user.id,
               recipientId: target,
-              requestId: requestId!,
+              requestId: requestId!, at: decision.at,
             });
           }
           return;

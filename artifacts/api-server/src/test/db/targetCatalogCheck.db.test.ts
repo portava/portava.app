@@ -16,11 +16,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { HAVE_DB, LOCAL_DB_URL, psql } from "./localDb.ts";
-import { bare, rollback } from "./proposalFixtures.ts";
+import { bare, migration, rollback } from "./proposalFixtures.ts";
 
 const FOLDER = new URL("../../../../../docs/qualification/migration-crosswalk-dec18/", import.meta.url);
 const CHECK = readFileSync(new URL("verify-target-catalog.sql", FOLDER), "utf8");
 const RECEIPTS = readFileSync(new URL("verify-target.sql", FOLDER), "utf8");
+const REFERENCE = readFileSync(new URL("target-check-reference.md", FOLDER), "utf8");
+/** What some databases carry beside the committed migrations: the booking rule that 4468 retires, and the reviews that 4472 reconciles. */
+const EARLIER_RULE = readFileSync(new URL("../fixtures/earlierBuddySlotRule.sql", import.meta.url), "utf8");
+const EARLIER_REVIEWS = readFileSync(new URL("../fixtures/earlierBuddyReviewDesign.sql", import.meta.url), "utf8");
 const BEGIN = "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;";
 
 /** What the check prints, as an operator sees it, and how psql ends. */
@@ -100,6 +104,37 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     stops(inside("REVOKE EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) FROM service_role;"), [
       /^STOP \| grant to service_role missing \| public\.count_event_share_link_use\(uuid\) \(row 393\): expected EXECUTE$/,
     ]);
+  });
+
+  it("the earlier booking rule that 4468 retires, although everything that 4468 made is there", () => stops(inside(EARLIER_RULE),
+    [/^STOP \| retired constraint still present \| public\.rent_buddy_bookings\.rb_accepted_slot_overlap \(row 393\): 4468 retires it$/]));
+
+  it("each rule of 4200 and 4202 that 4468 relies on", () => stops(inside(["rab_active_positive_duration", "rab_active_booking_no_overlap", "rab_mixed_booking_no_overlap", "rab_exact_booking_no_overlap"]
+    .map((rule) => `ALTER TABLE public.rent_buddy_bookings DROP CONSTRAINT ${rule};`).join("\n")), [
+    /^STOP \| constraint missing \| public\.rent_buddy_bookings\.rab_active_booking_no_overlap \(row 393\): last set by 4202$/,
+    /^STOP \| constraint missing \| public\.rent_buddy_bookings\.rab_active_positive_duration \(row 393\): last set by 4200$/,
+    /^STOP \| constraint missing \| public\.rent_buddy_bookings\.rab_exact_booking_no_overlap \(row 393\): last set by 4202$/,
+    /^STOP \| constraint missing \| public\.rent_buddy_bookings\.rab_mixed_booking_no_overlap \(row 393\): last set by 4202$/,
+  ]));
+
+  // They keep their owner and rights when 4472 replaces them, so a right that was opened before stays open.
+  it("an open right and a lost search path of the two release functions that 4472 replaces", () => stops(inside(["rab_refresh_review_release(uuid)", "rab_release_due_reviews()"]
+    .map((f) => `GRANT EXECUTE ON FUNCTION public.${f} TO authenticated;\nALTER FUNCTION public.${f} RESET search_path;`).join("\n")), [
+    /^STOP \| search_path differs \| public\.rab_refresh_review_release\(uuid\) \(row 393\): expected pg_catalog, public, found not set$/,
+    /^STOP \| unexpected grant to authenticated \| public\.rab_refresh_review_release\(uuid\) \(row 393\): found EXECUTE$/,
+    /^STOP \| search_path differs \| public\.rab_release_due_reviews\(\) \(row 393\): expected pg_catalog, public, found not set$/,
+    /^STOP \| unexpected grant to authenticated \| public\.rab_release_due_reviews\(\) \(row 393\): found EXECUTE$/,
+  ]));
+
+  // 4472 keeps a policy and two triggers of that design on purpose. The guide has to name exactly what the check then prints.
+  it("beside the earlier design of the reviews a correct 4472 leaves the three lines that the guide lists, and nothing else", () => {
+    const listed = REFERENCE.match(/^STOP \| .*$/gm) ?? [];
+    assert.equal(listed.length, 3);
+    const run = inside(`${bare(rollback(4472))}\n${EARLIER_REVIEWS}\n${bare(migration(4472))}`);
+    assert.deepEqual(run.stops, listed, run.stderr);
+    assert.ok(run.result.startsWith("RESULT | STOP | 3 differences; "), run.result);
+    // Without 4472 there is more, so the three lines cannot hide a missing repair.
+    assert.ok(inside(`${bare(rollback(4472))}\n${EARLIER_REVIEWS}`).stops.length > 3);
   });
 
   // What a read-only account may do. It owns nothing, reads no table and may not make a temporary object.
@@ -233,10 +268,12 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
 // verify-target.sql compares receipts, and what each recorded file must have left behind. up.sh records nothing and the files of
 // PR 827 are not here, so the release receipts are written first, and only the lines that a change adds are looked at.
-describe("the receipt check of a target, on the four functions that hand a Roam request over", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
+describe("the receipt check of a target, on the four functions that hand a Roam request over and on what 4468 and 4472 retire", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
   const rows = /WITH expected\(part, filename, sha256\) AS \(VALUES\n([\s\S]*?)\n\)/.exec(RECEIPTS)![1]!.split("\n").filter((l) => l.startsWith("  ('release "));
   const followups = /'(release 4407-\d+)'/.exec(rows.join())![1]!;
-  const receipts = `INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) SELECT filename, CASE WHEN left_out THEN 'backfill' ELSE sha256 END, CASE WHEN left_out THEN 'backfill' ELSE 'ci' END
+  // A replayed database has receipts and a merely migrated one has none. Both start from none here, so both answer alike.
+  const receipts = `DELETE FROM public.schema_migration_ledger;
+    INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) SELECT filename, CASE WHEN left_out THEN 'backfill' ELSE sha256 END, CASE WHEN left_out THEN 'backfill' ELSE 'ci' END
     FROM (SELECT *, filename LIKE '4383%' AS left_out FROM (VALUES\n${rows.join("\n").replace(/,$/, "")}) v(part,filename,sha256)) e ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by=excluded.applied_by;`;
   const stopsAfter = (change: string) => {
     const run = report(`BEGIN;\n${receipts}\n${change}\n${RECEIPTS.replace(BEGIN, "SET TRANSACTION READ ONLY;")}`);
@@ -250,6 +287,14 @@ describe("the receipt check of a target, on the four functions that hand a Roam 
   it("CONTROL: with the receipts in place none of the four is reported", () => {
     assert.ok(plain.length > 0 && rows.length > 200);
     assert.deepEqual(plain.filter((l) => /roam_/.test(l)), []);
+  });
+
+  it("the earlier booking rule and the earlier deadline of a review, although their files are recorded", () => {
+    assert.deepEqual(plain.filter((l) => /\brb_/.test(l)), []);
+    assert.deepEqual(added(EARLIER_RULE),
+      ["STOP | object present, but the receipts say it should not be | constraint public.rent_buddy_bookings.rb_accepted_slot_overlap (4468_rab_exact_slots_only.sql)"]);
+    assert.deepEqual(added(EARLIER_REVIEWS),
+      ["STOP | object present, but the receipts say it should not be | trigger public.rent_buddy_reviews.rb_set_review_deadline (4472_rab_review_one_release_rule.sql)"]);
   });
 
   for (const name of names) it(`a changed body of ${name}`, () => assert.deepEqual(

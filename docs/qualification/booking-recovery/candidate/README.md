@@ -20,7 +20,11 @@ A successful closure retains the old identities and reason. A repeated call with
 
 ## Rehearsal limits
 
-Run bookingPairIntegration.db.test.ts with the local database suite. It uses a real PostgreSQL clone and the repository's synthetic Trips review and Buddy data. It exercises the owner functions and workers' database calls. The Trail stop belongs to the approved itinerary. The Roam request points to a separate trip plan item. Registration checks the reviewed stop against the place, party, price and times. Expiry follows the operation to the linked item in that same trip. A lost reply can leave both native receipts in place while the host has yet to admit the party. In that case the matching request in the admission ledger permits reconciliation inside the existing deadline. It cannot grant host approval.
+Run bookingPairIntegration.db.test.ts with the local database suite. It uses a real PostgreSQL clone and the repository's synthetic Trips review and Buddy data. It exercises the owner functions and workers' database calls. The Trail stop belongs to the approved itinerary. The Roam request points to a separate trip plan item. Registration checks the reviewed stop against the place, party, price and times. Expiry follows the operation to the linked item in that same trip. A lost reply can leave both native receipts in place while the host has yet to admit the party. In that case the matching request in the admission ledger keeps the pair open for reconciliation. It cannot grant host approval.
+
+The 15 minutes limit work that was not sent. A pair with a confirmed Buddy and a recorded Roam request waits for its host until the deadline the outing gave the party, whatever the age of the job. The coordinator's permission may lapse and be renewed meanwhile. When that deadline passes, the pair goes to reconciliation. So does a sent pair whose coordinator is replaced or removed, or whose Buddy contract is switched off, and its host can then no longer approve it. No supported operation resolves a pair in reconciliation. Only an unused pair can be closed.
+
+Installation stops every pair that still has something to execute, because its age is unknown. A pair both owners finished stays and completes at its next claim. A sent one waits for its host. No enqueue time is written for either.
 
 The restart suite defaults to the release schema. To exercise the combined candidate, use a dedicated disposable PostgreSQL server with the restart suite's cluster ID, local gateway and restart permissions configured. Stop all other tests on that server first. From the API directory run
 
@@ -30,9 +34,11 @@ BOOKING_PAIR_CANDIDATE=1 node --import tsx/esm --test --test-concurrency=1 src/t
 
 The suite checks the manifest, pauses Roam on each fresh clone, installs both layers and starts the API. Both replacement orders passed on PostgreSQL 16.15 and 17.11, including real restarts of PostgreSQL, PostgREST and the API. The exercise uses a simulated payment processor that survives each restart. External charges, provider outages and release deployment remain outside the evidence.
 
-Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body. A pending recovery, retained decision, approval evidence or stop notice blocks the recovery rollback. Preserve the database and reconcile the evidence. Never discard a real payment or a user notice to force a rollback.
+Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body. A pending recovery, retained decision, approval evidence or stop notice blocks the recovery rollback. Every approval a member gives while the layer is installed is recorded, so after the first one the only way back is the backup. Preserve the database and reconcile the evidence. Never discard a real payment or a user notice to force a rollback.
 
 ## Local rehearsal in migration order
+
+Both receipt files below were made before the change that lets a sent request wait for its host. Their checksum for 4435 is that of the earlier text. The current text is pinned in manifest.csv. Repeat the rehearsal before relying on the receipts.
 
 The [reconciled 21-file chain](dec28-reconciled-chain.json) supersedes the earlier comparison for digests 4468–4470. The two private clones agreed on all 21 receipts. Both reversed the two recovery candidates and left zero files pending on retry. These results cover isolated qualification only. The release hold and the target and processor conditions remain open.
 

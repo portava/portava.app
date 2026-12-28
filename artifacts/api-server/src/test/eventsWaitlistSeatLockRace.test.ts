@@ -148,10 +148,11 @@ async function world(o: WorldOpts): Promise<Rig> {
 // ── what happened ─────────────────────────────────────────────────────────────
 // During the missing-seat-function TTL the offer still has its inbox write.
 // Assert the entire call list so a new seat probe or claim cannot slip through.
-function assertOnlyOfferNotice(d: Rig, holder: string) {
-  assert.deepEqual(d.rpcs.map(c => c.fn), ["notification_insert_unless_duplicate"],
+// Somebody who leaves asks for leave_event (4470) before that, and this store does not have it.
+function assertOnlyOfferNotice(d: Rig, holder: string, before: string[] = []) {
+  assert.deepEqual(d.rpcs.map(c => c.fn), [...before, "notification_insert_unless_duplicate"],
     "one guarded notice only, no seat probe or locked claim during ABSENT_TTL_MS");
-  const row = d.rpcs[0]!.args.p_row as Record<string, unknown>;
+  const row = d.rpcs.at(-1)!.args.p_row as Record<string, unknown>;
   assert.equal(row.user_id, holder);
   assert.equal(row.event_type, "event.waitlist_offer");
   assert.equal(row.action_url, `/event/${EV}`);
@@ -509,7 +510,7 @@ describe("B4.4 — PRESENT, a failed locked call is a failure: never a fall-back
     await d.db.exec(`UPDATE public.event_waitlist SET offer_expires_at = NULL; INSERT INTO public.event_rsvps (event_id, user_id, status) VALUES ('${EV}', '${A2}', 'going');`);
     const again = await call("DELETE", `/events/${EV}/rsvp`, "a2");
     assert.equal(again.status, 200, again.raw);
-    assertOnlyOfferNotice(d, W1);
+    assertOnlyOfferNotice(d, W1, ["leave_event"]);
     assert.deepEqual(await liveOffers(d), [W1]);
   });
 });

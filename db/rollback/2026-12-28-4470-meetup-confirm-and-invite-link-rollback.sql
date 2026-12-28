@@ -1,9 +1,11 @@
 -- Rollback of artifacts/api-server/src/migrations/4470_meetup_confirm_and_invite_link.sql.
 --
 -- The server may run on: without confirm_meetup_time it confirms with separate writes, as it does before 4470, and without
--- count_event_share_link_use it counts a use by comparing with what it read. The faults come back with this: two
--- confirmations at once can leave two confirmed times, and an invite link that was revoked while somebody was joining
--- still lets them in.
+-- count_event_share_link_use it counts a use by comparing with what it read. Without seat_approved_guest and
+-- queue_approved_guest it stores the place of an approved guest itself, and without leave_event it ends a place and then
+-- records that. The faults come back with this: two confirmations at once can leave two confirmed times, an invite link
+-- that was revoked while somebody was joining still lets them in, and a guest who leaves an event or its queue while an
+-- approval is under way can be put back.
 -- It refuses when a function is no longer the text of 4470: a later migration changed it, undo that one first.
 --
 -- Not undone: a second confirmed time that 4470 made a proposed one again. Which one that was is not recorded, and the
@@ -20,6 +22,10 @@ BEGIN
       ('public.claim_invite_link_slot_for_user(uuid,uuid)','d0fd8f01b1f51df3fc69d6b22601b5ec'),
       ('public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)','e2fd1476a16ad62e57022e7834536074'),
       ('public.count_event_share_link_use(uuid)','f3c2a0ca95104c3f215969c2e2872fc8'),
+      ('public.approved_place_ended(uuid,uuid,timestamptz)','d51375de7360f7435a3991f6e81c5dd3'),
+      ('public.leave_event(uuid,uuid,boolean)','485dd5fc19d538eb5ff94e2f11bcec4a'),
+      ('public.queue_approved_guest(uuid,uuid,timestamptz,uuid)','22257c876e49055e00e7460c4812d931'),
+      ('public.seat_approved_guest(uuid,uuid,timestamptz,uuid)','12cc7ce5dd2aa6ce8eda1ebb525c8c45'),
       ('public.trip_members_link_still_open()','645467639b53991a2cd1506816fe778c')) v(name,body) LOOP
     SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
     IF installed IS DISTINCT FROM known.body THEN
@@ -32,6 +38,10 @@ DROP TRIGGER trip_members_open_link_guard ON public.trip_members;
 DROP FUNCTION public.trip_members_link_still_open();
 DROP FUNCTION public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz);
 DROP FUNCTION public.count_event_share_link_use(uuid);
+DROP FUNCTION public.seat_approved_guest(uuid,uuid,timestamptz,uuid);
+DROP FUNCTION public.queue_approved_guest(uuid,uuid,timestamptz,uuid);
+DROP FUNCTION public.leave_event(uuid,uuid,boolean);
+DROP FUNCTION public.approved_place_ended(uuid,uuid,timestamptz);
 DROP INDEX public.meetup_time_options_one_confirmed;
 
 -- The text of 0115.

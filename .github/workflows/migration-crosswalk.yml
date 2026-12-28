@@ -65,12 +65,14 @@ jobs:
             artifacts/api-server/src
             !artifacts/api-server/src/test
             db/rollback
+            docs/migrations.md
             docs/qualification/migration-crosswalk-dec18
+            docs/qualification/reliability-dec28
             docs/qualification/ci-ledger-dec18.md
             docs/qualification/rab-finance-reconciliation
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
-            docs/qualification/roam
+            docs/qualification/roam/apply-4428-4432.md
             docs/qualification/trip-invitations
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
@@ -92,9 +94,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Every test file except the two of the job "plan" below. A new one runs here without being named.
+          # Every test file except those of the two plan jobs below. A new one runs here without being named.
           shopt -s extglob
-          node --test "$CROSSWALK"/!(verify-release-plan|propose-plan).test.mjs
+          node --test "$CROSSWALK"/!(verify-release-plan|propose-plan|verify-qualification-plan).test.mjs
       - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
         shell: bash
         env:
@@ -252,6 +254,35 @@ jobs:
           node-version: '24'
       - name: Check the approved plan and the unapproved proposal against today's files
         run: node --test "$CROSSWALK/verify-release-plan.test.mjs" "$CROSSWALK/propose-plan.test.mjs"
+
+  # dec28-reconciled.csv, a record of local rehearsals that nobody has approved, and the pins of the rollback
+  # files. It fails when a migration or its rollback changes after the rehearsal. Green here says nothing
+  # about the approved plan above.
+  qualification:
+    name: local qualification record matches the files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/src
+            scripts/package.json
+            artifacts/api-server/src/lib
+            artifacts/api-server/src/migrations
+            artifacts/api-server/src/scripts/lib
+            db/rollback
+            docs/qualification/migration-crosswalk-dec18
+            docs/qualification/reliability-dec28
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check the local qualification record against today's files
+        run: node --test "$CROSSWALK/verify-qualification-plan.test.mjs"
+      - name: Check the pins of the migrations and their rollback files
+        run: python3 -B docs/qualification/reliability-dec28/preflight.py
 
   suites:
     if: ${{ github.event_name == 'workflow_dispatch' }}

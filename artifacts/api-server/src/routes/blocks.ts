@@ -9,7 +9,7 @@ import { resolveInteractionPermissions } from "../services/interactionPermission
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
 import { _clearMediaAccessCache } from "../lib/mediaAccess.js"; import { endCircleStanding, endCircleStandingSoon } from "../lib/circleStanding.js"; import { readPairDirections } from "../lib/exclusionSet.js"; import { readAllByIdKeyset } from "../lib/keysetRead.js"; // census-media §57: on this line, so no cited line moves
 
-const router = Router();
+const router = Router(); router.param("userId", inLowerCase);
 
 const UUID = /^[0-9a-f-]{36}$/i; const BLOCKER_IDS_CEILING = 10_000; // GET /me/blocker-ids reads at most this many rows, then refuses — never a prefix (lib/exclusionSet BLOCK_LIST_CEILING's value on PR #754; owner question Q-BLOCKS2-1)
 
@@ -376,4 +376,4 @@ async function blockToRemove(req: Request, res: Response, client: SupabaseClient
   return "refused";
 }
 
-import { readByIds } from "../lib/idParts.js"; import { endUnfinishedAccepts } from "./messaging.js";
+import { readByIds } from "../lib/idParts.js"; import { inLowerCase } from "../lib/friendDecisions.js"; import { endUnfinishedAccepts } from "./messaging.js";

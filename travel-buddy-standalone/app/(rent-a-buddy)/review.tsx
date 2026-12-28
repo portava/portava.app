@@ -170,7 +170,7 @@ export default function RentABuddyReview() {
           <TextInput
             style={styles.textArea}
             value={publicBody}
-            onChangeText={setPublicBody}
+            onChangeText={setPublicBody} maxLength={2000}
             placeholder="What was your meetup like? What made your Buddy stand out?" accessibilityLabel="Public review"
             placeholderTextColor={color.mute}
             multiline

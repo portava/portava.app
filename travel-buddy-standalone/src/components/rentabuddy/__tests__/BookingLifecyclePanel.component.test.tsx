@@ -126,6 +126,24 @@ describe('BookingLifecyclePanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it('L3 the end of a session promises no review: only the server knows whether there is one', async () => {
+    mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
+    mockConfirm.mockResolvedValue({ ok: true, data: { ok: true } });
+    const said = () => (Alert.alert as jest.Mock).mock.calls.at(-1) as [string, string];
+    const running = await render(<BookingLifecyclePanel booking={booking('in_progress')} party="traveler" onChanged={jest.fn()} />);
+    await fireEvent.press(running.getByTestId('lifecycle-complete'));
+    await act(async () => { pressAlertButton('Complete'); });
+    await waitFor(() => expect(said()[0]).toBe('Session complete'));
+    expect(said()[1]).not.toMatch(/you can leave a review/i);
+    expect(said()[1]).toMatch(/if this booking can be reviewed/i);
+    await running.unmount();
+    const waiting = await render(<BookingLifecyclePanel booking={booking('completed_pending_traveler_confirmation')} party="traveler" onChanged={jest.fn()} />);
+    await fireEvent.press(waiting.getByTestId('lifecycle-confirm'));
+    await waitFor(() => expect(said()[0]).toBe('Confirmed'));
+    expect(said()[1]).not.toMatch(/you can leave a review/i);
+    expect(said()[1]).toMatch(/if this booking can be reviewed/i);
+  });
+
   it('L3 the buddy sees they are waiting, and cannot confirm', async () => {
     const { getByTestId, queryByTestId } = await render(
       <BookingLifecyclePanel booking={booking('completed_pending_traveler_confirmation')} party="buddy" onChanged={jest.fn()} />,
@@ -181,6 +199,22 @@ describe('BookingLifecyclePanel', () => {
     await fireEvent.press(await findByTestId('change-accept-cr-9'));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("That didn't go through", expect.stringMatching(words)));
     await waitFor(() => expect(queryByTestId('change-accept-cr-9')).toBeNull());
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+  });
+
+  it('L4 an answer that the server could not confirm (504 no_answer) is not called a failure, and the booking is read again', async () => {
+    const change = (status: string) => ({ ok: true, data: { bookingStatus: 'scheduled', changeRequests: [{
+      id: 'cr-5', changeField: 'start_time', currentValue: { start_time: '10:00' }, proposedValue: { start_time: '14:00' },
+      reason: null, status, requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockGetChanges.mockResolvedValueOnce(change('pending')).mockResolvedValue(change('approved'));
+    mockRespond.mockResolvedValue({ ok: false, error: 'no_answer', httpStatus: 504 });
+    const onChanged = jest.fn();
+    const { findByTestId, queryByTestId } = await render(<BookingLifecyclePanel booking={booking('scheduled')} party="traveler" onChanged={onChanged} />);
+    await fireEvent.press(await findByTestId('change-accept-cr-5'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('No reply yet', expect.stringMatching(/may or may not/)));
+    await waitFor(() => expect(queryByTestId('change-accept-cr-5')).toBeNull());
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(mockRespond).toHaveBeenCalledTimes(1);
   });

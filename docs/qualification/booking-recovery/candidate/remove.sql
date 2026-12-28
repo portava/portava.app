@@ -11,6 +11,7 @@ DROP FUNCTION public.trail_pair_revoke();
 DROP TRIGGER trail_pair_clock ON public.trail_mixed_recoveries;
 DROP FUNCTION public.trail_pair_clock();
 DROP FUNCTION public.trail_stop_pair(uuid,boolean,boolean);
+DROP FUNCTION public.trail_pair_sent(public.trail_mixed_recoveries);
 DROP FUNCTION public.trail_pair_deadline(public.trail_mixed_recoveries);
 ALTER TABLE public.trail_mixed_recoveries DROP COLUMN stopped_for,
  DROP COLUMN roam_approval_reset,DROP COLUMN enqueued_at;

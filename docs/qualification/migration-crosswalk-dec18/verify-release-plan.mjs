@@ -1,4 +1,7 @@
-// Compare the pinned release plan with a completed disposable shared-ci run.
+// Compare a plan with a completed disposable shared-ci run.
+//   verifyReleasePlan        dec21-plan.csv, the only plan that the owner approved. It fails while a file differs from
+//                            it, and that stays visible until the owner decides.
+//   verifyQualificationPlan  dec28-reconciled.csv, the local record of today's files. Passing it approves nothing.
 // The separate live inventory owns missing_claims. Never infer it from fixtures.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -9,17 +12,26 @@ const header = 'position,migration,sha256,shape,missing_claims,rollback_file,rep
 const here = import.meta.url;
 export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8');
 
-// This pins disposable qualification only. A live run still requires its own inventory and approval.
+// These describe disposable local runs only. A live run still requires its own inventory and approval.
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
 const pin = '65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2';
 
-export function verifyReleasePlan(run, rollback, plan = qualificationPlan) {
+export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
+  verifyPlan(run, rollback, plan, 83);
+}
+
+export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
+  for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
+  verifyPlan(run, rollback, plan, 129);
+}
+
+function verifyPlan(run, rollback, plan, files) {
   const [columns, ...rows] = plan.trimEnd().split(/\r?\n/);
   assert.equal(columns, header);
-  assert.equal(rows.length, 129);
+  assert.equal(rows.length, files);
   assert.equal(run.arm, 'shared-ci');
   assert.equal(run.completed, true);
   const major = Number(run.server.split('.')[0]);
@@ -37,8 +49,7 @@ export function verifyReleasePlan(run, rollback, plan = qualificationPlan) {
     // This frozen CSV contains no quoted fields. Reject any new format.
     const fields = line.split(',');
     assert.equal(fields.length, 11);
-    const [pos, file, digest, shape, claims, script, outcome, kept, pg16, pg17, drops] = fields;
-    assert.equal(claims, 'not read', 'No live inventory in disposable qualification');
+    const [pos, file, digest, shape, , script, outcome, kept, pg16, pg17, drops] = fields;
     assert.equal(pos, String(i + 1));
     assert.equal(file, stage.pending[i], 'Release order at position ' + pos);
     assert.match(file, /^\d{4}_[a-zA-Z0-9_]+\.sql$/);

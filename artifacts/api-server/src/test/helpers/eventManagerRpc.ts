@@ -16,6 +16,8 @@ export function installEventManagerRpc(client: any, actor: string) {
       const role = await scoped("event_roles").eq("role", "co_host");
       return { data: role.error ? null : true, error: role.error };
     }
+    // These clients have the tables only, as a store before 4470: the server then writes by itself.
+    if (["leave_event", "seat_approved_guest", "queue_approved_guest"].includes(name)) return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } };
     if (name !== "event_manage_rsvp") {
       if (other) return other(name, args);
       throw new Error("Unhandled RPC: " + name);
