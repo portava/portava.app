@@ -312,6 +312,13 @@ if (stampRead !== 200) {
       `in this run is worthless. Do not act on this output.`,
   );
 }
+// A server failure, malformed LIST response or warm 200 cannot prove denial.
+if (projectRef === "hwokxgbmezheskbzskfr") {
+  const denied = (code: number) => [400, 401, 403, 404].includes(code);
+  if (!denied(postRead) || postList !== 0 || !denied(profRead)) {
+    fail("Shared CI requires explicit denial of anonymous object reads and an empty LIST.");
+  }
+}
 if (profRead === 200) {
   fail(
     `NEGATIVE CONTROL FAILED: ${NEGATIVE_CONTROL_BUCKET} has no storage.objects policy ` +

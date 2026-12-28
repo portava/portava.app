@@ -884,62 +884,37 @@ jobs:
         run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server audit:shadow-append-only
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Migration 2089 rehearsal — before-proof, apply, after-proof.
-  #
-  # 2089_revoke_post_media_public_read.sql drops post_media_storage_public_read,
-  # which grants role `public` SELECT on every object in the post-media bucket.
-  # Measured against production on 2026-08-14 with nothing but the publishable
-  # key that ships in the mobile client: object GET 200, bucket LIST returned
-  # real user-UUID prefixes. This job runs that same drop against the SANCTIONED
-  # CI PROJECT first, so the production apply repeats something already executed.
-  #
-  # WHY THE SEED STEP EXISTS. auditStagingBoundaryGrant.ts documents, for its own
-  # change, that a CI proof would be "measuring residue" — its policies were
-  # declared by no migration, so whether CI held them depended on what an earlier
-  # run left behind. 2089's policy IS declared (0103_post_media.sql), so CI
-  # genuinely has it. That is a claim about history, not about right now, so the
-  # seed step establishes the precondition explicitly and says whether it had to.
-  # Without it a drop against a project that never had the policy would be a
-  # no-op reported as a change.
-  #
-  # THE PROOFS ARE THE POINT. A policy listing is a claim about the catalog; an
-  # HTTP 200 returned to an anonymous caller is a fact about exposure. The audit
-  # script carries three controls — stamp-artwork must still read (positive),
-  # profile-media must still deny (negative), and a signed profile-media URL must
-  # still fetch 200 (signing). If the positive control ever fails, a "denied"
-  # result means the probe is broken, not that the bucket is safe, and the script
-  # exits 1 rather than reporting a comfortable pass.
-  #
-  # This job WRITES to the CI project (seed creates a policy, apply drops one).
-  # rehearsePostMediaRevocation.ts therefore imports the STRICT guard
-  # ciSupabaseGuard.mjs, which permits only the sanctioned CI project and refuses
-  # production unconditionally. There is no variable that points it at
-  # production. The production apply is a separate, deliberate operator action.
-  # ───────────────────────────────────────────────────────────────────────────
-  # ── ORDERED AFTER schema-drift, deliberately ────────────────────────────────
-  #
-  # schema-drift APPLIES MIGRATIONS when `github.ref == 'refs/heads/main'` —
-  # real DDL against the shared project. This job and live-db-security-suites
-  # read and assert schema state (RLS policies, grants, column shapes). Running
-  # them alongside in-flight DDL is not merely a lock-contention risk: a suite
-  # that enumerates policies WHILE a migration adds or drops one can observe a
-  # half-applied schema and report a confident, wrong result. That is the same
-  # failure mode this whole workflow exists to eliminate — a check that verifies
-  # something other than what it claims.
-  #
-  # Cost, measured on run 33834367778: schema-drift takes ~55s and the DB jobs
-  # ran 5m45s wall-clock in parallel. Serializing ONLY this edge makes it ~6m40s
-  # (+55s), versus 8m37s for fully serializing all four. The narrow edge is worth
-  # 55s; the wide one is not, and is not needed — see the audit in
-  # docs/ci/README.md.
-  #
-  # On PR runs schema-drift applies nothing (the apply/certify steps are gated on
-  # main), so this ordering costs a read-only job's duration and nothing else.
+  # Only this fresh, credential-free runner may exercise 2089's permissive
+  # starting policy. A cancelled run cannot leave a shared read policy behind.
+  isolated-media-proof:
+    name: post-media · isolated Storage GET, LIST and signing before and after 2089
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check isolation and test the exact migration in an empty local stack
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/post-media-disposable.test.mjs
+          node .github/scripts/post-media-disposable.mjs
+
+  # Keep the existing credentialed check and shared slot. The before/drop/after
+  # proof is mandatory upstream. The real project must deny access continuously.
   post-media-revocation-rehearsal:
     name: post-media revocation · before-proof, apply, after-proof
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    needs: [preflight, live-db-slot, schema-drift]
+    needs: [preflight, live-db-slot, schema-drift, isolated-media-proof]
     environment: ci-nonprod-supabase
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -964,8 +939,8 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      # Fail-fast duplicate of the in-process assertion. Both scripts this job
-      # runs import a guard that runs this same script before any query.
+      # Fail-fast duplicate of the in-process assertion. The live audit this job
+      # runs imports a guard that runs this same script before any query.
       - name: Preflight — Supabase target must be the sanctioned CI project
         shell: bash
         run: bash .github/scripts/assert-nonprod-supabase.sh
@@ -1028,62 +1003,19 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
 
-      - name: 'Seed — establish the before-state (idempotent)'
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: bash
-        run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server rehearse:post-media-revocation:seed
-
-      # Exit contract, read from source: 0 = BEFORE state (policy present AND
-      # anonymous read/list reachable), 3 = AFTER state, 1 = a control failed or
-      # catalog and reachability disagree, 2 = cannot run. Here we require 0:
-      # anything else means the rehearsal is not starting from the state the
-      # production apply will start from.
-      - name: 'BEFORE-PROOF — expect exit 0 (grant present and reachable)'
+      - name: 'Shared CI — deny anonymous GET and LIST, verify signed and public controls'
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash
         run: |
-          # set +e IS LOAD-BEARING. GitHub runs `shell: bash` as `bash -e`, and
-          # this script's SUCCESS states are non-zero exit codes (0 = BEFORE,
-          # 3 = AFTER). Without +e the step dies the instant the audit exits 3 —
-          # before RC is read — so the after-proof reported failure while its own
-          # output said "AFTER state confirmed". `set -uo pipefail` does NOT
-          # clear -e; only `set +e` does.
           set +e
           set -uo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server audit:post-media-public-read
           RC=$?
-          echo "audit exited $RC"
-          if [ "$RC" -ne 0 ]; then
-            echo "::error::before-proof expected exit 0 (BEFORE state) and got $RC. 3 means the policy was already gone — the seed step should have prevented that. 1 means a control failed, so the probe cannot tell denied from broken. 2 means it could not run. In none of those cases has the drop below been rehearsed against anything."
-            exit 1
-          fi
-
-      - name: 'APPLY 2089 — drop the policy (CI project only)'
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: bash
-        run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server rehearse:post-media-revocation:apply
-
-      - name: 'AFTER-PROOF — expect exit 3 (denied, signing intact)'
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: bash
-        run: |
-          # set +e IS LOAD-BEARING. GitHub runs `shell: bash` as `bash -e`, and
-          # this script's SUCCESS states are non-zero exit codes (0 = BEFORE,
-          # 3 = AFTER). Without +e the step dies the instant the audit exits 3 —
-          # before RC is read — so the after-proof reported failure while its own
-          # output said "AFTER state confirmed". `set -uo pipefail` does NOT
-          # clear -e; only `set +e` does.
-          set +e
-          set -uo pipefail
-          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server audit:post-media-public-read
-          RC=$?
-          echo "audit exited $RC"
           if [ "$RC" -ne 3 ]; then
-            echo "::error::after-proof expected exit 3 (AFTER state: policy gone, anonymous read and list denied, signing control still 200) and got $RC. 0 would mean the drop did not take effect. 1 is the dangerous one: it includes the case where the policy is gone but an anonymous caller can STILL read, which means another grant exists and the change looks done without being done. Do not apply this to production until this is explained."
+            echo "::error::Shared CI must already deny anonymous reads and listing. Audit exited $RC."
             exit 1
           fi
 
-  # ───────────────────────────────────────────────────────────────────────────
   # The three live-DB security suites.
   #
   # These are the ones that skip-and-exit-0 without credentials. The preflight
@@ -1488,6 +1420,7 @@ jobs:
       - api-server-check-all
       - schema-drift
       - live-db-security-suites
+      - isolated-media-proof
       - post-media-revocation-rehearsal
     steps:
       - uses: actions/checkout@v4
@@ -1504,4 +1437,5 @@ jobs:
             "api-server-check-all=${{ needs['api-server-check-all'].result }}" \
             "schema-drift=${{ needs['schema-drift'].result }}" \
             "live-db-security-suites=${{ needs['live-db-security-suites'].result }}" \
+            "isolated-media-proof=${{ needs['isolated-media-proof'].result }}" \
             "post-media-revocation-rehearsal=${{ needs['post-media-revocation-rehearsal'].result }}"
