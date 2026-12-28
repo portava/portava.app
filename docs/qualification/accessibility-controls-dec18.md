@@ -61,7 +61,7 @@ The [398 original locations](accessibility-controls-dec18.csv) stay as they were
 
 ## Remaining verification
 
-Repeat on VoiceOver and TalkBack. Record device, OS, build and observed order for each group. Check that secondary actions fire once without opening the parent, state changes are announced, disabled actions stay inactive and focus returns after dismissal. Include cold links, busy and failed saves, and first and last reorder positions. A long press on an empty spot of the Discovery map has no spoken way in the source; the pins have one. Keep the roadmap item open pending native evidence.
+Repeat on VoiceOver and TalkBack. Record device, OS, build and observed order for each group. Check that secondary actions fire once without opening the parent, state changes are announced, disabled actions stay inactive and focus returns after dismissal. Include cold links, busy and failed saves, and first and last reorder positions. The menu of a long press on an empty spot of the full map also opens for the middle of the map, as an action of the button "Reset orientation to north"; the pins have the same menu as an action. Keep the roadmap item open pending native evidence.
 
 ### Place submission and dismissal
 

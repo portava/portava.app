@@ -2823,7 +2823,7 @@ function FullScreenMapScreenInner() {
       {asking || choosing || bottom.zoom === null ? null : <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
-        bottomInset={bottom.zoom}
+        bottomInset={bottom.zoom} onMiddleMenu={liveCamera ? () => handleMapLongPress({ lat: liveCamera.lat, lng: liveCamera.lng }) : undefined}
       />}
 
       {/* Places loading indicator — small spinner overlay while getDiscoveryPlaces

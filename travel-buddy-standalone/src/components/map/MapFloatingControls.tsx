@@ -62,6 +62,11 @@ export interface MapFloatingControlsProps {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onOrientationReset?: () => void;
+  /**
+   * Opens the menu of a long press for the middle of the map. A free spot has nothing a screen reader could stand on, so
+   * whoever cannot press long on the map moves it and asks here.
+   */
+  onMiddleMenu?: () => void;
 }
 
 export function MapFloatingControls({
@@ -71,7 +76,7 @@ export function MapFloatingControls({
   inRow = false,
   onZoomIn,
   onZoomOut,
-  onOrientationReset,
+  onOrientationReset, onMiddleMenu,
 }: MapFloatingControlsProps) {
   const stepZoom = (delta: number, onDone?: () => void) => {
     const base = Number.isFinite(zoom) ? zoom : 12;
@@ -127,7 +132,8 @@ export function MapFloatingControls({
         onPress={resetNorth}
         hitSlop={8}
         accessibilityLabel="Reset orientation to north"
-        accessibilityRole="button"
+        accessibilityRole="button" accessibilityActions={onMiddleMenu ? [{ name: 'longpress', label: 'Actions for the middle of the map' }] : undefined}
+        onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onMiddleMenu?.(); }}
       >
         <Compass size={icon.s18} color={mapChrome.signal} />
       </Pressable>

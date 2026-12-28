@@ -368,7 +368,7 @@ client paths to `travel-buddy-standalone/` unless stated.
 | M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:147` menu, `:151` city selector, `:89` search, `:91` layers. |
 | M13 | Filter chips: For You, Live, People, Events, Gems | C | `src/components/map/MapFilterChips.tsx:4` verbatim; five single-select chips with badge counts, `src/features/map/home/homeFilters.ts` computes them. |
 | M14 | Map canvas dominates; cards never permanently consume half the viewport | C | `src/components/map/LivePlaceSheet.tsx:68-74` — peek 0.18, and the sheet is the only persistent card; `LivePulseCard.tsx:4-6` restates the constraint as its own design rule. |
-| M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:44-47` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:126` "Reset orientation to north". |
+| M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:44-47` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:131` "Reset orientation to north". |
 | M16 | Bottom Live Pulse card summarising the most important nearby change | C | `src/components/map/LivePulseCard.tsx:2-13`; "most important" decided by `selectHeadlinePulseItem` (`src/features/map/pulse/pulseMapBridge.ts:349`). |
 | M17 | Persistent action rail: Ask Compass · Meet Here · Add to Trip · Navigate (also §25) | C | `src/components/map/MapBottomActions.tsx:2` — *"the persistent action rail (Map spec §3, §25)"*. |
 

@@ -85,6 +85,11 @@ describe('MapFloatingControls', () => {
     expect(onZoomOut).not.toHaveBeenCalled();
   });
 
+  it('offers no action for the middle of the map while nobody answers it', async () => {
+    await renderControls(12);
+    expect(screen.getByLabelText('Reset orientation to north').props.accessibilityActions).toBeUndefined();
+  });
+
   it('does not throw when the camera ref is not yet mounted', async () => {
     const onZoomIn = jest.fn();
     await render(<MapFloatingControls cameraRef={undefined} zoom={12} onZoomIn={onZoomIn} />);

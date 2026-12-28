@@ -308,11 +308,11 @@ jest.mock('../../../src/components/map/LivePulseCard', () => {
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const holder: { onLongPressMap?: (p: unknown) => void; externalCameraRef?: { current: unknown } } = {};
+  const holder: { onLongPressMap?: (p: unknown) => void; onCameraChange?: (c: unknown) => void; externalCameraRef?: { current: unknown } } = {};
   return {
     __holder: holder,
-    DiscoveryMapView: (props: { onLongPressMap?: (p: unknown) => void; externalCameraRef?: { current: unknown } }) => {
-      holder.onLongPressMap = props.onLongPressMap; holder.externalCameraRef = props.externalCameraRef;
+    DiscoveryMapView: (props: { onLongPressMap?: (p: unknown) => void; onCameraChange?: (c: unknown) => void; externalCameraRef?: { current: unknown } }) => {
+      holder.onLongPressMap = props.onLongPressMap; holder.onCameraChange = props.onCameraChange; holder.externalCameraRef = props.externalCameraRef;
       return <View testID="map-view" />;
     },
   };
@@ -359,6 +359,7 @@ function menuMock() {
 function mapMock() {
   return jest.requireMock('../../../src/components/discovery/DiscoveryMapView') as {
     __holder: {
+      onCameraChange?: (c: unknown) => void;
       onLongPressMap?: (p: {
         lat: number;
         lng: number;
@@ -492,6 +493,18 @@ describe('§25 long-press — the gesture that opens the menu', () => {
     expect(target?.kind).toBe('object');
     if (target?.kind !== 'object') return;
     expect(target.object.id).toBe('event:e1');
+  });
+
+  it('opens for the middle of the map from the orientation button too, for whoever cannot press long on an empty spot', async () => {
+    await render(<FullScreenMapScreen />);
+    await waitFor(() => expect(mapMock().__holder.onCameraChange).toBeDefined());
+    const button = () => screen.getByLabelText('Reset orientation to north');
+    await act(async () => { mapMock().__holder.onCameraChange!({ zoom: 14, center: { lat: 14.7, lng: 121.1 } }); });
+    await waitFor(() => expect(button().props.accessibilityActions).toEqual([{ name: 'longpress', label: 'Actions for the middle of the map' }]));
+    await fireEvent(button(), 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+    expect(menuMock().__holder.visible).toBe(true);
+    expect(menuMock().__holder.anchor).toBeNull();
+    expect(menuMock().__holder.target).toMatchObject({ kind: 'coordinate', lat: 14.7, lng: 121.1 });
   });
 
   it('closes again when the menu asks to close', async () => {
