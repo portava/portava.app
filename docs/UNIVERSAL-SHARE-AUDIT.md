@@ -370,7 +370,7 @@ There is **no function named `serveSharePage`** anywhere in the tree. The name s
 | `POST /api/media/:id/share` | `routes/mediaFeed.ts:2011` | Yes — media analytics |
 | `POST /api/memories/:id/share` | `routes/memories.ts:1041` | Yes |
 | `POST /api/hidden-gems/:id/share-telegraph` | `routes/hiddenGems.ts:993` | Yes — inserts a `subtype:"hidden_gem"` message |
-| `POST /api/events/:id/share-link`, `DELETE .../:linkId`, `GET /api/events/share-link/:token/preview` | `routes/events.ts:5057, 5092, 1813` | Yes — event share links |
+| `POST /api/events/:id/share-link`, `DELETE .../:linkId`, `GET /api/events/share-link/:token/preview` | `routes/events.ts:5056, 5091, 1813` | Yes — event share links |
 | `GET/POST /api/shared-moments…` (14 routes) | `routes/sharedMoments.ts` | Yes |
 | `POST /api/trips/:tripId/crew/live-share/{start,stop}`, `GET .../live-shares` | `routes/tripCrewLocation.ts:313,361,380` | Yes — location, not content |
 | `POST /api/me/safe-return/sessions/:id/live-share/{start,stop}`, `GET /api/safe-return/live-share/:shareId` | `routes/safeReturn.ts:542,616,644` | Yes — safety |

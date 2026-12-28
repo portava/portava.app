@@ -163,7 +163,7 @@ domain/trips/services/tripReadiness.ts:269              → explicit field reads
 routes/trips-expansion.ts:114,148,182,215 → .map(toAuthorizedTripView)
 routes/trips-expansion.ts:396         → explicit field reads only
 routes/trips-expansion.ts:474         → toAuthorizedTripView(updated)
-routes/trips-expansion.ts:2807        → explicit field reads only
+routes/trips-expansion.ts:2810        → explicit field reads only
 ```
 
 `lib/privacy/tripSerializers.ts:84 toAuthorizedTripView` copies **38 named

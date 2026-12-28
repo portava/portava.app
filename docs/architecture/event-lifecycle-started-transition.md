@@ -107,10 +107,10 @@ from ∈ {open, full, waitlist}  ∧  starts_at IS NOT NULL  ∧  starts_at ≤ 
 |---|---|
 | `open / full / waitlist` are one phase | `recomputeEventState` (`routes/events.ts` ~`:381-405`) cycles an event among exactly these three by capacity and waitlist offers; nothing else enters or leaves that cycle. |
 | …and that phase is "published, live, not yet begun" | migration `2033_rls_hardening.sql:269` `state IN ('open','full','waitlist','started','completed')`; `EventPassportService.ts:68` and `PassportProjectionService.ts:1801#const LIVE_EVENT_STATES` `LIVE_EVENT_STATES = {open, full, waitlist, started}`; `BROWSE_STATES` `routes/events.ts:223`. In every one of these, `started` is the only "live" member that is *after* the start. |
-| `started` means "during the event" | the complete route's own message: *"it must be active (started) first"* (`:4565`); the attendance and no-show gates: *"during or after the event"* (`:3491`, `:3552`). |
+| `started` means "during the event" | the complete route's own message: *"it must be active (started) first"* (`:4564`); the attendance and no-show gates: *"during or after the event"* (`:3490`, `:3551`). |
 | `starts_at` is when "during" begins | it is the only start-time column on `events`; the create route already derives `open` vs `draft` from `publishNow`, not from time — there is no other clock. |
 | NULL `starts_at` never starts | nullable column; 1 open production event has NULL. A start with no time is not due. |
-| `draft`, `cancelled`, `archived`, `completed`, `started` never move | `draft` is what postpone writes (`:4520`); cancel/archive are terminal in every gate (`:4512`); `completed` is the end of the line; re-writing `started` would be a second audit row for one fact. |
+| `draft`, `cancelled`, `archived`, `completed`, `started` never move | `draft` is what postpone writes (`:4519`); cancel/archive are terminal in every gate (`:4511`); `completed` is the end of the line; re-writing `started` would be a second audit row for one fact. |
 | The UPDATE re-asserts `state IN (startable)` | a cancel that lands between the read and the write must win; the fake races it in the test and CI's second pass changed 0 rows. |
 | `ends_at` is **not** consulted | §4 — that is the same owner decision's second half. |
 

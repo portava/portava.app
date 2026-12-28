@@ -778,7 +778,7 @@ directly via `isFlagEnabled` **does not** get this resolution. **[CLONE 13dcfe3]
 `disable_unknown_message_requests` (`routes/messaging.ts:435`),
 `disable_messaging` (`:1682`, `:1996`),
 `disable_media_uploads` (`:2000`, `routes/postcards.ts:415`, `routes/posts.ts:92`,
-`routes/profile.ts:1019`, `:1092`, `routes/events.ts:5285`),
+`routes/profile.ts:1019`, `:1092`, `routes/events.ts:5284`),
 `disable_location_sharing` (`routes/location.ts:94`),
 `disable_rent_buddy_booking` + `disable_rab_bookings` (`routes/rentABuddy.ts:1005-1006`),
 `disable_profile_search` (`routes/follows.ts:535`),
@@ -1264,7 +1264,7 @@ and `profile-media` (`:11`); a full URL must match the `SUPABASE_URL` origin
 rejected (`:44`, `:68`). **No check ties the path to the calling user.** The
 module header names "other users' objects by guessed URL" among the holes it was
 written to close (`:5-8`). Three reference endpoints depend on it:
-`routes/messaging.ts:2016`, `routes/events.ts:5299`, and the `appMediaRef` zod
+`routes/messaging.ts:2016`, `routes/events.ts:5298`, and the `appMediaRef` zod
 refinement at `lib/postSchemas.ts:58-71`, whose comment at `:48-56` records three
 legacy reference shapes accepted "during migration". **[CLONE 13dcfe3]**
 

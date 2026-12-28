@@ -1297,7 +1297,7 @@ interaction must be on the record:
   — *"Gate that must pass before ANY upload is accepted or any signed upload URL is
   minted"* (`:102-106`) — whose callers are `routes/postcards.ts:424`,
   `routes/mediaVideoPoster.ts:57` and `routes/telegraphVoice.ts:145`; plus direct
-  reads at `routes/events.ts:5930`, `routes/messaging.ts:3253`,
+  reads at `routes/events.ts:5925`, `routes/messaging.ts:3253`,
   `routes/postcardMediaTransport.ts:122`, and `routes/profile.ts:1171` and `:1244`.
   `POST /media/upload` consumes the same verdict, decided before the body is read
   (`routes/posts.ts:102-103`, `admitUploadBeforeBody`).
@@ -2821,13 +2821,13 @@ is the single dependency to carry into the rollout.
 |---|---|---|---|---|---|
 | `trust_engine_enabled` | capability | `services/trust/TrustEventService.ts:89-109` (`isTrustEnabled`, exported so the scheduler uses the identical gate — `:82-88`). Off ⇒ every trust emitter returns `flag_off` and the trust ledger is silent. Also gates `lib/trustMaintenanceScheduler.ts:37` (background job, fail-closed), `services/location/LocationSafetyService.ts:8`, `lib/intelScopedTrustApply.ts:199`, `index.ts:327`. Custom reader, **not** `isFlagEnabled`: a read error logs and returns false (`:101-105`) — fail-closed but never silent. | **`true`** | already on. Schema prerequisite 2371 is applied (`checkFlagSchemaPrerequisites.ts:268`; `2371_trust_profiles_evidence` present in `production-applied-migrations.json`) | `FLAG FLIP ONLY` — **nothing to do**. One thing to expect, stated by the code: `services/trust/TrustScoreService.ts:575` and `TrustEventService.ts:522` describe backfill behaviour on a *first* enable; that already happened, so hosted testing inherits a live engine. |
 | `trust_gaming_detection_enabled` | capability | `services/trust/TrustGamingDetectionService.ts:55-66` (`isGamingDetectionEnabled`). Off ⇒ no `trust_reviews` rows of type `gaming_suspected` are created (`:68-85`) and `trustMaintenanceScheduler.ts:763` self-skips its scan. A WRITE plus a background job. Custom reader; read error ⇒ treated as disabled (`:62-65`), i.e. fail-closed. | **`true`** | already on | `FLAG FLIP ONLY` — **nothing to do**. Worth flagging to Chelsi only as an expectation: synthetic accounts doing scripted check-ins can trip the cluster/rapid-jump heuristics (defaults at `TrustGamingDetectionService.ts:46-47`: cluster limit 5, mutual-rate 0.80, rapid-jump 20 points, overridable per-row in `trust_settings`), producing open gaming reviews during testing. Those are admin-visible rows, not blocks. |
-| `events_trust_gates_enabled` | **capability by name, inverted by failure semantics** — and this is the subtlety | `routes/events.ts:6969-6972` (`eventTrustGatesRun`). Reads **three-state** via `readFlagState`, not `isFlagEnabled`, and returns true for `"on"` **and** `"unreadable"`. The reason is documented at `events.ts:6956-6968`: read through `isFlagEnabled`, a *failed read* answered false, which means "skip the gates", and *"a failed flag read listed 18+ events to verified minors, seated them on waitlists and let them RSVP."* So `off` and `absent` skip the gates exactly as before; `unreadable` now **runs** them. Gates the verified/trust/age viewer checks on event listing, waitlist seating and RSVP (`checkEventEligibility`, used by `eligibleWaitlisted` at `events.ts:6996-7006`). READ + WRITE. | **`true`** | already on | `FLAG FLIP ONLY` — **nothing to do, and do not turn it off.** Turning it off in a testing deployment would disable age and trust gating on events, which is the exact failure `events.ts:6961-6963` records. If a synthetic tester is blocked from an event, the fix is the test account's verification level, not this flag. |
+| `events_trust_gates_enabled` | **capability by name, inverted by failure semantics** — and this is the subtlety | `routes/events.ts:6964-6967` (`eventTrustGatesRun`). Reads **three-state** via `readFlagState`, not `isFlagEnabled`, and returns true for `"on"` **and** `"unreadable"`. The reason is documented at `events.ts:6956-6968`: read through `isFlagEnabled`, a *failed read* answered false, which means "skip the gates", and *"a failed flag read listed 18+ events to verified minors, seated them on waitlists and let them RSVP."* So `off` and `absent` skip the gates exactly as before; `unreadable` now **runs** them. Gates the verified/trust/age viewer checks on event listing, waitlist seating and RSVP (`checkEventEligibility`, used by `eligibleWaitlisted` at `events.ts:6996-7006`). READ + WRITE. | **`true`** | already on | `FLAG FLIP ONLY` — **nothing to do, and do not turn it off.** Turning it off in a testing deployment would disable age and trust gating on events, which is the exact failure `events.ts:6961-6963` records. If a synthetic tester is blocked from an event, the fix is the test account's verification level, not this flag. |
 
 Note on duplicate trees: `files/artifacts/api-server/src/routes/events.ts` and
 `portava-stamp-wave2-files/artifacts/api-server/src/routes/events.ts` also contain
 `events_trust_gates_enabled` reads (at `:380`, `:723`, `:2445`/`:2476`) through the
 **old** `isFlagEnabled` form. Those are not the shipping tree — the shipping
-reader is `artifacts/api-server/src/routes/events.ts:6971`. I note them only so a
+reader is `artifacts/api-server/src/routes/events.ts:6966`. I note them only so a
 later grep does not mistake them for live gates.
 
 ---
@@ -4884,7 +4884,7 @@ inverted: DB **error ⇒ engaged**; **absent row ⇒ not engaged**
 | A.3 | `disable_posting` | `false` | `routes/posts.ts:595` (POST `/posts`, guarded by `killSwitchStateUnknown` at `:591`), `routes/postcards.ts:268` (POST postcard — "the postcard shell is a post row by another name") | WRITE | Both composers. Postcards were added after the audit found they bypassed the stop. |
 | A.4 | `disable_messaging` | `false` | `routes/messaging.ts:2704` (text send), `routes/messaging.ts:3249` (media send), `lib/telegraphThreadWrite.ts:88` (`guardTelegraphThreadWrite` — shared by the §5 share route, the §6.2 typed-kind route and `routes/telegraphVoice.ts`) | WRITE | Every write into `messages`. All three sites use `messagingStopUnknownRefusal` first, answering `degraded_unavailable`, not `feature_disabled`, when the client is absent. |
 | A.5 | `disable_tagging` | `false` | `routes/tags.ts:73` | WRITE | Creating a tag. The in-file comment at `:67-72` is the canonical explanation of why this is not `isFlagEnabled`. |
-| A.6 | `disable_media_uploads` | `false` | `lib/mediaPipeline.ts:115` (`guardUploadRequest` — the gate before any upload or signed URL), `routes/messaging.ts:3253`, `routes/profile.ts:1171` (avatar), `routes/profile.ts:1244`, `routes/events.ts:5930` (event media — "audit: this path previously ignored it"), `routes/postcardMediaTransport.ts:122` (every postcard transport route) | WRITE | All media ingest, including signed-URL minting. Six doors; the shared one is `mediaPipeline`. |
+| A.6 | `disable_media_uploads` | `false` | `lib/mediaPipeline.ts:115` (`guardUploadRequest` — the gate before any upload or signed URL), `routes/messaging.ts:3253`, `routes/profile.ts:1171` (avatar), `routes/profile.ts:1244`, `routes/events.ts:5925` (event media — "audit: this path previously ignored it"), `routes/postcardMediaTransport.ts:122` (every postcard transport route) | WRITE | All media ingest, including signed-URL minting. Six doors; the shared one is `mediaPipeline`. |
 | A.7 | `disable_new_event_creation` | `false` | `routes/meetups.ts:147` (guarded by `killSwitchStateUnknown` at `:143`), `services/media/MediaActionResolver.ts:551` (`.catch(() => true)` — fail-closed) | WRITE + UI affordance | Creating meetups; the "meet here" action on media is suppressed. Note it gates **meetups**, not `POST /events` (which is gated by `events_enabled`, B.1). |
 | A.8 | `disable_profile_search` | `false` | `routes/follows.ts:690` | READ | `GET /users/search`. Soft stop: answers **200** with `{users:[]}` plus a `discoveryRefusal("feature_disabled","profile_search_stopped")` body so the client can say nothing was searched. |
 | A.9 | `disable_unknown_message_requests` | `false` | `routes/messaging.ts:663` | WRITE | First-contact message requests from non-connections. Ordinary thread sends are unaffected (that is A.4). |
@@ -4999,9 +4999,9 @@ and cannot get it wrong.
 | flag | prod | read via | gate site(s) | gates |
 |---|---|---|---|---|
 | `events_enabled` | `true` | `isFlagEnabled` | `routes/events.ts:878` (POST `/events`), `routes/events.ts:2082` | **WRITE.** Master gate: event creation and draft publishing. `false` ⇒ `feature_disabled` "Events are not enabled". |
-| `events_chat_enabled` | `true` | `isFlagEnabled` | `routes/events.ts:4369` (`createEventChatThread`) | **WRITE, side effect.** `false` ⇒ `return null`, no chat thread is created for a new event. Existing threads are untouched. |
-| `events_waitlist_enabled` | `true` | `isFlagEnabled` | `routes/events.ts:3011`, `:3141`, `:5180` | **WRITE + READ.** Waitlist join / bump / promote flow for full events. |
-| `events_trust_gates_enabled` | `true` | **`readFlagState`** (four-valued) | `routes/events.ts:6971` (`eventTrustGatesRun`) | **READ + WRITE authorization.** Runs the verified / trust-score / age gates on listing, RSVP, waitlist seating. |
+| `events_chat_enabled` | `true` | `isFlagEnabled` | `routes/events.ts:4368` (`createEventChatThread`) | **WRITE, side effect.** `false` ⇒ `return null`, no chat thread is created for a new event. Existing threads are untouched. |
+| `events_waitlist_enabled` | `true` | `isFlagEnabled` | `routes/events.ts:3011`, `:3141`, `:5179` | **WRITE + READ.** Waitlist join / bump / promote flow for full events. |
+| `events_trust_gates_enabled` | `true` | **`readFlagState`** (four-valued) | `routes/events.ts:6966` (`eventTrustGatesRun`) | **READ + WRITE authorization.** Runs the verified / trust-score / age gates on listing, RSVP, waitlist seating. |
 | `events_cohosts_enabled` | `true` | — | **none** | nothing |
 | `events_invites_enabled` | `true` | — | **none** | nothing |
 | `events_join_leave_enabled` | `true` | — | **none** | nothing |
@@ -5010,7 +5010,7 @@ and cannot get it wrong.
 | `events_share_links_enabled` | `true` | — | **none** | nothing |
 
 `events_trust_gates_enabled` deserves its own note because it is the one flag in
-this half whose failure polarity was deliberately changed. `routes/events.ts:6957-6974`:
+this half whose failure polarity was deliberately changed. `routes/events.ts:6952-6969`:
 
 > `events_trust_gates_enabled was read through isFlagEnabled, which answers false for an off flag, an absent row AND a read that failed. For a capability flag that is the closed answer; for THIS flag it is the open one: false means "skip the gates", so a failed flag read listed 18+ events to verified minors, seated them on waitlists and let them RSVP.`
 
