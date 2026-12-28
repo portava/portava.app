@@ -716,7 +716,10 @@ function buddies() {
       await b.told(1);
     }
     const c = buddy("pending", "pending_review"); c.trained();
-    for (let i = 0; i < 2; i += 1) assert.equal((await c.admin("approve")).status, 200);
+    assert.equal((await c.admin("approve")).status, 200);
+    await c.told(1);
+    exec(`UPDATE notifications SET created_at=now()-interval '2 days' WHERE user_id='${c.user}'`); // past the time in which the same news is held back anyway
+    assert.equal((await c.admin("approve")).status, 200);
     await c.told(1);
   });
   it("a profile on an administrator's hold is not sent for review again", async () => {

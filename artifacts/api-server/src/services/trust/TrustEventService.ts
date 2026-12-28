@@ -328,8 +328,7 @@ export async function recordTrustEvent(
 
   const { data, error } = await db
     .from("trust_events")
-    .insert({
-      ...(input.eventId ? { id: input.eventId } : {}),
+    .insert({ ...(input.eventId ? { id: input.eventId } : {}),
       user_id:     userId,
       event_type:  eventType,
       category,
