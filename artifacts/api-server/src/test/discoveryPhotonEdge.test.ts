@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { catalogKinds } from '../../../../supabase/functions/discovery-photon/catalog.ts';
 import { handlePhoton } from '../../../../supabase/functions/discovery-photon/handler.ts';
 import { photonPlaces, photonAttribution } from '../lib/discoveryPhoton.js';
 
@@ -72,6 +73,23 @@ test('signed Render requests query the Photon extract without contacting the pub
   assert.ok(food.length && food.every(r=>r.tags?.amenity || r.tags?.shop));
   assert.deepEqual(await photonPlaces(0,0,2000,'places'),[]);
   assert.equal(seen.length,3);
+});
+
+test('every supported Discovery kind fits the shared catalog vocabulary',async t=>{
+  const env={...process.env};
+  Object.assign(process.env,{RENDER:'true',SUPABASE_URL:origin,SUPABASE_SERVICE_ROLE_KEY:secret});
+  t.after(()=>{for (const key of ['RENDER','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']) {
+    if (env[key] == null) delete process.env[key]; else process.env[key] = env[key];
+  }});
+  const kinds=new Set<string>();
+  t.mock.method(globalThis,'fetch',async (_url:string,init:RequestInit)=>{
+    for(const tag of new URLSearchParams(String(init.body)).getAll('osm_tag')) kinds.add(tag.split(':')[1]!);
+    return Response.json({features:[]});
+  });
+  for(const category of ['for_you','places','food','nightlife','activities','events','beaches','transport']) {
+    await photonPlaces(49.41,8.71,2000,category);
+  }
+  assert.deepEqual(kinds,catalogKinds);
 });
 
 test('outside the extract only an explicitly configured Photon service is queried', async t => {

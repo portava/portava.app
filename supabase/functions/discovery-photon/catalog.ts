@@ -10,6 +10,17 @@ export type Catalog = {
   save(tiles: Tile[]): Promise<void>;
 };
 
+// Retain every Discovery kind across searches. Other map labels (for
+// example, offices) would crowd out dense neighbourhoods under the size cap.
+export const catalogKinds = new Set([
+  'attraction', 'museum', 'viewpoint', 'gallery', 'park', 'beach', 'monument', 'castle',
+  'restaurant', 'cafe', 'fast_food', 'food_court', 'ice_cream', 'bakery', 'bar', 'pub', 'nightclub',
+  'casino', 'biergarten', 'sports_centre', 'fitness_centre', 'swimming_pool', 'theme_park', 'zoo',
+  'aquarium', 'marketplace', 'community_centre', 'events_venue', 'theatre', 'cinema', 'arts_centre',
+  'beach_resort', 'bus_station', 'ferry_terminal', 'taxi', 'car_rental', 'bicycle_rental', 'station',
+  'halt', 'tram_stop', 'terminal',
+]);
+
 const maxRaw = 524288;
 function valid(row: unknown): row is Place {
   return Array.isArray(row) && row.length === 6 &&
@@ -64,7 +75,7 @@ export function serverCatalog(origin?: string, key?: string): Catalog | undefine
     },
     async save(tiles) {
       const batch = tiles.flatMap(({ rows, ...meta }) => {
-        const bytes = Buffer.from(JSON.stringify(rows));
+        const bytes = Buffer.from(JSON.stringify(rows.filter((row) => catalogKinds.has(row[4]))));
         if (bytes.length > maxRaw) return [];
         const payload = gzipSync(bytes, { level: 1 }).toString('base64');
         return payload.length <= 65536 ? [{ ...meta, payload }] : [];

@@ -183,6 +183,10 @@ scan for 99 current opens from one traveler and an index scan for the 50 expired
 
 Share issuance looks up the signed actor’s single Discovery impression by recommendation ID, then checks active approvals for that recipient and listing. One impression and approval produce at most one share link. A booking selects the latest qualifying tap for its traveler and listing in the preceding 168 hours. The traveler, time and sequence index bounds this read. The booking’s own traveler must affirm completion. The audit lookup uses the existing booking index. A captured processor intent and that evidence can arrive in either order. Repeating either operation preserves the original verified timestamp.
 
+### QP-35 Worldwide OSM catalog reads and retention
+
+Migration 4466 stores at most 4,096 shared map tiles. The server requests up to five exact primary keys with a 14-day freshness cutoff. A staging EXPLAIN on December 28, 2026 showed a bitmap index scan on `discovery_osm_catalog_age` with both predicates. The tile key also permits a direct primary-key lookup. The age index orders refresh time descending and breaks ties by tile key. EXPLAIN showed an index-only scan for the ordered retention query with OFFSET 4096. Expiry and eviction run in the same short transaction as each batch upsert.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -227,6 +231,8 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `rank_events_features_gin` | `rank_events` | 0153 | not a hot path: no Discovery read filters on `features`, and every write pays for it (QP-24) | general jsonb containment for analytics |
 | index | `rank_events_user_served_at` | `rank_events` | 0153 | QP-08 | a viewer's history by time |
 | index | `rank_events_user_item` | `rank_events` | 0153 | QP-11 | a viewer's exposures of one item, newest first |
+| table | `discovery_osm_catalog` | `discovery_osm_catalog` | 4466 | QP-35 | At most 4,096 tiles, up to five primary keys per read |
+| index | `discovery_osm_catalog_age` | `discovery_osm_catalog` | 4466 | QP-35 | Supports expiry and deterministic eviction without sorting the tile payloads |
 | table | `discovery_cache` | `discovery_cache` | 0168 | QP-01 | Cache A's L2: 76 rows in production |
 | table | `discovery_geocode_cache` | `discovery_geocode_cache` | 0168 | QP-02 | 20 rows in production |
 | index | `discovery_cache_expires_idx` | `discovery_cache` | 0168 | not a hot path: the expiry sweep (`lib/discoveryCacheCleanup.ts`) | range delete on `expires_at`; the baseline duplicates it (§3) |
