@@ -790,7 +790,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
 
     it("a waiting booking whose deadline passes while the request waits to be filed takes none, and nobody is told", async () => {
       const w = world("requested");
-      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET expires_at=clock_timestamp()+interval '1500 milliseconds' WHERE id='${w.id}'; COMMIT;`);
+      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET expires_at=clock_timestamp()+interval '4 seconds' WHERE id='${w.id}'; COMMIT;`);
       const wall = await session("LOCK TABLE buddy_booking_change_requests IN SHARE MODE"), sent = raise(w);
       await waiting(1);
       const left = scalar(`SELECT expires_at>clock_timestamp() FROM rent_buddy_bookings WHERE id='${w.id}'`);
@@ -1020,7 +1020,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       const w = await layover();
       await suggest(w, { proposedLocation: "Jewel, by the waterfall" }, w.buddy);
       const [id] = open(w), was = booking(w);
-      exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '1500 milliseconds' WHERE id='${id}'`);
+      exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '4 seconds' WHERE id='${id}'`);
       const wall = await session(`SELECT 1 FROM layover_buddy_booking_links WHERE booking_id='${w.id}' FOR UPDATE`), sent = answer(w, id!, "accept", w.traveler);
       await waiting(1);
       await wall.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM buddy_booking_change_requests WHERE id='${id}'`);

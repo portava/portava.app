@@ -7827,14 +7827,15 @@ its last wait. The line of the history is written in the same transaction, so a 
 server takes nothing with it. The server then reads the request to see how it was answered. `rab_raise_booking_change`
 files a request under the same lock, one open request for each booking and field, which a unique index holds as well. A
 waiting booking that closes while the request waits to be filed takes none. An open request about a value that the booking
-does not have any more, or for one that it cannot have, can only be refused, so a new one closes it. `rab_suggest_booking_changes` follows the same rules: a
-newer suggestion replaces an open one for the same field, whoever made that one.
+does not have any more, or for one that it cannot have, can only be refused, so a new one closes it.
+`rab_suggest_booking_changes` follows the same rules: a newer suggestion replaces an open one for the same field, whoever
+made that one.
 
 All three refuse new terms that the booking cannot have, by the clock of the database: a day that is over everywhere
 (midnight at UTC-12, as in 4372), 24:00 and what is rounded up to it, a package that this Buddy does not offer, and another
 package than the one that was bought with the booking (4222). Raising and suggesting write their line of the history in the
-same transaction too. When their reply is lost, the server reads the open requests, and tells the other person once if the
-change is there.
+same transaction too. When their reply is lost, the server looks for an open request that was not there before, and tells
+the other person once if the change is there.
 
 **Rows.** Open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
 
@@ -7950,9 +7951,9 @@ time for each meetup. Claiming a place looks at the end of the link again under 
 refuses a link that ends after the claim. `count_event_share_link_use` counts in one statement. `seat_approved_guest` locks
 the event, looks whether the guest has left, answered otherwise or been removed since the approval, and stores the seat with
 its entry in the activity log. `queue_approved_guest` does the same for the queue of a full event. `leave_event` ends the place
-or the wait in the queue and records it in one step, under the same lock; before, an approval between the two saw neither. All
-three use `approved_place_ended`, and only the server may run the four. Leaving the queue has its own word in the activity log,
-`left_waitlist`.
+or the wait in the queue and records it in one step, under the same lock; before, an approval between the two saw neither. The
+two approvals ask `approved_place_ended`, and only the server may run the four. Leaving the queue has its own word in the
+activity log, `left_waitlist`.
 
 **Rows.** A meetup with several confirmed times keeps the one it starts at, otherwise the newest; the others are proposals
 again, with their votes. Nothing else changes.

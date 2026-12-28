@@ -815,6 +815,13 @@ function autopilot() {
     const proposal = one<any>(`SELECT * FROM trip_autopilot_proposals WHERE id='${c.id}'`);
     const [second, first] = await during(/FROM public\."trip_autopilot_settings"/, () => c.answer("confirm"), () => applyProposal(bridge.client, proposal));
     assert.deepEqual([first.applied, second.status, second.body.status, c.stored()], [1, 200, "confirmed", { status: "confirmed", starts: "14" }], got(second));
+    // The other one moves the plan between the last look and the storing: "its reason is gone" would say that nothing was changed.
+    const e = suggestion(), dinner = randomUUID(), dinnerAt = (h: number) => exec(`UPDATE trip_plan_items SET starts_at='2027-03-01T${h}:30:00+00',ends_at='2027-03-01T${h + 1}:30:00+00' WHERE id='${dinner}'`);
+    exec(`INSERT INTO trip_plan_items(id,trip_id,creator_id,title,category,status,source_type,day_date) VALUES('${dinner}','${e.t}','${e.owner}','Dinner','activity','confirmed','manual','2027-03-01');
+      UPDATE trip_autopilot_proposals SET issue_type='timing_conflict',dedupe_key='fix:timing:${e.item}:${dinner}' WHERE id='${e.id}'`);
+    dinnerAt(17);
+    const [behind, ahead] = await during(/UPDATE public\."trip_autopilot_proposals".*expired/s, () => e.answer("confirm"), () => { dinnerAt(10); e.later(); return e.answer("confirm"); });
+    assert.deepEqual([ahead.status, behind.status, behind.body.status, behind.body.applied, e.stored()], [200, 200, "confirmed", 1, { status: "confirmed", starts: "14" }], got(behind));
     // Nothing was moved, so the decline stands, and whoever confirmed is told so.
     const d = suggestion();
     const [late, declined] = await during(/FROM public\."trip_autopilot_settings"/, () => d.answer("confirm"), () => { d.later(); exec(`UPDATE trip_autopilot_settings SET allow_move_flexible=false WHERE trip_id='${d.t}'`); return d.answer("decline"); });

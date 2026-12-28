@@ -9142,16 +9142,16 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
   //     at the same moment too. A read before the insert let both of them in:
   //     two live, conflicting proposals for the same booking date or price,
   //     either of which the counterparty could accept;
-  //   - a request past its own deadline, or raised on a value that the booking
-  //     does not have any more, is closed there, and does not stand in the way
-  //     of a new one;
+  //   - a request that nobody can accept any more (past its own deadline, or
+  //     its old or its new value is not possible) is closed there, and does not
+  //     stand in the way of a new one;
   //   - a value that the booking cannot have is refused: a day that is over,
   //     24:00, or a service of another Buddy;
   //   - the present value is taken from the locked row. An acceptance compares
   //     the booking with it, and is refused when the booking has another value
   //     by then;
   //   - the line of the history is written with the request. When the reply is
-  //     lost, the open request is read, and the other person is still told.
+  //     lost, the new open request is read, and the other person is still told.
   //
   // The checks above stay in front of it: the layover certification and the
   // blocked dates have answers of their own.

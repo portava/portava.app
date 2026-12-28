@@ -252,6 +252,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   const taken = await takeProposal(sc, res, proposal); if (!taken) return; // before anything is changed, so that a decline that comes now is told it is too late
   const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal).catch(async (err) => { await giveBack(req, sc, proposal, taken, null); throw err; });
   const moved = evidence === "expired" || unread ? await alreadyDone(sc, proposal) : applied; // the reason can be gone because an earlier confirmation has carried it out, and an answer of the kernel can be lost
+  const carriedOut = (made: number) => res.json({ compassEnabled: true, status: "confirmed", applied: made, blocked: applied > 0 ? blocked : [], evidence: applied > 0 ? evidence : "not_revalidated" }); // `made`: also by another confirmation
   // census-compass CT-01 — "consequential changes pass through the Trip
   // Kernel". Autopilot's confirm is the one autopilot path that changes
   // CANONICAL trip state (`trip_plan_items`), so it goes through the kernel or
@@ -268,7 +269,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // Safe to ship: the census records "Production: 0 rows in both autopilot
   // tables" — no live user is mid-flight on this path. So it does where something could not be read just now.
   if (!kernelAvailable || unread || moved === null) {
-    const now = await giveBack(req, sc, proposal, taken, moved); if (now === "answered") { await answerTaken(sc, res, proposal.id); return; } if (now === "moved") { res.json({ compassEnabled: true, status: "confirmed", applied, blocked, evidence }); return; } res.status(503).json({
+    const now = await giveBack(req, sc, proposal, taken, moved); if (now === "answered") { await answerTaken(sc, res, proposal.id); return; } if (now !== "stored") { carriedOut(now); return; } res.status(503).json({
       compassEnabled: true,
       error: "service_unavailable",
       message: kernelAvailable ? `Something could not be read just now, so ${moved === 0 ? "nothing" : "not everything"} was changed. Your proposal is still pending — try again shortly.` : "Autopilot changes go through the Trip Kernel, which is not available right now. Your proposal is still pending — try again later.",
@@ -279,14 +280,14 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
       evidence,
     });
     return;
-  } if (evidence === "expired" && moved > 0) { await settle(req, sc, proposal, taken, "confirmed", moved); res.json({ compassEnabled: true, status: "confirmed", applied: moved, blocked: [], evidence: "not_revalidated" }); return; } // an earlier confirmation, or one at the same time, has carried it out, so the reason for it is gone
+  } if (evidence === "expired" && moved > 0) { await settle(req, sc, proposal, taken, "confirmed", moved); carriedOut(moved); return; } // an earlier confirmation, or one at the same time, has carried it out, so the reason for it is gone
   // CCL-13: a proposal whose evidence EXPIRED executed nothing, and marking it
   // "confirmed" would record an action that did not happen. It is resolved as
   // `expired` instead, which the client reads like a decline with a reason.
   const status = evidence === "expired" ? "expired" : "confirmed";
   // Where this cannot be stored the answer is still true. The next answer to the
   // same proposal finds what was carried out (openedAt), and stores it then.
-  if (await settle(req, sc, proposal, taken, status, moved) === "answered") { await answerTaken(sc, res, proposal.id); return; }
+  const end = await settle(req, sc, proposal, taken, status, moved); if (end === "answered") { await answerTaken(sc, res, proposal.id); return; } if (end !== "stored") { carriedOut(end); return; }
 
   res.json({ compassEnabled: true, status, applied, blocked, evidence });
 }));
@@ -365,20 +366,20 @@ function settle(req: any, sc: any, proposal: any, taken: Taken, status: "confirm
   return ended(req, sc, proposal, () => asRead(sc.from("trip_autopilot_proposals").update({ status, resolved_at: new Date().toISOString() }), proposal.id, taken.at), done);
 }
 
-type Ending = "stored" | "moved" | "answered";
+type Ending = "stored" | "answered" | number;
 /**
  * Stores how a confirmation ended. One that lasted longer than CONFIRMING_MS can find an answer that came in between. That
  * one stands when nothing was moved (`answered`). Otherwise the record becomes `confirmed`: it says what happened to the
- * plan (`moved`). `done` is the number of changes made, null when that is not known.
+ * plan, and the answer is the number of changes in it. `done` is the number made as far as is known, else null.
  */
 async function ended(req: any, sc: any, proposal: any, write: () => ReturnType<typeof asRead>, done: number | null): Promise<Ending> {
   const mine = await stored(write);
   if (!mine) req.log?.error({ proposalId: proposal.id }, "how a confirmation ended could not be stored");
   if (!mine || mine.length > 0) return "stored";
-  if (!(done || await alreadyDone(sc, proposal))) return "answered";
+  const made = done || await alreadyDone(sc, proposal); if (!made) return "answered";
   const right = await stored(() => sc.from("trip_autopilot_proposals").update({ status: "confirmed", resolved_at: new Date().toISOString() }).eq("id", proposal.id).in("status", ["declined", "expired"]).select("id"));
   if (!right) req.log?.error({ proposalId: proposal.id }, "a suggestion that was carried out could not be stored as confirmed");
-  return "moved";
+  return made;
 }
 
 /** For how a confirmation ended. A refusal can be one of the moment, so it is tried again. */
