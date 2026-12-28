@@ -249,8 +249,8 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   const restriction = await checkCompassActionRestriction(sc, auth.user.id, String((proposal as any).trip_id), "confirm_autopilot_proposal");
   if (!restriction.allowed) { sendCompassRestrictionRefusal(res, restriction); return; }
 
-  const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal);
-
+  const taken = await resolveProposal(sc, res, proposal.id, "confirmed"); if (!taken) return; // before anything is changed, so that a decline that comes now is told it is too late
+  const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal).catch(async (err) => { await giveBack(req, sc, proposal.id, taken); throw err; });
   // census-compass CT-01 — "consequential changes pass through the Trip
   // Kernel". Autopilot's confirm is the one autopilot path that changes
   // CANONICAL trip state (`trip_plan_items`), so it goes through the kernel or
@@ -267,7 +267,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // Safe to ship: the census records "Production: 0 rows in both autopilot
   // tables" — no live user is mid-flight on this path. So it does where something could not be read just now.
   if (!kernelAvailable || unread) {
-    res.status(503).json({
+    await giveBack(req, sc, proposal.id, taken); res.status(503).json({
       compassEnabled: true,
       error: "service_unavailable",
       message: kernelAvailable ? `Something could not be read just now, so ${applied > 0 ? "not everything" : "nothing"} was changed. Your proposal is still pending — try again shortly.` : "Autopilot changes go through the Trip Kernel, which is not available right now. Your proposal is still pending — try again later.",
@@ -284,10 +284,10 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // "confirmed" would record an action that did not happen. It is resolved as
   // `expired` instead, which the client reads like a decline with a reason.
   const status = evidence === "expired" ? "expired" : "confirmed";
-  { const { error: refused } = await sc
+  if (status === "expired") { const { error: refused } = await sc
     .from("trip_autopilot_proposals")
     .update({ status, resolved_at: new Date().toISOString() })
-    .eq("id", proposal.id); if (refused) req.log?.error({ err: refused }, "an applied proposal could not be marked"); }
+    .eq("id", proposal.id); if (refused) req.log?.error({ err: refused }, "an expired proposal could not be marked"); }
 
   res.json({ compassEnabled: true, status, applied, blocked, evidence });
 }));
@@ -301,12 +301,31 @@ router.post("/autopilot/proposals/:id/decline", asyncHandler(async (req, res) =>
   const proposal = await loadOwnPendingProposal(sc, res, req.params.id, auth.user.id);
   if (!proposal) return;
 
-  { const { error: refused } = await sc
-    .from("trip_autopilot_proposals")
-    .update({ status: "declined", resolved_at: new Date().toISOString() })
-    .eq("id", proposal.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
+  if (!await resolveProposal(sc, res, proposal.id, "declined")) return;
 
   res.json({ compassEnabled: true, status: "declined" });
 }));
+
+/** Answers an open suggestion once. Null when it could not be, or somebody else was first: that is answered here. Otherwise the time that marks this answer. */
+async function resolveProposal(sc: any, res: any, id: string, status: "confirmed" | "declined"): Promise<string | null> {
+  const at = new Date().toISOString();
+  const { data, error } = await sc.from("trip_autopilot_proposals").update({ status, resolved_at: at }).eq("id", id).eq("status", "pending").select("id");
+  if (error) { sendError(res, "db_error", error.message); return null; }
+  if (data?.length) return at;
+  const { data: now, error: unread } = await sc.from("trip_autopilot_proposals").select("status").eq("id", id).maybeSingle();
+  if (unread) sendError(res, "db_error", unread.message);
+  else if (!now) sendError(res, "not_found", "Proposal not found");
+  else if (status === "declined" && now.status === "declined") res.json({ compassEnabled: true, status });
+  else res.status(409).json({ error: "already_resolved", status: now.status });
+  return null;
+}
+
+/** Opens a suggestion again of which nothing, or not everything, could be carried out. Where the same one was made anew meanwhile, that one stays open. */
+async function giveBack(req: any, sc: any, id: string, taken: string): Promise<void> {
+  const to = (row: Record<string, unknown>) => sc.from("trip_autopilot_proposals").update(row).eq("id", id).eq("status", "confirmed").eq("resolved_at", taken);
+  const { error } = await to({ status: "pending", resolved_at: null });
+  const { error: refused } = error?.code === "23505" ? await to({ status: "expired" }) : { error };
+  if (refused) req.log?.error({ err: refused, proposalId: id }, "a suggestion that was not carried out could not be opened again");
+}
 
 export default router;

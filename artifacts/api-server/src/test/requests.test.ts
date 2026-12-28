@@ -24,6 +24,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import tripsRouter from "../routes/trips.js";
 import requestsRouter from "../routes/requests.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 // ── Fake state ────────────────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ function makeFakeClient(state: State) {
 
   return {
     from,
-    rpc: legacyInvitationFixture(state),
+    rpc: friendRequestFixture(state, {}, legacyInvitationFixture(state)),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];

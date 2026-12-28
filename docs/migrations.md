@@ -7742,3 +7742,64 @@ when they register.
 **Proofs.** `src/test/layoverReturnReminders.test.ts` holds the rules of the sender, and
 `src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
 rollback on PostgreSQL. No push was sent to a phone.
+
+## Pending: 4472 one release rule for Buddy reviews (December 28)
+
+`4472_rab_review_one_release_rule.sql` is applied nowhere. A database may carry an earlier design of the Buddy reviews
+beside 4210 and 4310: the trigger `rb_set_review_deadline`, anonymous reviews and a rating kept by triggers. No file here
+makes those. The two designs contradict each other: the review of a disputed or unconfirmed booking was offered and then
+refused, a second review published the first before both were approved, one approved anonymous review stopped the worker
+for every booking, and the stars were counted in two ways. **Needs** 4210, 4310 and 4380.
+
+The file removes the trigger, whose other duties `rab_bind_review` already does, lets both counts of the stars use one
+rule, and keeps anonymous reviews private. The worker no longer waits for a review that somebody is deciding about. Where
+the earlier design is not, only the functions change and one index is added. Two faults of 4310 go everywhere: a review that
+came out could drop from the stars when an earlier decision ended later, and the worker never found an approved review with
+an open objection from before the policy.
+
+**Rows.** A deadline that the trigger had set goes back to the one of the policy, earlier or later. A review that came out
+too early is withheld until it is due. It stays out when the decisions and holds on record show that both reviews were
+cleared at one moment. Where the last decision on record is not the present state of a review, the record proves nothing
+and the review waits; a decision that was never recorded and is hidden by a later one cannot be seen. Without the earlier
+design no row changes. A trust credit that was already given stays, and is not given twice. A review from before 4210 keeps
+its deadline.
+
+**Order.** Apply the file, then release the server. The older server is safe with the new functions. The new server without
+the file still meets the refusals on a database with the earlier design.
+
+**Guard.** It refuses a function, trigger or view that is not the text it was written for, and an earlier design that is
+only partly there. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4472-rab-review-one-release-rule-rollback.sql`. On a database with the earlier design
+it refuses while a review policy is on record, because the trigger would publish reviews early again: repair forward there.
+Corrected deadlines and stars stay.
+
+**Proofs.** `src/test/db/rabReviewOneReleaseRule.db.test.ts` runs the real routes and the worker on the database as
+migrated, on one with the earlier design before the file, where each fault has to show, and on that one afterwards.
+
+## Pending: 4467 one answer to a change of a Buddy booking (December 28)
+
+`4467_rab_one_change_decision.sql` is applied nowhere. The server read a pending change request, changed the booking and then
+wrote the answer. Two answers at once were both taken, a failure in between left new terms with an open request, and a
+request past its deadline could still be accepted and stood in the way of a new one. **Needs** 3894 and 4372.
+
+`rab_decide_booking_change` changes the booking and records the answer in one transaction, or does neither. It locks the
+profile, the booking and the request, checks who answers, the state of the booking, the value the request was raised on,
+blocked days and the certified time of a layover, and reads the clock of the database after its last wait.
+`rab_raise_booking_change` files a request under the same lock, one open request for each booking and field, which a unique
+index holds as well. `rab_suggest_booking_changes` follows both rules: a newer suggestion replaces an open one for the same
+field, whoever made that one.
+
+**Rows.** Open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
+
+**Order.** Apply the file, then release the server: without the file the new server answers 503 to a raised or answered
+change. An older server beside the file works and still has the faults, so keep Rent a Buddy closed until the new one runs.
+
+**Guard.** It refuses a function that is not the text it was written for. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql`. Answers that were given stay. The rollback
+of 4372 refuses while 4467 is installed.
+
+**Proofs.** `src/test/db/rabOneChangeDecision.db.test.ts` runs the real routes on PostgreSQL: answers at the same moment in
+both orders, a cancellation or a failure in the middle, retries, and the time before, at and after the deadline, also while
+an answer waits for a lock.

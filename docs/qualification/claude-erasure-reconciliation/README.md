@@ -890,6 +890,20 @@ The four cases are a payer who takes a credit in the same moment as the claim, o
 
 The case in `accountDeletionTargetCheck.db.test.ts` is a database on which 4403 was undone while 4411 is still there. Only the former rollback of 4403 leads to that, the current one refuses. The question of 4403 is gone then, so the guard of 4411 ends with an error, and neither a claim nor a last step goes through, also for somebody without any payment. Once 4403 is back both do. The case notices a guard without the second look, one that leaves it out when the question is missing, one that passes over the error, and one that asks only at the claim.
 
+### How the suites that kill a worker end
+
+28 December 2026, PostgreSQL 16.15, one computer, synthetic people only.
+
+After its last test a suite closes its workers and providers, waits for their database sessions, and drops its database. Until this day it waited five seconds and then went on in silence, in four places: twice in `accountDeletionInterruption.db.test.ts`, and once each in `accountDeletionLeftoverFiles.db.test.ts` and `accountDeletionGeneratedMedia.db.test.ts`. A session that stayed was ended by the forced drop, and the suite passed.
+Nothing recorded such a session, so no earlier result can say that there was none.
+
+All four use [endOfSuite.ts](../../../artifacts/api-server/src/test/helpers/endOfSuite.ts) now. A session that stays fails the suite and is named. Sessions of another database or another name do not count. Every step of the clean-up runs, also after one that failed.
+
+| Check | Result |
+|---|---|
+| `accountDeletionInterruption.db.test.ts`, four cases more, `accountDeletionLeftoverFiles.db.test.ts` and `accountDeletionGeneratedMedia.db.test.ts` | 246, 47 and 31 pass |
+| The clean-up as it was, with a session that stays | The suite passes, which is the fault |
+
 ## Buddy deletion preflight on December 18
 
 The [read-only target check](target-check.sql) used to say `clear` for an open deletion held by a Buddy with no rescue replies. The [worker](../../../artifacts/api-server/src/services/accountDeletion/erasureHolds.ts) still has to read the Buddy reference column to establish that there are no replies. On the release schema, 4306 withholds that read.

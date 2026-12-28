@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 // ── Shared UUIDs ──────────────────────────────────────────────────────────────
 
@@ -205,6 +206,7 @@ function makeClient(state: FakeState = {}) {
 
   return {
     from,
+    rpc: friendRequestFixture(db),
     auth: {
       getUser: async (token: string) => {
         const u = (state.users ?? {})[token];

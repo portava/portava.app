@@ -538,9 +538,9 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   }
   const canonical=reviewed?{title:reviewed.title,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})}:{};
   let confirming=sc.from("trip_reservations").update({ ...canonical,status:"confirmed",updated_at:new Date().toISOString() })
-    .eq("id",reservation.id).eq("trip_id",trip.id);
+    .eq("id",reservation.id).eq("trip_id",trip.id).eq("status",reservation.status); // not over an answer that came in between
   if(reviewed) confirming=confirming.eq("version",reviewed.version);
-  const {data:updated,error}=await confirming.select("*").maybeSingle();
+  let {data:updated,error}=await confirming.select("*").maybeSingle(); if(!error && !updated && !reviewed)({data:updated,error}=await alreadyInState(sc,reservation.id,"confirmed"));
   if(error){sendError(res,"db_error",error.message);return;}
   if(!updated){sendError(res,"conflict","The reservation changed. Review the latest version.");return;}
   let planItem: any = null;
@@ -659,13 +659,13 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
     return;
   }
 
-  const { data: updated, error } = await sc
+  let { data: updated, error } = await sc
     .from("trip_reservations")
     .update({ status: "dismissed", updated_at: new Date().toISOString() })
-    .eq("id", (reservation as any).id)
-    .select("*")
-    .single();
+    .eq("id", (reservation as any).id).eq("status", (reservation as any).status)
+    .select("*").maybeSingle(); if (!error && !updated) ({ data: updated, error } = await alreadyInState(sc, (reservation as any).id, "dismissed"));
   if (error) { sendError(res, "db_error", error.message); return; }
+  if (!updated) { sendError(res, "conflict", "This booking was changed meanwhile, so it was not dismissed. Look at it again before you decide."); return; }
 
   res.json({ reservation: bookingAnswer(userId, updated) });
 }));
@@ -881,3 +881,8 @@ async function refuseLinkedPrivatePlan(res: any, sc: any, booking: { id: string;
   return linked !== null && refusePrivateItemChange(res, sc, { tripId: booking.trip_id, itemId: linked.id, userId }, ["starts_at", "ends_at", "status"]);
 }
 import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js";
+
+/** The booking, if somebody else has just given it this same answer; null when it got another one. */
+async function alreadyInState(sc: any, id: string, status: "confirmed" | "dismissed"): Promise<{ data: any; error: any }> {
+  return sc.from("trip_reservations").select("*").eq("id", id).eq("status", status).maybeSingle();
+}

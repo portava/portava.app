@@ -2528,7 +2528,7 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
     return;
   }
   if (!tag) { sendError(res, "not_found", "Tag not found"); return; }
-
+  if (parsed.data.action === "approve" && (tag as any).status === "removed") { sendError(res, "conflict", TAG_TAKEN_OUT); return; }
   const newStatus = parsed.data.action === "approve" ? "approved" : "removed";
 
   const outcome = await dispatchMemoryCommand<{ status: string }>({
@@ -2545,16 +2545,16 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
       // did not mean a row changed. Approving or removing a tag is a consent
       // decision; reporting it as applied when nothing was written leaves the
       // tag standing while the person believes it is gone.
-      const { data: updatedTag, error } = await sc
-        .from("memory_tags")
+      let saving = sc.from("memory_tags")
         .update({ status: newStatus })
         .eq("memory_id", id)
-        .eq("tagged_user_id", userId)
-        .select("memory_id");
+        .eq("tagged_user_id", userId); if (newStatus === "approved") saving = saving.neq("status", "removed");
+      const { data: updatedTag, error } = await saving.select("memory_id");
       if (error) {
         req.log.error({ err: error, memoryId: id }, "memories: tag update failed");
         return { ok: false, http: { code: "db_error", message: error.message } };
       }
+      if (updatedTag?.length === 0 && newStatus === "approved") return { ok: false, http: { code: "conflict", message: TAG_TAKEN_OUT } }; // taken out after the read above
       if (!updatedTag || (updatedTag as any[]).length === 0) {
         req.log.error({ memoryId: id, userId, newStatus }, "memories: tag update matched zero rows — the tag is unchanged");
         return { ok: false, http: { code: "db_error", message: "Your tag could not be updated. Please try again.", exposeDetail: true } };
@@ -4076,3 +4076,6 @@ async function readFeedOfOpenOwners(a: OwnerSets & {
 }
 
 import { leaveOut } from "../lib/idParts.js";
+
+/** An approval that comes after the name was taken out of the memory. */
+const TAG_TAKEN_OUT = "This tag was taken out of the memory, so it can't be approved any more.";

@@ -480,7 +480,8 @@ function makeClient(userId: string, role = "user") {
         }
 
         if (t === "rent_buddy_reviews") {
-          return { data: state.reviews, count: state.reviews.length, error: null };
+          const rows = state.reviews.filter((r: any) => this._filters.every(([op, col, val]: any) => op === "eq" ? r[col] === val : op === "in" ? val.includes(r[col]) : true));
+          return { data: rows, count: rows.length, error: null };
         }
 
         if (t === "rent_buddy_policy_flags") {
@@ -988,7 +989,7 @@ describe("Flow: MVP graduation checklist in metrics", () => {
       state.bookings[`rb-${i}`] = { id: `rb-${i}`, city: "Bangkok", status: "completed", total_usd: 80, traveler_id: `t-${i}`, is_test_booking: false };
     }
     // Add good reviews
-    state.reviews = Array.from({ length: 5 }, (_, i) => ({ id: `rv-${i}`, rating: 4.5 }));
+    state.reviews = Array.from({ length: 5 }, (_, i) => ({ id: `rv-${i}`, booking_id: `rb-${i}`, rating: 4.5, is_public: true }));
 
     setupClient(ADMIN_ID, "admin");
     const r = await req("GET", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/metrics`, undefined, ADMIN_TOKEN);
@@ -996,6 +997,21 @@ describe("Flow: MVP graduation checklist in metrics", () => {
     assert.equal(r.body.graduationChecklist.minBuddies10, true);
     assert.equal(r.body.graduationChecklist.minCompletedBookings5, true);
     assert.equal(r.body.graduationChecklist.avgRating4, true);
+  });
+
+  it("the average rating counts released reviews only", async () => {
+    for (let i = 0; i < 3; i++) state.bookings[`rb-${i}`] = { id: `rb-${i}`, city: "Bangkok", status: "completed", total_usd: 80, traveler_id: `t-${i}`, is_test_booking: false };
+    const waiting = [["pending_moderation", 5], ["rejected", 1], ["approved", 5]].map(([moderation_status, rating], i) => ({ id: `rv-${i}`, booking_id: `rb-${i}`, rating, moderation_status, is_public: false }));
+    const average = async () => {
+      setupClient(ADMIN_ID, "admin");
+      const r = await req("GET", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/metrics`, undefined, ADMIN_TOKEN);
+      assert.equal(r.status, 200);
+      return [r.body.qualityMetrics.avgRating, r.body.graduationChecklist.avgRating4];
+    };
+    state.reviews = waiting;
+    assert.deepEqual(await average(), [null, false], "waiting for a moderator, rejected, or approved and not released yet");
+    state.reviews = [...waiting, { id: "rv-out", booking_id: "rb-0", rating: 4, moderation_status: "approved", is_public: true }];
+    assert.deepEqual(await average(), [4, true]);
   });
 
   describe("reports and safety events that nobody has closed", () => {
@@ -1008,7 +1024,7 @@ describe("Flow: MVP graduation checklist in metrics", () => {
     beforeEach(() => {
       for (let i = 0; i < 10; i++) state.buddyProfiles[`bp-${i}`] = { id: `bp-${i}`, user_id: `u-${i}`, city: "Bangkok", status: "active", verified: true };
       for (let i = 0; i < 5; i++) state.bookings[`rb-${i}`] = { id: `rb-${i}`, city: "Bangkok", status: "completed", total_usd: 80, traveler_id: "t-same", is_test_booking: false };
-      state.reviews = [{ id: "rv", rating: 4.5 }];
+      state.reviews = [{ id: "rv", booking_id: "rb-0", rating: 4.5, is_public: true }];
     });
 
     it("a city without any is ready (control), also with closed ones and those of another city", async () => {

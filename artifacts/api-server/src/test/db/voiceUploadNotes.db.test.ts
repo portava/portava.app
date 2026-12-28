@@ -168,7 +168,9 @@ describe("PROPOSED: recordings that were never sent", { skip: !HAVE_DB }, () => 
     bridge.faults.push(refuse("DELETE", "voice_upload_notes"));
     const sent = await at(Number(/(\d+)\.m4a$/.exec(r.path)![1]) + MINUTE, () => send(r, how));
     assert.equal(sent.status, 201, JSON.stringify(sent.body));
-    for (let n = 0; n < 200 && !bridge.failed.some((f) => f.startsWith("DELETE") && f.includes(encodeURIComponent(r.path))); n += 1) await new Promise((next) => setTimeout(next, 10));
+    const refused = () => bridge.failed.some((f) => f.startsWith("DELETE") && f.includes(encodeURIComponent(r.path)));
+    for (let n = 0; n < 200 && !refused(); n += 1) await new Promise((next) => setTimeout(next, 10));
+    assert.ok(refused(), "CONTROL: the server never tried to drop the note");
     bridge.faults.length = 0;
     assert.deepEqual(await state(r), { stored: true, noted: true }, "CONTROL");
     return sent.body.id;

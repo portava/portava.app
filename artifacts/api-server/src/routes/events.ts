@@ -2375,11 +2375,11 @@ router.get("/events/share-link/:token/preview", async (req, res) => {
     sendError(res, "not_found", "Event not found"); return; // blocked with the host = not found, exactly as GET /events/:id answers. Without a host it is offered to nobody new, not by a link either
   }
 
-  // Increment use count (non-fatal)
-  await sc.from("event_share_links")
-    .update({ use_count: ((link as any).use_count ?? 0) + 1 })
-    .eq("id", (link as any).id)
-    .then(undefined, () => {});
+  // Each use is counted. One that cannot be counted is let through only by a link without a limit.
+  const counted = await countShareLinkUse(sc, link as any);
+  if (counted === "used_up") { sendError(res, "not_found", "Share link usage limit reached"); return; }
+  if (counted === "unread" && (link as any).max_uses != null) { sendError(res, "degraded_unavailable", "This link could not be checked just now. Please try again."); return; }
+
 
   // Share-link preview: check if the viewer is a participant (going/maybe RSVP or host)
   const previewUser = (ctx as any).user;
@@ -3813,18 +3813,18 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     // straight on to seat them: an unrequested `going` RSVP, a going_count
     // bump, a chat-thread add and a "You're in! 🎉" push. `.select()` makes the
     // statement RETURNING so the request's existence is PROVEN by the write
-    // that approves it, and the route's own not_found is returned when it is
-    // not there. Re-approving an already-approved request still matches (there
-    // is no status guard), so this stays idempotent.
+    // that approves it. Only an open request is approved: one that was denied
+    // stays denied, and somebody who was approved before and has left is not
+    // put back. answerLateApproval tells those apart.
     const { data: approvedReq, error: approveErr } = await sc.from("event_join_requests").update({
       status: "approved",
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
-    }).eq("event_id", id).eq("user_id", userId).select("user_id");
+    }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
     if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
     if (affectedRows(approvedReq) === 0) {
-      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no join request — no RSVP created");
-      sendError(res, "not_found", "No pending join request from this user"); return;
+      req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no open join request — no RSVP created");
+      await answerLateApproval(res, sc, id, userId); return;
     }
 
     // Capacity check: if full, route to waitlist (when enabled) instead of going
@@ -8322,4 +8322,37 @@ async function answerLateDenial(res: any, sc: any, eventId: string, userId: stri
   if (data?.status === "denied") { res.json({ ok: true, eventId, userId, action: "deny" }); return; }
   if (!data || data.status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return; }
   sendError(res, "invalid_state_transition", `Request is already ${data.status}`);
+}
+
+/** An approval that found no open request. Somebody who still has what the first one gave them is confirmed again, and nobody is told or seated twice. */
+async function answerLateApproval(res: any, sc: any, eventId: string, userId: string): Promise<void> {
+  const [request, seat, queue] = await Promise.all([
+    sc.from("event_join_requests").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
+    sc.from("event_rsvps").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
+    sc.from("event_waitlist").select("user_id").eq("event_id", eventId).eq("user_id", userId).limit(1),
+  ]);
+  const unread = [request, seat, queue].find((r) => r.error);
+  if (unread) throw new EventAccessUnavailableError("event_join_requests", unread.error);
+  const status = request.data?.status;
+  if (!status || status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return; }
+  if (status !== "approved") { sendError(res, "invalid_state_transition", `Request is already ${status}`); return; }
+  const answer = { ok: true, eventId, userId, action: "approve" };
+  if (seat.data?.status === "going") { res.json(answer); return; }
+  if (queue.data?.length) { res.json({ ...answer, status: "waitlisted" }); return; }
+  sendError(res, "invalid_state_transition", "This request was approved before. They have left, or no seat was free, and can join again themselves.");
+}
+
+/** Counts one use of a share link: only from the number that was read, so uses at the same time are all counted. */
+async function countShareLinkUse(sc: any, link: { id: string; use_count: number | null; max_uses: number | null }): Promise<"counted" | "used_up" | "unread"> {
+  let uses = link.use_count ?? 0;
+  for (let tries = 0; tries < 20; tries += 1) {
+    if (link.max_uses != null && uses >= link.max_uses) return "used_up";
+    const { data, error } = await sc.from("event_share_links").update({ use_count: uses + 1 }).eq("id", link.id).eq("use_count", uses).select("id");
+    if (error) return "unread";
+    if (affectedRows(data) > 0) return "counted";
+    const { data: now, error: unread } = await sc.from("event_share_links").select("use_count").eq("id", link.id).maybeSingle();
+    if (unread || !now) return "unread";
+    uses = now.use_count ?? 0;
+  }
+  return "unread";
 }

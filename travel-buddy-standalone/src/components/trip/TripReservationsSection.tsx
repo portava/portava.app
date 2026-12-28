@@ -381,9 +381,9 @@ export function ImportSheet({
   async function handleDismiss(id: string) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: true, error: null } : r)));
     const ok = await dismissReservation(tripId, id);
-    if (!ok) {
+    if (ok !== true) {
       // Undo optimistic dismiss and surface the error
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: 'Failed to dismiss — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: ok || 'Failed to dismiss — try again' } : r)));
     } else {
       onImported();
     }

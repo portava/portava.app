@@ -102,6 +102,31 @@ test('the reporter keeps a file exit even when the individual tests passed', () 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('an error after the last test fails the file, and the log says which error', t => {
+  const root = mkdtempSync(join(tmpdir(), 'crosswalk-late-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const late = "import { after, describe, test } from 'node:test'; import { EventEmitter } from 'node:events'; const later = go => setTimeout(go, 200); test('one', () => {});";
+  for (const [how, source, wanted] of [
+    ['thrown after the last test', "test('two', () => { later(() => { throw new Error('late one'); }); });", 'late one'],
+    ['a promise nobody waited for', "test('two', () => { later(() => { Promise.reject(new Error('late two')); }); });", 'late two'],
+    ['a connection that breaks after the clean-up', "const link = new EventEmitter(); after(() => { later(() => link.emit('error', new Error('late three'))); });", 'late three'],
+    ['thrown after the results were told', "process.once('beforeExit', () => later(() => { throw new Error('late four'); }));", 'late four'],
+    ['a clean-up that fails', "describe('group', () => { test('two', () => {}); after(() => { throw new Error('late five'); }); });", 'late five'],
+    ['a clean-up of the whole file that fails', "after(() => { throw new Error('late six'); });", 'late six'],
+    ['thrown after a test had failed already', "test('two', () => { throw new Error('early'); }); process.once('beforeExit', () => later(() => { throw new Error('late seven'); }));", 'late seven'],
+    ['an end by a signal', "process.once('beforeExit', () => later(() => { console.error('late eight'); process.kill(process.pid, 'SIGKILL'); }));", 'late eight'],
+    ['a long error, whose message comes first', "process.once('beforeExit', () => later(() => { const e = new AggregateError(Array.from({ length: 9 }, (_, i) => new Error('inner ' + i)), 'late nine'); e.detail = 'x'.repeat(9000); throw e; }));", 'late nine'],
+    ['a long error after much other output', "process.once('beforeExit', () => later(() => { for (let i = 0; i < 30; i++) console.error('noise ' + i); const e = new AggregateError(Array.from({ length: 9 }, (_, i) => new Error('inner ' + i)), 'late ten'); e.detail = 'x'.repeat(9000); throw e; }));", 'late ten'],
+  ]) {
+    writeFileSync(join(root, file), late + source);
+    const run = spawnSync(process.execPath, ['--test', '--test-reporter=' + script('suite-reporter.mjs'), file],
+      { cwd: root, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' });
+    assert.equal(run.status, 1, how);
+    assert.ok(run.stdout.trim().split('\n').map(JSON.parse).some(row => row.status === 'fail'), `${how}: a failed row`);
+    assert.match(run.stdout + run.stderr, new RegExp(wanted), `${how}: the reason is kept`);
+  }
+});
+
 test('tests that a suite defines in another module count for the suite that ran', t => {
   const root = mkdtempSync(join(tmpdir(), 'crosswalk-module-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

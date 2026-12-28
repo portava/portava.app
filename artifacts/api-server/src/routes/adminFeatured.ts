@@ -658,11 +658,10 @@ router.post("/admin/featured/revoke/:postId", asyncHandler(async (req, res) => {
     .from("portava_featured")
     .update({ status: "declined", updated_at: now })
     .eq("post_id", postId)
-    .eq("category", category)
+    .eq("category", category).eq("status", (existing as any).status) // the count below goes down once, for the one who took it back
     .select()
     .maybeSingle();
-
-  if (revokeErr) { sendError(res, "db_error", revokeErr.message); return; }
+  if (revokeErr) { sendError(res, "db_error", revokeErr.message); return; } if (!revoked) { await answerFeaturedMeanwhile(res, sc, (existing as any).id); return; }
 
   // Decrement featured_count if the post was live
   if (wasLive) {
@@ -828,3 +827,12 @@ router.delete("/admin/featured/:id", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** Nothing was taken back: another administrator, or the creator, was first. */
+async function answerFeaturedMeanwhile(res: any, sc: any, id: string): Promise<void> {
+  const { data, error } = await sc.from("portava_featured").select().eq("id", id).maybeSingle();
+  if (error) sendError(res, "db_error", error.message);
+  else if (!data) sendError(res, "not_found", "Featured record not found");
+  else if (data.status === "declined") res.json({ ok: true, featured: data });
+  else sendError(res, "conflict", `This post is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at it again before you decide.`);
+}

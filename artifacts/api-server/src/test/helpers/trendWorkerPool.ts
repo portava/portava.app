@@ -114,6 +114,7 @@ export class WorkerPool {
     const t0 = performance.now();
     const hasRpc = () => this.store.world.writes.slice(writeMark).some((x: any) => x.worker === worker && x.table === "rpc:record_discovery_serve_request");
     while (expectServe && !hasRpc() && performance.now() - t0 < 5_000) await new Promise((r) => setTimeout(r, 10));
+    if (expectServe && !hasRpc()) throw new Error(`${worker} never recorded the page it served`);
     let n = -1;
     while (n !== this.store.world.writes.length) { n = this.store.world.writes.length; await new Promise((r) => setTimeout(r, 60)); }
   }

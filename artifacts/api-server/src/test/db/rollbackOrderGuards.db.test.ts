@@ -300,9 +300,11 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     assert.equal(await exists("reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)"), false);
   }));
 
-  it("4372 refuses the body of 4374, and drops its own", async () => {
-    await refuses(statements(4372), /Roll back 4374 before 4372/);
+  it("4372 refuses while 4467 is installed, then the body of 4374, and drops its own", async () => {
+    await refuses(statements(4372), /Roll back 4467 before 4372/);
+    await undone(async () => { await w.script(statements(4467)); await assert.rejects(w.script(statements(4372)), /Roll back 4374 before 4372/); });
     await undone(async () => {
+      await w.script(statements(4467));
       const body = await w.root.one<string>("SELECT pg_get_functiondef('public.rab_answer_open_request(uuid,uuid,uuid,uuid,text,text)'::regprocedure)");
       const now = bodyOf(migration(4374), "rab_answer_open_request");
       assert.equal(body.split(now).length, 2, "fixture check: 4374's body is installed");
@@ -468,7 +470,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
 });
 
 const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441];
-const DEADLINES = [4372, 4373, 4374];
+const DEADLINES = [4372, 4373, 4374, 4467];
 const FILING = [4350, 4351, 4390];
 const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443];
 const TIMERS = [4360, 4361];

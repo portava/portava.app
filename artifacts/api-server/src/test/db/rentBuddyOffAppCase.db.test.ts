@@ -24,6 +24,7 @@ import { startSafetySignalRedriveScheduler, stopSafetySignalRedriveScheduler } f
 import { _setAlertLimits } from "../../services/notifications/buddySafetyAlertNotifier.js";
 import { _forgetOffAppProgress, alertOffAppCase, offAppCaseId, tellUntoldOffAppCases } from "../../services/notifications/offAppCaseNotifier.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
+import { everyStep } from "../helpers/endOfSuite.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -50,7 +51,9 @@ const engine: BridgeEngine = {
 };
 /** Until nothing has been asked of the database for a while: the work after an answer is done. */
 async function quiet(): Promise<void> {
-  for (let still = 0, n = 0; still < 12 && n < 600; n++) { await new Promise((r) => setTimeout(r, 20)); still = busy === 0 ? still + 1 : 0; }
+  let still = 0;
+  for (let n = 0; still < 12 && n < 600; n++) { await new Promise((r) => setTimeout(r, 20)); still = busy === 0 ? still + 1 : 0; }
+  if (still < 12) throw new Error("the database never came to rest");
 }
 
 let traveler: string, buddy: string, adminA: string, adminB: string, gone: string, profile: string;
@@ -116,10 +119,10 @@ beforeEach(async () => {
 
 after(async () => {
   if (!HAVE_DB) return;
-  await quiet();
-  server.closeAllConnections();
-  await new Promise((ok) => server.close(ok));
-  _setTestServiceClient(null as any);
+  // Every step runs, also when the database never came to rest: that is said at the end.
+  await everyStep(quiet, () => server.closeAllConnections(), () => new Promise((ok) => server.close(ok)), () => _setTestServiceClient(null as any), removed, () => pool!.end());
+});
+function removed(): void {
   const list = (ids: string[]) => ids.map((id) => `'${id}'`).join(",");
   replica(`DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${list(users)}));
     DELETE FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${list(users)});
@@ -130,8 +133,7 @@ after(async () => {
     DELETE FROM public.rent_buddy_bookings WHERE id IN (${list(bookings)}); DELETE FROM public.message_threads WHERE id IN (${list(chats)});
     DELETE FROM public.rent_buddy_profiles WHERE id IN (${list(profiles)});
     SET LOCAL session_replication_role = origin; DELETE FROM auth.users WHERE id IN (${list(users)});`);
-  await pool!.end();
-});
+}
 
 async function call(who: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`${origin}/api${path}`, {
@@ -355,7 +357,7 @@ describe("a Buddy who keeps asking to pay or talk outside the app", { skip }, ()
     const refuse = `CREATE OR REPLACE FUNCTION public.zz_offapp_refuse() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'refused'; END $f$;
       CREATE TRIGGER zz_offapp_refuse BEFORE INSERT ON public.notifications FOR EACH ROW WHEN (NEW.user_id='${adminB}') EXECUTE FUNCTION public.zz_offapp_refuse();`;
     exec(refuse);
-    try { await hit(); } finally { await quiet(); exec("DROP TRIGGER zz_offapp_refuse ON public.notifications; DROP FUNCTION public.zz_offapp_refuse();"); }
+    try { await hit(); } finally { await everyStep(quiet, () => exec("DROP TRIGGER zz_offapp_refuse ON public.notifications; DROP FUNCTION public.zz_offapp_refuse();")); }
     const id = cases()[0]!.id;
     assert.deepEqual(told(id), [adminA]);
     assert.match(errors().join(" | "), /the notice was NOT STORED for these administrators/);
@@ -490,7 +492,7 @@ describe("an open case of which an administrator does not know", { skip }, () =>
     const id = await untold();
     exec(`CREATE OR REPLACE FUNCTION public.zz_offapp_refuse() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'refused'; END $f$;
       CREATE TRIGGER zz_offapp_refuse BEFORE INSERT ON public.notifications FOR EACH ROW WHEN (NEW.user_id='${adminB}') EXECUTE FUNCTION public.zz_offapp_refuse();`);
-    try { await pass(11 * SECOND); } finally { await quiet(); exec("DROP TRIGGER zz_offapp_refuse ON public.notifications; DROP FUNCTION public.zz_offapp_refuse();"); }
+    try { await pass(11 * SECOND); } finally { await everyStep(quiet, () => exec("DROP TRIGGER zz_offapp_refuse ON public.notifications; DROP FUNCTION public.zz_offapp_refuse();")); }
     const first = notices(id);
     assert.deepEqual(first.map((n) => n.user_id), [adminA]);
     assert.match(errors().join(" | "), /the notice was NOT STORED for these administrators/);

@@ -203,6 +203,7 @@ describe("v2 migration checks on the service client", () => {
     ['4455', ['rpc/release_interrupted_account_deletion']],
     ['4460', ['rpc/trail_departure_facts']],
     ['4462', ['notification_devices?select=layover_return_reminders_capable','notification_devices?select=push_token,layover_return_reminders_capable']],
+    ['4467', ['rpc/rab_decide_booking_change','rpc/rab_raise_booking_change']],
     ['4461', ['rpc/assign_event_menu_community','event_menu_community_assignments?select=command_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],

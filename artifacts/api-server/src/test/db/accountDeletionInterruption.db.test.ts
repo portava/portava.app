@@ -39,7 +39,7 @@ import { BASELINE_PATH } from '../../scripts/parseBaselineSchema.js';
 import { REVIEWED_FILE_COLUMNS } from '../helpers/accountFileColumns.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
-import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
+import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js'; import { everyStep, sessionsEnded, type OpenSession } from '../helpers/endOfSuite.js';
 import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITCHED_OFF } from '../../services/accountDeletion/deletionSwitch.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 import { HAVE_DB, LOCAL_DB_URL } from './localDb.js';
@@ -75,13 +75,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     pool = erasureWorkers(db.databaseUrl!, providers.url);
     idle.push(...await Promise.all(Array.from({ length: 6 }, () => pool.start())));
   });
-  after(async () => {
-    try { await pool?.close(); await providers?.close(); await auth?.end(); }
-    finally {
-      for (let wait = 0; db && wait < 50 && (await db.query<Row>(`SELECT 1 FROM pg_stat_activity WHERE application_name LIKE 'erasure-%'`)).length; wait++) await new Promise(done => setTimeout(done, 100));
-      await db?.close(); if (folder) rmSync(folder, { recursive: true });
-    }
-  });
+  after(() => everyStep(() => pool?.close(), () => providers?.close(), () => auth?.end(), () => db && sessionsEnded(sql => db.query<OpenSession>(sql), 'erasure-'),
+    () => db?.close(), () => { if (folder) rmSync(folder, { recursive: true }); }));
 
   const take = async () => idle.pop() ?? pool.start();
   const give = (worker: Worker) => { if (worker.alive()) idle.push(worker); };
@@ -662,6 +657,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       assert.ok(answered || await locks() > 0, 'settlement neither answered nor queued');
       const queued = answered ? 0 : 1, removed = cascade.query('DELETE FROM auth.users WHERE id=$1', [s.user]).then(() => 'deleted', error => String(error.code));
       for (let tries = 0; tries < 200 && await locks() < queued + 1; tries++) await new Promise(done => setTimeout(done, 25));
+      assert.ok(await locks() >= queued + 1, 'the identity deletion never queued behind the receipt');
       await gate.query('ROLLBACK');
       assert.equal(await removed, 'deleted', 'the identity deletion is never the deadlock victim');
       assert.deepEqual(await settled, { ok: false, error: 'auth_deletion_unsettled' });
@@ -2348,13 +2344,8 @@ describe('a credit that nobody asked for goes back during a deletion', { skip: !
     providers = await openErasureProviders(join(folder, 'providers.jsonl'), async id => Boolean((await auth.query('DELETE FROM auth.users WHERE id=$1', [id])).rowCount));
     pool = erasureWorkers(own.href, providers.url); [server, eraser] = await Promise.all([w.worker(), pool.start()]);
   });
-  after(async () => {
-    try { await pool?.close(); await providers?.close(); await auth?.end(); }
-    finally { // A pool says it has ended before the server has let its sessions go, and dropping the database under one is an error after the last test.
-      for (let wait = 0; w && wait < 50 && (await w.db.query(`SELECT 1 FROM pg_stat_activity WHERE application_name='erasure-auth-provider' AND datname=current_database()`)).rowCount; wait++) await new Promise(done => setTimeout(done, 100));
-      await w?.close(); if (folder) rmSync(folder, { recursive: true });
-    }
-  });
+  after(() => everyStep(() => pool?.close(), () => providers?.close(), () => auth?.end(), () => w && sessionsEnded(async sql => (await w.db.query<OpenSession>(sql)).rows, 'erasure-'),
+    () => w?.close(), () => { if (folder) rmSync(folder, { recursive: true }); }));
 
   /** Somebody who paid 12.00 for each of so many activities on other people's trips, and then asked for their account to be deleted. */
   async function payer(who: 'ben' | 'cam', ...hours: number[]) {
@@ -2426,5 +2417,39 @@ describe('a credit that nobody asked for goes back during a deletion', { skip: !
     // The carrier states it again. It went back by hand, so nobody is offered it, and nothing is sent.
     p.credits(credit, 300); await later(p, 25, 25, 1); assert.deepEqual([await offer(), refunds(), await stands(p)], [null, sent, { holds: false, back: 0 }]);
     const done = (await p.attempt().result)!; assert.deepEqual([done.ok, failed(done), await account(p)], [true, [], gone]);
+  });
+});
+
+/** The end of the suites above. Until 28 December 2026 they waited five seconds and then dropped the database all the same, so a connection that stayed was never told. */
+describe('how these suites end', { skip: !HAVE_DB }, () => {
+  const other = new URL(LOCAL_DB_URL); other.pathname = '/postgres';
+  let ask: pg.Client; const name = `suite-end-${randomUUID()}`, ended = (within?: number) => sessionsEnded(async sql => (await ask.query<OpenSession>(sql)).rows, name, within);
+  const connected = async (url = LOCAL_DB_URL) => { const one = new pg.Client({ connectionString: url, application_name: name }); await one.connect(); return one; };
+  before(async () => { ask = new pg.Client({ connectionString: LOCAL_DB_URL }); await ask.connect(); });
+  after(() => ask?.end());
+
+  it('goes on once its sessions are gone, also when one takes a moment', async () => {
+    await (await connected()).end(); await ended();
+    const slow = await connected(); let gone = false; const closing = new Promise(done => setTimeout(done, 500)).then(() => { gone = true; return slow.end(); });
+    await ended(); assert.equal(gone, true, 'it waited for the slow one'); await closing;
+  });
+
+  it('fails when a session stays, names it, and leaves it to the caller', async () => {
+    const stays = await connected();
+    try { await assert.rejects(ended(300), new RegExp(`^Error: 1 database session\\(s\\) still connected after 300 ms: ${name} \\(idle\\)$`)); assert.equal((await stays.query('SELECT 1')).rowCount, 1); }
+    finally { await stays.end(); }
+    await ended();
+  });
+
+  it('does not wait for the same name on another database, nor for another name on this one', async () => {
+    const [elsewhere, stranger] = [await connected(other.href), new pg.Client({ connectionString: LOCAL_DB_URL, application_name: 'suite-other' })]; await stranger.connect();
+    try { await ended(0); } finally { await elsewhere.end(); await stranger.end(); }
+  });
+
+  it('finishes every step after one that failed, and tells every failure', async () => {
+    const stays = await connected(), did: string[] = [];
+    await assert.rejects(everyStep(() => { did.push('close'); }, () => ended(0), () => stays.end(), () => { did.push('drop'); }), /still connected after 0 ms/); assert.deepEqual(did, ['close', 'drop']);
+    await assert.rejects(everyStep(() => { throw new Error('first'); }, () => Promise.reject(new Error('second')), () => { did.push('folder'); }), /2 steps of the clean-up failed: first; second/); assert.equal(did.at(-1), 'folder');
+    await everyStep(() => undefined, () => ended());
   });
 });

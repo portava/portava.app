@@ -112,7 +112,8 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
     const filters: Array<(r: Row) => boolean> = [];
     let pending: { verb: string; payload: any } | null = null;
 
-    const matching = () => tbl(table).filter((r) => filters.every((f) => f(r)));
+    let changed: Row[] | null = null; // a write answers with the rows it changed, as they are afterwards
+    const matching = () => changed ?? tbl(table).filter((r) => filters.every((f) => f(r)));
     const unread = () => (broken.has(table) && !pending ? { data: null, error: { code: "57014", message: `${table} unreadable` } } : null);
 
     function flush(): void {
@@ -122,7 +123,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
       if (verb === "insert" || verb === "upsert") {
         for (const row of Array.isArray(payload) ? payload : [payload]) tbl(table).push({ ...row });
       } else if (verb === "update") {
-        for (const r of matching()) Object.assign(r, payload as Row);
+        const hit = matching(); for (const r of hit) Object.assign(r, payload as Row); changed = hit;
       } else if (verb === "delete") {
         const doomed = new Set(matching());
         store[table] = tbl(table).filter((r) => !doomed.has(r));
@@ -372,7 +373,7 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
     const s = state(kernelFlag === undefined ? {} : { kernelFlag });
     s.trip_autopilot_proposals = [{
       id: PROPOSAL, trip_id: TRIP, user_id: USER, issue_type: "disruption_recovery",
-      reason: "recovery", changes: MOVE, status: "pending", dedupe_key: `fix:cancelled:${ITEM}`,
+      reason: "recovery", changes: MOVE, status: "pending", dedupe_key: `fix:cancelled:${ITEM}`, resolved_at: null,
     }];
     sc = makeClient(s, {});
     _setTestClient(sc, true);
@@ -400,7 +401,7 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
 
     const row = sc._store.trip_autopilot_proposals![0]!;
     assert.equal(row.status, "pending", "the proposal was resolved although nothing was applied");
-    assert.equal(row.resolved_at, undefined, "a resolved_at was stamped on a confirm that did nothing");
+    assert.equal(row.resolved_at, null, "a resolved_at was stamped on a confirm that did nothing");
     assert.deepEqual(canonicalWrites(sc), [], "the confirm route reached a canonical table — CT-01");
   });
 
@@ -421,7 +422,7 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
       const r = await confirm(), row = sc._store.trip_autopilot_proposals![0]!;
       assert.deepEqual([r.status, r.json.error, r.json.reason, r.json.status, r.json.applied, r.json.blocked.length], [503, "service_unavailable", "TRIP_READ_UNAVAILABLE", "pending", 0, 1], `${source}: ${JSON.stringify(r.json)}`);
       assert.match(r.json.message, /so nothing was changed\. Your proposal is still pending/);
-      assert.deepEqual([row.status, row.resolved_at, theItem(sc).starts_at], ["pending", undefined, "2026-10-01T10:00:00.000Z"], source);
+      assert.deepEqual([row.status, row.resolved_at, theItem(sc).starts_at], ["pending", null, "2026-10-01T10:00:00.000Z"], source);
 
       sc._broken.clear();
       const again = await confirm();

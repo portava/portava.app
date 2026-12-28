@@ -270,22 +270,20 @@ export async function confirmPhoneVerification(
     return { ok: false, failure: "expired" };
   }
 
-  const attempts = Number(challenge.attempts ?? 0);
+  // Every try is counted before the code is looked at, and only from the number
+  // that was read: tries sent at the same time each count, so nobody gets more
+  // than max_attempts. A try that cannot be counted is not looked at.
   const maxAttempts = Number(challenge.max_attempts ?? MAX_ATTEMPTS);
-  if (attempts >= maxAttempts) {
+  const nextAttempts = await countAttempt(db, challenge.id, Number(challenge.attempts ?? 0), maxAttempts);
+  if (nextAttempts === null) {
+    logger.error({ userId }, "attempt could not be counted; the code was not compared");
+    return { ok: false, failure: "no_challenge" };
+  }
+  if (nextAttempts > maxAttempts) {
     return { ok: false, failure: "too_many_attempts", attemptsRemaining: 0 };
   }
 
   if (!hashesEqual(hashCode(challenge.id, code), String(challenge.code_hash))) {
-    const nextAttempts = attempts + 1;
-    try {
-      const { error: refused } = await db
-        .from("phone_verification_challenges")
-        .update({ attempts: nextAttempts })
-        .eq("id", challenge.id); if (refused) throw refused;
-    } catch (err) {
-      logger.warn({ err, userId }, "attempt increment failed (non-fatal)");
-    }
     return {
       ok: false,
       failure: nextAttempts >= maxAttempts ? "too_many_attempts" : "incorrect_code",
@@ -339,4 +337,21 @@ export async function isPhoneVerified(db: any, userId: string): Promise<boolean>
   } catch {
     return false;
   }
+}
+
+/** The number this try has, above `max` when none is left, or null when it could not be counted or the code was used meanwhile. */
+async function countAttempt(db: any, id: string, read: number, max: number): Promise<number | null> {
+  let attempts = read;
+  // Each turn that finds another number means that somebody else's try was counted, so it ends after `max` turns.
+  for (let turn = 0; turn <= max; turn += 1) {
+    if (attempts >= max) return max + 1;
+    const { data, error } = await db.from("phone_verification_challenges")
+      .update({ attempts: attempts + 1 }).eq("id", id).eq("attempts", attempts).is("consumed_at", null).select("id");
+    if (error) return null;
+    if (data?.length) return attempts + 1;
+    const { data: rows, error: unread } = await db.from("phone_verification_challenges").select("attempts").eq("id", id).is("consumed_at", null).limit(1);
+    if (unread || !rows?.length) return null;
+    attempts = Number(rows[0].attempts ?? 0);
+  }
+  return max + 1;
 }

@@ -44,6 +44,7 @@ const mockComplete = jest.fn();
 const mockPhrase = jest.fn();
 const mockCheckIn = jest.fn();
 const mockAddTime = jest.fn();
+const mockRight = jest.fn();
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getBooking: (...a: unknown[]) => mockGet(...a),
@@ -51,6 +52,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   triggerEmergencyPhrase: (...a: unknown[]) => mockPhrase(...a),
   submitCheckIn: (...a: unknown[]) => mockCheckIn(...a),
   addExtraTime: (...a: unknown[]) => mockAddTime(...a),
+  getReviewRight: (...a: unknown[]) => mockRight(...a),
 }));
 
 import { router } from 'expo-router';
@@ -73,7 +75,7 @@ async function pressEnd(getAllByText: (t: string) => unknown[]) {
 
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  [mockGet, mockComplete, mockPhrase, mockCheckIn, mockAddTime].forEach((m) => m.mockReset());
+  [mockGet, mockComplete, mockPhrase, mockCheckIn, mockAddTime, mockRight].forEach((m) => m.mockReset());
   (router.replace as jest.Mock).mockClear();
   mockGet.mockResolvedValue({ ok: true, data: { booking: BOOKING } });
 });
@@ -82,6 +84,7 @@ afterEach(() => { jest.restoreAllMocks(); mockParams = { bookingId: 'bk-1' }; })
 describe('active session', () => {
   it('E1 End session completes the booking, then opens the review', async () => {
     mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
+    mockRight.mockResolvedValue({ ok: true, data: { eligible: true, reviews: [] } });
     const { findAllByText, getAllByText } = await render(<RentABuddyActive />);
     await findAllByText('End session', {}, { timeout: 5000 });
     await pressEnd(getAllByText);
@@ -89,6 +92,22 @@ describe('active session', () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(
       expect.objectContaining({ params: { bookingId: 'bk-1' } }),
     ));
+  });
+
+  it.each([
+    ['the booking cannot be reviewed', { ok: true, data: { eligible: false, reviews: [] } }],
+    ['that could not be read', { ok: false, error: 'precondition_unavailable' }],
+    ['there was no answer', { ok: false, error: 'no_answer', transportFailed: true }],
+  ])('E1b after the end, when %s, the booking page opens and not the review form', async (_, right) => {
+    mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
+    mockRight.mockResolvedValue(right);
+    const { findAllByText, getAllByText } = await render(<RentABuddyActive />);
+    await findAllByText('End session', {}, { timeout: 5000 });
+    await pressEnd(getAllByText);
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    expect((router.replace as jest.Mock).mock.calls).toEqual([[{ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } }]]);
+    expect(mockRight).toHaveBeenCalledWith('bk-1');
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 
   it('E2 a gate refusal shows the gate card and does not navigate', async () => {

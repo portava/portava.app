@@ -629,6 +629,7 @@ describe("the released app's join requests and invitations, answered by today's 
       const other = await w.session("owner");
       await other.all("BEGIN");
       await other.all("UPDATE public.friend_requests SET status=$2, updated_at=now() WHERE id=$1", [id, between]);
+      if (between === "accepted") await other.all("INSERT INTO public.user_friendships(user_a,user_b,accepted_request_id) VALUES (least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid),$3)", [from, to, id]); // an accept stores both
       const again = send(from, "POST", `/api/users/${to}/friend-request`, undefined, { "Content-Type": "application/json" });
       await waiting(1);
       await other.all("COMMIT");

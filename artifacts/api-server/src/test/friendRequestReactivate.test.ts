@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 const ALICE_ID = "aaaaaaaa-0000-0000-0000-000000000001";
 const BOB_ID   = "bbbbbbbb-0000-0000-0000-000000000002";
@@ -85,6 +86,7 @@ function makeClient(state: FakeState) {
 
   return {
     from,
+    rpc: friendRequestFixture(state.tables),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];

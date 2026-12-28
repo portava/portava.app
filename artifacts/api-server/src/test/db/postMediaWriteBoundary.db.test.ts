@@ -21,7 +21,7 @@
  *   production  2158 not in force (table-level INSERT, DELETE for anon and
  *               authenticated; no column write grants), 3363 applied — the
  *               order the approval step proposes. Rebuilt inside a
- *               rolled-back transaction.
+ *               rolled-back transaction, with the triggers of its own time (postMediaTriggerHistory.ts).
  *
  * PROPERTIES (each seen red with the migration or rollback mutated; §44.18.4)
  *   G5-0  3365 is in force: anon writes nothing; authenticated has no
@@ -45,7 +45,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, exec, psql, scalar, seedUser, deleteUser, cleanupSyntheticMedia } from "./localDb.js";
-
+import { liveTriggers, triggersThen, triggersToday, withoutLaterTriggers } from "./postMediaTriggerHistory.js";
 import { historicalMediaRights, MEDIA_4047, HISTORICAL_POST_MEDIA, INSERT_OK, UPDATE_OK } from "./historicalPostMediaGrants.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -101,7 +101,7 @@ const SNAPSHOT = `SELECT json_build_object(
                 'table', (SELECT coalesce(json_agg(p ORDER BY p), '[]') FROM unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
                             WHERE has_table_privilege(r, 'public.post_media', p))))
                FROM unnest(ARRAY['anon','authenticated']) r),
-  'ledger', (SELECT count(*) FROM public.schema_migration_ledger WHERE filename = '${LEDGER_NAME}')
+  'triggers', (SELECT json_agg(json_build_array(tgname, tgenabled::text, pg_get_triggerdef(oid)) ORDER BY tgname) FROM pg_trigger WHERE tgrelid = 'public.post_media'::regclass AND NOT tgisinternal), 'ledger', (SELECT count(*) FROM public.schema_migration_ledger WHERE filename = '${LEDGER_NAME}')
 )::text;`;
 const snaps = (out: string[]) => out.filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
 
@@ -144,21 +144,21 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
   });
 
   it("G5-1 — production shape: the self-set 'ready' insert is admitted and read by others; after 3365 it is refused", () => {
-    // Before 3365 (the defect), inside a discarded transaction.
-    const before = exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${selfReady("pre")}\nROLLBACK;`);
+    // Before 3365 (the defect), inside a discarded transaction, with the triggers of that time and no others.
+    const then = withoutLaterTriggers(), before = exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${then}\n${SNAPSHOT}\n${selfReady("pre")}\nROLLBACK;`);
+    assert.deepEqual(snaps(before)[0].triggers.map(([name, on]: string[]) => `${name}:${on}`), triggersThen().map((name) => `${name}:O`), "the rebuilt state has the triggers of its own time, switched on");
     assert.ok(before.includes("pre:seen-by-other=1"), `production shape admits the self-set ready row:\n${before.join("\n")}`);
-    // After 3365, on the same shape.
-    const r = psql(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${unwrapped(MIGRATION)}\n${selfReady("post")}\nROLLBACK;`);
-    assert.notEqual(r.status, 0, "after 3365 the self-set ready insert must fail");
-    assert.match(r.stderr, /permission denied for table post_media/);
-    // …and the owner's plain descriptor insert still lands, as pending/pending.
-    const plain = exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${unwrapped(MIGRATION)}
-      ${as(A)}
-      INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
-      VALUES ('${POST}', '${A}', 'image', 'image/jpeg', '${A}/g5-plain.jpg')
-      RETURNING 'plain=' || processing_status || '/' || moderation_status;
-      ROLLBACK;`);
-    assert.ok(plain.includes("plain=pending/pending"), plain.join("\n"));
+    for (const triggers of [then, ""]) { // After 3365, on the same shape: with the triggers of that time, and with every trigger this database has.
+      const r = psql(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${triggers}\n${unwrapped(MIGRATION)}\n${selfReady("post")}\nROLLBACK;`);
+      assert.notEqual(r.status, 0, "after 3365 the self-set ready insert must fail");
+      assert.match(r.stderr, /permission denied for table post_media/);
+      // …and the owner's plain descriptor insert still lands, as pending/pending.
+      const plain = exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${triggers}\n${unwrapped(MIGRATION)}
+        ${as(A)} INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
+        VALUES ('${POST}', '${A}', 'image', 'image/jpeg', '${A}/g5-plain.jpg') RETURNING 'plain=' || processing_status || '/' || moderation_status;
+        ROLLBACK;`);
+      assert.ok(plain.includes("plain=pending/pending"), plain.join("\n"));
+    }
   });
 
   it("G5-2 — no server-owned column is client-writable, and nothing is widened on the production shape", () => {
@@ -243,6 +243,38 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
     assert.equal(back.comment, pre.comment);
     assert.deepEqual(back.writes, pre.writes);
     assert.deepEqual(snaps(exec(SNAPSHOT))[0], live, "the database is untouched by this test");
+  });
+});
+
+/** An insert by somebody with no rows at all: a client without the right is refused before any row is looked at. */
+const attempt = (uid: string | null, columns: string, values: string) => psql(`BEGIN;
+  ${as(uid)}
+  INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path${columns})
+  VALUES ('${randomUUID()}', '${uid ?? randomUUID()}', 'image', 'image/jpeg', '${uid}/g5-found.jpg'${values});
+  ROLLBACK;`);
+/** Read while this file loads, before historicalMediaRights below puts older rights back for as long as the suite runs. */
+const FOUND = HAVE_DB ? {
+  now: snaps(exec(SNAPSHOT))[0], triggers: liveTriggers().map(({ name, calls }) => `${name} calls ${calls}`),
+  signedIn: attempt(randomUUID(), ", processing_status, stamp_overlay", `, 'ready', '{"label":"Forged Stamp"}'::jsonb`),
+  signedOut: attempt(null, "", ""),
+} : null;
+
+// Below the suite that census-media.md cites by line.
+describe("post_media as this database was found, with every trigger in place", { skip: !HAVE_DB }, () => {
+  it("G5-6 — no client writes a ready row or a server-owned column, and every trigger is still there after the suite above", () => {
+    const { now, triggers, signedIn, signedOut } = FOUND!, none = { insert: [], update: [], table: [] };
+    assert.deepEqual([now.writes.anon, now.writes.authenticated], [none, none], "the server writes this table: no client holds a right on it or on a column of it");
+    const expected = triggersToday();
+    assert.ok(expected.length > triggersThen().length, "later files added triggers");
+    assert.deepEqual(expected.filter((t) => !triggers.includes(t)), [], "every trigger of the migrations is on the table and calls the function they name");
+    for (const refused of [signedIn, signedOut]) {
+      assert.notEqual(refused.status, 0, "a client cannot insert a media row of this kind");
+      assert.match(refused.stderr, /permission denied for table post_media/);
+    }
+    assert.deepEqual(now.triggers.filter(([, on]: string[]) => on !== "O").map(([name]: string[]) => name), [], "no trigger was found switched off");
+    assert.deepEqual(snaps(exec(SNAPSHOT))[0].triggers, now.triggers, "every trigger is there, unchanged and in the same state");
+    assert.throws(() => withoutLaterTriggers([...liveTriggers(), { name: "zz_unknown", calls: "zz_unknown" }]), /zz_unknown .* is in no migration/, "a trigger nobody accounts for is not left out in silence");
+    assert.throws(() => withoutLaterTriggers([{ name: "attachment_review_on_insert", calls: "zz_unknown" }]), /is in no migration/);
   });
 });
 
