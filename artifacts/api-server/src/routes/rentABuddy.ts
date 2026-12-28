@@ -701,12 +701,12 @@ async function requireBookingParty(
   res: any,
 ): Promise<{ isTraveler: boolean; isBuddy: boolean; buddyUserId: string } | null> {
   const isTraveler = booking.traveler_id === callerUserId;
-  const { data: bp } = await client
+  const { data: bp, error: unread } = await client
     .from("rent_buddy_profiles")
     .select("id, user_id")
     .eq("id", booking.buddy_id)
     .maybeSingle();
-
+  if (unread) { sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); return null; }
   const buddyUserId: string = bp ? (bp as any).user_id : "";
   const isBuddy = !!bp && buddyUserId === callerUserId;
 
@@ -3514,12 +3514,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
     return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
   }
 
-  const { data: booking } = await serviceClient
+  const { data: booking, error: unread } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, traveler_id, buddy_id, start_time, duration_h, category, city, notes, rab_meeting_label, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", bookingId)
     .maybeSingle();
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  if (unread && unread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return; if (isOneOf(AWAITING_BUDDY_STATUSES, (booking as any).status) && !answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired; changes can no longer be suggested." }); // a suggestion is an answer too: same window as accept and decline (lib/rentBuddyAnswerWindow.ts)
@@ -3550,22 +3550,22 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place && await refusedForItsWords(serviceClient, res, bookingId, auth.user.id, place)) return; if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
 
   // The write decides (RAB-05). rab_suggest_booking_changes stores every
-  // changed field in ONE statement (all or none), under a share lock on the
-  // booking that rechecks the actor, both parties, the quote revision and the
-  // status. For a request still awaiting the Buddy it reads PostgreSQL's clock
-  // again after the insert: a suggestion whose insert waited past the close is
-  // rolled back and refused, and the request stays waiting for the sweeper.
-  const { data: decision, error: crErr } = await serviceClient.rpc("rab_suggest_booking_changes", {
-    p_actor: auth.user.id, p_booking: bookingId, p_buddy: (booking as any).buddy_id, p_traveler: (booking as any).traveler_id,
-    p_quote: (booking as any).rab_quote_version ?? null, p_changes: changes, p_reason: message ?? null,
+  // changed field in ONE statement (all or none), under a lock on the booking
+  // that rechecks the actor, both parties, the quote revision, the status and
+  // the new values. A suggestion whose insert waited past the close is rolled
+  // back and refused, and the request stays waiting for the sweeper. When the
+  // reply is lost, it is read whether the suggestion was filed.
+  const { decision, error: crErr } = await suggestBookingChanges(serviceClient, {
+    actor: auth.user.id, bookingId, buddy: (booking as any).buddy_id, traveler: (booking as any).traveler_id,
+    quote: (booking as any).rab_quote_version ?? null, changes, reason: message,
   });
-  if (crErr || !(decision as any)?.outcome) return sendError(res, "db_error", crErr?.message ?? "The suggestion could not be recorded.");
-  const refusedSuggestion = answerOwnerRefusal(decision, "suggest");
+  if (replyLost(crErr)) { req.log?.error({ err: crErr, bookingId }, "suggest: no reply, it may be stored"); return res.status(noAnswer.status).json(noAnswer.body); } if (crErr || !decision?.outcome) return sendError(res, "db_error", crErr?.message ?? "The suggestion could not be recorded.");
+  const refusedSuggestion = changeNotPossible(decision.outcome) ?? answerOwnerRefusal(decision, "suggest");
   if (refusedSuggestion) return res.status(refusedSuggestion.status).json(refusedSuggestion.body);
 
-  recordBookingEvent(serviceClient, req.log, {
+  if (!decision.recorded) recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: "changes_suggested",
-    from_status: (decision as any).status ?? (booking as any).status, to_status: (decision as any).status ?? (booking as any).status,
+    from_status: decision.status ?? (booking as any).status, to_status: decision.status ?? (booking as any).status, // 4467 writes this line itself
     metadata: {
       proposed_date: proposedDate ?? null,
       proposed_time: proposedTime ?? null,
@@ -3576,8 +3576,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   });
 
   const notifyTargetId = party.isTraveler ? party.buddyUserId : (booking as any).traveler_id as string;
-  if (notifyTargetId) {
-    await notifyBookingParty(getServiceClient(), notifyTargetId, "rent_buddy.change_request_raised", bookingId);
+  if (notifyTargetId) { // one notice for suggestions in a row, but one that follows an answer is told, however soon
+    const { data: answered } = await serviceClient.from("buddy_booking_change_requests").select("responded_at").eq("booking_id", bookingId).order("responded_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle(); await notifyBookingParty(getServiceClient(), notifyTargetId, "rent_buddy.change_request_raised", bookingId, {}, { dedupNotBefore: (answered as any)?.responded_at ?? undefined });
   }
 
   return res.status(201).json({ ok: true });
@@ -4769,9 +4769,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
   if (!open && !await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const { bookingId } = req.params;
-  const { rating, body: reviewBody, safetyScore, communicationScore, punctualityScore, photos = [], categoryRatings, privateNote } = req.body ?? {};
+  const { rating, privateNote } = req.body ?? {};
   if (typeof rating !== "number" || !Number.isFinite(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "invalid_payload", message: "Choose a rating from one to five." }); if (req.body.isPublic === false) return res.status(409).json({ error: "review_not_anonymous", message: "Reviews are not anonymous: the other person on the booking can see whose review it is. Nothing was saved. Choose Public to send it." }); // older apps still offer the choice
-
+  const details = buddyReviewDetails.safeParse(req.body); if (!details.success) return res.status(400).json({ error: "invalid_payload", message: details.error.issues.map((i) => i.message).join("; ") }); const { body: reviewBody, safetyScore, communicationScore, punctualityScore, categoryRatings } = details.data;
   const { data: booking, error: bookingErr } = await serviceClient.from("rent_buddy_bookings").select("*").eq("id", bookingId).maybeSingle();
   if (bookingErr && bookingErr.code !== "22P02") { // 22P02: no id at all, so there is no such booking
     req.log?.error({ err: bookingErr, bookingId }, "review: the booking could not be read");
@@ -4807,7 +4807,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
   if (existingReview) return res.status(409).json({ error: "already_reviewed", message: "You have already submitted a review for this booking." });
   const right = await hasReviewRight(serviceClient, auth.user.id, bookingId); if (right === null) return unread();
   if (!right) return res.status(409).json({ error: "verified_segment_required", message: "A review needs a meeting that was confirmed and a service that took place." });
-  const { data: review, error } = await serviceClient
+  const { data: review, error } = await againAfterDeadlock(() => serviceClient // it can meet a decision about the other review; nothing of it is stored then
     .from("rent_buddy_reviews")
     .insert({
       booking_id: bookingId,
@@ -4818,16 +4818,16 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
       safety_score: safetyScore ?? null,
       communication_score: communicationScore ?? null,
       punctuality_score: punctualityScore ?? null,
-      category_ratings: categoryRatings && typeof categoryRatings === "object" ? categoryRatings : null,
+      category_ratings: categoryRatings ?? null,
       body: reviewBody ?? null,
-      photos,
+      photos: [],
       is_public: false,
       // The database binds the actual segment and effective disclosure policy.
       moderation_status: "pending_moderation",
       updated_at: new Date().toISOString(),
     })
     .select()
-    .maybeSingle();
+    .maybeSingle());
 
   if(error?.message==="verified_segment_required") return res.status(409).json({error:"verified_segment_required"}); // it changed since it was asked
   if(error?.code==="23505") return res.status(409).json({error:"already_reviewed"});
@@ -9102,12 +9102,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
     return res.status(400).json({ error: "invalid_payload", message: "proposedValue is required." });
   }
 
-  const { data: booking } = await serviceClient
+  const { data: booking, error: unread } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, traveler_id, buddy_id, status, category, booking_date, start_time, duration_h, package_id, total_usd")
     .eq("id", bookingId)
     .maybeSingle();
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  if (unread && unread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
@@ -9142,11 +9142,16 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
   //     at the same moment too. A read before the insert let both of them in:
   //     two live, conflicting proposals for the same booking date or price,
   //     either of which the counterparty could accept;
-  //   - a request past its own deadline is closed there, and does not stand in
-  //     the way of a new one;
+  //   - a request that nobody can accept any more (past its own deadline, or
+  //     its old or its new value is not possible) is closed there, and does not
+  //     stand in the way of a new one;
+  //   - a value that the booking cannot have is refused: a day that is over,
+  //     24:00, or a service of another Buddy;
   //   - the present value is taken from the locked row. An acceptance compares
   //     the booking with it, and is refused when the booking has another value
-  //     by then.
+  //     by then;
+  //   - the line of the history is written with the request. When the reply is
+  //     lost, the new open request is read, and the other person is still told.
   //
   // The checks above stay in front of it: the layover certification and the
   // blocked dates have answers of their own.
@@ -9165,7 +9170,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
     if (raised.failure) {
       req.log?.error(
         { err: raised.failure, bookingId, changeField },
-        "change-request: not filed",
+        "change-request: not filed, or its reply was lost",
       );
     }
     return res
@@ -9173,22 +9178,17 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
       .json(raised.refusal.body);
   }
 
-  // Nobody is told of a request that was refused.
+  // Nobody is told of a request that was refused. One whose reply was lost, and
+  // that is on file, is told like any other, and once.
   //
   // The row is answered as the database has it, which is what this route
   // always returned: the app takes the id of the request from it, and reads
   // the list for the rest.
-  const changeReq = raised.request;
-
-  recordBookingEvent(serviceClient, req.log, {
-    booking_id: bookingId, actor_user_id: auth.user.id, event: "change_request_raised",
-    from_status: (booking as any).status, to_status: (booking as any).status,
-    metadata: { change_field: changeField, proposed_value: proposedValue, change_request_id: (changeReq as any)?.id },
-  });
+  const changeReq = raised.request; // the history has its line already
 
   const notifyTargetId = party.isTraveler ? party.buddyUserId : (booking as any).traveler_id as string;
   if (notifyTargetId) {
-    await notifyBookingParty(getServiceClient(), notifyTargetId, "rent_buddy.change_request_raised", bookingId);
+    await notifyBookingParty(getServiceClient(), notifyTargetId, "rent_buddy.change_request_raised", bookingId, {}, aboutChange(changeReq.id));
   }
 
   return res.status(201).json({ changeRequest: changeReq });
@@ -9216,12 +9216,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     return res.status(400).json({ error: "invalid_payload", message: "decision must be 'accept' or 'decline'." });
   }
 
-  const { data: booking } = await serviceClient
+  const { data: booking, error: bookingUnread } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, traveler_id, buddy_id, status, category, booking_date, start_time, duration_h, notes")
     .eq("id", bookingId)
     .maybeSingle();
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  if (bookingUnread && bookingUnread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
@@ -9261,40 +9261,30 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     }
   }
 
-  const layover = accepting && (booking as any).category === 'layover' && (changeReq as any).change_field !== 'meeting_place' // the place is not part of the certified time
+  const layover = decision === "accept" && (changeReq as any).status === "pending" && (booking as any).category === 'layover' // whatever this server's clock says of the deadline
+    && (changeReq as any).change_field !== 'meeting_place' // the place is not part of the certified time
     ? await certifyLayoverBuddyChange(serviceClient, booking, changeReq) : null;
-  if (layover && !layover.ok) return res.status(layover.status).json({ error: layover.reason });
+  if (accepting && layover && !layover.ok) return res.status(layover.status).json({ error: layover.reason });
 
-  // The database decides, in one transaction (migration 4467): the booking and the request change together, or
-  // neither does. Under their locks, and by its own clock after every wait, it looks again at who answers, the
-  // status, the deadline, the value that the request recorded and the blocked dates. One answer wins. Every
-  // other one is refused and told why, and only the winner goes on to the history and the notice below.
+  // The database decides, in one transaction (migration 4467): the booking and the request change together, or neither
+  // does. Under their locks, and by its own clock after every wait, it looks again at who answers, the status, the
+  // deadline, both values and the blocked dates. One answer wins, with its line of the history. Every other one is refused
+  // and told why, and only the winner goes on to the notice below. When the reply is lost, the request is read to see whether this answer won.
   const decided = await decideBookingChange(serviceClient, {
-    actor: auth.user.id, bookingId, requestId: changeRequestId, decision, note: responseNote, layover: layover?.change,
+    actor: auth.user.id, bookingId, requestId: changeRequestId, decision, note: responseNote, layover: layover?.ok ? layover.change : null,
   });
   if (!decided.ok) {
-    if (decided.failure) req.log?.error({ err: decided.failure, bookingId, changeRequestId, decision }, "respond-change-request: nothing was changed");
+    if (decided.failure) req.log?.error({ err: decided.failure, bookingId, changeRequestId, decision }, "respond-change-request: not answered, or its reply was lost");
     if (decided.blockedDay) return sendBuddyUnavailable(res, decided.blockedDay);
     if (decided.refusal) return res.status(decided.refusal.status).json(decided.refusal.body);
     return sendError(res, "db_error", decided.failure?.message ?? "The answer could not be recorded.");
   }
 
-  recordBookingEvent(serviceClient, req.log, {
-    booking_id: bookingId, actor_user_id: auth.user.id, event: `change_request_${decided.status}`,
-    from_status: decided.bookingStatus, to_status: decided.bookingStatus,
-    metadata: {
-      change_request_id: changeRequestId,
-      change_field: decided.field,
-      decision,
-      response_note: responseNote ?? null,
-    },
-  });
-
   const notifyTargetId = (changeReq as any).requested_by as string;
   if (notifyTargetId) {
     await notifyBookingParty(getServiceClient(), notifyTargetId,
       decision === "accept" ? "rent_buddy.change_request_accepted" : "rent_buddy.change_request_declined",
-      bookingId);
+      bookingId, {}, aboutChange(changeRequestId));
   }
 
   return res.json({ ok: true, decision, changeRequestId });
@@ -9570,7 +9560,7 @@ export function toPartySupportReport(r: any) {
   };
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
-import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,certifyLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { changeStatusNow, decideBookingChange, raiseBookingChange } from "../services/rentBuddy/ChangeRequests.js";
+import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,certifyLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { aboutChange, changeNotPossible, changeStatusNow, decideBookingChange, noAnswer, raiseBookingChange, replyLost, suggestBookingChanges } from "../services/rentBuddy/ChangeRequests.js";
 
 // ── Confidential safety reports (owner, 2026-12-18), appended at the foot so every cited line keeps its number ──
 // "Keep safety reports confidential. Only authorized administrators may see the
@@ -10114,3 +10104,13 @@ async function answerNotReactivated(res: any, serviceClient: any, buddyId: strin
   if (data.status === "active" && data.admin_status === "active") return res.json({ ok: true });
   return sendError(res, "conflict", `This Buddy is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at the page again before you decide.`);
 }
+
+/** What a review may hold besides its rating, which has an answer of its own. No photos: the form takes none, and the address of one would name its writer on the public page. */
+const buddyReviewDetails = (() => {
+  const score = z.number().int().min(1).max(5);
+  return z.object({
+    body: z.string().max(2000).nullish(), safetyScore: score.nullish(), communicationScore: score.nullish(), punctualityScore: score.nullish(),
+    categoryRatings: z.record(z.string().max(64), score).refine((r) => Object.keys(r).length <= 20, "Too many ratings.").nullish(),
+    photos: z.array(z.unknown()).max(0, "Photos cannot be added to this review.").nullish(),
+  });
+})();

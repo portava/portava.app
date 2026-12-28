@@ -39,7 +39,7 @@ const urlOf = (name: string) => pressedPostgresConnection(LOCAL_DB_URL, name);
 const onServer = (sql: string) => { useDatabase(urlOf("postgres")); try { exec(sql, { timeoutMs: 180_000 }); } finally { useDatabase(urlOf(COPY)); } };
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 async function until(what: string, holds: () => boolean | Promise<boolean>) {
-  for (let n = 0; n < 400; n++) { if (await holds()) return; await wait(25); }
+  for (let n = 0; n < 1200; n++) { if (await holds()) return; await wait(25); }
   assert.fail(`never happened: ${what}`);
 }
 
@@ -49,6 +49,8 @@ let gateway: Gateway, client: any, server: Server, origin = "", pool: pg.Pool;
 const realFetch = globalThis.fetch;
 /** Reads that match are done by the database and then kept back, until the test lets them go. */
 let keep: { match: (at: URL) => boolean; held: (() => void)[] } | null = null;
+/** Calls that match end without a reply: `after` the database has done them, or before they reach it. */
+let lose: { match: (at: URL, method: string) => boolean; after: boolean } | null = null;
 
 async function call(who: string, path: string, body?: unknown): Promise<{ status: number; body: Row }> {
   const res = await realFetch(origin + path, {
@@ -84,10 +86,30 @@ async function session(sql: string) {
   const c = await pool.connect(), commit = async () => { if (walls.delete(commit)) { await c.query("COMMIT"); c.release(); } };
   walls.add(commit);
   await c.query("BEGIN"); await c.query(sql);
-  return { also: (more: string) => c.query(more), commit };
+  const { pid } = (await c.query("SELECT pg_backend_pid() AS pid")).rows[0];
+  /** An answer stands still behind this very transaction. */
+  const holds = () => until("an answer waits for this lock", async () => Number((await pool.query("SELECT count(*) FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [pid])).rows[0].count) > 0);
+  return { also: (more: string) => c.query(more), commit, holds };
+}
+/**
+ * An acceptance stands still at the lock of `wall` while its deadline, which `table` has, is still to come. How long it took to
+ * get into the database does not count: it waits for the Buddy's profile first, and only then is the deadline set, before it
+ * has read one. `left`: whether the deadline was still to come when it stood at the wall.
+ */
+async function heldBefore(w: World, id: string, table: "rent_buddy_bookings" | "buddy_booking_change_requests", ms: number, wall: (w: World) => string) {
+  const row = `${table} WHERE id='${table === "rent_buddy_bookings" ? w.id : id}'`, profile = `SELECT 1 FROM rent_buddy_profiles WHERE id='${w.profile}' FOR UPDATE`;
+  const door = await session(profile), sent = answer(w, id, "accept");
+  await door.holds();
+  exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE ${table} SET expires_at=clock_timestamp()+interval '${ms} milliseconds' WHERE id='${table === "rent_buddy_bookings" ? w.id : id}'; COMMIT;`);
+  const was = booking(w), held = wall(w) === profile ? door : await session(wall(w));
+  if (held !== door) { await door.commit(); await held.holds(); }
+  const left = scalar(`SELECT expires_at>clock_timestamp() FROM ${row}`);
+  const past = () => held.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM ${row}`);
+  return { sent, was, left, past, commit: held.commit };
 }
 const walls = new Set<() => Promise<void>>();
 /** That many answers stand still in the database, each waiting for a lock. */
+const without = async <T>(match: (at: URL, method: string) => boolean, after: boolean, run: () => Promise<T>): Promise<T> => { lose = { match, after }; try { return await run(); } finally { lose = null; } };
 const waiting = (n: number) => until(`${n} answer(s) wait for a lock`, async () => Number((await pool.query(
   "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()")).rows[0].count) === n);
 
@@ -98,7 +120,7 @@ interface World { traveler: string; buddy: string; profile: string; package: str
 function world(status = "scheduled", over = ""): World {
   const w = { traveler: seedUser("changetraveler"), buddy: seedUser("changebuddy"), profile: randomUUID(), package: randomUUID(), id: randomUUID() };
   exec(`INSERT INTO rent_buddy_profiles(id,user_id,display_name,city,country,status,admin_status,hourly_rate_usd,verified) VALUES('${w.profile}','${w.buddy}','Synthetic Buddy','Lisbon','PT','active','active',40,true);
-    INSERT INTO rent_buddy_packages(id,buddy_id,title,category,duration_h,price_usd) VALUES('${w.package}','${w.profile}','Synthetic walk','city',2,80);
+    INSERT INTO rent_buddy_packages(id,buddy_id,title,category,duration_h,price_usd,admin_review_status) VALUES('${w.package}','${w.profile}','Synthetic walk','city',2,80,'approved');
     INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,total_usd,status,expires_at,rab_meeting_label)
       VALUES('${w.id}','${w.profile}','${w.traveler}','Lisbon','city',current_date+7,'10:00',2,40,'${status}',now()+interval '40 hours','Rossio');${over && `BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET ${over} WHERE id='${w.id}'; COMMIT;`}`);
   return w;
@@ -124,6 +146,15 @@ const answer = (w: World, id: string, decision: Decision, who = w.buddy) => call
 const list = async (w: World, who = w.buddy) => (await call(who, `/bookings/${w.id}/change-requests`)).body.changeRequests as Row[];
 const booking = (w: World) => rows<Row>(`SELECT * FROM rent_buddy_bookings WHERE id='${w.id}'`)[0]!;
 const request = (id: string) => rows<Row>(`SELECT * FROM buddy_booking_change_requests WHERE id='${id}'`)[0]!;
+/** A request as an older server filed it, without the checks of the new one. */
+function stored(w: World, field: string, value: Row): string {
+  const id = randomUUID(), key = { service: "service_id" }[field] ?? field;
+  exec(`INSERT INTO buddy_booking_change_requests(id,booking_id,requested_by,change_field,current_value,proposed_value)
+    SELECT '${id}',id,'${w.traveler}','${field}',jsonb_build_object('${key}',${FIELDS[field]!.column}),'${JSON.stringify(value)}' FROM rent_buddy_bookings WHERE id='${w.id}'`);
+  return id;
+}
+/** What the history says about changes that were asked for. */
+const history = (w: World) => rows<Row>(`SELECT event,actor_user_id AS by,metadata FROM buddy_booking_events WHERE booking_id='${w.id}' AND event IN ('change_request_raised','changes_suggested') ORDER BY created_at`);
 const open = (w: World) => rows<Row>(`SELECT id FROM buddy_booking_change_requests WHERE booking_id='${w.id}' AND status='pending'`).map((r) => r.id as string);
 const expire = (id: string) => exec(`UPDATE buddy_booking_change_requests SET created_at=now()-interval '25 hours', expires_at=now()-interval '1 hour' WHERE id='${id}'`);
 const said = (r: { status: number; body: Row }) => [r.status, r.body.decision ?? r.body.error];
@@ -133,7 +164,7 @@ const REFUSED = { decided: [409, "change_request_decided"], expired: [409, "chan
 async function told(w: World, expected: { by: string; to: string; decision: Decision } | null): Promise<void> {
   const read = () => ({
     events: rows<Row>(`SELECT event,actor_user_id AS by FROM buddy_booking_events WHERE booking_id='${w.id}' AND event IN ('change_request_approved','change_request_declined')`),
-    notices: rows<Row>(`SELECT event_type,user_id AS to FROM notifications WHERE source_id='${w.id}' AND event_type IN ('rent_buddy.change_request_accepted','rent_buddy.change_request_declined')`),
+    notices: rows<Row>(`SELECT event_type,user_id AS to FROM notifications WHERE action_url LIKE '%/${w.id}' AND event_type IN ('rent_buddy.change_request_accepted','rent_buddy.change_request_declined')`),
   });
   if (expected) await until("the answer is in the history", () => read().events.length > 0);
   await wait(120);
@@ -143,6 +174,9 @@ async function told(w: World, expected: { by: string; to: string; decision: Deci
     notices: [{ event_type: `rent_buddy.change_request_${accepted ? "accepted" : "declined"}`, to: expected.to }],
   } : { events: [], notices: [] });
 }
+/** How many notices of a kind a person has about the booking. */
+const notices = (w: World, to: string, kind: "raised" | "accepted" | "declined") =>
+  Number(scalar(`SELECT count(*) FROM notifications WHERE action_url LIKE '%/${w.id}' AND user_id='${to}' AND event_type='rent_buddy.change_request_${kind}'`));
 const byBuddy = (w: World, decision: Decision) => ({ by: w.buddy, to: w.traveler, decision });
 
 /** The function with this suite's clock: the first look sees `first`, the look after the writes sees `last`. */
@@ -170,7 +204,10 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     globalThis.fetch = (async (url: any, init: any) => {
       const at = new URL(String(url?.url ?? url));
       if (at.hostname !== "127.0.0.1") throw new Error("no other computer");
+      const lost = lose?.match(at, init?.method ?? "GET") ? lose : null;
+      if (lost && !lost.after) throw new TypeError("fetch failed");
       const res = await realFetch(url, init);
+      if (lost) { await res.text(); throw new TypeError("fetch failed"); }
       if (keep?.match(at) && (init?.method ?? "GET") === "GET") { const { held } = keep; await new Promise<void>((go) => held.push(go)); }
       return res;
     }) as typeof fetch;
@@ -192,7 +229,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/rent-a-buddy`;
   });
   // A case that failed half way holds nothing back from the next one.
-  afterEach(async () => { keep?.held.forEach((go) => go()); keep = null; for (const commit of [...walls]) await commit(); });
+  afterEach(async () => { keep?.held.forEach((go) => go()); keep = lose = null; for (const commit of [...walls]) await commit(); });
   after(async () => {
     keep?.held.forEach((go) => go());
     server?.closeAllConnections();
@@ -213,6 +250,14 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     for (const r of [await answer(w, id, "accept"), await answer(w, id, "decline"), await raise(w, "date")]) assert.deepEqual([...said(r), r.body.retryable], [503, "precondition_unavailable", true]);
     assert.deepEqual([booking(w), request(id).status, open(w)], [was, "pending", [id]]);
     await told(w, null);
+    // A suggestion works with 4372 alone, and the server writes its line of the history.
+    assert.equal((await suggest(w, { proposedDate: day(9), message: "Sooner." }, w.buddy)).status, 201);
+    await until("the suggestion is in the history", () => history(w).length > 0);
+    assert.deepEqual(history(w), [{ event: "changes_suggested", by: w.buddy, metadata: { proposed_date: day(9), proposed_time: null, proposed_duration_h: null, message: "Sooner." } }]);
+    // Also when the reply was lost: the text of 4372 has not written the line.
+    const lost = world(), r = await without((at) => at.pathname === "/rpc/rab_suggest_booking_changes", true, () => suggest(lost, { proposedTime: "13:00" }));
+    await wait(120);
+    assert.deepEqual([r.status, history(lost).map((h) => [h.event, h.by]), notices(lost, lost.buddy, "raised")], [201, [["changes_suggested", lost.traveler]], 1]);
   });
 
   it("the file closes what is overdue or doubled, keeps the newest, and may be applied again", async () => {
@@ -372,6 +417,21 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       assert.deepEqual(said(await answer(w, id, "accept")), [409, "buddy_unavailable"]);
     });
 
+    for (const [where, lock] of [["the Buddy's schedule", (w: World) => `SELECT pg_advisory_xact_lock(hashtextextended('${w.profile}',4023))`],
+      ["its own write", () => "LOCK TABLE rent_buddy_bookings IN SHARE MODE"], ["the write of the answer", () => "LOCK TABLE buddy_booking_change_requests IN SHARE MODE"]] as const) {
+      it(`a day that the Buddy blocks while the acceptance waits for ${where}`, async () => {
+        const w = world(), id = await asked(w, "date"), was = booking(w), wall = await session(lock(w)), sent = answer(w, id, "accept");
+        await waiting(1);
+        exec(`INSERT INTO buddy_availability_exceptions(buddy_id,exception_date,end_date,exception_type) VALUES('${w.profile}',current_date+8,current_date+10,'vacation')`);
+        await wall.commit();
+        const r = await sent;
+        assert.deepEqual([...said(r), booking(w), request(id).status], [409, "buddy_unavailable", was, "pending"]);
+        assert.match(r.body.message, /on vacation/);
+        await told(w, null);
+        assert.deepEqual([...said(await answer(w, id, "decline")), booking(w)], [200, "decline", was]);
+      });
+    }
+
     it("a waiting booking past its own deadline is not changed any more", async () => {
       const w = world("requested"), id = await asked(w);
       exec(`UPDATE rent_buddy_bookings SET expires_at=now()-interval '1 minute' WHERE id='${w.id}'`);
@@ -398,13 +458,8 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     for (const [where, lock] of [["the booking", (w: World) => `SELECT 1 FROM rent_buddy_bookings WHERE id='${w.id}' FOR UPDATE`], ["its own write", () => "LOCK TABLE rent_buddy_bookings IN SHARE MODE"],
       ["the write of the answer", () => "LOCK TABLE buddy_booking_change_requests IN SHARE MODE"]] as const) {
       it(`a waiting booking whose deadline passes while the acceptance waits for ${where} is not changed`, async () => {
-        const w = world("requested"), id = await asked(w);
-        exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET expires_at=clock_timestamp()+interval '1500 milliseconds' WHERE id='${w.id}'; COMMIT;`);
-        const was = booking(w), wall = await session(lock(w)), sent = answer(w, id, "accept");
-        await waiting(1);
-        const left = scalar(`SELECT expires_at>clock_timestamp() FROM rent_buddy_bookings WHERE id='${w.id}'`);
-        await wall.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM rent_buddy_bookings WHERE id='${w.id}'`);
-        await wall.commit();
+        const w = world("requested"), id = await asked(w), { sent, was, left, past, commit } = await heldBefore(w, id, "rent_buddy_bookings", 2500, lock);
+        await past(); await commit();
         assert.deepEqual([left, ...said(await sent), booking(w), request(id).status], ["t", 422, "request_expired", was, "pending"]);
         await told(w, null);
       });
@@ -431,10 +486,87 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
 
     it("a value that no booking can have is refused, not half applied", async () => {
       for (const [field, value] of [["start_time", {}], ["start_time", { start_time: "now" }], ["duration_h", { duration_h: "long" }], ["duration_h", { duration_h: 0 }], ["price_usd", { price_usd: "NaN" }], ["service", { service_id: "walk" }], ["service", { service_id: randomUUID() }]] as [string, Row][]) {
-        const w = world(), was = booking(w), id = await asked(w, field, value);
+        const w = world(), was = booking(w);
+        assert.deepEqual([...said(await raise(w, field, value)), open(w)], [409, "change_not_possible", []], JSON.stringify(value));
+        const id = stored(w, field, value);
         assert.deepEqual([...said(await answer(w, id, "accept")), booking(w), request(id).status], [409, "change_request_unusable", was, "pending"], JSON.stringify(value));
       }
     });
+  });
+
+  describe("new terms that the booking cannot have are refused when they are raised, suggested and accepted, and nothing is changed", () => {
+    /** The same refusal at each of the three doors. `how`: what a suggestion of it says, where there is one. */
+    async function refusedEverywhere(w: World, field: string, value: Row, how: Row | null, words: RegExp) {
+      const was = booking(w), sends = [raise(w, field, value), ...(how ? [suggest(w, how, w.buddy)] : [])];
+      for (const r of await Promise.all(sends)) { assert.deepEqual(said(r), [409, "change_not_possible"], JSON.stringify([value, r.body])); assert.match(r.body.message, words); }
+      assert.deepEqual([open(w), history(w)], [[], []]);
+      const id = stored(w, field, value), r = await answer(w, id, "accept");
+      assert.deepEqual([...said(r), booking(w), request(id).status], [409, "change_request_unusable", was, "pending"], JSON.stringify(value));
+      assert.match(r.body.message, words);
+      await told(w, null);
+      assert.equal((await answer(w, id, "decline")).status, 200);
+    }
+
+    it("the package that was bought with the booking is not exchanged, and one of another Buddy is not taken", async () => {
+      for (const status of STATUSES) {
+        const w = world(status), other = world(), bought = randomUUID(), second = randomUUID();
+        exec(`INSERT INTO rent_buddy_packages(id,buddy_id,title,category,duration_h,price_usd,admin_review_status) VALUES('${second}','${w.profile}','Synthetic second walk','city',2,90,'approved');
+          INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,package_id,city,category,booking_date,start_time,duration_h,total_usd,status) VALUES('${bought}','${w.profile}','${w.traveler}','${w.package}','Lisbon','city',current_date+12,'10:00',2,80,'${status}')`);
+        await refusedEverywhere({ ...w, id: bought }, "service", { service_id: second }, null, /bought with this booking/);
+        await refusedEverywhere(w, "service", { service_id: other.package }, null, /does not offer/);
+        const id = await asked(w, "service", { service_id: second });
+        assert.deepEqual([said(await answer(w, id, "accept")), booking(w).package_id], [[200, "accept"], second], "a booking without a package can get one of its own Buddy");
+      }
+    });
+
+    it("a package that nobody can book now is not taken either: switched off, or not approved", async () => {
+      for (const now of ["is_active=false", "admin_review_status='pending'", "admin_review_status='disabled'"]) {
+        const w = world(), id = await asked(w, "service", { service_id: w.package });
+        exec(`UPDATE rent_buddy_packages SET ${now} WHERE id='${w.package}'`);
+        assert.deepEqual([...said(await answer(w, id, "accept")), booking(w).package_id], [409, "change_request_unusable", null], now);
+        assert.deepEqual(said(await call(w.buddy, `/bookings/${w.id}/change-request`, { changeField: "service", proposedValue: { service_id: w.package } })), [409, "change_not_possible"], now);
+      }
+    });
+
+    it("a day that is over everywhere", async () => {
+      for (const status of STATUSES) for (const n of [-2, -30]) await refusedEverywhere(world(status), "date", { date: day(n) }, { proposedDate: day(n), proposedTime: "13:00" }, /day is over/);
+      const w = world(), id = await asked(w, "date", { date: day(0) });
+      assert.deepEqual([(await answer(w, id, "accept")).status, booking(w).booking_date], [200, day(0)], "today can be asked for");
+      // The last moment is the end of the day at UTC-12, as for a waiting booking (4372).
+      const refusal = (at: string) => scalar(`SELECT coalesce(rab_change_refusal(b,'date','{"date":"2027-03-10"}','${at}'),'none') FROM rent_buddy_bookings b WHERE id='${w.id}'`);
+      assert.deepEqual(["2027-03-11 11:59:59.999999Z", "2027-03-11 12:00Z"].map(refusal), ["none", "day_over"]);
+    });
+
+    it("a day that ends while the acceptance waits", async () => {
+      const w = world(), id = await asked(w, "date", { date: day(0) }), was = booking(w), ends = `(current_date+1)::timestamp AT TIME ZONE 'UTC'+interval '12 hours'`;
+      exec(`UPDATE buddy_booking_change_requests SET expires_at=now()+interval '9 days' WHERE id='${id}'`);
+      const r = await withClock(scalar(`SELECT (${ends}-interval '1 microsecond')::text`)!, scalar(`SELECT (${ends})::text`)!, () => answer(w, id, "accept"));
+      assert.deepEqual([...said(r), booking(w), request(id).status], [409, "change_request_unusable", was, "pending"]);
+      await told(w, null);
+    });
+
+    it("24:00, however it is written", async () => {
+      for (const start_time of ["24:00", "24:00:00", "24:00+02", "24:00-11:00", "23:59:60", "23:59:59.9999999", "25:00"]) await refusedEverywhere(world(), "start_time", { start_time }, { proposedTime: start_time }, /cannot be put on the booking/);
+      const w = world(), id = await asked(w, "start_time", { start_time: "23:59" });
+      assert.deepEqual([(await answer(w, id, "accept")).status, booking(w).start_time], [200, "23:59:00"]);
+    });
+  });
+
+  it("a booking that cannot be read is not called missing", async () => {
+    const w = world(), id = await asked(w), sends = [() => suggest(w, { proposedTime: "13:00" }), () => raise(w, "date"), () => answer(w, id, "accept")];
+    for (const send of sends) {
+      const r = await without((at, method) => method === "GET" && at.pathname === "/rent_buddy_bookings", false, send);
+      assert.deepEqual([...said(r), r.body.retryable], [503, "precondition_unavailable", true]);
+    }
+    assert.deepEqual([open(w), booking(w).start_time], [[id], "10:00:00"]);
+    // Nor is the Buddy a stranger, or left untold, when their profile cannot be read.
+    for (const send of [() => call(w.buddy, `/bookings/${w.id}/suggest`, { proposedTime: "13:00" }), () => call(w.traveler, `/bookings/${w.id}/change-request`, { changeField: "price_usd", proposedValue: { price_usd: 50 } }), () => answer(w, id, "accept")]) {
+      const r = await without((at, method) => method === "GET" && at.pathname === "/rent_buddy_profiles", false, send);
+      assert.deepEqual([...said(r), r.body.retryable], [503, "precondition_unavailable", true]);
+    }
+    assert.deepEqual([open(w), booking(w).start_time], [[id], "10:00:00"]);
+    for (const nowhere of [randomUUID(), "not-an-id"]) for (const send of [() => suggest({ ...w, id: nowhere }, { proposedTime: "13:00" }), () => call(w.traveler, `/bookings/${nowhere}/change-request`, { changeField: "price_usd", proposedValue: { price_usd: 50 } }),
+      () => call(w.buddy, `/bookings/${nowhere}/respond-change-request`, { changeRequestId: id, decision: "accept" })]) assert.deepEqual(said(await send()), [404, "not_found"], nowhere);
   });
 
   it("a time at which the Buddy has another booking is refused in words, and nothing is changed", async () => {
@@ -464,6 +596,88 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       assert.deepEqual([(await answer(w, id, "accept")).status, booking(w).start_time], [200, "11:30:00"], "the same request can be answered once it works again");
       await told(w, byBuddy(w, "accept"));
     }
+  });
+
+  describe("no reply came back from the database", () => {
+    const deciding = (at: URL) => at.pathname === "/rpc/rab_decide_booking_change", unread = (at: URL, method: string) => method === "GET" && readsRequest(at);
+
+    it("an answer that was written counts, and is told once", async () => {
+      for (const status of STATUSES) for (const decision of ["accept", "decline"] as const) {
+        const w = world(status), id = await asked(w), r = await without(deciding, true, () => answer(w, id, decision));
+        assert.deepEqual([r.status, r.body], [200, { ok: true, decision, changeRequestId: id }]);
+        assert.deepEqual([request(id).status, booking(w).start_time], decision === "accept" ? ["approved", "11:30:00"] : ["declined", "10:00:00"]);
+        await told(w, byBuddy(w, decision));
+        assert.deepEqual(said(await answer(w, id, decision)), REFUSED.decided);
+        // The first answer stands. The reply to the second one is lost, and it is still not a second answer.
+        await without(deciding, true, () => answer(w, id, decision));
+        const other = decision === "accept" ? "decline" : "accept";
+        assert.deepEqual(said(await without(deciding, true, () => answer(w, id, other))), REFUSED.decided);
+        await told(w, byBuddy(w, decision));
+      }
+    });
+
+    it("an answer that never arrived is not called a refusal, nothing is changed or told, and it can be sent again", async () => {
+      const w = world(), id = await asked(w), was = booking(w);
+      for (const decision of ["accept", "decline"] as const) assert.deepEqual(said(await without(deciding, false, () => answer(w, id, decision))), [504, "no_answer"]);
+      assert.deepEqual([booking(w), request(id).status], [was, "pending"]);
+      await told(w, null);
+      assert.deepEqual(said(await answer(w, id, "accept")), [200, "accept"]);
+      await told(w, byBuddy(w, "accept"));
+    });
+
+    it("written past the deadline, it says so", async () => {
+      const w = world(), id = await asked(w), was = booking(w);
+      expire(id);
+      assert.deepEqual([...said(await without(deciding, true, () => answer(w, id, "accept"))), booking(w)], [...REFUSED.expired, was]);
+      await told(w, null);
+    });
+
+    it("when the request cannot be read afterwards either, nobody is told that it failed, and the history has it", async () => {
+      const w = world(), id = await asked(w);
+      let decided = false;
+      const r = await without((at, method) => { decided ||= deciding(at); return deciding(at) || (decided && unread(at, method)); }, true, () => answer(w, id, "accept"));
+      assert.deepEqual([...said(r), booking(w).start_time, request(id).status], [504, "no_answer", "11:30:00", "approved"]);
+      assert.deepEqual(rows(`SELECT event,actor_user_id AS by FROM buddy_booking_events WHERE booking_id='${w.id}' AND event LIKE 'change_request_a%'`), [{ event: "change_request_approved", by: w.buddy }]);
+    });
+  });
+
+  it("the history has the answer from the same transaction: when it cannot be stored, nothing is changed", async () => {
+    exec(`CREATE FUNCTION fixture_history_fails() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture: no history'; END $$;
+      CREATE TRIGGER fixture_history_fails BEFORE INSERT ON buddy_booking_events FOR EACH ROW WHEN (NEW.event IN ('change_request_approved','change_request_declined')) EXECUTE FUNCTION fixture_history_fails()`);
+    const w = world(), id = await asked(w), was = [booking(w), request(id)];
+    try { for (const decision of ["accept", "decline"] as const) assert.deepEqual([...said(await answer(w, id, decision)), [booking(w), request(id)]], [500, "db_error", was]); }
+    finally { exec("DROP TRIGGER fixture_history_fails ON buddy_booking_events; DROP FUNCTION fixture_history_fails()"); }
+    await told(w, null);
+    assert.equal((await call(w.buddy, `/bookings/${w.id}/respond-change-request`, { changeRequestId: id, decision: "accept", responseNote: "Fine." })).status, 200);
+    assert.deepEqual(rows(`SELECT actor_user_id,event,from_status,to_status,metadata FROM buddy_booking_events WHERE booking_id='${w.id}' AND event='change_request_approved'`),
+      [{ actor_user_id: w.buddy, event: "change_request_approved", from_status: "scheduled", to_status: "scheduled", metadata: { change_request_id: id, change_field: "start_time", decision: "accept", response_note: "Fine." } }]);
+  });
+
+  describe("every answer is told, however soon it follows another one", () => {
+    it("two changes of one booking, accepted one after the other", async () => {
+      const w = world(), time = await asked(w), hours = await asked(w, "duration_h");
+      for (const id of [time, hours]) assert.equal((await answer(w, id, "accept")).status, 200);
+      assert.deepEqual([notices(w, w.traveler, "accepted"), notices(w, w.buddy, "raised")], [2, 2]);
+    });
+
+    it("declined, asked again and declined again", async () => {
+      const w = world();
+      for (const n of [1, 2]) {
+        assert.equal((await answer(w, await asked(w), "decline")).status, 200);
+        assert.deepEqual([notices(w, w.traveler, "declined"), notices(w, w.buddy, "raised")], [n, n]);
+      }
+    });
+
+    it("a suggestion of a day and a time is one notice, and so is one that replaces it; after an answer the next one is told", async () => {
+      const w = world();
+      assert.equal((await suggest(w, { proposedDate: day(9), proposedTime: "13:00" })).status, 201);
+      assert.equal((await suggest(w, { proposedDate: day(10), proposedTime: "14:00" })).status, 201);
+      assert.equal(notices(w, w.buddy, "raised"), 1);
+      for (const id of open(w)) assert.equal((await answer(w, id, "decline")).status, 200);
+      assert.equal(notices(w, w.traveler, "declined"), 2);
+      for (const proposedTime of ["15:00", "16:00"]) assert.equal((await suggest(w, { proposedTime })).status, 201);
+      assert.equal(notices(w, w.buddy, "raised"), 2);
+    });
   });
 
   /** Another writer in its own transaction, which PostgreSQL does not choose to end when two of them wait for each other. */
@@ -544,13 +758,9 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       ["its own write", () => "LOCK TABLE rent_buddy_bookings IN SHARE MODE"], ["the write of the answer", () => "LOCK TABLE buddy_booking_change_requests IN SHARE MODE"]] as const) {
       it(`an acceptance that began in time and waited for ${where} until after it is refused; let go in time it stands`, async () => {
         for (const late of [true, false]) {
-          const w = world(), was = booking(w), id = await asked(w);
-          exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '${late ? "1500 milliseconds" : "1 minute"}' WHERE id='${id}'`);
-          const wall = await session(lock(w)), sent = answer(w, id, "accept");
-          await waiting(1);
-          const left = scalar(`SELECT expires_at>clock_timestamp() FROM buddy_booking_change_requests WHERE id='${id}'`);
-          if (late) await wall.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM buddy_booking_change_requests WHERE id='${id}'`);
-          await wall.commit();
+          const w = world(), id = await asked(w), { sent, was, left, past, commit } = await heldBefore(w, id, "buddy_booking_change_requests", late ? 2500 : 60_000, lock);
+          if (late) await past();
+          await commit();
           const r = await sent;
           assert.equal(left, "t", "it began to wait in time");
           assert.deepEqual([said(r), request(id).status], late ? [REFUSED.expired, "expired"] : [[200, "accept"], "approved"]);
@@ -573,7 +783,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
         assert.deepEqual(open(w), [out.find((r) => r.status === 201)!.body.changeRequest.id]);
         const raised = () => rows(`SELECT 1 FROM buddy_booking_events WHERE booking_id='${w.id}' AND event='change_request_raised'`).length;
         await until("it is in the history", () => raised() > 0); await wait(80);
-        assert.deepEqual([raised(), rows(`SELECT 1 FROM notifications WHERE source_id='${w.id}'`).length], [1, 1]);
+        assert.deepEqual([raised(), rows(`SELECT 1 FROM notifications WHERE action_url LIKE '%/${w.id}'`).length], [1, 1]);
       }
     });
 
@@ -591,6 +801,93 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       await waiting(1); await wall.commit();
       const r = await sent;
       assert.deepEqual([...said(r), r.body.currentStatus, open(w)], [409, "invalid_transition", "cancelled_by_traveler", []]);
+    });
+
+    it("a waiting booking whose deadline passes while the request waits to be filed takes none, and nobody is told", async () => {
+      const w = world("requested");
+      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET expires_at=clock_timestamp()+interval '4 seconds' WHERE id='${w.id}'; COMMIT;`);
+      const wall = await session("LOCK TABLE buddy_booking_change_requests IN SHARE MODE"), sent = raise(w);
+      await waiting(1);
+      const left = scalar(`SELECT expires_at>clock_timestamp() FROM rent_buddy_bookings WHERE id='${w.id}'`);
+      await wall.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM rent_buddy_bookings WHERE id='${w.id}'`);
+      await wall.commit();
+      assert.deepEqual([left, ...said(await sent), rows(`SELECT 1 FROM buddy_booking_change_requests WHERE booking_id='${w.id}'`)], ["t", 422, "request_expired", []]);
+      await wait(120);
+      assert.deepEqual([notices(w, w.buddy, "raised"), rows(`SELECT 1 FROM buddy_booking_events WHERE booking_id='${w.id}'`)], [0, []]);
+    });
+
+    const filing = (at: URL) => /^\/rpc\/rab_(raise|suggest)_booking_change/.test(at.pathname);
+    it("the history has every request and suggestion once, and nothing of a suggested place", async () => {
+      const w = world(), id = await asked(w);
+      assert.equal((await suggest(w, { proposedDate: day(9), proposedDurationH: 3, proposedLocation: "Rossio Station", message: "Sooner." }, w.buddy)).status, 201);
+      await wait(120);
+      assert.deepEqual(history(w), [{ event: "change_request_raised", by: w.traveler, metadata: { change_field: "start_time", proposed_value: { start_time: "11:30" }, change_request_id: id } },
+        { event: "changes_suggested", by: w.buddy, metadata: { proposed_date: day(9), proposed_time: null, proposed_duration_h: 3, message: "Sooner." } }]);
+    });
+
+    it("the reply was lost: what was filed counts, is in the history and is told once; what never arrived is not called filed", async () => {
+      for (const [event, send] of [["change_request_raised", (w: World) => raise(w)], ["changes_suggested", (w: World) => suggest(w, { proposedTime: "13:00", proposedDate: day(9), proposedLocation: "Rossio Station", message: "Later." })]] as const) for (const status of STATUSES) {
+        const w = world(status), lost = await without(filing, false, () => send(w));
+        await wait(120);
+        assert.deepEqual([...said(lost), open(w), history(w), notices(w, w.buddy, "raised")], [504, "no_answer", [], [], 0], "it never arrived");
+        const r = await without(filing, true, () => send(w));
+        await wait(120);
+        assert.deepEqual([r.status, history(w).map((h) => [h.event, h.by]), notices(w, w.buddy, "raised")], [201, [[event, w.traveler]], 1], JSON.stringify(r.body));
+        if (event === "change_request_raised") {
+          assert.deepEqual(r.body.changeRequest, request(open(w)[0]!), "the same row as with a reply");
+          assert.deepEqual(said(await send(w)), [409, "conflict"]);
+        } else assert.equal(open(w).length, 3);
+        assert.deepEqual([history(w).length, notices(w, w.buddy, "raised")], [1, 1]);
+      }
+    });
+
+    it("the reply was lost and another change is open: that one is not taken for it", async () => {
+      const w = world();
+      await suggest(w, { proposedTime: "12:00" }, w.buddy);
+      const [theirs] = open(w);
+      for (const send of [() => raise(w), () => suggest(w, { proposedTime: "12:00" }), () => suggest(w, { proposedTime: "12:00", message: "Another reason." }, w.buddy), () => suggest(w, { proposedTime: "12:00", proposedDurationH: 3 }, w.buddy)]) {
+        assert.deepEqual([...said(await without(filing, false, send)), open(w)], [504, "no_answer", [theirs]]);
+      }
+    });
+
+    it("the reply was lost and the same change was asked for earlier: that one is not taken for it", async () => {
+      const over = (w: World) => exec(`UPDATE buddy_booking_change_requests SET created_at=now()-interval '25 hours', expires_at=now()-interval '1 hour' WHERE booking_id='${w.id}'`);
+      const moved = (w: World) => exec(`UPDATE rent_buddy_bookings SET start_time='15:00' WHERE id='${w.id}'`);
+      for (const send of [(w: World) => raise(w), (w: World) => suggest(w, { proposedTime: "13:00" })]) for (const since of [over, moved, () => {}]) {
+        const w = world();
+        assert.equal((await send(w)).status, 201);
+        since(w);
+        const [earlier] = open(w);
+        exec(`UPDATE notifications SET created_at=now()-interval '2 hours' WHERE user_id='${w.buddy}'`);
+        assert.deepEqual([...said(await without(filing, false, () => send(w))), open(w), notices(w, w.buddy, "raised")], [504, "no_answer", [earlier], 1]);
+      }
+    });
+
+    it("when it cannot be read afterwards either, nobody is told that it failed, and the history has it", async () => {
+      for (const send of [(w: World) => raise(w), (w: World) => suggest(w, { proposedTime: "13:00" })]) {
+        const w = world(), r = await without((at) => filing(at) || at.pathname === "/buddy_booking_change_requests", true, () => send(w));
+        assert.deepEqual([...said(r), open(w).length, history(w).length], [504, "no_answer", 1, 1]);
+      }
+    });
+
+    it("an open request about a value that the booking does not have any more is closed, and does not stand in the way", async () => {
+      for (const [field, f] of Object.entries(FIELDS)) {
+        const w = world(), id = await asked(w, field, field === "service" ? { service_id: w.package } : undefined);
+        assert.deepEqual(said(await raise(w, field, f.ask(w), w.buddy)), [409, "conflict"], "it can still be accepted");
+        exec(`UPDATE rent_buddy_bookings SET ${f.column}=${f.meanwhile.replace("%package%", w.package)} WHERE id='${w.id}'`);
+        assert.deepEqual(said(await answer(w, id, "accept")), REFUSED.stale);
+        const again = await asked(w, field);
+        assert.deepEqual([request(id).status, open(w), (await answer(w, again, "accept")).status, booking(w)[f.column]], ["expired", [again], 200, f.then(w)], field);
+      }
+    });
+
+    it("an open request for a value that the booking cannot have is closed too, and does not stand in the way", async () => {
+      for (const [field, value] of [["date", { date: day(-2) }], ["start_time", { start_time: "24:00" }], ["service", { service_id: world().package }]] as [string, Row][]) {
+        const w = world(), id = stored(w, field, value);
+        assert.deepEqual(said(await answer(w, id, "accept")), [409, "change_request_unusable"]);
+        const again = await asked(w, field);
+        assert.deepEqual([request(id).status, open(w), (await answer(w, again, "accept")).status], ["expired", [again], 200], field);
+      }
     });
 
     it("a newer suggestion takes the place of an open one, and the old one cannot be accepted any more", async () => {
@@ -700,6 +997,15 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       }
     });
 
+    it("in time by the database's clock, an acceptance stands although the server's own clock is ahead", async () => {
+      const w = await layover(), id = await half(w), real = Date.now;
+      exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '1 minute' WHERE id='${id}'`);
+      Date.now = () => real() + 120_000;
+      let r: { status: number; body: Row };
+      try { r = await answer(w, id, "accept"); } finally { Date.now = real; }
+      assert.deepEqual([...said(r), booking(w).duration_h, request(id).status], [200, "accept", 0.5, "approved"], JSON.stringify(r.body));
+    });
+
     it("other terms than the certified ones, a guard that refuses or a failed answer: all of it stays as it was", async () => {
       const w = await layover(), id = await half(w), certified = (at: URL) => at.pathname === "/layover_buddy_booking_links";
       // Certified for the hour that was read. By the time it is applied the booking has another one.
@@ -729,7 +1035,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       const w = await layover();
       await suggest(w, { proposedLocation: "Jewel, by the waterfall" }, w.buddy);
       const [id] = open(w), was = booking(w);
-      exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '1500 milliseconds' WHERE id='${id}'`);
+      exec(`UPDATE buddy_booking_change_requests SET expires_at=clock_timestamp()+interval '4 seconds' WHERE id='${id}'`);
       const wall = await session(`SELECT 1 FROM layover_buddy_booking_links WHERE booking_id='${w.id}' FOR UPDATE`), sent = answer(w, id!, "accept", w.traveler);
       await waiting(1);
       await wall.also(`SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))+0.05) FROM buddy_booking_change_requests WHERE id='${id}'`);

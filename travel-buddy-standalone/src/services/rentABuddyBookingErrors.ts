@@ -250,6 +250,7 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
   change_request_expired: 'This change can no longer be answered, because the time for it is over. The booking stays as it was. You can suggest the change again.',
   change_request_stale: 'The booking or this suggestion changed in the meantime, so the change was not made. Check the booking, then suggest it again.',
   change_request_unusable: "This change can't be put on the booking, so nothing was changed. Decline it and suggest another one.",
+  change_not_possible: "This booking can't have that change, so nothing was sent. Suggest a day that isn't over and a time before midnight.",
   schedule_conflict: 'Another booking takes that time, so nothing was changed. Suggest another time.',
   // About the person's own Buddy page: sending it for review, pausing it, opening it again.
   admin_hold: 'Our team has put your Buddy page on hold, so nothing was changed. If you think this is wrong, contact support.',
