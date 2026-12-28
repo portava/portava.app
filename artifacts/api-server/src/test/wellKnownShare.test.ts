@@ -25,6 +25,7 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { requestLogPath } from "../lib/logger.js";
 import http from "node:http"; import { readFileSync } from "node:fs"; import { inspect } from "node:util";
 import express from "express";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -981,5 +982,25 @@ describe("J: a trip at the app's own path", () => {
       const { status, text } = await getReq(`/trip/${id}`);
       assertGenericCard(status, text);
     }
+  });
+});
+
+describe("K: an event Passport's link", () => {
+  const TOKEN = "Zk3_abc-DEF0123456789";
+  it("opens the app with the token, without looking it up, and is neither indexed nor stored", async () => {
+    let lookups = 0;
+    _setTestServiceClient({ from() { lookups++; throw new Error("no lookup expected"); } } as any);
+    const { status, headers, text } = await getReq(`/passport/event/${TOKEN}`);
+    assert.equal(status, 200);
+    assert.match(text, new RegExp(`href="travelbuddy://passport/event/${TOKEN}"`));
+    assert.match(text, /noindex/);
+    assert.equal(headers["cache-control"], "private, no-store");
+    assert.equal(lookups, 0);
+  });
+  it("does not put markup from the token on the page, or the token in the request log", async () => {
+    const { text } = await getReq(`/passport/event/${encodeURIComponent('"><script>x</script>')}`);
+    assert.doesNotMatch(text, /<script>x/);
+    assert.equal(requestLogPath(`/passport/event/${TOKEN}?a=1`), "/passport/event/:token");
+    assert.equal(requestLogPath("/passport/wanderer"), "/passport/wanderer");
   });
 });

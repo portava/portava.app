@@ -753,6 +753,32 @@ router.get("/invite/:token", (req: any, res: any) => {
     );
 });
 
+// ── Event Passport landing page ──────────────────────────────────────────────
+//
+// `<origin>/passport/event/<token>` is what an event Passport's QR code may hold.
+// The app opens it by itself (APP_LINK_PATHS has /passport/*). Without the app it
+// answered 404. Like an invite, the token is a bearer secret: it is never looked
+// up here, every token gets the same card, and the app decides who may see it.
+router.get("/passport/event/:token", (req: any, res: any) => {
+  const token = encodeURIComponent(String(req.params.token ?? ""));
+  const origin = requestOrigin(req);
+  res
+    .status(200)
+    .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" })
+    .send(
+      buildSharePageHtml({
+        title: `Event Passport · ${APP_NAME}`,
+        description: `Open this Event Passport in ${APP_NAME} to see it.`,
+        pageUrl: `${origin}/passport/event/${token}`,
+        imageUrl: `${origin}/api/users/_/og-image.png`,
+        deepLink: `${APP_SCHEME}://passport/event/${token}`,
+        noindex: true,
+        ogType: "website",
+        kicker: `${APP_NAME.toUpperCase()} · EVENT PASSPORT`,
+      }),
+    );
+});
+
 export default router;
 
 // ── Query values carried into the app button ─────────────────────────────────
