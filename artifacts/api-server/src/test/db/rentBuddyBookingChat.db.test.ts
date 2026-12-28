@@ -83,6 +83,7 @@ const rowCounts = () => new Map(rows<{ name: string; n: string }>(`SELECT format
     (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text AS n
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='r' AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'`).map((r) => [r.name, r.n]));
 let atStart: Map<string, string> | undefined;
+let stampsBefore: string[] = [], queueBefore: string[] = [], drainedBefore = false;
 
 /** Removes everything this file made, whichever test failed. Suites that copy the whole database refuse to start while anybody is left. */
 function clear(): void {
@@ -96,6 +97,12 @@ function clear(): void {
     `DELETE FROM public.payment_parties WHERE profile_id IN (${who});`,
     // From here on with triggers, so that every cascade runs: notices take their dispatch rows and delivery attempts along.
     "SET LOCAL session_replication_role = origin;",
+    // What the switches for the message outbox and for stamps add. No foreign key leads from it to a person.
+    `DELETE FROM public.telegraph_outbox WHERE actor_id IN (${who}) OR conversation_id IN (SELECT id FROM public.message_threads WHERE created_by IN (${who}) UNION SELECT thread_id FROM public.message_thread_members WHERE user_id IN (${who}));`,
+    `DELETE FROM public.passport_telemetry_events WHERE payload->>'actor_id' IN (${who}) OR payload->>'subject_id' IN (${who});`,
+    `DELETE FROM public.stamp_generation_queue WHERE id::text <> ALL ('{${queueBefore.join(",")}}'::text[]);`,
+    `DELETE FROM public.universal_stamp_catalog WHERE id::text <> ALL ('{${stampsBefore.join(",")}}'::text[]);`,
+    `DELETE FROM public.job_health WHERE job='telegraphOutboxDrain' AND ${drainedBefore ? "false" : "true"};`,
     `DELETE FROM public.message_threads WHERE created_by IN (${who}) OR id IN (SELECT thread_id FROM public.message_thread_members WHERE user_id IN (${who}));`,
     // These keep their booking: no cascade, on purpose.
     `DELETE FROM public.rab_late_rescues WHERE offer_id IN (${bookings});`,
@@ -146,6 +153,9 @@ describe("the chat of a Buddy booking", { skip }, () => {
     globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
     https.request = (() => { throw new Error("no other computer"); }) as any;
     atStart = rowCounts();
+    stampsBefore = rows<{ id: string }>("SELECT id::text FROM public.universal_stamp_catalog").map((r) => r.id);
+    queueBefore = rows<{ id: string }>("SELECT id::text FROM public.stamp_generation_queue").map((r) => r.id);
+    drainedBefore = rows("SELECT 1 FROM public.job_health WHERE job='telegraphOutboxDrain'").length > 0;
     bridge = makeBridge(engine, { url: "https://booking-chat.invalid", tokens: () => people });
     bridge.faults.push(({ method, target, params }) =>
       method === "GET" && target === "feature_flags" && params.get("flag") === "eq.rent_buddy_enabled"

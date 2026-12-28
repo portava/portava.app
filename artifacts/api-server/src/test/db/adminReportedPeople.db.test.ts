@@ -86,6 +86,7 @@ afterEach(() => {
   _setReadLimit();
   bare(`${made.splice(0).map(([at, id]) => { const [table, key] = at.split(" "); return `DELETE FROM public.${table} WHERE ${key}='${id}';`; }).join("\n")}
     DELETE FROM public.media_dubbing_epochs e WHERE NOT EXISTS (SELECT 1 FROM public.media_assets a WHERE a.id = e.asset_id); -- a trigger writes one when a decision reaches the file
+    DELETE FROM public.media_attachments m WHERE NOT EXISTS (SELECT 1 FROM public.media_assets a WHERE a.id = m.media_asset_id); -- with canonical media on, a post is attached to its file
     DELETE FROM public.moderation_actions WHERE performed_by IN ('${me}','${colleague}'); DELETE FROM public.user_account_states WHERE user_id='${author}';`);
 });
 after(async () => {
