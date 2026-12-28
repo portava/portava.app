@@ -7450,3 +7450,11 @@ To roll back the feature, revert the API and client changes while preserving the
 ## 4464 · Stamp print editions
 
 Production applied `4464_stamp_print_editions.sql` as `stamp_print_editions_4464` at 2026-12-27 17:05:21 UTC, version `20261227170521`. The migration expands the decoration check on `passport_stamp_styles`. The ledger checksum and validated constraint matched. Row security remains enabled and clients still have no direct write grants. Shared CI has a separate migration history.
+
+## 4465 · Passport stamp service permissions
+
+`4465_passport_stamp_styles_service_permissions.sql` removes DELETE, REFERENCES, TRIGGER and TRUNCATE from the service role on `public.passport_stamp_styles`. It also removes MAINTAIN on PostgreSQL 17 and later. These permissions can come from schema defaults when 4463 creates the table. The service retains SELECT, INSERT and UPDATE. Removing the parent award still removes its decoration.
+
+The migration stops if the service retains an unwanted privilege through membership or loses a required permission. It changes no shared defaults, client grants, functions, revisions or existing rows. Check effective rights, including column references, before allowing writers back. A rollback of the feature should leave these restrictions in place.
+
+The change was tested on isolated PostgreSQL 16 and 17 restores. Both original stamp migration files retain their recorded checksums.

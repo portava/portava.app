@@ -13,6 +13,8 @@ test("a stamp owns its front, including concurrency checks and durable resets", 
   const db = new PGlite();
   try {
     await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
       CREATE TABLE user_stamps(id uuid PRIMARY KEY, user_id uuid, is_revoked boolean, city text);
       INSERT INTO user_stamps VALUES ('${id}', '${owner}', false, 'Tokyo');
       GRANT SELECT, UPDATE ON user_stamps TO service_role;`);
@@ -22,6 +24,18 @@ test("a stamp owns its front, including concurrency checks and durable resets", 
     const editions = readFileSync(new URL("../migrations/4464_stamp_print_editions.sql", import.meta.url), "utf8");
     await db.exec(editions);
     await db.exec(editions);
+    const privileges = async () => (await db.query<{ privilege_type: string }>(
+      `SELECT privilege_type FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl)
+        WHERE c.oid='public.passport_stamp_styles'::regclass AND grantee='service_role'::regrole
+        ORDER BY privilege_type`)).rows.map(row => row.privilege_type);
+    assert.ok((await privileges()).includes("TRUNCATE"), "the fixture must reproduce broad default grants");
+    const restrict = readFileSync(new URL("../migrations/4465_passport_stamp_styles_service_permissions.sql", import.meta.url), "utf8");
+    await db.exec(restrict);
+    await db.exec(restrict);
+    assert.deepEqual(await privileges(), ["INSERT", "SELECT", "UPDATE"]);
+    await db.exec("SET ROLE service_role");
+    await assert.rejects(db.query("DELETE FROM public.passport_stamp_styles"), /permission denied/i);
+    await db.exec("RESET ROLE");
     const save = async (user: string, version: number, value: object | null) =>
       (await db.query<{ revision: number }>("SELECT save_passport_stamp_style($1,$2,$3,$4) revision",
         [id, user, value && JSON.stringify(value), version])).rows[0]!.revision;
