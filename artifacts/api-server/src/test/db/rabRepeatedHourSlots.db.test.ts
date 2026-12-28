@@ -199,6 +199,7 @@ function pair(what: string, a: Held, b: Held, expected: "stand" | RegExp): void 
 const utc = (iso: string) => Date.parse(iso) / 1000;
 const REFUSED = /^2: r/;
 
+const ACTIVE = ["confirmed", "in_progress", "scheduled"];
 // The random pairs lie around changes of the clock, in seven zones, one of which changes by half an hour.
 const ZONES: Array<[string, string]> = [[NEW_YORK, "2027-11-07T06:00:00Z"], [NEW_YORK, "2027-03-14T07:00:00Z"], ["Europe/Paris", "2027-10-31T01:00:00Z"], ["Australia/Lord_Howe", "2027-04-03T15:00:00Z"],
   ["America/Los_Angeles", "2027-11-07T09:00:00Z"], ["Asia/Kolkata", "2027-11-07T06:00:00Z"], ["UTC", "2027-11-07T06:00:00Z"]];
@@ -208,7 +209,7 @@ function randomPairs(n: number): Held[][] {
   return Array.from({ length: n }, () => {
     const change = utc(pick(ZONES)[1]);
     return [0, 1].map((): Held => {
-      const o = { h: pick([0.1, 0.5, 1, 1, 1, 1.5, 2, 3, 26]), before: pick([0, 0, 0, 600, 3600]), after: pick([0, 0, 0, 600, 3600]) };
+      const o = { h: pick([0.1, 0.5, 1, 1, 1, 1.5, 2, 3, 26]), before: pick([0, 0, 0, 600, 3600]), after: pick([0, 0, 0, 600, 3600]), status: pick(ACTIVE) };
       const at = change + (Math.floor(next() * 49) - 24) * 600;
       if (next() < 0.6) return { ...o, zone: pick(ZONES)[0], utc: at };
       const instant = next() < 0.4 ? { zone: pick(ZONES)[0], utc: change + (Math.floor(next() * 49) - 24) * 600 } : {};
@@ -329,7 +330,14 @@ const CHECKS: Check[] = [
     assert.ok(statuses.length > 10);
     for (const base of [slot, local]) {
       const said = held(statuses.map((status) => [{ ...base, status }, base]));
-      assert.deepEqual(statuses.filter((_, i) => said[i] !== "all").sort(), ["confirmed", "in_progress", "scheduled"]);
+      assert.deepEqual(statuses.filter((_, i) => said[i] !== "all").sort(), ACTIVE);
+    }
+    // An instant without a quote beside a quote, at one clock time on two days: none of the three of 4202 looks at that.
+    const odd: Held = { day: "2027-05-01", at: "10:00", zone: NEW_YORK, utc: utc("2027-05-03T14:00Z"), h: 1 }, quote: Held = { zone: NEW_YORK, utc: utc("2027-05-01T14:00Z"), h: 1 };
+    const only = hasRepair() ? NARROWER : "rb_accepted_slot_overlap";
+    for (const [one, other] of [[odd, quote], [quote, odd]] as Array<[Held, Held]>) for (const beside of ACTIVE) {
+      const row = { ...other, status: beside }, said = held(statuses.flatMap((status) => [[{ ...one, status }, row], [row, { ...one, status }]]));
+      assert.deepEqual(said, statuses.flatMap((status) => Array(2).fill(ACTIVE.includes(status) ? `2: ${only}` : "all")), `beside ${beside}`);
     }
   } },
   { name: "requests without a quote: two answers at the same moment, a cancelled one, and the return of a booking", async run() {
@@ -392,6 +400,22 @@ const data = () => scalar(`SELECT count(*)||coalesce(md5(string_agg(b::text,'' O
 const wipe = () => exec("SET session_replication_role=replica; DELETE FROM rab_trip_projections; DELETE FROM rent_buddy_bookings");
 const seeded = (r: Held, who: string) => exec(`SET LOCAL session_replication_role=replica; INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,status,rab_starts_at,rab_zone,rab_quote_version)
   SELECT '${who}','${who}','x','x',(t AT TIME ZONE '${r.zone}')::date,(t AT TIME ZONE '${r.zone}')::time,${r.h},'scheduled',t,'${r.zone}',1 FROM to_timestamp(${r.utc}) t`, { single: true });
+/** The file starts while somebody else holds a row that is not committed yet. They commit once the file waits for the table. */
+async function meanwhile(row: string, sql: string): Promise<string> {
+  const other = await pool.connect(), c = await pool.connect();
+  try {
+    await other.query(`BEGIN; ${row}`);
+    const said = c.query(sql).then(() => "went through", (e: Error) => e.message);
+    for (let i = 0; ; i++) {
+      const waits = (await pool.query("SELECT wait_event_type='Lock' AS yes FROM pg_stat_activity WHERE pid=$1", [(c as any).processID])).rows[0]?.yes;
+      if (waits) break;
+      assert.ok(i < 500, "the file never waited for the open transaction");
+      await new Promise((ok) => setTimeout(ok, 5));
+    }
+    await other.query("COMMIT");
+    return await said;
+  } finally { await other.query("ROLLBACK"); await c.query("ROLLBACK"); other.release(); c.release(); }
+}
 const COPY = `rab_slots_${process.pid}`;
 
 describe("the hours of a Buddy as this database was migrated, with 4468", { skip }, () => {
@@ -437,9 +461,10 @@ describe("the hours of a Buddy on a database that carries the earlier rule", { s
 
   describe("4468 looks before it retires", () => {
     before(() => { wipe(); was = catalog(); });
-    /** `change` inside one transaction with the file, which must refuse; nothing stays. */
+    /** `change` and then the file in one transaction. Whatever the file says, nothing stays. */
+    const tried = (change: string) => psql(`BEGIN; ${change};\n${REPAIR.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "ROLLBACK;")}`);
     const refuses = (change: string, why: RegExp) => {
-      const r = psql(`BEGIN; ${change};\n${REPAIR.replace(/^BEGIN;$/m, "")}`);
+      const r = tried(change);
       assert.match(r.stderr, why);
       assert.equal(catalog(), was);
     };
@@ -454,6 +479,51 @@ describe("the hours of a Buddy on a database that carries the earlier rule", { s
       refuses("UPDATE pg_index SET indisvalid=false WHERE indexrelid='public.rab_exact_booking_no_overlap'::regclass", /rab_exact_booking_no_overlap is not the rule this file knows \(found one that is not valid/);
       for (const guard of ["rab_apply_quote_guard", "rab_lock_active_schedule"]) refuses(`ALTER TABLE ${TABLE} DISABLE TRIGGER ${guard}`, /must be switched on/);
     });
+    /** A function with one piece of its text exchanged. */
+    const patched = (name: string, from: string, to: string) => {
+      const def = scalar(`SELECT to_json(pg_get_functiondef('public.${name}'::regproc))::text`)!, text = JSON.parse(def) as string;
+      assert.ok(text.includes(from), `${name}: ${from}`);
+      return text.replace(from, to);
+    };
+    it("the functions that tie a quote to its instant and give a booking its buffers must have their known texts", () => {
+      for (const [name, from, to] of [["rab_apply_quote_guard", "NEW.rab_starts_at AT TIME ZONE NEW.rab_zone <> NEW.booking_date+NEW.start_time", "false"],
+        ["rab_apply_quote_guard", "NEW.booking_date,NEW.start_time,NEW.duration_h", "OLD.booking_date,OLD.start_time,NEW.duration_h"],
+        ["rab_lock_active_schedule", "SELECT rab_setup_seconds", "SELECT 0"],
+        // The guard lets a change pass when these two say that it only takes a person out.
+        ["booking_loses_person", "{notes,", "{notes,start_time,"], ["row_only_loses_person", "becomes) c WHERE", "becomes) c WHERE c.key<>'start_time' AND"]] as const)
+        refuses(patched(name, from, to), new RegExp(`4468\\): ${name} does not have a text this file knows`));
+      refuses("ALTER FUNCTION public.rab_apply_quote_guard() RENAME TO rab_apply_quote_guard_2", /install 4200 and 4202 first/);
+    });
+    it("a trigger of the same name that asks at another moment, only sometimes or another function is refused", () => {
+      const other = (name: string, rest: string) => `DROP TRIGGER ${name} ON ${TABLE}; CREATE TRIGGER ${name} ${rest}`;
+      for (const name of ["rab_apply_quote_guard", "rab_lock_active_schedule"]) for (const rest of [
+        `BEFORE UPDATE OF notes ON ${TABLE} FOR EACH ROW EXECUTE FUNCTION public.${name}()`,
+        `BEFORE INSERT OR UPDATE ON ${TABLE} FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.${name}()`,
+        `BEFORE INSERT OR UPDATE ON ${TABLE} FOR EACH ROW EXECUTE FUNCTION public.rab_plan_guard()`])
+        refuses(other(name, rest), new RegExp(`4468\\): ${name} is not the trigger this file knows \\(found BEFORE `));
+      // Printed alike, because this search path shows the other one first.
+      refuses(`CREATE SCHEMA elsewhere; CREATE FUNCTION elsewhere.rab_apply_quote_guard() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'; SET LOCAL search_path=elsewhere,public;
+        ${other("rab_apply_quote_guard", `BEFORE INSERT OR UPDATE ON ${TABLE} FOR EACH ROW EXECUTE FUNCTION elsewhere.rab_apply_quote_guard()`)}`, /rab_apply_quote_guard is not the trigger this file knows/);
+      refuses(`DROP TRIGGER rab_apply_quote_guard ON ${TABLE}`, /rab_apply_quote_guard and rab_lock_active_schedule must be switched on/);
+    });
+    it("the earlier texts of the guard, from 4202 and 4259, tie the local time as well and are accepted", () => {
+      for (const source of ["4202_rab_quote_consent.sql", "4259_rab_buddy_quote_revisions.sql"]) {
+        const [text] = file(`../../migrations/${source}`).match(/CREATE (OR REPLACE )?FUNCTION public\.rab_apply_quote_guard\(\)[^]*?\n\$\$;/)!;
+        assert.match(text, /NEW\.rab_starts_at AT TIME ZONE NEW\.rab_zone <> NEW\.booking_date\+NEW\.start_time/);
+        const r = tried(text.replace(/^CREATE (OR REPLACE )?/, "CREATE OR REPLACE "));
+        assert.deepEqual([r.status, catalog()], [0, was], `${source}: ${r.stderr}`);
+      }
+    });
+    it("its own check at the end says so while the earlier rule still stands", () => {
+      const [check] = REPAIR.match(/DO \$post\$[^]*?\n\$post\$;/) ?? [];
+      assert.ok(check, "4468 has a check at its end");
+      assert.match(psql(check).stderr, /POSTCONDITION FAILED \(4468\)/);
+    });
+    it("a row that somebody else commits while it waits for the table is looked at too", async () => {
+      const said = await meanwhile(`SET LOCAL session_replication_role=replica; INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,status,rab_starts_at,rab_zone,rab_quote_version)
+        VALUES(gen_random_uuid(),gen_random_uuid(),'x','x','2027-05-01','11:00',1,'confirmed','2027-05-01T14:00Z','${NEW_YORK}',1)`, REPAIR);
+      try { assert.match(said, /PRECONDITION FAILED \(4468\): the local time of 1 active quoted booking/); assert.equal(catalog(), was); } finally { wipe(); }
+    });
     it("an earlier rule with another definition is not touched, nor a rule of another kind under the name of the new one", () => {
       refuses(`ALTER TABLE ${TABLE} ADD CONSTRAINT ${NARROWER} EXCLUDE USING gist (id WITH =)`, new RegExp(`${NARROWER} is not the rule this file knows`));
       refuses(`ALTER TABLE ${TABLE} DROP CONSTRAINT rb_accepted_slot_overlap, ADD CONSTRAINT rb_accepted_slot_overlap EXCLUDE USING gist (buddy_id WITH =, daterange(booking_date,booking_date,'[]') WITH &&) WHERE (status='scheduled')`,
@@ -462,8 +532,8 @@ describe("the hours of a Buddy on a database that carries the earlier rule", { s
     it("an active quote whose local time is not its instant stops it, and so does a pair the new rule refuses; closed ones do not", () => {
       const row = (status: string, quote: string, at: string, who = "gen_random_uuid()", day = 1) => `SET LOCAL session_replication_role=replica; INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,status,rab_starts_at,rab_zone,rab_quote_version)
         VALUES(${who},gen_random_uuid(),'x','x','2027-05-01','${at}',1,'${status}','2027-05-0${day}T14:00Z','${NEW_YORK}',${quote}); SET LOCAL session_replication_role=origin`;
-      refuses(row("confirmed", "1", "11:00"), /the local time of 1 active quoted booking\(s\) is not the time of their instant/);
-      const r = psql(`BEGIN; ${row("completed", "1", "11:00")}; ${row("scheduled", "1", "10:00")}; ${row("scheduled", "NULL", "11:00")};\n${REPAIR.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "ROLLBACK;")}`);
+      refuses(row("confirmed", "1", "11:00"), /the local time of 1 active quoted booking\(s\) is not the time of their instant\. .*immutable_appointment_terms.*run this again/);
+      const r = tried(`${row("completed", "1", "11:00")}; ${row("scheduled", "1", "10:00")}; ${row("scheduled", "NULL", "11:00")}`);
       assert.deepEqual([r.status, catalog()], [0, was], r.stderr);
       // Where the earlier rule never was, a pair may stand that the new one would not take.
       const who = `'${randomUUID()}'`;
@@ -515,6 +585,20 @@ describe("the hours of a Buddy on a database that carries the earlier rule", { s
       exec(BACK);
       assert.equal(catalog(), was);
       exec(REPAIR);
+    });
+    it("sees a second appointment that somebody else commits while it waits for the table", async () => {
+      wipe();
+      const who = randomUUID(), installed = catalog();
+      seeded({ zone: NEW_YORK, utc: utc("2027-11-07T05:30Z"), h: 1 }, who);
+      const said = await meanwhile(`SET LOCAL session_replication_role=replica; INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,status,rab_starts_at,rab_zone,rab_quote_version)
+        VALUES('${who}','${who}','x','x','2027-11-07','01:30',1,'scheduled','2027-11-07T06:30Z','${NEW_YORK}',1)`, BACK);
+      assert.match(said, /ROLLBACK REFUSED \(4468\): 1 pair\(s\)/);
+      assert.equal(catalog(), installed);
+    });
+    it("gives up after three seconds behind an open transaction, without a change", async () => {
+      const installed = catalog(), c = await pool.connect();
+      try { await c.query("BEGIN; SELECT count(*) FROM rent_buddy_bookings"); assert.match(psql(BACK, { timeoutMs: 20_000 }).stderr, /lock timeout/); } finally { await c.query("ROLLBACK"); c.release(); }
+      assert.equal(catalog(), installed);
     });
   });
 });
