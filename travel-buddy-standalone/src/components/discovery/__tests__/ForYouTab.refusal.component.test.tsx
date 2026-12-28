@@ -220,6 +220,22 @@ describe('ForYouTab — saved-ids refusal must not erase bookmarks', () => {
     expect(screen.getByText(/couldn't check your saved places/i)).toBeTruthy();
   });
 
+  it('asks again by itself, and the notice goes with the first answer', async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetSavedPlaceIds.mockResolvedValueOnce({ ok: false, reason: 'unavailable' }).mockResolvedValue({ ok: true, ids: ['gem-1'] });
+      const view = await renderTab();
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(screen.getByTestId('for-you-saved-unavailable')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+      expect(screen.queryByTestId('for-you-saved-unavailable')).toBeNull();
+      expect(mockPrefillSavedPlaceIds).toHaveBeenCalledWith(['gem-1']);
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockGetSavedPlaceIds).toHaveBeenCalledTimes(2);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('shows NO such notice when the read succeeded — the control', async () => {
     mockGetSavedPlaceIds.mockResolvedValue({ ok: true, ids: ['gem-1'] });
     await renderTab();

@@ -14,7 +14,7 @@ import { useIsDesktop } from '../../src/hooks/useBreakpoint';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { useGeofenceMonitor } from '../../src/hooks/useGeofenceMonitor'; import { useSenseAutoCheck, senseLocationKey } from '../../src/features/live/useSenseAutoCheck';
 import { usePendingTripInvites } from '../../src/hooks/useBackend';
-import { getMyProfile, subscribeOwnProfileChanges } from '../../src/services/profile';
+import { getMyProfile, subscribeOwnProfileChanges } from '../../src/services/profile'; import { askUntilRead } from '../../src/lib/askUntilRead';
 import { useSession } from '../../src/context/SessionContext';
 import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
@@ -375,11 +375,11 @@ export default function TabLayout() {
     let active = true;
     // Refresh on account changes, profile edits and Passport entry.
     // getMyProfile shares any in-flight read with the Passport screen.
-    getMyProfile().then((res) => {
-      if (!active) return;
+    const stop = askUntilRead(() => getMyProfile().then((res) => {
+      if (!active) return true;
       if (!res.ok || !res.data || res.data.id !== userId) {
         retryProfile.current = true;
-        return;
+        return false; // asked again by itself, and at once with the next change of page
       }
       const { id, displayName, username, avatarUrl } = res.data;
       setMenuProfile({ id, displayName, username, avatarUrl });
@@ -387,11 +387,11 @@ export default function TabLayout() {
         profileGateChecked.current = userId;
         if (!displayName || !username) router.replace('/(auth)/onboarding' as any);
       }
+      retryProfile.current = false; return true;
     }).catch(() => {
       // Retry on the next route change without interrupting an outstanding read.
-      if (active) retryProfile.current = true;
-    });
-    return () => { active = false; };
+      if (active) retryProfile.current = true; return false;
+    })); return () => { active = false; stop(); };
   }, [isAuthed, loading, userId, profileRevision]);
 
   useGeofenceMonitor(); useSenseAutoCheck({ enabled: isAuthed && !loading, locationKey: senseLocationKey(resolvedLocation) }); // TM-live COMP-F11: nothing else ever asks Compass Sense to look

@@ -19,7 +19,7 @@ import { TelegraphSendIcon } from '../icons/TelegraphSendIcon.tsx';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
 import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
+import { askUntilRead } from '../../lib/askUntilRead.ts'; import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
 import PlaceCard from './PlaceCard.tsx'; import { NoDestinationView } from './DiscoveryCategoryTab.tsx'; import type { Place } from '../../lib/location/placeTypes.ts';
 import { PlaceDetailSheet } from './PlaceDetailSheet.tsx';
@@ -200,21 +200,21 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     if (!isAuthed) return;
     let cancelled = false;
     const viewer = currentDiscoveryScope().viewer;
-    getSavedPlaceIds()
+    const stop = askUntilRead(() => getSavedPlaceIds() // until it was read: nothing else on the page asks again
       .then((res) => {
-        if (cancelled || (viewer !== undefined && currentDiscoveryScope().viewer !== viewer)) return;
+        if (cancelled || (viewer !== undefined && currentDiscoveryScope().viewer !== viewer)) return true;
         if (res.ok) {
           setSavedIdsUnavailable(false);
           prefillSavedPlaceIds(res.ids);
-          return;
+          return true;
         }
         // Signed-out is not a failure — there is no save set to have lost — so
         // it stays silent. Everything else is a read we could not make, and the
         // user is told so rather than shown an empty library.
-        setSavedIdsUnavailable(res.reason !== 'signed_out');
+        setSavedIdsUnavailable(res.reason !== 'signed_out'); return res.reason === 'signed_out';
       })
-      .catch(() => { if (!cancelled) setSavedIdsUnavailable(true); });
-    return () => { cancelled = true; };
+      .catch(() => { if (!cancelled) setSavedIdsUnavailable(true); return false; }));
+    return () => { cancelled = true; stop(); };
   }, [isAuthed, userId, railRefreshKey]);
 
   // Post a navigation learning event when this tab comes into focus, and

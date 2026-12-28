@@ -189,6 +189,20 @@ describe('(tabs)/_layout — primary navigation', () => {
     expect(router.replace).toHaveBeenCalledWith('/(auth)/onboarding');
   });
 
+  it('brings the picture by itself once the server answers again, without a change of page, and then stops asking', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = await render(<TabLayout />);
+      expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+      mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+      expect(screen.getByText('MC')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('keeps an edit whose read is still running when the screen changes', async () => {
     const profile = { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null };
     mockGetMyProfile.mockResolvedValue({ ok: true, data: profile });

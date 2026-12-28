@@ -147,6 +147,37 @@ describe('useFollowingHighlights — the cursor walk', () => {
     expect(ref.current!.unreadable).toBeNull();
     unmount();
   });
+
+  it.each(['network_unreachable', 'degraded_unavailable'])('walks again by itself after %s, until a walk was answered', async (errorKind) => {
+    jest.useFakeTimers();
+    try {
+      mockFetchFollowingHighlightsFeed.mockResolvedValueOnce({ ok: false, errorKind }).mockResolvedValue(page([u('a', ['h1'])], null));
+      const { ref, unmount } = mount();
+      await flush();
+      expect(ref.current!.unreadable).toBe(errorKind);
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+      expect(ref.current!.unreadable).toBeNull();
+      expect(shape(ref.current!.users)).toEqual(['a:h1']);
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockFetchFollowingHighlightsFeed).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('does not walk again for a refusal that another try cannot cure, nor after the page has gone', async () => {
+    jest.useFakeTimers();
+    try {
+      mockFetchFollowingHighlightsFeed.mockResolvedValue({ ok: false, errorKind: 'feature_disabled' });
+      const off = mount(); await flush();
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockFetchFollowingHighlightsFeed).toHaveBeenCalledTimes(1);
+      off.unmount();
+      mockFetchFollowingHighlightsFeed.mockResolvedValue({ ok: false, errorKind: 'network_unreachable' });
+      const gone = mount(); await flush(); gone.unmount();
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockFetchFollowingHighlightsFeed).toHaveBeenCalledTimes(2);
+    } finally { jest.useRealTimers(); }
+  });
 });
 
 describe('mergeFollowingFeedPages', () => {
