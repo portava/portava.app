@@ -12,9 +12,9 @@ ROOT = HERE.parents[2]
 CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
-FORWARD_PIN = "8f90cc676c11b913941bf79881dc826ff8f64db75d0b8d5a299c941cd0f38e5a"
-ROLLBACK_PIN = "88f36ff038e1a87a33279ac841c12ba7f4c8f9da1a20c6349414f5b331b1b999"
-RESTORE_PIN = "82a6a7259840e329cc64bc2176d8b5edbbdb6b7df80639baabfde148ab76642b"
+FORWARD_PIN = "65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2"
+ROLLBACK_PIN = "6086bce041c54fe48139b7a9a4576f70a21fba52d71b972e64c2d257745077e7"
+RESTORE_PIN = "b31fefa07206a90b77d4140d831b3d9f8ae8a6704728a300b535e9f57cef62c1"
 INVENTORY = {
     MIG: "a082338d8f88ebb2e4fa050ce3bd1572b78d4c68290cfb465c2fbd9887cef9cf",
     UNDO: "46748624349289523d6c3b93ec0ee4a39f198bb2c3be42fafd0905f557422a93",
@@ -34,9 +34,9 @@ def inspect(root=ROOT, read=None):
         return p.read_bytes()
 
     read = read or local
-    csvdata = read(CROSS / "dec28-combined.csv")
+    csvdata = read(CROSS / "dec28-reconciled.csv")
     pin(csvdata, FORWARD_PIN, "forward plan")
-    raw = read(CROSS / "dec28-combined-rehearsal.jsonl")
+    raw = read(CROSS / "dec28-reconciled-rehearsal.jsonl")
     pin(raw, RESTORE_PIN, "restore results")
     pins = read(HERE.relative_to(ROOT) / "rollback.sha256")
     pin(pins, ROLLBACK_PIN, "rollback manifest")

@@ -23,7 +23,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(result["release_hold"] and result["requires_backup"])
 
     def test_changed_file(self):
-        with (pf.ROOT / pf.CROSS / "dec28-combined.csv").open() as f:
+        with (pf.ROOT / pf.CROSS / "dec28-reconciled.csv").open() as f:
             first = next(csv.DictReader(f))
         for path in [pf.MIG / first["migration"], pf.UNDO / first["rollback_file"]]:
             with self.subTest(path=path):
@@ -38,8 +38,8 @@ class PlanTests(unittest.TestCase):
     def test_changed_plan(self):
         for name in (
             "rollback.sha256",
-            "dec28-combined.csv",
-            "dec28-combined-rehearsal.jsonl",
+            "dec28-reconciled.csv",
+            "dec28-reconciled-rehearsal.jsonl",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

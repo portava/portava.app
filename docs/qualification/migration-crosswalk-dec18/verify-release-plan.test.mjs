@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { earlierQualification, qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
+import { combinedPlan, earlierQualification, qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
@@ -96,5 +96,26 @@ test('the combined batch retains all 123 earlier inputs and rejects the previous
       assert.deepEqual(rows.get(file), { file, rollback, outcome, receiptKept: receipt === 'yes',
         left: Number(major === 16 ? pg16 : pg17), drops });
     }
+  }
+});
+
+test('the reconciled batch changes only the three reviewed digests and rejects the old plan', () => {
+  assert.equal(createHash('sha256').update(combinedPlan).digest('hex'),
+    '8f90cc676c11b913941bf79881dc826ff8f64db75d0b8d5a299c941cd0f38e5a');
+  const before = combinedPlan.trimEnd().split('\n');
+  const after = qualificationPlan.trimEnd().split('\n');
+  assert.equal(before.length, after.length);
+  const changed = [];
+  for (let i = 0; i < after.length; i++) {
+    if (before[i] === after[i]) continue;
+    const oldRow = before[i].split(',');
+    const row = after[i].split(',');
+    changed.push(row[1].slice(0, 4));
+    row[2] = oldRow[2];
+    assert.deepEqual(row, oldRow);
+  }
+  assert.deepEqual(changed, ['4468', '4469', '4470']);
+  for (const major of [16, 17]) {
+    assert.throws(() => verifyReleasePlan(...fixture(major + '.0'), combinedPlan), /SHA-256/);
   }
 });

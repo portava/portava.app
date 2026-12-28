@@ -1,5 +1,7 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
+[December 28 reconciliation of 4468–4470](dec28-reconciled.md) covers the revised local batch and the release conditions still open.
+
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
 Replays use disposable PostgreSQL clusters and synthetic rows, locally and in GitHub Actions. The runs table distinguishes the tested revisions. Those replays did not access a shared or production database. The SQL under `proposals/` is not a migration, claims no number and has been applied to nothing. Release migration 4387 has since adopted proposal C.

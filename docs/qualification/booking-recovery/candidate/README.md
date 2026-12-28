@@ -34,6 +34,8 @@ Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body
 
 ## Local rehearsal in migration order
 
+The [reconciled 21-file chain](dec28-reconciled-chain.json) supersedes the earlier comparison for digests 4468–4470. The two private clones agreed on all 21 receipts. Both reversed the two recovery candidates and left zero files pending on retry. These results cover isolated qualification only. The release hold and the target and processor conditions remain open.
+
 The [December 28 receipt comparison](dec28-chain.json) covers the same 21 files on PostgreSQL 16.15 and 17.11. A fresh template ended at 4434. On a private clone, the planner applied 4435 and 4436 and found nothing pending on retry. Attempting to reverse 4435 first failed and retained both receipts. Reversing 4436 then 4435 restored the original owner. The planner then applied both candidates followed by all 19 later files through 4472. The client roles could not run the operator closure. The trial commission rule stayed off.
 
 To repeat this test, build a dedicated loopback cluster using the local database harness with `LOCAL_DB_TO=4435`. Set `cron.launch_active_jobs=off` and use `postgres` as the cron database before cloning. Supply the loopback `LOCAL_DB_URL` ending in `/portava_local` and that disposable cluster's `PORTAVA_TEST_CLUSTER_ID`. Run the following from the repository root.

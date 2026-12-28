@@ -11,8 +11,9 @@ export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8'
 
 // This pins disposable qualification only. A live run still requires its own inventory and approval.
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
-export const qualificationPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
-const pin = '8f90cc676c11b913941bf79881dc826ff8f64db75d0b8d5a299c941cd0f38e5a';
+export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
+export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
+const pin = '65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2';
 
 export function verifyReleasePlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');

@@ -87,6 +87,21 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
   it("the migrated chain has no difference", () => passes(report(CHECK)));
 
+  it("detects a disabled friendship guard even with the 4469 receipt intact", () => {
+    stops(inside("ALTER TABLE public.user_friendships DISABLE TRIGGER friend_pair_joined;"), [
+      /^STOP \| trigger differs \| public\.user_friendships\.friend_pair_joined \(row 393\): expected .*, disabled$/,
+    ]);
+  });
+
+  it("requires service-only execution of the 4470 share counter", () => {
+    stops(inside("GRANT EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) TO authenticated;"), [
+      /^STOP \| unexpected grant to authenticated \| public\.count_event_share_link_use\(uuid\) \(row 393\): found EXECUTE$/,
+    ]);
+    stops(inside("REVOKE EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) FROM service_role;"), [
+      /^STOP \| grant to service_role missing \| public\.count_event_share_link_use\(uuid\) \(row 393\): expected EXECUTE$/,
+    ]);
+  });
+
   // What a read-only account may do. It owns nothing, reads no table and may not make a temporary object.
   it("a role without any right on the tables gets the same answer", () => {
     const run = report(`BEGIN; SET LOCAL SESSION AUTHORIZATION anon;\n${CHECK.replace(BEGIN, "SET TRANSACTION READ ONLY;")}`);

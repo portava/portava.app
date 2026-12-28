@@ -1,6 +1,6 @@
 # December 28 reliability checks
 
-These tools keep release qualification on hold. They inspect the combined candidate at `56a13ccd60` and the local capability fixes that follow it. They do not connect to hosted services or modify a release plan.
+These tools keep release qualification on hold. They inspect the [reconciled qualification](../migration-crosswalk-dec18/dec28-reconciled.md) following the combined candidate at `56a13ccd60`. They do not connect to hosted services or modify a release plan.
 
 ## Reproduce the checks locally
 
@@ -32,7 +32,7 @@ The package contains no remote runner. Its only approved hosted context was the 
 
 ## Build a private report
 
-The evidence directories stay outside Git. The audit directory holds the requirements register, impact list, handoff and original inventory. The lab directory holds reviewed input hashes, generated package, database comparison and test logs. Supply a new output directory. The optional result files are filled copies of the 60-row handoff.
+Use the matching revision of the private evidence directories. The original report for `eaafb3ef90` belongs to that checkout. The evidence directories stay outside Git. The audit directory holds the requirements register, impact list, handoff and original inventory. The lab directory holds reviewed input hashes, generated package, database comparison and test logs. Supply a new output directory. The optional result files are filled copies of the 60-row handoff.
 
 ```sh
 python3 -B "$q/readiness.py" --audit "$audit" --lab "$lab" \
