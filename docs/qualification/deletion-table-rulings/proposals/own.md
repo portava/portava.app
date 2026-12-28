@@ -18,7 +18,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** What you saved goes with your collections. If others saved your profile, that entry goes as well, because there is no profile any more.
 - **What is done:** The rows go where `entity_id` is the person.
 - **Who else notices:** People who saved the profile have one entry less.
-- **Shown by:** measured: collection_id gone. Not measured: a saved profile is an entry in the collection of somebody else that holds the person's id in entity_id (src/routes/collections.ts:40, :764; offered at travel-buddy-standalone/src/components/TravelerRow.tsx:204; older ones were copied over by src/migrations/0069_collections.sql:95). entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every entry whose entity_id is the person; no post, place or trip has that number. The same people in user_saves already go by their key (POS-18). POS-14 says that these entries go already; that is true for the person's own collections. Entries of others about a deleted post stay and lead nowhere; GEN-14 leaves those to a person. The trigger on this table looks only at hidden gems.
+- **Shown by:** measured: collection_id gone. Not measured: a saved profile is an entry in the collection of somebody else that holds the person's id in entity_id (src/routes/collections.ts:40, :764; offered at travel-buddy-standalone/src/components/TravelerRow.tsx:206; older ones were copied over by src/migrations/0069_collections.sql:95). entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every entry whose entity_id is the person; no post, place or trip has that number. The same people in user_saves already go by their key (POS-18). POS-14 says that these entries go already; that is true for the person's own collections. Entries of others about a deleted post stay and lead nowhere; GEN-14 leaves those to a person. The trigger on this table looks only at hidden gems.
 
 ## `content_stamps`
 
@@ -28,7 +28,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** The stamps you gave go with your account. Stamps that others put on your profile go as well, because there is no profile any more.
 - **What is done:** The rows go where `entity_id` is the person.
 - **Who else notices:** People who stamped the profile. They see nothing of it afterwards anyway.
-- **Shown by:** measured: user_id gone. Not measured: a stamp on a profile or a Buddy page is a row of somebody else that holds the person's id in entity_id (src/routes/contentStamps.ts:404, :439; sent by travel-buddy-standalone/app/u/[username].tsx:801 and travel-buddy-standalone/app/(rent-a-buddy)/buddy/[id].tsx:233). Written at src/services/stamps/ContentStampService.ts:96. entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every row whose entity_id is the person; no post, place or trip has that number. Stamps of others on a deleted post stay and lead nowhere; GEN-14 leaves those to a person. Ruling 1, POS-5 for the same kind of reaction.
+- **Shown by:** measured: user_id gone. Not measured: a stamp on a profile or a Buddy page is a row of somebody else that holds the person's id in entity_id (src/routes/contentStamps.ts:399, :434; sent by travel-buddy-standalone/app/u/[username].tsx:801 and travel-buddy-standalone/app/(rent-a-buddy)/buddy/[id].tsx:233). Written at src/services/stamps/ContentStampService.ts:96. entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every row whose entity_id is the person; no post, place or trip has that number. Stamps of others on a deleted post stay and lead nowhere; GEN-14 leaves those to a person. Ruling 1, POS-5 for the same kind of reaction.
 
 ## `content_translations`
 
@@ -55,7 +55,7 @@ Would go.
 - **What is done:**
   1. The rows go where `provider_place_id` leads to a row of `posts` whose `author_id` is the person.
   2. Also right after the start of the deletion, before any content goes.
-- **Shown by:** measured: the row stays, because it hangs on the place. Not measured, read in the code: a place tagged in a post gets a row with the provider user and post:<number of the post> (src/lib/places/placeResolve.ts:691-692, written at :646, called from src/routes/posts.ts:1077 and src/lib/places/postPlaceBackfillWorker.ts:98). When others wrote under a post, it stays as an empty remainder, and 2141 empties every form of place in it. This row still leads from that remainder to the place. The step takes only rows of posts of this person. The posts go early in the deletion (src/services/accountDeletion/AccountDeletionService.ts:1001), so this also runs before that. It is switched on by the record of production of 24 October 2026 (src/test/fixtures/productionFeatureFlags20261024.json:161). Ruling 3, 2141, POS-4.
+- **Shown by:** measured: the row stays, because it hangs on the place. Not measured, read in the code: a place tagged in a post gets a row with the provider user and post:<number of the post> (src/lib/places/postPlace.ts:165-172, written at src/lib/places/placeResolve.ts:672, called from src/routes/posts.ts:965 and src/lib/places/postPlaceBackfillWorker.ts:130). When others wrote under a post, it stays as an empty remainder, and 2141 empties every form of place in it. This row still leads from that remainder to the place. The step takes only rows of posts of this person. The posts go early in the deletion (src/services/accountDeletion/AccountDeletionService.ts:1001), so this also runs before that. It is switched on by the record of production of 24 October 2026 (src/test/fixtures/productionFeatureFlags20261024.json:161). Ruling 3, 2141, POS-4.
 
 ## `friend_requests`
 
@@ -67,7 +67,7 @@ Would go. One of the 312 undecided tables.
   1. The rows go where `requester_id` is the person.
   2. The rows go where `recipient_id` is the person.
 - **Who else notices:** The other person: the request disappears from their list.
-- **Shown by:** measured: requester_id left, recipient_id left; neither has a key to the account. Written at src/routes/friends.ts:176 and src/routes/follows.ts:157: two ids, a status and dates, no text. The owner's rulings, applied to this very table, say delete it on both sides (src/lib/d6Classifications.ts:94, CIR-6). src/lib/deletion/leftoverIds.ts:63.
+- **Shown by:** measured: requester_id left, recipient_id left; neither has a key to the account. Written at src/migrations/4469_friend_request_decisions.sql:124-153: two ids, a status and dates, no text. The owner's rulings, applied to this very table, say delete it on both sides (src/lib/d6Classifications.ts:94, CIR-6). src/lib/deletion/leftoverIds.ts:63.
 
 ## `highlight_resurfacing_preferences`
 
@@ -87,7 +87,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your photos and videos go with the account. The record goes only after the file itself is gone.
 - **What is done:** No step is needed: the database or the deletion does it already.
 - **Who else notices:** Shared trips, events and albums that showed the photo. A post of the official account loses its pictures when the administrator who made it leaves, because they are stored as that administrator's own (src/migrations/4010_official_post_media_registration.sql:80).
-- **Not certain:** Only for a record that names a file of somebody else. The deletion stops there for good, and since 4041 nobody can correct such a record. This is open decision 9 of the owner (docs/qualification/claude-erasure-reconciliation/README.md:392), and both ways that change something need a migration.
+- **Not certain:** Only for a record that names a file of somebody else. The deletion stops there for good, and since 4041 nobody can correct such a record. This is open decision 9 of the owner (docs/qualification/claude-erasure-reconciliation/README.md:433), and both ways that change something need a migration.
 - **Shown by:** measured: owner_user_id held, uploader_user_id held, because the made-up row names a file that does not carry the person's id. For real files the deletion has its own step: files first, then the record (src/services/accountDeletion/AccountDeletionService.ts:580, src/services/accountDeletion/accountMediaDeletion.ts:176), and it checks twice more that none is left (src/services/accountDeletion/AccountDeletionService.ts:1569, :1615). Written at src/lib/mediaAssets.ts:511, with the owner as uploader (:382). No step of a proposal is needed. POS-11. The deletion does it itself, in the steps for files and media records.
 
 ## `media_generation_jobs`
@@ -129,7 +129,7 @@ Would go. One of the 312 undecided tables.
 - **Holds:** Postcards in the passport: photo, note and place, made from a post.
 - **Why:** Your postcards go with the account. If you work for the team and withdrew the stamp on somebody else's postcard, only your name goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: user_id gone, post_id gone, stamp_revoked_by unnamed by its key (src/migrations/2138_profiles_fk_convergence_prep.sql:104); no code fills it today, older entries are possible. The database does it. Written at src/routes/postcards.ts:1214 and src/routes/posts.ts:807. A postcard goes also when an empty remainder of its post stays. POS-12, POS-14.
+- **Shown by:** measured: user_id gone, post_id gone, stamp_revoked_by unnamed by its key (src/migrations/2138_profiles_fk_convergence_prep.sql:104); no code fills it today, older entries are possible. The database does it. Written at src/routes/postcards.ts:1216 and src/routes/posts.ts:807. A postcard goes also when an empty remainder of its post stays. POS-12, POS-14.
 
 ## `place_ai_summaries`
 
@@ -181,7 +181,7 @@ Would go. One of the 312 undecided tables.
   1. The rows go where `post_id` leads to a row of `posts` whose `author_id` is the person.
   2. Also right after the start of the deletion, before any content goes.
 - **Who else notices:** Visitors of the featured page: the post is no longer there.
-- **Shown by:** measured: approved_by unnamed by its key, post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays and is still featured, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The public page would then show the words "Post removed." (src/routes/featured.ts:114, :143). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/routes/adminFeatured.ts:442, :772. ADM-1, POS-1, POS-17.
+- **Shown by:** measured: approved_by unnamed by its key, post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays and is still featured, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The public page would then show the words "Post removed." (src/routes/featured.ts:116, :144). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/routes/adminFeatured.ts:442, :771. ADM-1, POS-1, POS-17.
 
 ## `post_event_links`
 
@@ -192,7 +192,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:**
   1. The rows go where `post_id` leads to a row of `posts` whose `author_id` is the person.
   2. Also right after the start of the deletion, before any content goes.
-- **Shown by:** measured: post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays, and the link still says at which event it was made, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/lib/mediaEventLinks.ts:139 and src/routes/postcards.ts:401, :1540, only for the author's own post. It names no person. Ruling 3 (as small as possible), POS-1.
+- **Shown by:** measured: post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays, and the link still says at which event it was made, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/lib/mediaEventLinks.ts:139 and src/routes/postcards.ts:403, :1542, only for the author's own post. It names no person. Ruling 3 (as small as possible), POS-1.
 
 ## `stamp_award_events`
 
@@ -204,7 +204,7 @@ Would go. One of the 312 undecided tables.
   1. A number that leads to nobody takes the place of the person in `source_id`, the same one as in the other tables with `stamp_source`.
   2. A number that leads to nobody takes the place of the person in `idempotency_key` where it has the person somewhere inside, the same one as in the other tables with `stamp_source`.
 - **Not certain:** The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.
-- **Shown by:** measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:171, :409). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1164). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.
+- **Shown by:** measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:248, :252, src/services/passport/StampAwardEngine.ts:171, :431). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1188). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.
 
 ## `stories`
 
@@ -237,7 +237,7 @@ Would go. One of the 312 undecided tables.
   1. The rows go where `user_a` is the person.
   2. The rows go where `user_b` is the person.
 - **Who else notices:** Their friends: one friend fewer in the list and in the count.
-- **Shown by:** measured: user_a left, user_b left; neither has a key to the account. Written at src/routes/friends.ts:164 and :240, src/routes/follows.ts:144 and src/routes/requests.ts:333: two ids, a date and the number of the request. No source rules on this table itself. The closest ruling is the one on friend requests (CIR-6). src/lib/deletion/leftoverIds.ts:64.
+- **Shown by:** measured: user_a left, user_b left; neither has a key to the account. Written at src/migrations/4469_friend_request_decisions.sql:152: two ids, a date and the number of the request. No source rules on this table itself. The closest ruling is the one on friend requests (CIR-6). src/lib/deletion/leftoverIds.ts:64.
 
 ## `user_stamps`
 
@@ -247,7 +247,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own stamps go. If somebody else earned a stamp through you, for example as a new follower, it stays, and a random number takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `source_id`, the same one as in the other tables with `stamp_source`.
 - **Not certain:** The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.
-- **Shown by:** measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:466). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1164, :1185), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.
+- **Shown by:** measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:248, :252, src/services/passport/StampAwardEngine.ts:466). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1188, :1209), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.
 
 ## `call_preferences`
 
@@ -312,7 +312,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How often the assistant may send hints, and about what.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassSenseEngine.ts:213, one row per person. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassSenseEngine.ts:213-217, one row per person. Ruling 1, NOT-3.
 
 ## `compass_settings`
 
@@ -328,7 +328,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** When and where a post was held back until the person had left the place.
 - **Why:** It shows your movements around a post. It goes with the account.
-- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :235, src/routes/location.ts:696 (with the exact point) and src/routes/posts.ts:1189, always with the author. POS-4.
+- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :234, src/routes/location.ts:696 (with the exact point) and src/routes/posts.ts:1070, always with the author. POS-4.
 
 ## `discovery_place_saves`
 
@@ -353,7 +353,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Events they prepared and did not publish.
 - **Why:** Nobody but you has seen it.
-- **Shown by:** measured: host_id gone; written at src/routes/events.ts:2101, 2156; pictures named in it are removed first (src/services/accountDeletion/accountFiles.ts:179). A draft of somebody else that is meant for a circle holds the number of the circle and not of its owner (events.ts:8048), so nobody else's draft names the person. Ruling EVE-6.
+- **Shown by:** measured: host_id gone; written at src/routes/events.ts:2102, 2157; pictures named in it are removed first (src/services/accountDeletion/accountFiles.ts:179). A draft of somebody else that is meant for a circle holds the number of the circle and not of its owner (events.ts:8046), so nobody else's draft names the person. Ruling EVE-6.
 
 ## `event_media`
 
@@ -362,7 +362,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Photos and videos they added to an event, with a caption.
 - **Why:** These are your own pictures. They go with your account.
 - **Who else notices:** Guests lose the pictures this person added. If the cover of an event is stored here too, its file goes, and the event loses that cover by a step of its own.
-- **Shown by:** measured: uploader_id gone; written at src/routes/events.ts:6253, and for the cover of a new event at 1024 and 2328; the files are removed first (src/services/accountDeletion/accountFiles.ts:177); ruling EVE-6, policy PRO-1.
+- **Shown by:** measured: uploader_id gone; written at src/routes/events.ts:6251, and for the cover of a new event at 1024 and 2328; the files are removed first (src/services/accountDeletion/accountFiles.ts:177); ruling EVE-6, policy PRO-1.
 
 ## `event_posts`
 
@@ -372,7 +372,7 @@ Goes already. One of the 312 undecided tables.
 - **Why:** These are your own posts. They go with your account.
 - **Who else notices:** Guests lose these posts.
 - **Not certain:** Comments at the same event stay without the name (event_updates). No source explains the difference.
-- **Shown by:** measured: author_id gone; written at src/routes/events.ts:6155; the pictures are removed first (src/services/accountDeletion/accountFiles.ts:178); ruling EVE-6, policy PRO-1.
+- **Shown by:** measured: author_id gone; written at src/routes/events.ts:6153; the pictures are removed first (src/services/accountDeletion/accountFiles.ts:178); ruling EVE-6, policy PRO-1.
 
 ## `event_reminders`
 
@@ -380,7 +380,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Reminders they set for an event, with a note.
 - **Why:** These are your own reminders. Nobody else sees them.
-- **Shown by:** measured: user_id gone; written at src/routes/events.ts:6600, 6650; rule 1.
+- **Shown by:** measured: user_id gone; written at src/routes/events.ts:6598, 6648; rule 1.
 
 ## `hashtag_usage`
 
@@ -440,7 +440,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** The settings for sharing a location.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone; written at src/routes/locationPreferences.ts:112 and src/routes/profile.ts:197, only for the signed-in person. LOC-1.
+- **Shown by:** measured: user_id gone; written at src/routes/locationPreferences.ts:122 and src/routes/profile.ts:201, only for the signed-in person. LOC-1.
 
 ## `map_pins`
 
@@ -514,7 +514,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Good marks for the passport: a checked visit, a finished trip, a safe return.
 - **Why:** They count only for your own passport and go with it.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:566, src/routes/geofence.ts:845, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:566, src/routes/geofence.ts:860, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
 
 ## `passport_memories`
 
@@ -564,7 +564,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Earlier and later wording of a post that was changed.
 - **Why:** It is your own text. It goes with the account, also when an empty remainder of the post has to stay for the replies of others.
-- **Shown by:** measured: user_id gone, post_id gone. Written at src/routes/posts.ts:2465. POS-2 (src/migrations/2135_deletion_blocking_fks.sql:50).
+- **Shown by:** measured: user_id gone, post_id gone. Written at src/routes/posts.ts:2345. POS-2 (src/migrations/2135_deletion_blocking_fks.sql:50).
 
 ## `post_entity_mentions`
 
@@ -608,7 +608,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** The city, country or venue shown with a post.
 - **Why:** It belongs to your post and can show where you were. It goes with the account, also when the post itself stays as an empty remainder.
 - **Not certain:** The column for the author may be empty. An old entry without an author would stay with the empty remainder of a post. The server of today always fills it in.
-- **Shown by:** measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:82 and :134, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:962). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.
+- **Shown by:** measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:89 and :143, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:879). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.
 
 ## `quick_availability_status`
 
@@ -791,7 +791,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** A reminder somebody set for themselves on a trip.
 - **Why:** Only you could see it.
-- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:3103 and shown to the same person only. Ruling R1.
+- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:3106 and shown to the same person only. Ruling R1.
 
 ## `trip_reservation_links`
 
@@ -819,7 +819,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** A place somebody saved for a trip, with coordinates and a note.
 - **Why:** Places you saved go with your account.
 - **Who else notices:** The crew no longer sees the ideas this person saved.
-- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:2726 and src/routes/tripOffline.ts:297. Ruling POS-4 (src/lib/locationPurposes.ts:207).
+- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:2729 and src/routes/tripOffline.ts:297. Ruling POS-4 (src/lib/locationPurposes.ts:207).
 
 ## `trip_traveler_passports`
 
@@ -883,7 +883,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** The last ten places the person picked in a search.
 - **Why:** It is your own list, and only you see it. It goes with the account.
-- **Shown by:** measured: user_id gone; written at src/routes/places.ts:1497 and shortened to ten (:1519); read only for the person (:1455, src/lib/inputAssistance/zeroStatePlaces.ts:262). No source names the table (PLA-6), so ruling 1 applies.
+- **Shown by:** measured: user_id gone; written at src/routes/places.ts:1499 and shortened to ten (:1519); read only for the person (:1455, src/lib/inputAssistance/zeroStatePlaces.ts:262). No source names the table (PLA-6), so ruling 1 applies.
 
 ## `user_saves`
 

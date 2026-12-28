@@ -69,7 +69,7 @@ Would stay without the person.
 - **Holds:** How busy a place usually is at some hour, worked out from many reports.
 - **Why:** This is knowledge about a place and holds no name. It stays for other travellers.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Not certain:** Rows stored before 4415_intel_pattern_min_contributors.sql can stand on fewer than 15 people, for three of the five kinds even on the routine of one (src/migrations/2279_intel_historical_patterns.sql:110-113). Ruling 5 allows such knowledge only when nobody can be found in it. Both readers leave such a row out (src/routes/intelReadModels.ts:253, src/lib/liveClaimRead.ts:560), and the nightly job writes a new row or a mark of withdrawal over each. The rows themselves stay: the table refuses every change and opens a removal only for a declared erasure. Whether production holds such rows was not looked at.
+- **Not certain:** Rows stored before 4415_intel_pattern_min_contributors.sql can stand on fewer than 15 people, for three of the five kinds even on the routine of one (src/migrations/2279_intel_historical_patterns.sql:110-113). Ruling 5 allows such knowledge only when nobody can be found in it. Both readers leave such a row out (src/routes/intelReadModels.ts:263, src/lib/liveClaimRead.ts:560), and the nightly job writes a new row or a mark of withdrawal over each. The rows themselves stay: the table refuses every change and opens a removal only for a declared erasure. Whether production holds such rows was not looked at.
 - **Shown by:** measured: subject_id untouched, it points at a place; written at src/lib/intelPatternScheduler.ts:196 and :221 with counts only and no id of a person. The job is delivered switched off; production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). Ruling 2, ruling 5. It names nobody.
 
 ## `intel_mission_candidates`
@@ -100,7 +100,7 @@ Would stay without the person.
 - **Holds:** How many posts a place has for each theme, such as food.
 - **Why:** It is only a count and the time of the last post. It does not say who posted.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Not certain:** The count is not lowered when a post goes. So it can say that a place has one post when it has none. Private posts are counted as well (src/routes/posts.ts:1112).
+- **Not certain:** The count is not lowered when a post goes. So it can say that a place has one post when it has none. Private posts are counted as well (src/routes/posts.ts:993).
 - **Shown by:** measured: the row stays, because it hangs on the place. Written by the database function increment_bucket_count (src/migrations/2048_place_coverage_buckets.sql:55), called at src/lib/places/bucketClassifier.ts:201. Which post was counted stands in another table (post_bucket_ledger). Ruling 5: nobody can be found in it. It names nobody.
 
 ## `place_days`
@@ -110,7 +110,7 @@ Would stay without the person.
 - **Holds:** On which days something public was posted at a place.
 - **Why:** It only says that there was a public post on that day, not from whom.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: the row stays, because it hangs on the place. It holds the place, the day, the time zone, a state and the times when the entry was made and closed, and no person. Written at src/lib/places/placeDays.ts:117, only for posts that are public and published (:74), for example from src/routes/posts.ts:1096. Rulings 2 and 5. It names nobody.
+- **Shown by:** measured: the row stays, because it hangs on the place. It holds the place, the day, the time zone, a state and the times when the entry was made and closed, and no person. Written at src/lib/places/placeDays.ts:117, only for posts that are public and published (:74), for example from src/routes/posts.ts:977. Rulings 2 and 5. It names nobody.
 
 ## `places`
 
@@ -119,8 +119,8 @@ Would stay without the person.
 - **Holds:** The shared list of places: name, position, address and kind.
 - **Why:** The list is there for everybody, and no entry says who added it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Not certain:** Two sources point in different directions. Ruling 2 and PLA-5 keep facts about places. The list of purposes says that a place somebody attached to a post goes with the post and the account (POS-4, src/lib/locationPurposes.ts:199-209). Such a place can be where somebody lives. The owner should choose: it stays, it goes when nobody else has used it, or only its exact position goes. Two things that no step can do. First: today every post with a named place adds its exact position to this list, also a private one (src/routes/posts.ts:1074-1083). That has to stop, whatever the owner decides here. Second: a place that only posts of this person put on the list, and that nobody else has used, needs a function of its own. It would run at the beginning, after the notes in external_place_references are gone: a place that a post of theirs points at, and that has no such note left, came only from their posts. Steps are no way: 31 keys and many plain texts can point at a place, and some of these tables refuse its removal (live_place_recaps, trip_reservation_calendar_reviews, intel_observations).
-- **Shown by:** measured: the row stays, and it has no column for a person. Not measured, read in the code: places come from map services (src/scripts/backfill-canonical-places.ts:55, src/routes/placesCanonical.ts:76). A place tagged in a post that is not on the list yet is added with the name and the position from that post (src/routes/posts.ts:1077, src/lib/places/placeResolve.ts:623). Administrators only change the picture (src/routes/adminPlaceImages.ts:366 and :522). Ruling 2, PLA-5. It names nobody.
+- **Not certain:** Two sources point in different directions. Ruling 2 and PLA-5 keep facts about places. The list of purposes says that a place somebody attached to a post goes with the post and the account (POS-4, src/lib/locationPurposes.ts:199-209). Such a place can be where somebody lives. The owner should choose: it stays, it goes when nobody else has used it, or only its exact position goes. Two things that no step can do. First: posts that everybody may see still add their place to this list. Private, hidden and held-back posts no longer do (src/lib/places/postPlace.ts:168-184), but places they added earlier are still there. Second: a place that only posts of this person put on the list, and that nobody else has used, needs a function of its own. It would run at the beginning, after the notes in external_place_references are gone: a place that a post of theirs points at, and that has no such note left, came only from their posts. Steps are no way: 31 keys and many plain texts can point at a place, and some of these tables refuse its removal (live_place_recaps, trip_reservation_calendar_reviews, intel_observations).
+- **Shown by:** measured: the row stays, and it has no column for a person. Not measured, read in the code: places come from map services (src/scripts/backfill-canonical-places.ts:55, src/routes/placesCanonical.ts:76). A place tagged in a post that is not on the list yet is added with the name and the position from that post (src/routes/posts.ts:965, src/lib/places/postPlace.ts:168, src/lib/places/placeResolve.ts:607). Administrators only change the picture (src/routes/adminPlaceImages.ts:366 and :522). Ruling 2, PLA-5. It names nobody.
 
 ## `roam_bulletin_versions`
 
@@ -196,7 +196,7 @@ Would stay without the person.
 - **Holds:** The stamps that can be earned, by city and country.
 - **Why:** The stamp of a city is there for everybody and names nobody.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: the row stays. No column for a person. Written at src/lib/stamps/StampCatalogService.ts:277, src/lib/stamps/reconcileStampCatalog.ts:247 and src/routes/stampCatalog.ts:477, and by the database function upsert_city_stamp (src/migrations/0187_upsert_city_stamp_reconcile.sql:4), with names of cities and countries, a count and a state. The table has room for a position, but an award hands over only the city and the country (src/services/passport/StampAwardEngine.ts:553, src/services/passport/PassportStampService.ts:182). The administrators behind the artwork stand in stamp_artwork_versions. It names nobody.
+- **Shown by:** measured: the row stays. No column for a person. Written at src/lib/stamps/StampCatalogService.ts:277, src/lib/stamps/reconcileStampCatalog.ts:247 and src/routes/stampCatalog.ts:477, and by the database function upsert_city_stamp (src/migrations/0187_upsert_city_stamp_reconcile.sql:4), with names of cities and countries, a count and a state. The table has room for a position, but an award hands over only the city and the country (src/services/passport/StampAwardEngine.ts:575, src/services/passport/PassportStampService.ts:182). The administrators behind the artwork stand in stamp_artwork_versions. It names nobody.
 
 ## `place_top_contributors`
 

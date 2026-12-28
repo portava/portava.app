@@ -22,8 +22,8 @@ Would stay without the person. One of the 312 undecided tables.
   3. `payload` is emptied where it names somewhere inside a row of `memories` whose `owner_id` is the person.
   4. Also right after the start of the deletion, before any content goes.
 - **Who else notices:** The other traveller. The words of the answer stay. Its cards go, and an open proposal in the same answer can no longer be confirmed.
-- **Not certain:** An answer can also name somebody in its text. No step can find that. These steps need nothing. But some lookups store only a handle or a name, sometimes with a rough area or a place (src/compass/CompassSocialEngine.ts:589, src/compass/CompassTools.ts:2073, :2345, src/compass/CompassStructuredContext.ts:206). No step can find those, and they stay in the chats of other people for good. To change that, what was looked up about other people must no longer be stored, because nobody reads it back, or a job has to empty old chats. The app continues a chat for six hours only (src/services/compass/CompassConversationService.ts:19).
-- **Shown by:** measured: gone with the conversation. NOT measured: an answer given to somebody else stores what was looked up (src/routes/compass.ts:1574, :2253, :2330). For a trip crew that is the account, the name, the handle, a rough area and whether a Safe Return was running (src/compass/CompassTools.ts:1701-1709). A search in a chat stores the number of each message and a piece of its text (src/compass/TelegraphConversationTools.ts:611-614). A question about a shared memory stores its number, title and caption (src/compass/MemoryCompassTools.ts:305-308). These two carry no account, so the second and the third step look for the numbers of the messages and memories. They have to run before those are deleted (src/services/accountDeletion/AccountDeletionService.ts:1081, :1171). Nobody reads the stored lookups again. Only place cards, event cards and open proposals are read afterwards (src/compass/CompassTurnContext.ts:14, src/routes/compass.ts:2404). COM-1, CHA-1, rulings 1 and 3.
+- **Not certain:** An answer can also name somebody in its text. No step can find that. These steps need nothing. But some lookups store only a handle or a name, sometimes with a rough area or a place (src/compass/CompassSocialEngine.ts:589, src/compass/CompassTools.ts:2074, :2347, src/compass/CompassStructuredContext.ts:206). No step can find those, and they stay in the chats of other people for good. To change that, what was looked up about other people must no longer be stored, because nobody reads it back, or a job has to empty old chats. The app continues a chat for six hours only (src/services/compass/CompassConversationService.ts:19).
+- **Shown by:** measured: gone with the conversation. NOT measured: an answer given to somebody else stores what was looked up (src/routes/compass.ts:1574, :2253, :2330). For a trip crew that is the account, the name, the handle, a rough area and whether a Safe Return was running (src/compass/CompassTools.ts:1702-1710). A search in a chat stores the number of each message and a piece of its text (src/compass/TelegraphConversationTools.ts:611-614). A question about a shared memory stores its number, title and caption (src/compass/MemoryCompassTools.ts:305-308). These two carry no account, so the second and the third step look for the numbers of the messages and memories. They have to run before those are deleted (src/services/accountDeletion/AccountDeletionService.ts:1081, :1171). Nobody reads the stored lookups again. Only place cards, event cards and open proposals are read afterwards (src/compass/CompassTurnContext.ts:14, src/routes/compass.ts:2404). COM-1, CHA-1, rulings 1 and 3.
 
 ## `event_menu_source_terms`
 
@@ -161,7 +161,7 @@ Would go. One of the 312 undecided tables.
   2. The rows go where `item_id` leads to a row of `rent_buddy_profiles` whose `user_id` is the person.
   3. A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
   4. A number that leads to nobody takes the place of the person in `metadata` where it names somewhere inside a row of `rent_buddy_profiles` whose `user_id` is the person.
-- **Shown by:** measured: user_id gone. NOT measured: a card can show a person, then item_id is the account (src/compass/CompassItemHydrator.ts:162). The Buddy cards of the directory send the number of the Buddy page instead (travel-buddy-standalone/src/components/BuddyCard.tsx:221, src/compass/CompassFeedbackEngine.ts:178). An answer also copies the whole list of cards that its author has hidden (src/compass/CompassFeedbackEngine.ts:156, :227, :348). Written at src/compass/CompassFeedbackEngine.ts:150, only counted at src/routes/adminCompass.ts:174. No job deletes by age, although the owner set 30 days for similar counters. Ruling 1, COM-2.
+- **Shown by:** measured: user_id gone. NOT measured: a card can show a person, then item_id is the account (src/compass/CompassItemHydrator.ts:162). The Buddy cards of the directory send the number of the Buddy page instead (travel-buddy-standalone/src/components/BuddyCard.tsx:224, src/compass/CompassFeedbackEngine.ts:177). An answer also copies the whole list of cards that its author has hidden (src/compass/CompassFeedbackEngine.ts:155, :222, :325). Written at src/compass/CompassFeedbackEngine.ts:149, only counted at src/routes/adminCompass.ts:174. No job deletes by age, although the owner set 30 days for similar counters. Ruling 1, COM-2.
 
 ## `compass_memories`
 
@@ -192,7 +192,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:**
   1. A number that leads to nobody takes the place of the person in `signals` where it has the person somewhere inside.
   2. A number that leads to nobody takes the place of the person in `signals` where it names somewhere inside a row of `rent_buddy_profiles` whose `user_id` is the person.
-- **Shown by:** measured: user_id gone. NOT measured: the list of cards put aside can hold the account of a person (src/compass/CompassFeedbackEngine.ts:328, src/compass/CompassItemHydrator.ts:162), or the number of a Buddy page when the card came from the directory (travel-buddy-standalone/src/components/BuddyCard.tsx:221, src/compass/CompassFeedbackEngine.ts:178). Written at src/compass/CompassFeedbackEngine.ts:330 and src/routes/compass.ts:3467. One row per person, valid for four hours. No job deletes it afterwards, the next use writes over it. Ruling 1, no statement of its own (COM-9). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: user_id gone. NOT measured: the list of cards put aside can hold the account of a person (src/compass/CompassFeedbackEngine.ts:305, src/compass/CompassItemHydrator.ts:162), or the number of a Buddy page when the card came from the directory (travel-buddy-standalone/src/components/BuddyCard.tsx:224, src/compass/CompassFeedbackEngine.ts:177). Written at src/compass/CompassFeedbackEngine.ts:307 and src/routes/compass.ts:3467. One row per person, valid for four hours. No job deletes it afterwards, the next use writes over it. Ruling 1, no statement of its own (COM-9). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `compass_recommendation_scores`
 
@@ -232,7 +232,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:**
   1. The person is taken out of `ignored_item_ids`.
   2. What leads to the person is taken out of `ignored_item_ids` where it leads to a row of `rent_buddy_profiles` whose `user_id` is the person.
-- **Shown by:** measured: user_id gone, by a step of its own (src/services/accountDeletion/AccountDeletionService.ts:1225) and by its key. NOT measured: ignored_item_ids of others holds the account of a person whose card they hid (src/compass/CompassFeedbackEngine.ts:227, :348, :366; src/compass/CompassItemHydrator.ts:162). The Buddy cards of the directory put the number of the Buddy page into the same list (travel-buddy-standalone/src/components/BuddyCard.tsx:221, src/compass/CompassFeedbackEngine.ts:178), so the second step takes that one out. Written at src/compass/CompassFeedbackEngine.ts:132 and src/routes/compass.ts:2763. Ruling 1, COM-1. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: user_id gone, by a step of its own (src/services/accountDeletion/AccountDeletionService.ts:1225) and by its key. NOT measured: ignored_item_ids of others holds the account of a person whose card they hid (src/compass/CompassFeedbackEngine.ts:222, :325, :343; src/compass/CompassItemHydrator.ts:162). The Buddy cards of the directory put the number of the Buddy page into the same list (travel-buddy-standalone/src/components/BuddyCard.tsx:224, src/compass/CompassFeedbackEngine.ts:177), so the second step takes that one out. Written at src/compass/CompassFeedbackEngine.ts:131 and src/compass/CompassPreferencesStore.ts:160. Ruling 1, COM-1. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `content_distribution_stats`
 
@@ -423,7 +423,7 @@ Would go.
 - **Why:** Records of how you used the app only concern you. Where others opened your passport, your number goes with the record.
 - **What is done:** The rows go where `payload` has the person somewhere inside.
 - **Not certain:** An app that is still open can send an event with the number after the deletion. media_events has a guard against that, this table has none.
-- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1848 and src/services/passport/StampAwardEngine.ts:804. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
+- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1850 and src/services/passport/StampAwardEngine.ts:804. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
 
 ## `post_bucket_ledger`
 
@@ -459,7 +459,7 @@ Would go. One of the 312 undecided tables.
   4. Also right after the start of the deletion, before any content goes.
 - **Who else notices:** Somebody who was about to be told something about this person: a push that is still waiting is not sent any more. The notice itself goes too.
 - **Not certain:** After how many days finished rows go is for the owner. Until that clean-up runs, a push keeps the name when its notice does not say whose account it is about, above all the alert that somebody missed a Safe Return check-in (src/services/safeReturn/SafeReturnNotificationService.ts:260).
-- **Shown by:** measured: user_id gone, so the person's own rows go. In the rows of others only the link to the notice is emptied (notification_id unnamed), and the text stays. It names this person, for example as the writer of a chat message or a comment, and for a comment it also holds the beginning of what they wrote (src/lib/pushRetryQueue.ts:702, src/services/notifications/NotificationRouter.ts:427, src/services/notifications/NotificationTemplateService.ts:231, :465). The deletion removes the notices about the person before the ordinary steps run (src/services/accountDeletion/AccountDeletionService.ts:1343), so these steps also run first. They find the rows by their link to such a notice, and by its number in the details, because a row can be stored before its notice (src/lib/pushRetryQueue.ts:791, :794). An administrator who wrote a notice by hand stands in the details with the number of the account (src/routes/notifications.ts:737, src/services/notifications/NotificationRouter.ts:291); the last step puts a random number there. Finished rows are never deleted, only a claim that is no longer needed (src/lib/pushRetryQueue.ts:849). No job removes them after some days, and only that would reach pushes without a stored notice, which hold names too (src/routes/trips.ts:1418, src/routes/memories.ts:428). NOT-1 names no ruling; ruling 1.
+- **Shown by:** measured: user_id gone, so the person's own rows go. In the rows of others only the link to the notice is emptied (notification_id unnamed), and the text stays. It names this person, for example as the writer of a chat message or a comment, and for a comment it also holds the beginning of what they wrote (src/lib/pushRetryQueue.ts:702, src/services/notifications/NotificationRouter.ts:433, src/services/notifications/NotificationTemplateService.ts:231, :465). The deletion removes the notices about the person before the ordinary steps run (src/services/accountDeletion/AccountDeletionService.ts:1343), so these steps also run first. They find the rows by their link to such a notice, and by its number in the details, because a row can be stored before its notice (src/lib/pushRetryQueue.ts:791, :794). An administrator who wrote a notice by hand stands in the details with the number of the account (src/routes/notifications.ts:737, src/services/notifications/NotificationRouter.ts:297); the last step puts a random number there. Finished rows are never deleted, only a claim that is no longer needed (src/lib/pushRetryQueue.ts:849). No job removes them after some days, and only that would reach pushes without a stored notice, which hold names too (src/routes/trips.ts:1419, src/routes/memories.ts:428). NOT-1 names no ruling; ruling 1.
 
 ## `rank_event_outcome_receipts`
 
@@ -501,7 +501,7 @@ Would go.
 - **Why:** What was shown to you goes with the account. Where your profile was shown to others, a random number takes its place.
 - **What is done:** A number that leads to nobody takes the place of the person in `item_ids`.
 - **Not certain:** The 30 days are the owner's rule for the test phase (src/migrations/3501_discovery_recommendations_retention.sql:14). For later they are only the proposed period, until a lawyer has confirmed it (DIS-1).
-- **Shown by:** measured: user_id gone. Not measured, read in the code: a search writes down the travellers and Buddies it showed by the number of their account (src/routes/discoverySearch.ts:260 and :549, src/routes/mapSearch.ts:289, the number itself at src/lib/inputAssistance/searchCandidates.ts:655 and src/lib/mapTravelers.ts:379). So the number stays in rows of other people. Only somebody with an account can search (src/routes/discoverySearch.ts:109 and :409, src/routes/mapSearch.ts:146), so rows of visitors without one name nobody. It is replaced and not taken out, because a rule compares the length of the list with a count (src/migrations/3376_discovery_recommendations_per_request.sql:140). Written by the database function record_discovery_serve_request, called at src/lib/discoveryServeLog.ts:707. A job deletes every row after 30 days (src/lib/discoveryServeLogRetentionScheduler.ts:50). Ruling 1, DIS-1. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: user_id gone. Not measured, read in the code: a search writes down the travellers and Buddies it showed by the number of their account (src/routes/discoverySearch.ts:260 and :549, src/routes/mapSearch.ts:289, the number itself at src/lib/inputAssistance/searchCandidates.ts:655 and src/lib/mapTravelers.ts:374). So the number stays in rows of other people. Only somebody with an account can search (src/routes/discoverySearch.ts:109 and :409, src/routes/mapSearch.ts:146), so rows of visitors without one name nobody. It is replaced and not taken out, because a rule compares the length of the list with a count (src/migrations/3376_discovery_recommendations_per_request.sql:140). Written by the database function record_discovery_serve_request, called at src/lib/discoveryServeLog.ts:707. A job deletes every row after 30 days (src/lib/discoveryServeLogRetentionScheduler.ts:50). Ruling 1, DIS-1. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `roam_delivery_jobs`
 
@@ -539,7 +539,7 @@ Would go.
 - **Holds:** Files of old stories that still have to be deleted.
 - **Why:** It is a list of story files that wait to be deleted. Your files are deleted with the account, so your entries go too.
 - **What is done:** The rows go where `owner_id` is the person.
-- **Shown by:** measured: owner_id left, it has no key. Written at src/services/stories/storyRetention.ts:490, taken out at :794 once file and story are gone. The address of the file contains the person's id as well. The story itself is only deleted after its file is settled (:782), so while a file waits, the deletion finds it through the story (src/services/accountDeletion/AccountDeletionService.ts:777), and it keeps the names of files it could not confirm in a list of its own. This entry is not the last trace of a file. src/migrations/2998_story_retention.sql:172 says that the deletion removes these entries, and no step does. src/lib/deletion/leftoverIds.ts:87. POS-8.
+- **Shown by:** measured: owner_id left, it has no key. Written at src/services/stories/storyRetention.ts:449, taken out at :794 once file and story are gone. The address of the file contains the person's id as well. The story itself is only deleted after its file is settled (:782), so while a file waits, the deletion finds it through the story (src/services/accountDeletion/AccountDeletionService.ts:777), and it keeps the names of files it could not confirm in a list of its own. This entry is not the last trace of a file. src/migrations/2998_story_retention.sql:172 says that the deletion removes these entries, and no step does. src/lib/deletion/leftoverIds.ts:87. POS-8.
 
 ## `telegraph_chat_suggestions`
 
@@ -645,7 +645,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own list goes with the account. You are taken out of the lists of others.
 - **What is done:** The person is taken out of `seen_ids`.
 - **Not certain:** A running server also keeps each list in memory and writes the whole list again with the next suggestion (src/lib/suggestionSeenCache.ts:193-211). So the id can come back after this step, until 200 newer ones push it out or the list is not used for 7 days.
-- **Shown by:** measured: user_id gone, so the own list goes; seen_ids left, so the id stays in the lists of others. Written at src/lib/suggestionSeenCache.ts:95, called from src/routes/follows.ts:1531: ids of profiles only, at most 200. A list goes by itself after 7 days without use (src/lib/suggestionSeenCleanup.ts:84). NOT-5, src/lib/deletion/leftoverIds.ts:79. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: user_id gone, so the own list goes; seen_ids left, so the id stays in the lists of others. Written at src/lib/suggestionSeenCache.ts:95, called from src/routes/follows.ts:1544: ids of profiles only, at most 200. A list goes by itself after 7 days without use (src/lib/suggestionSeenCleanup.ts:84). NOT-5, src/lib/deletion/leftoverIds.ts:79. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `discovery_admin_audit_holds`
 
@@ -680,7 +680,7 @@ Would stay as it is.
 - **Holds:** The number of an identity check at the outside provider whose deletion was not confirmed.
 - **Why:** Without this number nobody could ask the provider again to delete the copy. It names nobody, and nothing beside it does.
 - **A lawyer has to confirm:** How long the number may stay, and who asks the provider.
-- **Not certain:** Nothing removes a row once the provider has confirmed (docs/qualification/claude-erasure-reconciliation/README.md:407).
+- **Not certain:** Nothing removes a row once the provider has confirmed (docs/qualification/claude-erasure-reconciliation/README.md:448).
 - **Shown by:** decided by the owner on 2026-12-18: only the provider and its number, without a person and a time (docs/qualification/claude-erasure-reconciliation/README.md:42). The deletion writes it itself at src/services/identityVerification/providerErasure.ts:221.
 
 ## `roam_review_endings`
@@ -706,7 +706,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** What the person did that counts for their activity score, such as posts and bookings.
 - **Why:** It only feeds your own score. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:447, called at src/routes/posts.ts:786, src/routes/rentABuddy.ts:3826 and :3828, src/routes/highlights.ts:2832 and src/routes/geofence.ts:1152. A row is a fixed word, a city and a category, and names nobody else. No job deletes by age; the score reads one year (src/compass/CompassActiveUserRewardEngine.ts:175). Ruling 1, no statement of its own (COM-9).
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:447, called at src/routes/posts.ts:786, src/routes/rentABuddy.ts:3849 and :3851, src/routes/highlights.ts:2832 and src/routes/geofence.ts:1167. A row is a fixed word, a city and a category, and names nobody else. No job deletes by age; the score reads one year (src/compass/CompassActiveUserRewardEngine.ts:175). Ruling 1, no statement of its own (COM-9).
 
 ## `compass_active_user_scores`
 
@@ -738,7 +738,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How active the person was with each kind of thing, as a score.
 - **Why:** It only concerns you. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:274 from the person's own activity, read nowhere. It names nobody else. No job deletes by age. Ruling 1, no statement of its own (COM-9).
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:253 from the person's own activity, read nowhere. It names nobody else. No job deletes by age. Ruling 1, no statement of its own (COM-9).
 
 ## `compass_city_reputation`
 
@@ -1046,7 +1046,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How each notice was sent to the person, and whether it arrived.
 - **Why:** It is the log of notices that were sent to you. Nobody needs it without your account.
-- **Shown by:** measured: user_id gone; notification_id gone, so the attempts to tell somebody else about this person go with that notice too. Written at src/services/notifications/NotificationRouter.ts:851 and src/lib/pushRetryQueue.ts:1877: channel, result, an error text and numbers, no name. NOT-1, ruling 1.
+- **Shown by:** measured: user_id gone; notification_id gone, so the attempts to tell somebody else about this person go with that notice too. Written at src/services/notifications/NotificationRouter.ts:857 and src/lib/pushRetryQueue.ts:1877: channel, result, an error text and numbers, no name. NOT-1, ruling 1.
 
 ## `post_destination_operations`
 
@@ -1257,7 +1257,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** What the person tapped on suggestions in the daily brief and in chats.
 - **Why:** It only tunes your own suggestions. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/lib/preferenceEvent.ts:16, src/routes/preferences.ts:148 and :238, src/routes/dailyBrief.ts:1051, src/routes/telegraphChat.ts:371, src/routes/telegraphFeedback.ts:87 and src/services/telegraph/actionRegistry.ts:165. recommendation_id is the number of a suggestion, never a person. No job deletes by age, although the owner set 30 days for similar counters. Ruling 1, COM-2.
+- **Shown by:** measured: user_id gone. Written at src/lib/preferenceEvent.ts:16, src/routes/preferences.ts:148 and :238, src/routes/dailyBrief.ts:1032, src/routes/telegraphChat.ts:371, src/routes/telegraphFeedback.ts:87 and src/services/telegraph/actionRegistry.ts:165. recommendation_id is the number of a suggestion, never a person. No job deletes by age, although the owner set 30 days for similar counters. Ruling 1, COM-2.
 
 ## `user_preference_profiles`
 

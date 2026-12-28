@@ -18,7 +18,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Why:** The log shows that age limits are enforced. It stays without your name.
 - **What is done:** A number that leads to nobody takes the place of the person in `target_id`.
 - **Not certain:** No screen and no code reads this log. If the owner does not need it, the rows could also go with the person.
-- **Shown by:** measured: actor_user_id is emptied by the database. NOT measured: for a circle, target_id is the number of the person who owns it (src/routes/circleAgeSettings.ts:127, src/lib/circleAge.ts:50), so the owner of a circle stays named today. For a meetup it is the number of the meetup (src/routes/meetups.ts:253, 480, 658). All rows about one circle get the same random number, so they still belong together. R4, ADM-6.
+- **Shown by:** measured: actor_user_id is emptied by the database. NOT measured: for a circle, target_id is the number of the person who owns it (src/routes/circleAgeSettings.ts:127, src/lib/circleAge.ts:50), so the owner of a circle stays named today. For a meetup it is the number of the meetup (src/routes/meetups.ts:254, 481, 659). All rows about one circle get the same random number, so they still belong together. R4, ADM-6.
 
 ## `circle_audit_events`
 
@@ -40,8 +40,8 @@ Would stay without the person. One of the 312 undecided tables.
 - **What is done:** `user_id` is emptied, and `response` is emptied there, only where `checkin_type` is `arrival` or `arrived` or `started` or `check_ok`.
 - **Who else notices:** The other person of the booking and the safety team. Today the booking goes with the traveller, and the check-ins of the Buddy go with it.
 - **A lawyer has to confirm:** How long safety records of a paid meeting may or must stay without names. No period is set.
-- **Not certain:** Without the name no screen counts such a row any more (src/routes/rentABuddyRollout.ts:1510). The calm ones could also go completely.
-- **Shown by:** measured: user_id unnamed by its key, response still filled; booking_id gone. Written at src/routes/rentABuddy.ts:5135 and :5224 and src/routes/rentABuddySpec.ts:750. The step only touches the four calm kinds; for the others the key takes the name and the words stay. A check-in that says something is wrong also makes an alert with the same words (src/lib/rentBuddyDistress.ts:82), on one of the two ways only since 18 December 2026. Ruling 4, 2138, SAF-7.
+- **Not certain:** Without the name no screen counts such a row any more (src/routes/rentABuddyRollout.ts:1517). The calm ones could also go completely.
+- **Shown by:** measured: user_id unnamed by its key, response still filled; booking_id gone. Written at src/routes/rentABuddy.ts:5158 and :5247 and src/routes/rentABuddySpec.ts:751. The step only touches the four calm kinds; for the others the key takes the name and the words stay. A check-in that says something is wrong also makes an alert with the same words (src/lib/rentBuddyDistress.ts:82), on one of the two ways only since 18 December 2026. Ruling 4, 2138, SAF-7.
 
 ## `rent_buddy_safety_events`
 
@@ -52,10 +52,10 @@ Would stay without the person. One of the 312 undecided tables.
 - **What is done:**
   1. A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
   2. A number that leads to nobody takes the place of the person in `metadata` where it names somewhere inside a row of `rent_buddy_profiles` whose `user_id` is the person.
-- **Who else notices:** The safety team and future travellers: repeated alerts about the same Buddy are counted (src/routes/rentABuddy.ts:8032). The other person of the booking, who may need the record to defend themselves.
+- **Who else notices:** The safety team and future travellers: repeated alerts about the same Buddy are counted (src/routes/rentABuddy.ts:8090). The other person of the booking, who may need the record to defend themselves.
 - **A lawyer has to confirm:** How long an alert about a paid meeting may or must stay without names, for example for claims after an injury or harassment. No period is set.
 - **Not certain:** The words can say who somebody is, even without a name beside them. They stay here because the team needs them. Today any alert on a booking stops the deletion of the traveller. Once the booking can stay, an alert that is still open will not, and nobody looks for one: should it hold the deletion until the team has closed it? An alert without a booking leads to nobody once the name is gone, and could go. The alert refuses to let its booking go, so the booking has to stay without the traveller, which a separate change for the bookings is to allow. Besides that, the number of an alert about ending early is a hash of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102). It has to become a random number, also in the team's notes and notices that point at it, otherwise it still leads to the person.
-- **Shown by:** measured: actor_user_id and target_user_id unnamed by their keys; booking_id held (erasure_held:rent_a_buddy_records), so one alert, also a closed one, stops the deletion of the traveller. Written at src/routes/rentABuddy.ts:4343 and :7877, src/routes/rentABuddySpec.ts:915 and src/services/notifications/buddySafetyAlertNotifier.ts:300. The details hold the words of the person and ids of bookings (src/lib/rentBuddySessionNow.ts:335), and for a scam complaint the number of the Buddy profile (src/routes/rentABuddy.ts:7882). Ruling 4, 2138, SAF-7; the owner has it as an open question (MON-7). NOT measured: a complaint about a false meeting place names the Buddy only inside metadata, by the number of the page (src/routes/rentABuddy.ts:7877-7882); the steps reach it.
+- **Shown by:** measured: actor_user_id and target_user_id unnamed by their keys; booking_id held (erasure_held:rent_a_buddy_records), so one alert, also a closed one, stops the deletion of the traveller. Written at src/routes/rentABuddy.ts:4366 and :7935, src/routes/rentABuddySpec.ts:916 and src/services/notifications/buddySafetyAlertNotifier.ts:300. The details hold the words of the person and ids of bookings (src/lib/rentBuddySessionNow.ts:335), and for a scam complaint the number of the Buddy profile (src/routes/rentABuddy.ts:7940). Ruling 4, 2138, SAF-7; the owner has it as an open question (MON-7). NOT measured: a complaint about a false meeting place names the Buddy only inside metadata, by the number of the page (src/routes/rentABuddy.ts:7935-7940); the steps reach it.
 
 ## `safe_return_contacts`
 
@@ -66,7 +66,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **What is done:** `contact_user_id` is emptied, and `contact_name`, `contact_phone`, `contact_email` are emptied there.
 - **Who else notices:** The traveller who chose this person. A timer that is still running can no longer alert them, and nothing tells the traveller.
 - **Not certain:** Older entries can hold a name with a phone number or an e-mail address and no account. If such a person leaves, no link leads there.
-- **Shown by:** measured: contact_user_id unnamed, but contact_name, contact_phone and contact_email still filled; session_id gone. Written at src/services/safeReturn/SafeReturnService.ts:288-301; the app sends the name (travel-buddy-standalone/src/components/safeReturn/SafeReturnSetupSheet.tsx:283). Ruling 3, SAF-3.
+- **Shown by:** measured: contact_user_id unnamed, but contact_name, contact_phone and contact_email still filled; session_id gone. Written at src/services/safeReturn/SafeReturnService.ts:304-317; the app sends the name (travel-buddy-standalone/src/components/safeReturn/SafeReturnSetupSheet.tsx:284). Ruling 3, SAF-3.
 
 ## `notifications`
 
@@ -81,7 +81,7 @@ Would go.
   4. A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
 - **Who else notices:** The contact no longer finds the old alert, and the organizer no longer finds the note that somebody left.
 - **Not certain:** A digest of several notices and the notice about a layover together hold only a name (src/services/notifications/NotificationDigestService.ts:206-215, src/services/layover/LayoverCrewAbortNotice.ts:324). No step can find a name in a text; old notices would have to be deleted by age.
-- **Shown by:** the deletion already removes every notice they got and every one that names them as the person who did something (src/services/accountDeletion/AccountDeletionService.ts:1342-1343). NOT measured: an alert about a missed check-in goes to the contact, the host and the crew with the name, area and time in its text and without actor_id (src/services/safeReturn/SafeReturnNotificationService.ts:260, 357, 435, 511); source_id holds the number of the timer. "Left your trip" has the name in the text and the account inside source_id (src/routes/tripLeave.ts:122-126). A notice about a stamp for a follow (src/routes/follows.ts:261) and one that an administrator wrote (src/routes/notifications.ts:732-739) have the number of the account in source_id or metadata. Ruling 1.
+- **Shown by:** the deletion already removes every notice they got and every one that names them as the person who did something (src/services/accountDeletion/AccountDeletionService.ts:1342-1343). NOT measured: an alert about a missed check-in goes to the contact, the host and the crew with the name, area and time in its text and without actor_id (src/services/safeReturn/SafeReturnNotificationService.ts:260, 357, 435, 511); source_id holds the number of the timer. "Left your trip" has the name in the text and the account inside source_id (src/routes/tripLeave.ts:123-127). A notice about a stamp for a follow (src/routes/follows.ts:274) and one that an administrator wrote (src/routes/notifications.ts:732-739) have the number of the account in source_id or metadata. Ruling 1.
 
 ## `safe_return_events`
 
@@ -127,7 +127,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Whether a traveller wants to be asked after a Buddy session if they are all right. And how many emergency contacts a Buddy had when a booking started.
 - **Why:** It is about your own safety at one booking, and nobody else needs it.
-- **Shown by:** measured: user_id gone, booking_id gone; written at src/lib/rentBuddySafeReturn.ts:53 for the traveller, whose choice is read at :148 when the session is over, and at src/routes/rentABuddy.ts:3632 for the Buddy who starts the booking: two yes-or-no answers and a number, never a contact. 2138, MON-14.
+- **Shown by:** measured: user_id gone, booking_id gone; written at src/lib/rentBuddySafeReturn.ts:54 for the traveller, whose choice is read at :148 when the session is over, and at src/routes/rentABuddy.ts:3655 for the Buddy who starts the booking: two yes-or-no answers and a number, never a contact. 2138, MON-14.
 
 ## `safe_return_pending_alerts`
 
@@ -144,5 +144,5 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** A timer for coming back safely, with a note for emergencies.
 - **Why:** It is your own safety record. It goes with the account.
-- **Not certain:** The app says that sessions older than 90 days are removed (travel-buddy-standalone/app/safety-history.tsx:315), and nothing does that. A timer that still runs is neither closed nor does it stop the deletion, although src/lib/locationPurposes.ts:193 says that it is closed first.
-- **Shown by:** measured: user_id gone, subgroup_id unnamed; written at src/services/safeReturn/SafeReturnService.ts:259. Contacts, shares, log and waiting alerts hang on it and go with it. SAF-3.
+- **Not certain:** The app says that sessions older than 90 days are removed (travel-buddy-standalone/app/safety-history.tsx:316), and nothing does that. A timer that still runs is neither closed nor does it stop the deletion, although src/lib/locationPurposes.ts:193 says that it is closed first.
+- **Shown by:** measured: user_id gone, subgroup_id unnamed; written at src/services/safeReturn/SafeReturnService.ts:275. Contacts, shares, log and waiting alerts hang on it and go with it. SAF-3.

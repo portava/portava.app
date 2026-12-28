@@ -145,7 +145,7 @@ Would stay without the person.
 - **Holds:** How long a visit to a place takes, and who checked it.
 - **Why:** The fact about the place stays. The name of the staff member who checked it goes with their account.
 - **What is done:** `stated_by` is emptied.
-- **Shown by:** measured: stated_by left. Written at src/services/airport/LayoverPlaceDwell.ts:161 by administrators only. The deletion already does the same for other checked layover facts (src/services/accountDeletion/AccountDeletionService.ts:1712). Rulings R2, ADM-1, and the one way for staff names as applied in 2138.
+- **Shown by:** measured: stated_by left. Written at src/services/airport/LayoverPlaceDwell.ts:161 by administrators only. The deletion already does the same for other checked layover facts (src/services/accountDeletion/AccountDeletionService.ts:1716). Rulings R2, ADM-1, and the one way for staff names as applied in 2138.
 
 ## `media_asset_lifecycle_events`
 
@@ -184,7 +184,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Why:** These are facts about places. The name of whoever checked one goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
 - **Not certain:** Nothing in the code shows what was once put into the free column metadata.
-- **Shown by:** measured: verified_by is emptied by the database. No code writes the table, it was replaced by another list of places (src/scripts/checkWriterlessReads.ts:167). One reader is left (src/services/location/GeoZoneService.ts:166). PLA-5, ADM-1. The database does it.
+- **Shown by:** measured: verified_by is emptied by the database. No code writes the table, it was replaced by another list of places (src/scripts/checkWriterlessReads.ts:167). One reader is left (src/services/location/GeoZoneService.ts:171). PLA-5, ADM-1. The database does it.
 
 ## `price_baselines`
 
@@ -257,7 +257,7 @@ Would stay without the person. One of the 312 undecided tables.
   1. `resource_id` is emptied, and `reason` is emptied there.
   2. `resource_id` is emptied where it leads to a row of `rent_buddy_safety_events` whose `actor_user_id` is the person.
 - **Not certain:** The second step takes the number off every alert the person raised, because a step cannot pick only the ones about ending early. The alerts themselves stay. A reason that staff type when they open a booking stays too, and it can name somebody.
-- **Shown by:** measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8013, 8412), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8413). Otherwise it is a booking (src/routes/rentABuddy.ts:8324-8328), a switch (src/routes/rentABuddy.ts:7600, 7630) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.
+- **Shown by:** measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8071, 8470), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8471). Otherwise it is a booking (src/routes/rentABuddy.ts:8382-8386), a switch (src/routes/rentABuddy.ts:7666, 7696) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.
 
 ## `rent_buddy_admin_actions`
 
@@ -273,7 +273,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Who else notices:** Staff can no longer read why this person was limited or suspended, or see here which warning a decision was about.
 - **A lawyer has to confirm:** Whether the reason for a suspension has to be kept for some time, in case the person goes to court.
 - **Not certain:** Notes on tours, reviews, disputes, payouts and safety alerts stay. They are about the thing, but staff can have written a name into them. The common proposal for staff names keeps them only for decisions about money. This log has decisions about payouts and fees too, but the database takes the name off every row, and the first step takes it off fee rules as well. Only for alerts about ending early. Their number is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and this log repeats it (src/routes/rentABuddySafetyAlerts.ts:109). When the alert gets a random number, the copy here has to get the same one, because the list of alerts reads from it who handled an alert (src/lib/rentBuddySafetyAlerts.ts:237). The steps above work without that.
-- **Shown by:** measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7153, 7209, 8004, 8403, src/routes/rentABuddyMarketplace.ts:3079, 3102), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3057), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6478-6548, 8266, src/routes/rentABuddySpec.ts:1149, 1190, 1228, src/routes/rentABuddyMarketplace.ts:2808-2854, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6360, 6432), and the warning for decisions about one (src/routes/rentABuddy.ts:6924, 7027, 7066). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8395, 8408). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:2027, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.
+- **Shown by:** measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7219, 7275, 8062, 8461, src/routes/rentABuddyMarketplace.ts:3065, 3088), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3043), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6555-6625, 8324, src/routes/rentABuddySpec.ts:1149, 1192, 1231, src/routes/rentABuddyMarketplace.ts:2794-2840, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6419, 6509), and the warning for decisions about one (src/routes/rentABuddy.ts:6998, 7097, 7132). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8453, 8466). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:2031, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.
 
 ## `rent_buddy_city_restrictions`
 
@@ -282,7 +282,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** Extra rules for a city or a kind of service, with the reason
 - **Why:** The rule protects people in that city, so it stays. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3117, read before a booking at src/routes/rentABuddy.ts:1612. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.
+- **Shown by:** measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3103, read before a booking at src/routes/rentABuddy.ts:1635. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.
 
 ## `rent_buddy_city_rollouts`
 
@@ -291,7 +291,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** In which cities Rent a Buddy is open, paused or closed, with staff notes
 - **Why:** The service needs this list to know where it is open. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:601, 656, 742, 776, 815, src/routes/rentABuddySpec.ts:1758, 2205, 2277. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
+- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:602, 657, 743, 779, 818, src/routes/rentABuddySpec.ts:1762, 2209, 2281. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
 
 ## `rent_buddy_global_controls`
 
@@ -300,7 +300,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** The main switches of Rent a Buddy, and who changed them last
 - **Why:** The switches are needed to run the service. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: updated_by_admin_id unnamed by the database. One row only, written at src/routes/rentABuddyRollout.ts:1224. A copy of the staff member's number stands in the launch log, see rent_buddy_launch_audit_logs. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:119. The database does it.
+- **Shown by:** measured: updated_by_admin_id unnamed by the database. One row only, written at src/routes/rentABuddyRollout.ts:1230. A copy of the staff member's number stands in the launch log, see rent_buddy_launch_audit_logs. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:119. The database does it.
 
 ## `rent_buddy_launch_audit_logs`
 
@@ -309,7 +309,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** What staff changed while Rent a Buddy was opened city by city
 - **Why:** The history of the launch stays. The names of staff and of testers are not needed for it.
 - **What is done:** A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
-- **Shown by:** measured: admin_id unnamed by the database. The measurement cannot see the rest: metadata holds the tester's account number when early access is given or taken (src/routes/rentABuddyRollout.ts:996, 1043), and the staff member's own number when a main switch changes, because the whole change is copied (src/routes/rentABuddyRollout.ts:1204, 1247). The step puts a random number in both places and leaves the rest. So the log still shows which switch was changed, and that early access was given to and taken from the same tester. Written only at src/routes/rentABuddyRollout.ts:522, read by staff at src/routes/rentABuddyRollout.ts:1267. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:120.
+- **Shown by:** measured: admin_id unnamed by the database. The measurement cannot see the rest: metadata holds the tester's account number when early access is given or taken (src/routes/rentABuddyRollout.ts:1001, 1048), and the staff member's own number when a main switch changes, because the whole change is copied (src/routes/rentABuddyRollout.ts:1209, 1253). The step puts a random number in both places and leaves the rest. So the log still shows which switch was changed, and that early access was given to and taken from the same tester. Written only at src/routes/rentABuddyRollout.ts:523, read by staff at src/routes/rentABuddyRollout.ts:1273. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:120.
 
 ## `rent_buddy_launch_checklists`
 
@@ -318,7 +318,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** Which tests a city passed before the launch, and who tested
 - **Why:** The result of the tests stays. The name of the staff member who tested is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: tested_by_admin_id unnamed by the database. Written at src/routes/rentABuddyRollout.ts:1076, 1105, 1129, 1159. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:121. The database does it.
+- **Shown by:** measured: tested_by_admin_id unnamed by the database. Written at src/routes/rentABuddyRollout.ts:1081, 1110, 1134, 1164. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:121. The database does it.
 
 ## `rent_buddy_launch_controls`
 
@@ -327,7 +327,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** Rules per country, city and service: open or closed, minimum age, required checks
 - **Why:** These rules protect everybody who books. The staff member's name is not needed for them.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7628. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.
+- **Shown by:** measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7694. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.
 
 ## `stamp_admin_audit_log`
 
@@ -358,7 +358,7 @@ Would stay without the person.
 - **Holds:** Jobs that draw the picture of a stamp, and what started them.
 - **Why:** The job stays, because the picture is for everybody. If you work for the team and started it, a random number takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `triggered_by_action` where it has the person somewhere inside.
-- **Shown by:** measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:828, :852, :920). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:550, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.
+- **Shown by:** measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:828, :852, :920). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:572, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.
 
 ## `trend_integrity_reviews`
 
