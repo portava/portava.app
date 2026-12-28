@@ -97,12 +97,27 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     ]);
   });
 
+  it("detects a disabled 4469 cooldown guard", () => {
+    stops(inside("ALTER TABLE public.user_interaction_cooldowns DISABLE TRIGGER interaction_pause_kept;"), [
+      /^STOP \| trigger differs \| public\.user_interaction_cooldowns\.interaction_pause_kept \(row 393\): expected .*, disabled$/,
+    ]);
+  });
+
   it("requires service-only execution of the 4470 share counter", () => {
     stops(inside("GRANT EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) TO authenticated;"), [
       /^STOP \| unexpected grant to authenticated \| public\.count_event_share_link_use\(uuid\) \(row 393\): found EXECUTE$/,
     ]);
     stops(inside("REVOKE EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) FROM service_role;"), [
       /^STOP \| grant to service_role missing \| public\.count_event_share_link_use\(uuid\) \(row 393\): expected EXECUTE$/,
+    ]);
+  });
+
+  it("requires service-only execution of 4470 event departure", () => {
+    stops(inside("GRANT EXECUTE ON FUNCTION public.leave_event(uuid, uuid, boolean) TO authenticated;"), [
+      /^STOP \| unexpected grant to authenticated \| public\.leave_event\(uuid, uuid, boolean\) \(row 393\): found EXECUTE$/,
+    ]);
+    stops(inside("REVOKE EXECUTE ON FUNCTION public.leave_event(uuid, uuid, boolean) FROM service_role;"), [
+      /^STOP \| grant to service_role missing \| public\.leave_event\(uuid, uuid, boolean\) \(row 393\): expected EXECUTE$/,
     ]);
   });
 
