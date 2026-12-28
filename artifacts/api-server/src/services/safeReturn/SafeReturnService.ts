@@ -396,7 +396,17 @@ export async function startSession(
       if (!Array.isArray(recipients.data)) return { outcome: "unavailable", reason: "Recipient list unavailable" };
       if (recipients.data.some(c => c.contact_method !== "in_app" || !c.contact_user_id)) return { outcome: "no_match" };
     }
-    const now = new Date(Date.now()).toISOString();
+    const startedAt = Date.now();
+    const now = new Date(startedAt).toISOString();
+    if (!review) {
+      // A saved timer whose end has passed would alert the contacts at once. A layover
+      // timer can be late from the moment it is made: that person is told so on purpose.
+      const saved = await getSessionById(db, sessionId, userId);
+      if (!saved.ok) return { outcome: "unavailable", reason: saved.reason };
+      const { status, timerEndAt, createdAt } = saved.value ?? {};
+      if (status === "pending" && timerEndAt && Date.parse(timerEndAt) <= startedAt &&
+          !(Date.parse(timerEndAt) <= Date.parse(createdAt ?? ""))) return { outcome: "no_match" };
+    }
     // The API checks Trips and plan permissions. The reviewed writer must
     // still see those exact sources and contacts when the timer changes.
     // Missing RPC support is unavailable, never a retry as a legacy start.
@@ -514,8 +524,9 @@ export async function confirmSafe(
     const result = settleMutation(data, error, "confirmSafe");
     if (result.outcome !== "ok") return result;
     await writeEvent(db, sessionId, userId, "safe_confirmed");
-    // Feed into Trust Engine (fire-and-forget; flag-gated internally)
-    void recordTrustEvent(db, {
+    // Feed into Trust Engine (fire-and-forget; flag-gated internally).
+    // A timer that was only saved never ran, so closing it is no completed return.
+    if (result.session.timerStartAt) void recordTrustEvent(db, {
       userId,
       eventType: "safe_return_completed",
       category: "respect_safety",

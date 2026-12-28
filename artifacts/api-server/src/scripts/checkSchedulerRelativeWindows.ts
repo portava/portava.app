@@ -216,6 +216,16 @@ export const DEFECT_LABELS = ["LOSES-DATA:", "UNCLASSIFIED:"] as const;
 export const ALLOWLIST: readonly AllowEntry[] = [
   // ── governed: the window is not the hazard here ───────────────────────────
   {
+    key: 'services/safeReturn/SafeReturnStartAward.ts::finishSafeReturnStartAwards::safe_return_sessions.gte("timer_start_at")',
+    kind: "governed",
+    requires: ["const WINDOW_MS = 24 * 60 * 60", "awardSafeReturnStart(db, {"],
+    reason:
+      "A repair pass, not the path that awards: the start request awards first, and this read only looks for a start whose " +
+      "stamp or notice is missing. Every tick reads the whole last 24 hours again and marks nothing as done, so a gap " +
+      "between ticks skips no start unless the server is down for a whole day. The limit is deliberate: a Safety First " +
+      "notice a day after the timer started would confuse, and older starts are historical awards that are not rewritten.",
+  },
+  {
     key: 'services/layover/LayoverDecisionStore.ts::decisionsInWindow::layover_certified_computations.gte("computed_at")',
     kind: "governed",
     requires: [".limit(DECISION_WINDOW_LIMIT + 1)", "export async function decisionsInWindow("], // the bound is THIS read's own text (unique in the file since B58 LAY-2): delete it and the entry goes stale

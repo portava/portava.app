@@ -205,22 +205,22 @@ const REGISTRY: readonly Site[] = [
     guard: /if \(Number\(summary\.data\.averageAsBuddy\) >= 4\.8 && Number\(summary\.data\.asBuddy\) >= 3\) \{/,
     why: "a ratings property; no place",
   },
-  // ── routes/safeReturn.ts ─────────────────────────────────────────────────
+  // ── Safe Return ──────────────────────────────────────────────────────────
   {
-    file: "routes/safeReturn.ts",
+    file: "services/safeReturn/SafeReturnStartAward.ts",
     args: /definitionSlug: "safe_return_ready"/,
     slugs: ["safe_return_ready"],
     basis: "action_itself",
-    guard: /const result = await awardStamp\(sc, \{\s*\n\s*userId:\s*user\.id,\s*\n\s*definitionSlug: "safe_return_ready",/,
-    why: "names activating Safe Return, which happened; no place",
+    guard: /\.gte\("timer_start_at", since\)\.lte\("timer_start_at", until\)/,
+    why: "names activating Safe Return, which happened: the first start awards it, and the scheduler only looks at timers that started; no place",
   },
   {
     file: "routes/safeReturn.ts",
     args: /definitionSlug: "safe_return_completed"/,
     slugs: ["safe_return_completed"],
     basis: "confirmed_occurrence",
-    guard: /suggestionReason: "You confirmed a Safe Return"/,
-    why: "the person confirmed their own return; no place",
+    guard: /if \(session\.timerStartAt\) void \(async \(\) => \{/,
+    why: "the person confirmed their own return from a timer that ran; no place",
   },
   // ── admin / internal / backfill ──────────────────────────────────────────
   {

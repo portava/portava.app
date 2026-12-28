@@ -40,7 +40,7 @@ import {
   parseIds,
 } from "../routes/telegraphLinkPreview.js";
 import { firstExternalUrl, portavaOwnHosts, sourceDigest, LINK_PREVIEW_BATCH_MAX } from "../services/telegraph/linkPreviews.js";
-import { PORTAVA_LINK_HOSTS } from "../lib/inputAssistance/pasteEventLinks.js";
+import { PORTAVA_LINK_HOSTS, parseEventLink } from "../lib/inputAssistance/pasteEventLinks.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001"; // sender
 const BOB = "bbbbbbbb-0000-4000-8000-000000000002"; // recipient
@@ -560,6 +560,10 @@ describe("link extraction", () => {
   it("X2 Portava's own hosts include every host pasteEventLinks treats as Portava's", () => {
     const own = portavaOwnHosts({}, null);
     for (const h of PORTAVA_LINK_HOSTS) assert.ok(own.has(h), h);
+    for (const h of ["rumazi.com", "www.rumazi.com", "rumazi-production-api.onrender.com", "rumazi-staging.onrender.com"]) {
+      assert.equal(firstExternalUrl(`https://${h}/u/wanderer https://public.example/a`, own), "https://public.example/a", h);
+      assert.deepEqual(parseEventLink(`https://${h}/event/00000000-0000-4000-8000-000000000001?share=${"a".repeat(32)}`, {}), { eventId: "00000000-0000-4000-8000-000000000001" }, h);
+    }
     assert.ok(portavaOwnHosts({}, "https://abc.supabase.co").has("abc.supabase.co"));
     assert.ok(portavaOwnHosts({ PORTAVA_WEB_ORIGIN: "https://staging.portava.example" }, null).has("staging.portava.example"));
     assert.equal(firstExternalUrl("https://abc.supabase.co/storage/v1/x https://public.example/q", portavaOwnHosts({}, "https://abc.supabase.co")), "https://public.example/q");

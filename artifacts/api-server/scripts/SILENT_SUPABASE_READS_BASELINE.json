@@ -38,7 +38,7 @@
   "artifacts/api-server/src/routes/pulse.ts::S2": 16,
   "artifacts/api-server/src/routes/pulse.ts::S4": 3,
   "artifacts/api-server/src/routes/reviews.ts::S2": 1,
-  "artifacts/api-server/src/routes/safeReturn.ts::S2": 3,
+  "artifacts/api-server/src/routes/safeReturn.ts::S2": 2,
   "artifacts/api-server/src/routes/tags.ts::S2": 5,
   "artifacts/api-server/src/routes/tags.ts::S4": 1,
   "artifacts/api-server/src/routes/telegraph.ts::S2": 2,
