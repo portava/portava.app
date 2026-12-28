@@ -3058,7 +3058,7 @@
         "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "890fe628f1f85479292eb5a5b3165faf708a9982",
         "artifacts/api-server/src/compass/PassportRemembersService.ts": "077442134a1584d308224c445da6af0ad2b21253",
         "artifacts/api-server/src/routes/compassAutopilot.ts": "e7c741c74435c1d890d5aea6378cd4002411c6e9",
-        "artifacts/api-server/src/routes/tripDecisions.ts": "fa3b6f8fdf266a6b0f8e796327f2f6c1043bc88e",
+        "artifacts/api-server/src/routes/tripDecisions.ts": "4294272f18d8181b9134531a3babfc193343b96d",
         "artifacts/api-server/src/test/compass-autopilot.test.ts": "6e3e454f380f20f3305e724674c5ee695ab891cf"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -3127,7 +3127,8 @@
       "review20261227": "CT-11, CX-09 and CC-12. The Safe Return hold also covers Ask Compass, Telegraph cards and Compass Home. A flag table that cannot be read closes the capabilities and leaves the safety stops on. What changed in each of the 64 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 47 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: PassportRemembersService.ts.",
-      "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses."
+      "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses.",
+      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -6909,7 +6910,7 @@
         "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "5d7f53be1c3240c4b10967f515b2c55171cccf94",
         "artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts": "ffa6ea7e1ceb9e2113b931ce549b0a8152c4c8fe",
         "travel-buddy-standalone/src/features/trips/planning/tripBallots.ts": "e80d04e00e2912b403fb9af9bfaff71b88c9776c",
-        "artifacts/api-server/src/routes/tripDecisions.ts": "fa3b6f8fdf266a6b0f8e796327f2f6c1043bc88e",
+        "artifacts/api-server/src/routes/tripDecisions.ts": "4294272f18d8181b9134531a3babfc193343b96d",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "d4f725091623eb586120a6dd688e3df394fff9c5",
         "artifacts/api-server/src/test/db/friendRequestDecisions.db.test.ts": "291e807d9f1493546cab41eb577b0b51aa2cd67f",
         "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "4a9e1e9643109df6aed0bfcfc0fd7bae28d34c41",
@@ -7168,7 +7169,8 @@
       "review20261227": "TR6, TR23, TR87, TR103, TR116, TR150, TR213, TR319, TR376, TR401 and TR402. Several rows named a migration or a switch as the obstacle that has since reached production. TR23, TR87 and TR319 should be graded again. What changed in each of the 312 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 109 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261228CombinedLocal": "a9486f8982. Reservations and trip transitions compare the observed state. Buddy changes are serialized by 4467 and reviews check the booking. Test fixtures cover session cleanup, account table variants, rollback order, notifications, media and checkout. No new trip authority is inferred from those fixtures. The ballot reports expiry separately and a refused dismissal restores the visible reservation. The server retains authority over both decisions. Seven new test files cover Friends, late answers, the historical post media triggers and Buddy changes, time slots and reviews. These run on disposable copies and add no production routes or permissions.",
-      "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact."
+      "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
+      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
