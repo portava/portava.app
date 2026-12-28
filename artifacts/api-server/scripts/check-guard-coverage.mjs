@@ -834,9 +834,10 @@ const EXEMPT = [
   {
     file: 'src/test/helpers/runSchemaAudit.ts',
     reason:
-      'Test-only starter of audit:schema for auditSchemaWithdrawnGrants.test.ts and auditSchemaDecisionOne.db.test.ts, ' +
+      'Test-only starter of the hosted checks for auditSchemaWithdrawnGrants.test.ts, auditSchemaDecisionOne.db.test.ts ' +
+      'and hostedStructureChecks.db.test.ts, ' +
       'not a package/workflow entry point. It names the variables only to hand literal placeholders to a child ' +
-      'process, whose environment is built from nothing else but PATH and HOME. The child is the real auditor and ' +
+      'process, whose environment is built from nothing else but PATH and HOME. The child is the real check and ' +
       'passes its own front door. Its fetch is replaced before it starts (managementApiStub.mjs): it answers one ' +
       'placeholder address in memory or through psql on a loopback database, and refuses every other request. This ' +
       'file constructs no client and sends nothing. EXEMPTION MEANS UNGUARDED, NOT SAFE: if a target or a token ever ' +
