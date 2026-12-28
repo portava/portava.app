@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet,
   Alert, TextInput, Platform, Animated, RefreshControl,
-} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput } from '../../src/components/ui/Modal.tsx';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -243,7 +243,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <TextInput
+              <DraftInput
                 style={st.composerInput}
                 placeholder="Introduce yourself… (optional)" accessibilityLabel="Message request (optional)"
                 placeholderTextColor={color.mute}

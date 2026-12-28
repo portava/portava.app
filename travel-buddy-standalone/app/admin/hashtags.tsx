@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, FlatList,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput } from '../../src/components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
@@ -292,7 +292,7 @@ export default function AdminHashtagsScreen() {
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Rename #{renameTarget?.slug}</Text>
-            <TextInput
+            <DraftInput
               style={s.modalInput}
               placeholder="New display name…" accessibilityLabel="New display name"
               placeholderTextColor={color.mute}
@@ -327,7 +327,7 @@ export default function AdminHashtagsScreen() {
             <Text style={s.modalHint}>
               All posts tagged #{mergeSource?.slug} will be re-tagged with the target. This cannot be undone.
             </Text>
-            <TextInput
+            <DraftInput
               style={s.modalInput}
               placeholder="Target hashtag slug (e.g. travel)" accessibilityLabel="Target hashtag slug"
               placeholderTextColor={color.mute}

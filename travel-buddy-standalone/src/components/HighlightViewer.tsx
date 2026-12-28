@@ -24,7 +24,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
   Alert, Dimensions, ActivityIndicator, TextInput, Platform,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
@@ -645,9 +645,9 @@ export function HighlightViewer({
               <Plus size={20} color="#fff" />
             </Pressable>
           )}
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
+          <DraftDismiss onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
             <X size={20} color="#fff" />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
@@ -686,7 +686,7 @@ export function HighlightViewer({
 
           {replyOpen && (
             <View style={s.replyRow}>
-              <TextInput
+              <DraftInput
                 style={s.replyInput}
                 placeholder="Send a reply…" accessibilityLabel="Reply"
                 placeholderTextColor="rgba(255,255,255,0.5)"

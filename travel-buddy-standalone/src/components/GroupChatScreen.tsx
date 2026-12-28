@@ -26,7 +26,7 @@ import {
   TextInput,
   Animated,
 } from 'react-native';
-import { Modal } from './ui/Modal.tsx';
+import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
@@ -166,7 +166,7 @@ function LongPressActionSheet({
   if (showReport) {
     return (
       <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-        <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+        <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
         <View style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           <Text style={las.reportTitle}>Report this message</Text>
@@ -183,7 +183,7 @@ function LongPressActionSheet({
             </Pressable>
           ))}
           {reportReason !== null && (
-            <TextInput
+            <DraftInput
               style={las.detailInput}
               value={reportDetail}
               onChangeText={setReportDetail}

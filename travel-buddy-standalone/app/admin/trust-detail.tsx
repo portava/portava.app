@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Modal } from '../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Modal, DraftInput } from '../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -150,7 +150,7 @@ function RestrictModal({onClose,onApply}:{
           ))}
 
           <Text style={[s.fieldLabel, { marginTop: 8 }]}>Reason (required)</Text>
-          <TextInput
+          <DraftInput
             style={s.textArea}
             value={reason}
             onChangeText={setReason}

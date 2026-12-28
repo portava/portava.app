@@ -16,7 +16,7 @@
  * as it was read before, and what the reader looks at stays where it is.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, TextInput, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
+import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, TextInput, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal, DraftInput } from '../../../src/components/ui/Modal.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
@@ -343,7 +343,7 @@ export default function AdminSafetyAlerts() {
             <View style={m.sheet}>
               <Text style={m.title} accessibilityRole="header">Close this alert</Text>
               {closing ? <Text style={c.meta}>{which(closing)}</Text> : null}
-              <TextInput
+              <DraftInput
                 style={m.input} value={note} onChangeText={setNote} multiline maxLength={2000}
                 placeholder="What was done? Only administrators see this." placeholderTextColor={color.mute}
                 accessibilityLabel="What was done" testID="alert-note"

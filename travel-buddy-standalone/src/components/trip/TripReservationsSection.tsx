@@ -22,7 +22,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Modal } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,
@@ -400,9 +400,9 @@ export function ImportSheet({
             <Text style={sh.title}>
               {step === 'paste' ? 'Paste a confirmation' : waiting ? 'Bookings to confirm' : 'Review extracted reservations'}
             </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={12}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={12}>
               <X size={20} color={color.ink} />
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           {/* Both bodies are content-sized (the review list shrinking only past the sheet's 85% cap). `flex: 1` (basis 0)
@@ -413,7 +413,7 @@ export function ImportSheet({
               <Text style={sh.hint}>
                 Paste a confirmation email, booking summary, or text message below. We'll extract the reservation details for you to review.
               </Text>
-              <TextInput
+              <DraftInput
                 style={sh.textArea}
                 value={text}
                 onChangeText={setText}
@@ -463,9 +463,9 @@ export function ImportSheet({
                 <View style={sh.allDoneBox}>
                   <Check size={22} color={color.success} />
                   <Text style={sh.allDoneText}>All done! Your reservations have been processed.</Text>
-                  <Pressable accessibilityRole="button" style={[sh.submitBtn, { alignSelf: 'stretch' }]} onPress={onDismiss}>
+                  <DraftDismiss accessibilityRole="button" style={[sh.submitBtn, { alignSelf: 'stretch' }]} onPress={onDismiss}>
                     <Text style={sh.submitText}>Close</Text>
-                  </Pressable>
+                  </DraftDismiss>
                 </View>
               ) : (
                 rows.map((row) => (

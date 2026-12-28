@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import type { CaptionSource } from '../../services/media/captions.ts';
 import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -94,12 +94,12 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
       {draft ? <>
         <Text style={styles.copy}>{draft.aiLabel}</Text>
         <Text style={styles.copy}>Publishing replaces any existing {draft.language} caption track. The original {draft.sourceLanguage} and other language tracks are preserved.</Text>
-        <TextInput accessibilityLabel="Translated WebVTT captions" value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={styles.input} />
+        <DraftInput accessibilityLabel="Translated WebVTT captions" value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={styles.input} />
         <Pressable accessibilityRole="checkbox" accessibilityLabel="I reviewed these captions and have permission to publish them" accessibilityState={{ checked: reviewed, disabled: busy }} disabled={busy} onPress={() => setReviewed(!reviewed)} style={styles.button}><Text style={styles.buttonText}>{reviewed ? '☑' : '☐'} I reviewed these captions and have permission to publish them.</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Publish reviewed translation" accessibilityState={{ disabled: busy || !reviewed || !ready, busy }} disabled={busy || !reviewed || !ready} onPress={() => void run('publish')} style={styles.button}><Text style={styles.buttonText}>Publish reviewed translation</Text></Pressable>
       </> : null}
       <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm revoke translation and erase drafts' : 'Revoke translation and erase drafts'} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm withdrawal and draft erasure' : 'Withdraw translation permission and erase drafts'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></DraftDismiss>
     </FormScrollView>
   </Modal>;
 }

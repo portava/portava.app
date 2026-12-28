@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, ChevronDown } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/models.ts';
@@ -102,17 +102,17 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardSafeScrollView>
-        <Pressable accessible={false} style={sh.overlay} onPress={handleClose} />
+        <DraftDismiss accessible={false} style={sh.overlay} onPress={handleClose} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.header}>
             <Text style={sh.headerTitle}>Add to Plan</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={12}><X size={20} color={color.mute} /></Pressable>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={12}><X size={20} color={color.mute} /></DraftDismiss>
           </View>
 
           <FormScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
             <Text style={sh.label}>Title <Text style={sh.req}>*</Text></Text>
-            <TextInput
+            <DraftInput
               style={sh.input}
               value={title}
               onChangeText={setTitle}
@@ -162,7 +162,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             />
 
             <Text style={sh.label}>Location <Text style={sh.opt}>(optional)</Text></Text>
-            <TextInput
+            <DraftInput
               style={sh.input}
               value={locationName}
               onChangeText={setLocationName}
@@ -174,7 +174,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             <LockTypeSelector value={lockType} onChange={setLockType} />
 
             <Text style={sh.label}>Notes <Text style={sh.opt}>(optional)</Text></Text>
-            <TextInput
+            <DraftInput
               style={[sh.input, sh.inputMulti]}
               value={notes}
               onChangeText={setNotes}

@@ -24,7 +24,7 @@ import {
   ActivityIndicator, Animated, AppState, Easing, Pressable, TextInput,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
@@ -617,7 +617,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               ))}
             </View>
             <View style={s.replyRow}>
-              <TextInput
+              <DraftInput
                 key={current.id}
                 testID="story-reply-input"
                 value={replyText}

@@ -7,7 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react'; import { showAl
 import {
   View, Text, Pressable, ScrollView, Switch,
   Alert, StyleSheet, TextInput,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import { X, MapPin, Clock, Users, Eye, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
 import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
@@ -174,16 +174,16 @@ export function GeofenceSettingsSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
+        <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
 
           <View style={s.header}>
             <Shield size={18} color={color.deep} />
             <Text style={s.headerTitle}>Meeting place and check-in</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ marginLeft: 'auto' }}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ marginLeft: 'auto' }}>
               <X size={20} color={color.mute} />
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -229,7 +229,7 @@ export function GeofenceSettingsSheet({
                   </Pressable>
 
                   <Text style={s.fieldLabel}>Name <Text style={s.opt}>(shown to accepted members)</Text></Text>
-                  <TextInput
+                  <DraftInput
                     style={s.input}
                     value={locationName}
                     onChangeText={setLocationName}
@@ -245,11 +245,11 @@ export function GeofenceSettingsSheet({
                     <Text style={s.sectionTitle}>What others see before they are accepted</Text>
                   </View>
                   <Text style={s.fieldLabel}>City</Text>
-                  <TextInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.mute} />
+                  <DraftInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.mute} />
                   <Text style={s.fieldLabel}>Neighborhood <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.mute} />
+                  <DraftInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.mute} />
                   <Text style={s.fieldLabel}>Venue name <Text style={s.opt}>(optional)</Text></Text>
-                  <TextInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.mute} />
+                  <DraftInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.mute} />
 
                   <Text style={[s.fieldLabel, { marginTop: space.md }]}>How much they see</Text>
                   {PREVIEW_OPTIONS.map((opt) => (

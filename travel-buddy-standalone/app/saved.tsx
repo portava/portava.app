@@ -12,7 +12,7 @@ import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
   ActivityIndicator, Pressable, Animated, TextInput, Keyboard,
-} from 'react-native'; import { Modal } from '../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../src/components/ui/Modal.tsx';
 import { CachedImage } from '../src/components/CachedImage';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
@@ -362,11 +362,11 @@ function CreateCollectionModal({
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>New collection</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close new collection">
+          <DraftDismiss accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close new collection">
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
-        <TextInput
+        <DraftInput
           style={s.modalInput}
           value={name}
           editable={!loading}
@@ -452,11 +452,11 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Rename collection</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close rename collection">
+          <DraftDismiss accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close rename collection">
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
-        <TextInput
+        <DraftInput
           style={s.modalInput}
           value={name}
           editable={!loading}

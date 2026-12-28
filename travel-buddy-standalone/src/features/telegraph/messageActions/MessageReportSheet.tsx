@@ -20,7 +20,7 @@
  * report can be sent again without starting over.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import {
   reportMessage,
@@ -70,7 +70,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable accessible={false} style={sheet.overlay} onPress={sending ? undefined : onClose} />
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={sending ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-message-report">
         <View style={sheet.handle} />
         {sent ? (
@@ -84,9 +84,9 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
                 <Text style={sheet.dangerLabel}>{blockLabel}</Text>
               </Pressable>
             ) : null}
-            <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
+            <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
               <Text style={sheet.secondaryLabel}>Done</Text>
-            </Pressable>
+            </DraftDismiss>
           </View>
         ) : (
           <View style={{ flexShrink: 1 }}>
@@ -110,7 +110,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               );
             })}</ScrollView>
             {reason ? (
-              <TextInput
+              <DraftInput
                 value={detail}
                 onChangeText={setDetail}
                 placeholder="Anything else we should know? (optional)" accessibilityLabel="Anything else we should know? (optional)"
@@ -134,9 +134,9 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
             >
               {sending ? <ActivityIndicator color={ON_DANGER} /> : <Text style={sheet.dangerLabel}>Send report</Text>}
             </Pressable>
-            <Pressable style={sheet.secondaryBtn} onPress={onClose} disabled={sending} accessibilityRole="button">
+            <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} disabled={sending} accessibilityRole="button">
               <Text style={sheet.secondaryLabel}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
           </View>
         )}
       </View>

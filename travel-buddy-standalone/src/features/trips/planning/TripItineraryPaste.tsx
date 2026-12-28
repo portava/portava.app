@@ -29,7 +29,7 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
@@ -222,9 +222,9 @@ export function TripItineraryPaste({
         <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
-            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
+            <DraftDismiss onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
               <Text style={s.link}>Close</Text>
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           {phase === 'compose' || phase === 'error' ? (
@@ -232,7 +232,7 @@ export function TripItineraryPaste({
               <Text style={s.help}>
                 A plan with times, e.g. “Friday: Sky36 at 9pm”. Each line is matched to a known place; a line that matches none is not shown or kept. Nothing is added until you review it and confirm.
               </Text>
-              <TextInput
+              <DraftInput
                 value={text} onChangeText={setText} multiline autoCorrect={false}
                 placeholder={'Friday:\nMadame Lan at 7pm\nSky36 at 9pm'} placeholderTextColor={color.mute}
                 style={s.input} accessibilityLabel="Pasted itinerary" testID="itinerary-paste-input"

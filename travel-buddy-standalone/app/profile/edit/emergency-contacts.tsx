@@ -8,7 +8,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
   TextInput, Alert, ActivityIndicator,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -164,9 +164,9 @@ function EditModal({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
-          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+          <DraftDismiss onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
           <Text style={styles.modalTitle}>{editing ? 'Edit contact' : 'Add contact'}</Text>
           <Pressable
             accessibilityRole="button"
@@ -182,7 +182,7 @@ function EditModal({
         <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Name *</Text>
-            <TextInput
+            <DraftInput
               style={styles.input}
               value={form.name}
               onChangeText={(v) => field('name', v)}
@@ -195,7 +195,7 @@ function EditModal({
 
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Label (optional)</Text>
-            <TextInput
+            <DraftInput
               style={styles.input}
               value={form.label}
               onChangeText={(v) => field('label', v)}
@@ -207,7 +207,7 @@ function EditModal({
 
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Phone (optional)</Text>
-            <TextInput
+            <DraftInput
               style={styles.input}
               value={form.phone}
               onChangeText={(v) => field('phone', v)}
@@ -220,7 +220,7 @@ function EditModal({
 
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Email (optional)</Text>
-            <TextInput
+            <DraftInput
               style={styles.input}
               value={form.email}
               onChangeText={(v) => field('email', v)}

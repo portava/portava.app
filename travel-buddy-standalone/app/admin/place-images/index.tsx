@@ -19,7 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -280,14 +280,14 @@ function PlaceImageReviewSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
+      <DraftDismiss accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         {/* Header */}
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle}>Image Review</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
@@ -383,7 +383,7 @@ function PlaceImageReviewSheet({
               {showRejectForm && (
                 <View style={sc.replaceForm}>
                   <Text style={sc.sectionLabel}>Reject Image — Enter Reason</Text>
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={rejectReason}
                     onChangeText={setRejectReason}
@@ -419,7 +419,7 @@ function PlaceImageReviewSheet({
               {showReplace && (
                 <View style={sc.replaceForm}>
                   <Text style={sc.sectionLabel}>Replace Image</Text>
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={replaceUrl}
                     onChangeText={setReplaceUrl}
@@ -428,7 +428,7 @@ function PlaceImageReviewSheet({
                     autoCapitalize="none"
                     keyboardType="url"
                   />
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={replaceType}
                     onChangeText={setReplaceType}

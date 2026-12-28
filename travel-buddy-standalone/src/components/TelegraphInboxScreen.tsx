@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
   ScrollView, TextInput, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftInput } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';
@@ -922,7 +922,7 @@ function RequestCard({
             <View style={rc.reportHandle} />
             <Text style={rc.reportTitle}>Report this person</Text>
             <Text style={rc.reportSub}>Add a note so our team has more context.</Text>
-            <TextInput
+            <DraftInput
               style={rc.reportDetailInput}
               value={reportNote}
               onChangeText={setReportNote}

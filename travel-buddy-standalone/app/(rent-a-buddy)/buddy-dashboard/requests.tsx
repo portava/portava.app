@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
   TextInput, RefreshControl, ScrollView, AppState,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
@@ -50,9 +50,9 @@ function DeclineSheet({
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView offset={insets.top}>
           <Text style={modal.sub}>Help us improve by sharing why you're declining.</Text>
@@ -69,7 +69,7 @@ function DeclineSheet({
             </Pressable>
           ))}
           {reason === 'Other' && (
-            <TextInput
+            <DraftInput
               style={modal.input}
               value={custom}
               onChangeText={setCustom}
@@ -155,9 +155,9 @@ function SuggestSheet({
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Suggest changes</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView offset={insets.top}>
           <Text style={modal.sub}>Propose alternative details. The traveller can accept or decline your suggestion.</Text>
@@ -192,7 +192,7 @@ function SuggestSheet({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={modal.fieldLabel}>Duration (hours)</Text>
-              <TextInput
+              <DraftInput
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
@@ -219,7 +219,7 @@ function SuggestSheet({
           />
 
           <Text style={modal.fieldLabel}>Message to traveller</Text>
-          <TextInput
+          <DraftInput
             style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
             value={message}
             onChangeText={setMessage}

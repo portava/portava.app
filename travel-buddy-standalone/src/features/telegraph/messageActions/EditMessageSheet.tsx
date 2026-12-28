@@ -15,7 +15,7 @@
  * current text.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
@@ -58,12 +58,12 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit message</Text>
         <Text style={sheet.sub}>Everyone in the conversation sees that it was edited, and can see what it said before.</Text>
-        <TextInput
+        <DraftInput
           value={draft}
           onChangeText={setDraft}
           multiline
@@ -86,9 +86,9 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
         >
           {saving ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
         </Pressable>
-        <Pressable style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
+        <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Cancel</Text>
-        </Pressable>
+        </DraftDismiss>
       </View>
     </KeyboardSafeScrollView></Modal>
   );
