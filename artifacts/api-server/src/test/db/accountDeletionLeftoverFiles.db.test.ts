@@ -21,7 +21,7 @@ import { UNLINKED_FILE_COLUMNS } from '../helpers/accountFileColumns.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import type { Stop } from '../helpers/erasureWorker.js';
-import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
+import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js'; import { everyStep, sessionsEnded, type OpenSession } from '../helpers/endOfSuite.js';
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
 import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 import { BUCKET_MISSING, listFolder } from '../helpers/storageFolders.js';
@@ -47,13 +47,8 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
     pool = erasureWorkers(db.databaseUrl!, providers.url);
     idle.push(...await Promise.all(Array.from({ length: 5 }, () => pool.start())));
   });
-  after(async () => {
-    try { await pool?.close(); await providers?.close(); await auth?.end(); }
-    finally {
-      for (let wait = 0; db && wait < 50 && (await db.query<Row>(`SELECT 1 FROM pg_stat_activity WHERE application_name LIKE 'erasure-%'`)).length; wait++) await new Promise(done => setTimeout(done, 100));
-      await db?.close(); if (folder) rmSync(folder, { recursive: true });
-    }
-  });
+  after(() => everyStep(() => pool?.close(), () => providers?.close(), () => auth?.end(), () => db && sessionsEnded(sql => db.query<OpenSession>(sql), 'erasure-'),
+    () => db?.close(), () => { if (folder) rmSync(folder, { recursive: true }); }));
 
   const take = async () => idle.pop() ?? pool.start();
   const give = (worker: Worker) => { if (worker.alive()) idle.push(worker); };
