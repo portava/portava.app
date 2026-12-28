@@ -2,11 +2,11 @@
  * Owner decision D1 of 2026-12-18: where one of these PR 827 migrations is recorded, the
  * server role stays without the privilege that migration took away.
  *
- * No other check covers all four. audit:schema reads grants as promises and cannot model a
- * removal. audit:shadow-append-only notices an open discovery_shadow_serves, and 4059 and 4075
- * check their own limit again in stage 4. For 4053 and 4076 there is nothing else.
- * certify:migrations asks this in stage 3, on every run and whatever the run applied. A database
- * that records none of the four files is not asked for anything.
+ * certify:migrations asks this in stage 3, on every run and whatever the run applied, and
+ * audit:schema asks it with the same query. No other check covers all four:
+ * audit:shadow-append-only notices an open discovery_shadow_serves, and 4059 and 4075 check their
+ * own limit again in stage 4. For 4053 and 4076 there is nothing else. A database that records none
+ * of the four files is not asked for anything.
  *
  * A receipt counts whatever it proves: the row says the limit belongs here, and the catalog says
  * whether it holds. A privilege on a single column counts as open too.

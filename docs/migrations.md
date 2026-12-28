@@ -327,7 +327,7 @@ Recorded here because it was got wrong once, in writing, in two migration header
 |---|---|
 | can establish | every grant a migration claimed is present |
 | **cannot establish** | that no *other* privilege is held — **excess privilege is unrepresentable, not merely unchecked** |
-| does not model | `REVOKE` at all — the word appears in that script only inside comments |
+| `REVOKE`, since 2026-12-27 | ends an older promise: a grant on a table that a later file takes back is not asked for, if the ledger records that file and the `REVOKE` is a plain statement (`lib/withdrawnTableGrants.ts`). A file that `ORDER_OVERRIDES.json` skips promises nothing. The four privileges of owner decision D1 are the one exception to this table: where their files are recorded, holding one fails the audit. Function grants, dropped or renamed objects and a `REVOKE` inside a `DO` block are still not modelled |
 
 That distinction is the whole point. "Unchecked" implies a more thorough `audit:schema` would close it; **"unrepresentable" means no amount of thoroughness will**, because the input language has no sentence for the assertion.
 
@@ -454,7 +454,7 @@ place (`place_key` PK, `source`, `photo_url`, `photo_ref`, `resolved_at`,
 pnpm run audit:shadow-append-only     # exit 0; grants, RLS and both UPDATE triggers
 ```
 
-That second command is new. `audit:schema` **does** model table grants — it checks that each grant a migration *claims* is present. What it cannot do is check the privilege set is **exactly** what was claimed: it does not see excess privilege, and it does not model `REVOKE` at all. 2092 claimed `service_role.insert` and `service_role.select`, both were present, five more were too, and the audit was correct to report nothing. `audit:shadow-append-only` asserts the exact set instead.
+That second command is new. `audit:schema` **does** model table grants — it checks that each grant a migration *claims* is present. What it cannot do is check the privilege set is **exactly** what was claimed: it does not see excess privilege, apart from the four of owner decision D1. 2092 claimed `service_role.insert` and `service_role.select`, both were present, five more were too, and the audit was correct to report nothing. `audit:shadow-append-only` asserts the exact set instead.
 
 ## Automated audit
 

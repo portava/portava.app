@@ -831,6 +831,17 @@ const EXEMPT = [
       'client. UNGUARDED by the hosted-project allowlist: adding a real upstream or ambient target invalidates ' +
       'this scoped exemption. Its importers remain independently classified.',
   },
+  {
+    file: 'src/test/helpers/runSchemaAudit.ts',
+    reason:
+      'Test-only starter of audit:schema for auditSchemaWithdrawnGrants.test.ts and auditSchemaDecisionOne.db.test.ts, ' +
+      'not a package/workflow entry point. It names the variables only to hand literal placeholders to a child ' +
+      'process, whose environment is built from nothing else but PATH and HOME. The child is the real auditor and ' +
+      'passes its own front door. Its fetch is replaced before it starts (managementApiStub.mjs): it answers one ' +
+      'placeholder address in memory or through psql on a loopback database, and refuses every other request. This ' +
+      'file constructs no client and sends nothing. EXEMPTION MEANS UNGUARDED, NOT SAFE: if a target or a token ever ' +
+      'comes from the environment, or the child starts without that preload, it is void.',
+  },
   // ── Operator-run scripts that DELIBERATELY target production. ─────────────
   {
     file: 'src/scripts/backfillPlacePhotos.ts',

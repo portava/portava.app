@@ -70,7 +70,7 @@ import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.j
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, migrationGapAdvice, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
-import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js";
+import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js"; import { withdrawnTableGrants } from "./lib/withdrawnTableGrants.js"; import { OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1066,6 +1066,39 @@ export function parseMigration(sql: string): Claim[] {
 // scope) for the same reason; the output for the audit:schema entrypoint is
 // unchanged.
 
+/** The migration applier. It owns the order of the chain and the reading of ORDER_OVERRIDES.json. */
+const APPLIER = resolve(__dir, "../../../../scripts/src/apply-migrations.ts");
+
+interface ApplierSurface {
+  listMigrationFiles(dir: string): string[];
+  readOrderOverrides(dir: string): Array<{ skip?: string; superseded_by?: string[] }>;
+  orderMigrations(files: readonly string[], overrides: readonly unknown[]): string[];
+}
+
+/**
+ * What the chain as a whole says about this database, beyond what each file claims by itself: the
+ * files that are never applied, the table grants that a recorded migration took back
+ * (lib/withdrawnTableGrants.ts), and the limits of owner decision D1 that are recorded here and do
+ * not hold. Without a ledger nothing is known to have run, so every grant is still promised.
+ */
+async function readChain(): Promise<{ skips: Map<string, string[]>; withdrawn: Map<string, string>; open: OpenLimit[] }> {
+  const applier = (await import(APPLIER)) as ApplierSurface;
+  const dir = MIGRATION_DIRS[0]!;
+  const overrides = applier.readOrderOverrides(dir);
+  const skips = new Map(overrides.flatMap((o) => (o.skip ? [[o.skip, o.superseded_by ?? []] as const] : [])));
+  const ledger = await liveQuery("select 1 as present where to_regclass('public.schema_migration_ledger') is not null");
+  if (ledger.length === 0) return { skips, withdrawn: new Map(), open: [] };
+  const recorded = await liveQuery<{ filename: string }>("select filename from public.schema_migration_ledger");
+  const chain = applier.orderMigrations(applier.listMigrationFiles(dir), overrides)
+    .filter((name) => !SKIP_FILES.has(name))
+    .map((name) => ({ name, sql: readFileSync(join(dir, name), "utf8") }));
+  return {
+    skips,
+    withdrawn: withdrawnTableGrants(chain, new Set(recorded.map((r) => r.filename))),
+    open: await liveQuery<OpenLimit>(OPEN_LIMITS_SQL),
+  };
+}
+
 async function main(): Promise<void> {
   runFrozenDirGuards();
 
@@ -1097,6 +1130,16 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  let chain: Awaited<ReturnType<typeof readChain>>;
+  try {
+    chain = await readChain();
+  } catch (err) {
+    console.error(`ERROR: failed to read the migration order or the ledger: ${(err as Error).message}`);
+    process.exit(2);
+  }
+  const notExpected = new Set([...ALLOWLIST, ...chain.withdrawn.keys()]);
+  const takenBack = new Map<string, string>(); // what the NOTE below says about each grant
+
   let totalClaims = 0;
   let filesWithGaps = 0;
   let missingCount = 0;
@@ -1122,6 +1165,11 @@ async function main(): Promise<void> {
         console.log(`  ⤳ ${file} (skipped: known superseded/drifted)`);
         continue;
       }
+      const successors = dir === MIGRATION_DIRS[0] ? chain.skips.get(file) : undefined;
+      if (successors) {
+        console.log(`  ⤳ ${file} (skipped by ORDER_OVERRIDES.json: never applied; superseded by ${successors.join(", ")})`);
+        continue;
+      }
       filesAudited++;
       const claims = parseMigration(readFileSync(join(dir, file), "utf8"));
       totalClaims += claims.length;
@@ -1137,7 +1185,11 @@ async function main(): Promise<void> {
       }
       // Conditional claims are resolved in lib/conditionalClaims.ts, which is
       // importable and under test; this script only reports what it decides.
-      const part = partitionClaims(file, claims, live, ALLOWLIST);
+      const part = partitionClaims(file, claims, live, notExpected);
+      for (const c of claims) {
+        const by = chain.withdrawn.get(c.key);
+        if (by && !ALLOWLIST.has(c.key)) takenBack.set(c.key, `${c.label}: taken back by ${by}${isMissing(c, live) ? "" : ", AND STILL THERE"}`);
+      }
       for (const m of part.matched) conditionalMatched.add(m);
       notApplicable.push(...part.notApplicable);
       const missing = part.missing;
@@ -1178,6 +1230,14 @@ async function main(): Promise<void> {
     for (const n of [...live.collidingFunctionNames].sort()) console.log(`  · ${n}`);
   }
 
+  if (takenBack.size > 0) {
+    console.log(
+      `\nNOTE: ${takenBack.size} table grant(s) of older migrations are no longer promised, because a later ` +
+        "migration that this database records takes them back:",
+    );
+    for (const line of [...takenBack.values()].sort()) console.log(`  · ${line}`);
+  }
+
   if (notApplicable.length > 0) {
     console.log(
       `\nNOTE: ${notApplicable.length} conditional claim(s) did not apply to this database. ` +
@@ -1204,13 +1264,16 @@ async function main(): Promise<void> {
   console.log(
     `\nAudited ${filesAudited} migration files, ${totalClaims} claimed objects.`,
   );
+  // The one question about a grant that must NOT be there: owner decision D1.
+  const limits = limitsVerdict(chain.open);
+  if (!limits.ok) for (const line of limits.detail) console.error(`✖ ${line}`);
   if (missingCount > 0) {
     console.error(
       `✖ ${missingCount} missing claim(s) across ${filesWithGaps} file(s). ` +
         migrationGapAdvice(missingKeys),
     );
-    process.exit(1);
   }
+  if (missingCount > 0 || !limits.ok) process.exit(1);
   console.log("✔ Live schema contains every object claimed by the migrations.");
   process.exit(0);
 }
