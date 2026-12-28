@@ -2224,7 +2224,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
     .eq('thread_id', threadId);
   let query = threadRows();
   if (resumeAfter !== null) query = query.gt('sequence', resumeAfter).order('sequence', { ascending: true }).limit(RESUME_PAGE_MAX + 1); // T233: forward from the cursor, oldest first; one extra row says whether there is more
-  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(limit);
+  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(canonicalSequence ? limit : limit + 1);
 
   if (resumeAfter === null) {
     if (canonicalSequence && beforeSequence !== null) query = query.lt('sequence', beforeSequence);
@@ -2241,13 +2241,13 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   query = applyHistoryWindow(query, visibleFrom, user.id);
 
   let { data, error } = await query;
-  // `before` is a time, so the next page starts below the oldest time of this one. Messages that share
-  // that time and did not fit would be on neither page: a full page takes them along. Sequences never tie.
-  if (!error && !canonicalSequence && resumeAfter === null && data?.length === limit && data[limit - 1].created_at) {
-    const page = data as any[], shown = new Set(page.map((m) => m.id)), oldest = page[page.length - 1].created_at;
-    const same = await applyHistoryWindow(threadRows().eq('created_at', oldest), visibleFrom, user.id);
-    error = same.error;
-    data = [...page, ...((same.data ?? []) as any[]).filter((m) => !shown.has(m.id))];
+  // A time cursor skips the rest of a tie. Look ahead one row and only walk
+  // the boundary if tied or if the server capped the read at exactly limit.
+  if (!error && !canonicalSequence && resumeAfter === null && data?.length >= limit) {
+    const oldest = data[limit - 1].created_at, probe = data[limit];
+    data = data.slice(0, limit);
+    if (oldest && (!probe || probe.created_at === oldest))
+      ({ data, error } = await completeMessagePage(data, () => applyHistoryWindow(threadRows().eq('created_at', oldest), visibleFrom, user.id)));
   }
   if (error) {
     req.log.error({ err: error }, 'messages query failed');
@@ -4664,4 +4664,15 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
   const { error } = await sc.from('message_thread_members').update({ left_at: at })
     .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
   return error;
+}
+
+import { readAllByIdKeyset } from '../lib/keysetRead.js';
+
+// Keep the full timestamp together even when PostgREST caps each read. A
+// failed or truncated walk must never hand the caller a partial cursor.
+async function completeMessagePage(page: { id: string }[], rows: () => any) {
+  const same = await readAllByIdKeyset(rows, 10_000);
+  if (!same.ok || same.truncated) return { data: null, error: new Error('Could not read the complete message history boundary') };
+  const shown = new Set(page.map(m => m.id));
+  return { data: [...page, ...same.rows.filter(m => !shown.has(m.id))], error: null };
 }

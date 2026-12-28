@@ -502,7 +502,7 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
     sendError(res, "degraded_unavailable", "We could not start your Safe Return timer. Please try again.");
     return;
   }
-  if (started.outcome === "no_match" && review) {
+  if (started.outcome === "no_match" && (review || started.expired)) {
     res.status(409).json({ error: "setup_review_required" });
     return;
   }

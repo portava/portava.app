@@ -354,7 +354,7 @@ export async function createSession(
  */
 export type SafeReturnStart =
   | { outcome: "ok"; session: SafeReturnSession; replayed?: true }
-  | { outcome: "no_match" }
+  | { outcome: "no_match"; expired?: true }
   | { outcome: "unavailable"; reason: string };
 
 type SetupReview = Pick<SafeReturnSession,
@@ -395,18 +395,18 @@ export async function startSession(
       if (recipients.error) throw recipients.error;
       if (!Array.isArray(recipients.data)) return { outcome: "unavailable", reason: "Recipient list unavailable" };
       if (recipients.data.some(c => c.contact_method !== "in_app" || !c.contact_user_id)) return { outcome: "no_match" };
-    }
-    const startedAt = Date.now();
-    const now = new Date(startedAt).toISOString();
-    if (!review) {
       // A saved timer whose end has passed would alert the contacts at once. A layover
       // timer can be late from the moment it is made: that person is told so on purpose.
       const saved = await getSessionById(db, sessionId, userId);
       if (!saved.ok) return { outcome: "unavailable", reason: saved.reason };
       const { status, timerEndAt, createdAt } = saved.value ?? {};
-      if (status === "pending" && timerEndAt && Date.parse(timerEndAt) <= startedAt &&
-          !(Date.parse(timerEndAt) <= Date.parse(createdAt ?? ""))) return { outcome: "no_match" };
+      const deadline = timerEndAt ? Date.parse(timerEndAt) : Infinity;
+      const lateAtSetup = deadline <= Date.parse(createdAt ?? "");
+      if (status === "pending" && deadline <= Date.now() && !lateAtSetup) {
+        return { outcome: "no_match", expired: true };
+      }
     }
+    const now = new Date().toISOString();
     // The API checks Trips and plan permissions. The reviewed writer must
     // still see those exact sources and contacts when the timer changes.
     // Missing RPC support is unavailable, never a retry as a legacy start.

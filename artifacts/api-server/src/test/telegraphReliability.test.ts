@@ -43,6 +43,7 @@ interface State {
   messages: any[];
   blocks: any[];
   inserts: any[];
+  messageRowCap?: number;
   lookupDelayMs: number;
   lookupError: boolean;
   blocksError: boolean;
@@ -96,6 +97,7 @@ function uuid(): string {
 }
 
 function cmp(col: string, a: any, b: any): number {
+  if (col === "id") return String(a).localeCompare(String(b));
   if (col === "sequence") return Number(a) - Number(b);
   return (Date.parse(a) || 0) - (Date.parse(b) || 0);
 }
@@ -171,6 +173,7 @@ function makeClient() {
       let out = rows().filter((r) => filters.every((f) => f(r)));
       if (order) { const { col, asc } = order; out = [...out].sort((a, b) => (asc ? 1 : -1) * cmp(col, a[col], b[col])); }
       if (limit !== null) out = out.slice(0, limit);
+      if (table === "messages" && state.messageRowCap) out = out.slice(0, state.messageRowCap);
       if (single) return { data: out[0] ?? null, error: null };
       return { data: out, error: null, count: out.length };
     };
@@ -803,6 +806,23 @@ describe("T233 reconnect resume by sequence (telegraph_sequence_resume_enabled +
     }
     assert.equal(seen.length, 7, "each message is shown once");
     assert.deepEqual([...seen].sort(), state.messages.map((m: any) => m.id).sort());
+  });
+
+  it("keeps a whole timestamp together when the database caps each read", async () => {
+    state.flags = {};
+    state.messageRowCap = 37;
+    seedConversation(DM, 206, [ME]);
+    for (const m of state.messages.slice(1)) m.created_at = "2026-11-05T01:00:00Z";
+    const expected = state.messages.map(m => m.id).sort();
+    state.messages.reverse(); // The first page can contain ids from the last tie batch.
+    const first = await call("GET", `/threads/${DM}/messages?limit=3`, ME);
+    assert.equal(first.status, 200);
+    const cursor = encodeURIComponent(first.body.messages.at(-1).createdAt);
+    const next = await call("GET", `/threads/${DM}/messages?limit=3&before=${cursor}`, ME);
+    assert.equal(next.status, 200);
+    assert.equal(next.body.messages.length, 1);
+    const all = [...first.body.messages, ...next.body.messages].map(m => m.id).sort();
+    assert.deepEqual(all, expected);
   });
 
   it("canonical pages use sequence cursors even when timestamps tie", async () => {

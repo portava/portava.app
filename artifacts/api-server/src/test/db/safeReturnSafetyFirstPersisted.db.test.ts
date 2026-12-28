@@ -10,6 +10,7 @@ import express from "express";
 import http, { type Server } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { _setTestServiceClient } from "../../lib/supabase.js";
+import { finishSafeReturnAwards } from "../../lib/safeReturnScheduler.js";
 import { finishSafeReturnStartAwards } from "../../services/safeReturn/SafeReturnStartAward.js";
 import { PRESSED_SKIP_REASON, applyPress, openForPress, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./pressedLayoverApp.js";
@@ -113,13 +114,17 @@ describe("Safety First, persisted", { skip: PRESSED_SKIP_REASON }, () => {
     const id = c.body.session.id; assert.equal(c.body.contacts.saved, 1);
     await db.exec(`UPDATE public.safe_return_contacts SET contact_user_id=NULL WHERE session_id='${id}'`);
     assert.equal((await call(`/sessions/${id}/start`, u)).status, 404);
+    const contacts = await db.query<any>(`SELECT id, can_receive_live_location AS "canReceiveLiveLocation" FROM public.safe_return_contacts WHERE session_id='${id}'`);
+    assert.equal((await call(`/sessions/${id}/start`, u, { reviewedSetup: review(c.body.session, contacts) })).status, 409);
+    assert.deepEqual([await counts(u), await status(id)], [NONE, "pending"]);
     await call(`/sessions/${id}/cancel`, u);
     const s = (await create(u)).body.session;
     assert.equal((await call(`/sessions/${s.id}/start`, u, { reviewedSetup: { ...review(s), liveShareEnabled: true } })).status, 409);
     await db.exec(`UPDATE public.safe_return_sessions SET timer_end_at=now()-interval '1 minute' WHERE id='${s.id}'`);
     const [row] = await db.query<any>(`SELECT to_json(timer_end_at)#>>'{}' AS e, to_json(updated_at)#>>'{}' AS u FROM public.safe_return_sessions WHERE id='${s.id}'`);
     const expired = await call(`/sessions/${s.id}/start`, u, { reviewedSetup: { ...review(s), timerEndAt: new Date(row.e).toISOString(), updatedAt: row.u } });
-    assert.ok([400, 409].includes(expired.status), JSON.stringify(expired));
+    assert.equal(expired.status, 409, JSON.stringify(expired));
+    assert.equal(expired.body.error, "setup_review_required");
     assert.deepEqual([await settled(u), await status(s.id)], [NONE, "pending"]);
   });
 
@@ -148,7 +153,10 @@ describe("Safety First, persisted", { skip: PRESSED_SKIP_REASON }, () => {
   it("a saved timer whose end has passed does not start, with or without a review", async () => {
     const u = await user("sfexpired"); const id = (await create(u)).body.session.id;
     await db.exec(`UPDATE public.safe_return_sessions SET created_at=now()-interval '2 hours', timer_end_at=now()-interval '1 hour' WHERE id='${id}'`);
-    assert.equal((await call(`/sessions/${id}/start`, u)).status, 404);
+    const expired = await call(`/sessions/${id}/start`, u);
+    assert.equal(expired.status, 409);
+    assert.equal(expired.body.error, "setup_review_required");
+    assert.equal((await call(`/sessions/${id}/start`, await user("sfwrong"))).status, 404);
     assert.deepEqual([await settled(u), await status(id)], [NONE, "pending"]);
   });
 
@@ -169,6 +177,17 @@ describe("Safety First, persisted", { skip: PRESSED_SKIP_REASON }, () => {
     await finishSafeReturnStartAwards(db.client); assert.deepEqual(await counts(u), NONE);
     await later(); assert.deepEqual(await counts(u), ONE);
     await later(); assert.deepEqual(await counts(u), ONE);
+  });
+
+  it("the scheduler entry point recovers a committed activation only once", async () => {
+    const u = await user("sfworker");
+    const id = (await create(u)).body.session.id;
+    await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=clock_timestamp()-interval '2 minutes' WHERE id='${id}'`);
+    assert.deepEqual(await counts(u), NONE);
+    assert.deepEqual(await finishSafeReturnAwards(db.client), { settled: 1, waiting: 0 });
+    assert.deepEqual(await counts(u), ONE);
+    assert.deepEqual(await finishSafeReturnAwards(db.client), { settled: 0, waiting: 0 });
+    assert.deepEqual(await counts(u), ONE);
   });
 
   it("the timer was closed before the scheduler came by: it did start, so the award is still owed", async () => {
