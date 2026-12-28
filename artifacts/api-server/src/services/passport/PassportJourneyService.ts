@@ -19,7 +19,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMemories } from "./PassportMemoryService.js";
 import { filterMemories, isVisibleV2, loadOwnerFieldVisibility, type CallerContext } from "./PassportPrivacyGuard.js"; import { loadCollectionVisibility } from "./PassportProjectionService.js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { isRemovedMoment } from "../../lib/places/sharedMoments.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
 import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
 
@@ -416,7 +416,7 @@ async function loadTripPeople(
   if (tripIds.length === 0) return empty;
 
   // tripId → set of candidate companion user ids.
-  const perTrip = new Map<string, Set<string>>();
+  const perTrip = new Map<string, Set<string>>(), throughMoment: Array<[string, string, string]> = []; // trip, person, maker of the moment
   const addCandidate = (tripId: string, uid: string) => {
     if (!tripId || !uid || uid === ownerId) return;
     const set = perTrip.get(tripId) ?? new Set<string>();
@@ -436,10 +436,10 @@ async function loadTripPeople(
     // Shared Moments rooted to these trips + their accepted members.
     const { data: moments } = await sc
       .from("shared_moments")
-      .select("id, trip_id, owner_id")
+      .select("id, trip_id, owner_id, status")
       .in("trip_id", tripIds);
     const momentToTrip = new Map<string, string>(); // only of makers who are on the trip: anybody could name its id
-    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id && (m.owner_id === ownerId || perTrip.get(m.trip_id)?.has(m.owner_id))) momentToTrip.set(m.id, m.trip_id);
+    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id && !isRemovedMoment(m) && (m.owner_id === ownerId || perTrip.get(m.trip_id)?.has(m.owner_id))) momentToTrip.set(m.id, m.trip_id);
     if (momentToTrip.size > 0) {
       const { data: sm } = await sc
         .from("shared_moment_memberships")
@@ -448,16 +448,14 @@ async function loadTripPeople(
         .eq("status", "accepted");
       for (const r of ((sm as any[]) ?? [])) {
         const tripId = momentToTrip.get(r.moment_id);
-        if (tripId) addCandidate(tripId, r.user_id);
+        if (tripId) throughMoment.push([tripId, r.user_id, ((moments as any[]) ?? []).find((m) => m.id === r.moment_id).owner_id]);
       }
     }
   } catch {
     return empty;
   }
 
-  const allIds = new Set<string>();
-  for (const set of perTrip.values()) for (const id of set) allIds.add(id);
-  if (allIds.size === 0) return empty;
+  if (perTrip.size === 0 && throughMoment.length === 0) return empty;
 
   // §24 block propagation — fail-closed. Uncertain block state ⇒ show nobody.
   const [viewerBlocks, ownerBlocks] = await Promise.all([
@@ -468,6 +466,9 @@ async function loadTripPeople(
 
   const excluded = (uid: string): boolean =>
     uid === viewerId || viewerBlocks.has(uid) || ownerBlocks.has(uid);
+  // A moment is closed across a block with its maker, so nobody is told through it who was there.
+  for (const [tripId, uid, maker] of throughMoment) if (!viewerBlocks.has(maker) && !ownerBlocks.has(maker)) addCandidate(tripId, uid);
+  const allIds = new Set([...perTrip.values()].flatMap((set) => [...set]));
 
   const visibleIds = [...allIds].filter((id) => !excluded(id));
   if (visibleIds.length === 0) return empty;

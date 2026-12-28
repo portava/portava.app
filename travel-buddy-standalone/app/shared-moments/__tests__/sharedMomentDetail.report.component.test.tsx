@@ -76,6 +76,7 @@ it.each([
   ['a member', () => inside('member'), 1], ['somebody who manages it for its owner', () => inside('manager'), 1], ['a member, when it is archived', () => inside('member', { status: 'archived' }), 1],
   ['the person whose Moment it is', () => inside('owner'), 0],
   ['somebody who may ask to join', () => outside(null), 1], ['its owner, where only the outside is shown', () => outside('owner'), 0],
+  ['somebody still in it to whom it is closed', () => mockLoad.mockReturnValue({ ok: false, code: 'not_found', message: 'x', canLeave: true }), 1],
   ['somebody to whom it is not shown', () => { outside(null); mockPreview.mockReturnValue({ ok: false, code: 'not_found', message: 'x' }); }, 0],
 ])('%s', async (_who, stands, offered) => {
   stands();

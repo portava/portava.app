@@ -100,5 +100,43 @@ export async function openMomentRole(sc: any, momentId: string, userId: string):
   if (!role || role === "owner") return role;
   const [{ row, error }, blocked] = await Promise.all([readMoment(sc, momentId), fetchBlockedSet(sc, userId)]);
   if (error || blocked === null) throw new MomentAccessUnavailableError(error ?? { message: "the block list was not read" });
-  return row?.owner_id && !blocked.has(row.owner_id) ? role : null;
+  return row && !blocked.has(row.owner_id) ? role : null; // one whose owner is gone stays open to the others
+}
+
+/**
+ * Which of these moments are open to somebody: not taken down, and no block with their owner. Being in one is a question
+ * of its own. `null`: it could not be read, which is neither yes nor no.
+ */
+export async function openMomentIds(sc: any, userId: string, momentIds: string[]): Promise<Set<string> | null> {
+  const ids = [...new Set(momentIds)];
+  if (ids.length === 0) return new Set();
+  const [blocked, { data, error }] = await Promise.all([
+    fetchBlockedSet(sc, userId), sc.from("shared_moments").select("id, owner_id, status").in("id", ids)]);
+  if (blocked === null || error || !Array.isArray(data)) return null;
+  return new Set((data as any[]).filter((m) => !isRemovedMoment(m) && !blocked.has(m.owner_id)).map((m) => m.id as string));
+}
+
+interface MomentNotice {
+  eventType: string; title: string; body: string; actionUrl: string | null; imageUrl: string | null;
+  sourceId: string | null; actorId: string | null; metadata: Record<string, unknown>;
+}
+/**
+ * The notices of one's own list. One about a moment that has closed since says no more than that there was one, and names
+ * nobody. It still leads whoever is in the moment to its page, the one place where they can leave it.
+ */
+export async function withClosedMoments<T extends MomentNotice>(sc: any, userId: string, notices: T[]): Promise<T[]> {
+  const momentOf = (n: T) => (n.eventType?.startsWith("shared_moment.") ? n.sourceId : null);
+  const ids = [...new Set(notices.map(momentOf).filter((id): id is string => !!id))];
+  if (ids.length === 0) return notices;
+  const read = await openMomentIds(sc, userId, ids), open = read ?? new Set<string>();
+  const closed = ids.filter((id) => !open.has(id));
+  if (closed.length === 0) return notices;
+  const { data } = read ? await sc.from("shared_moment_memberships").select("moment_id").eq("user_id", userId).eq("status", "accepted").in("moment_id", closed) : { data: [] }; // not read: not known to be closed either
+  const within = new Set(((data ?? []) as any[]).map((m) => m.moment_id as string));
+  return notices.map((n) => {
+    const id = momentOf(n);
+    if (!id || open.has(id)) return n;
+    return { ...n, title: "A Shared Moment", body: within.has(id) ? "It is closed to you now. You can still leave it." : "The details are not available right now.",
+      actionUrl: within.has(id) ? n.actionUrl : null, imageUrl: null, sourceId: null, actorId: null, metadata: {} };
+  });
 }

@@ -56,6 +56,7 @@ jest.mock('../../../src/services/sharedMoments.ts', () => {
 });
 
 import SharedMomentDetailScreen from '../[id].tsx';
+import { MomentFeedPanel } from '../../../src/features/sharedMoments/SharedMomentPanels.tsx';
 
 const SM = '55555555-5555-4555-8555-555555555555';
 const moment = (role: string | null, over: Record<string, unknown> = {}) => ({
@@ -155,6 +156,27 @@ describe('the organiser', () => {
 });
 
 describe('a member', () => {
+  it('takes back what they added, and nothing of anybody else', async () => {
+    const item = (id: string, contributorId: string) => ({ id, contributorId, caption: id, postId: null, mediaAssetId: null, mediaUrl: null, thumbnailUrl: null, createdAt: 'x' });
+    mockSm.loadSharedMomentFeed.mockResolvedValue(ok({ items: [item('mine', 'me'), item('theirs', 'u3')], nextCursor: null }));
+    mockSm.removeSharedMomentContribution.mockResolvedValue(true);
+    await render(<MomentFeedPanel momentId={SM} canManage={false} reloadKey={0} ownId="me" />);
+    await act(async () => { fireEvent.press(await screen.findByTestId('moment-contribution-remove-mine')); });
+    expect(screen.queryByTestId('moment-contribution-remove-theirs')).toBeNull();
+    const confirm = alertSpy.mock.calls[0]![2] as Array<{ text: string; onPress?: () => void }>;
+    await act(async () => { confirm.find((o) => o.text === 'Remove')!.onPress!(); });
+    expect(mockSm.removeSharedMomentContribution).toHaveBeenCalledWith(SM, 'mine');
+  });
+
+  it('takes back what still waits for approval', async () => {
+    mockSm.loadSharedMoment.mockResolvedValue(detail('member'));
+    mockSm.listPendingSharedMomentContributions.mockResolvedValue(ok([{ id: 'c1', contributorId: 'me', postId: 'p', mediaAssetId: null, caption: 'Golden hour', mediaUrl: null, thumbnailUrl: null, createdAt: 'x', mine: true }]));
+    mockSm.removeSharedMomentContribution.mockResolvedValue(true);
+    await render(<SharedMomentDetailScreen />);
+    await act(async () => { fireEvent.press(await screen.findByTestId('moment-contribution-withdraw-c1')); });
+    expect(mockSm.removeSharedMomentContribution).toHaveBeenCalledWith(SM, 'c1');
+  });
+
   it('contributes one of their own posts', async () => {
     mockSm.loadSharedMoment.mockResolvedValue(detail('member'));
     mockSm.listContributablePosts.mockResolvedValue(ok([{ id: 'post1', caption: 'My sunset', mediaUrl: null, thumbnailUrl: null, createdAt: 'x', contributed: false }]));

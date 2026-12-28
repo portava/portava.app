@@ -74,6 +74,8 @@ const moment = (role: string | null) => ({
 const member = { ok: true, data: { moment: moment('member'), members: [{ userId: 'o', role: 'owner' }], chat: { available: false, reason: 'No chat yet.' } } };
 const notMember = { ok: false, code: 'not_member', message: 'x' };
 
+const CLOSED = { ok: false, code: 'not_found', message: 'x', canLeave: true };
+
 const STACKS = {
   'with history': { before: ['/wall', '/place/p1/moments', HERE], after: ['/wall', '/place/p1/moments'] },
   'on an empty stack': { before: [HERE], after: ['/(tabs)/'] },
@@ -115,6 +117,10 @@ const STATES: Record<string, { arrange: () => void; settled: () => Promise<unkno
     arrange: () => { load.mockResolvedValue(notMember); preview.mockResolvedValue({ ok: false, code: 'not_found', message: 'x' }); },
     settled: () => screen.findByTestId('moment-unavailable'),
   },
+  'a Moment that is closed to somebody still in it': {
+    arrange: () => { load.mockResolvedValue(CLOSED); },
+    settled: () => screen.findByTestId('moment-closed'),
+  },
   'a preview': {
     arrange: () => { load.mockResolvedValue(notMember); preview.mockResolvedValue({ ok: true, data: { moment: moment(null), myStatus: 'invited', myRole: null } }); },
     settled: () => screen.findByText('You were invited to this Moment'),
@@ -150,6 +156,18 @@ describe.each(opened)('opened %s', (how) => {
     await act(async () => { acknowledge(true); });
     expect(mockNav.stack).toEqual(STACKS[how].after);
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('Leave also works where the Moment is closed, and nothing else is asked about it', async () => {
+    start(how);
+    load.mockResolvedValue(CLOSED);
+    leave.mockResolvedValue(true);
+    await render(<SharedMomentDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Leave Moment' }));
+    await agreeToLeave();
+    expect(leave).toHaveBeenCalledWith(SM);
+    expect(preview).not.toHaveBeenCalled();
+    expect(mockNav.stack).toEqual(STACKS[how].after);
   });
 
   it('a refused Leave stays and says so', async () => {

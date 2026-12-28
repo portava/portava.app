@@ -466,7 +466,7 @@ column but ships no detector.
 ### §13 Memory graph and compression (3)
 H104 compression hierarchy (SIGNAL→MOMENT→EPISODE→DAY→TRIP→SEASON→LIFE CHAPTER) ·
 H105 Life Chapters as projections, not duplicated Memories · H106 relationship edge types —
-**all NOT-BUILT.** The nearest artifact is `services/media/MediaProjectionService.ts:1498#{ key: "gems", label: "Hidden Gems", ownerOnly: false, count: gemsCount, media: [] },`, a
+**all NOT-BUILT.** The nearest artifact is `services/media/MediaProjectionService.ts:1501#{ key: "gems", label: "Hidden Gems", ownerOnly: false, count: gemsCount, media: [] },`, a
 category strip ("Hidden Gems") over media, which is neither a chapter nor a projection over a
 Memory graph.
 
@@ -6341,8 +6341,8 @@ No migration. No flag changed. No write bypasses the memory kernel: the only Mem
 - **HM-F14.** The profile Memories tab keeps the `passport_memories` list and adds the `memories` albums the server lets this viewer see, with cursor paging: `travel-buddy-standalone/src/features/memories/social/ProfileMemoryAlbums.tsx:36#export function ProfileMemoryAlbums`, mounted line-neutrally at `travel-buddy-standalone/app/passport/[username].tsx:610#ProfileMemoryAlbums`.
 - **HM-F15.** `/trip/:id/recap` is at `travel-buddy-standalone/app/trip/[id]/recap.tsx:34#TripRecapRoute`, linked from the Trip Memory section at `travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:105#trip-open-recap` (moved out of the trip screen verbatim by §AB). "Not on this trip" (`not_found`) is kept apart from "could not build it".
 - **HM-F17.** `/shared-moments/:id` is rebuilt.
-  - A non-member is shown the preview, at `travel-buddy-standalone/app/shared-moments/[id].tsx:55#getSharedMomentPreview`. That means accept or decline an invitation, ask to join, or invitation only: `travel-buddy-standalone/src/features/sharedMoments/SharedMomentJoinPanel.tsx:23#SharedMomentJoinPanel`.
-  - A member contributes one of their OWN posts (`travel-buddy-standalone/src/features/sharedMoments/SharedMomentPanels.tsx:121#ContributePanel`).
+  - A non-member is shown the preview, at `travel-buddy-standalone/app/shared-moments/[id].tsx:56#getSharedMomentPreview`. That means accept or decline an invitation, ask to join, or invitation only: `travel-buddy-standalone/src/features/sharedMoments/SharedMomentJoinPanel.tsx:23#SharedMomentJoinPanel`.
+  - A member contributes one of their OWN posts (`travel-buddy-standalone/src/features/sharedMoments/SharedMomentPanels.tsx:130#ContributePanel`).
   - The organiser answers join requests (`travel-buddy-standalone/src/features/sharedMoments/SharedMomentPanels.tsx:50#JoinRequestsPanel`) and approves or removes contributions.
   - A failed read is an error with a retry. The old screen told everyone, including an invitee on a bad connection, "you may need an invitation".
 - **HM-F18.** The place's Moments screen shows your invitations to Moments at this place, and the server's labelled suggestions ("Suggestion — no one is joined or added automatically.") with Open and Dismiss: `travel-buddy-standalone/src/features/sharedMoments/MomentInvitesAndSuggestions.tsx:25#MomentInvitesAndSuggestions`. Its Moments list no longer turns a failed read into "No Shared Moments yet".

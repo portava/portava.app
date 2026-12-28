@@ -17,7 +17,7 @@
  * already entitled to.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { readStampPresenceView } from "./stampPresenceView.js";
+import { areSharedMomentsEnabled, openMomentIds } from "../../lib/places/sharedMoments.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { readStampPresenceView } from "./stampPresenceView.js";
 import { loadOwnerFieldVisibility } from "./PassportPrivacyGuard.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 
 /** One explainable overlap fact. `detail` is safe, coarse, viewer-permitted. */
@@ -205,8 +205,8 @@ async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, read
  * Authorization is intrinsic and needs no extra per-relationship permission:
  * every moment counted here is one the VIEWER themselves is an accepted member
  * of, so the viewer is already entitled to know it exists (they belong to it).
- * The count therefore reveals nothing the viewer could not already list from
- * their own memberships — it never surfaces a moment the viewer is not in, and
+ * A moment across a block with its owner is left out, as it is from their own
+ * list, and an unread block list counts nothing. The count never surfaces a moment the viewer is not in, and
  * carries no title, place, date or coordinate. Archived / removed moments and
  * pending / declined memberships are excluded.
  */
@@ -235,7 +235,7 @@ async function loadSharedMomentCount(
       .select("id")
       .in("id", Array.from(new Set(shared)))
       .eq("status", "active");
-    return (((data as any[]) ?? [])).length;
+    const active = ((data as any[]) ?? []).map((m) => m.id as string), open = await openMomentIds(sc, viewerId, active); return active.filter((id) => open?.has(id)).length;
   } catch {
     return 0;
   }

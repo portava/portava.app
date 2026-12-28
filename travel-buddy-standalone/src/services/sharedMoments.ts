@@ -91,7 +91,7 @@ export function getSharedMomentFeed(id: string, cursor?: string): Promise<{ item
 // ════════════════════════════════════════════════════════════════════════════
 
 export type MomentReadCode = 'not_member' | 'not_found' | 'forbidden' | 'degraded_unavailable' | 'unauthorized' | 'unavailable' | 'network' | 'server';
-export type MomentRead<T> = { ok: true; data: T } | { ok: false; code: MomentReadCode; message: string };
+export type MomentRead<T> = { ok: true; data: T } | { ok: false; code: MomentReadCode; message: string; /** Closed to them, and they are still in it: they may leave it. */ canLeave?: true };
 
 const MOMENT_READ_FALLBACK: Record<MomentReadCode, string> = {
   not_member: 'Join this Moment to view it.',
@@ -116,7 +116,7 @@ async function momentRead<T>(path: string, pick: (body: any) => T | null, init?:
     if (!res.ok) {
       const code = body?.error;
       const known: MomentReadCode | null = code === 'not_member' || code === 'not_found' || code === 'forbidden' || code === 'degraded_unavailable' ? code : null;
-      return failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message);
+      return { ...failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message), ...(body?.canLeave === true ? { canLeave: true as const } : {}) } as MomentRead<T>;
     }
     const data = body === null ? null : pick(body);
     return data === null ? failWith('server', 'The answer could not be read. Please try again.') : { ok: true, data };

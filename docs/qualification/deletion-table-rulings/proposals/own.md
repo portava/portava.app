@@ -279,7 +279,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Whom they hide from on one trip or event, or do not want to see.
 - **Why:** It is about two people. Once one of them is gone, there is nothing left to hide.
-- **Shown by:** measured: user_id gone; target_user_id gone; made in src/migrations/0108_circle_schema_tracked.sql:250; no writer found in the server, read at src/lib/mediaVisibility.ts:252, 261; rule 1.
+- **Shown by:** measured: user_id gone; target_user_id gone; made in src/migrations/0108_circle_schema_tracked.sql:250; no writer found in the server, read at src/lib/mediaVisibility.ts:255, 264; rule 1.
 
 ## `circle_visibility_settings`
 

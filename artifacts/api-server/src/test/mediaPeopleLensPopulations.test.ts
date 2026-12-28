@@ -162,7 +162,7 @@ function baseData(extra: Dataset = {}): Dataset {
     user_follows: [],
     trip_members: [],
     trips: [],
-    shared_moment_memberships: [],
+    shared_moment_memberships: [], shared_moments: [{ id: MOMENT_1, owner_id: MOMENT_PAL, status: "active" }], // no membership exists without its moment
     feature_flags: [],
     ...extra,
   };

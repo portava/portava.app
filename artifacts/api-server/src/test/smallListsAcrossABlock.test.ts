@@ -11,11 +11,15 @@ import { SCOPE_MEMBERSHIP_VERIFIERS } from "../routes/locateFriends.js";
 import { buildSharedMoments, type RememberReadFailures } from "../compass/PassportRemembersService.js";
 import { resolveMediaEntities } from "../services/media/MediaActionResolver.js";
 import { resolveSharedWantToDo } from "../services/telegraph/sharedContext.js";
+import { mayViewUnderOverride } from "../lib/mediaVisibility.js";
+import { loadPeopleAffinities } from "../services/media/MediaProjectionService.js";
+import { buildSharedContext } from "../services/passport/SharedContextService.js";
+import { buildJourneys } from "../services/passport/PassportJourneyService.js";
 
 const ANNA = person(1), BEN = person(2), CARL = person(3), THING = idOf("b", 7), EVENT = idOf("d", 1), MOMENT = idOf("d", 2), GEM = idOf("d", 3), CHAT = idOf("d", 4), SAVES = idOf("e", 1);
 const FLAGS = ["COMPASS_ENABLED", "COMPASS_FEED_ENABLED", "COMPASS_TELEGRAPH", "hidden_gems_enabled", "local_guides_enabled", "shared_moments_enabled", "live_places_enabled", "place_days_enabled", "external_places_enabled"];
 let w: ReadersWorld, routes: Routes;
-before(async () => { routes = await serveRoutes(["profile", "follows", "collections", "sharedMoments", "hiddenGems", "highlights", "compass"]); });
+before(async () => { routes = await serveRoutes(["profile", "follows", "collections", "sharedMoments", "hiddenGems", "highlights", "compass", "notifications"]); });
 after(() => routes.close());
 const world = () => {
   w = readersWorld({ anna: ANNA, ben: BEN, carl: CARL }, FLAGS);
@@ -80,9 +84,86 @@ describe("a group that goes on after a block", () => {
   it("nor can one read its feed", () => neverAcross(() => status("feed"), moment, 200, 403, ANNA));
   it("nor add to it", () => neverAcross(() => status("contributions", { caption: "Lovely" }), moment, 201, 403, ANNA));
   it("nor see what waits in it", () => neverAcross(() => status("contributions"), moment, 200, 403, ANNA));
+  it("one whose owner deleted their account stays open to the others", async () => {
+    world(); pictured(); w.tables.shared_moment_contributions![0]!.created_at = at(-4); w.tables.shared_moments![0]!.owner_id = null; w.tables.shared_moment_memberships = w.tables.shared_moment_memberships!.filter((m) => m.user_id !== ANNA); w.block(CARL, person(9));
+    assert.deepEqual([(await get(`/api/shared-moments/${MOMENT}`)).status, await status("feed"), await onPicture()], [200, 200, [["Lanterns"], MOMENT, "manager"]]);
+    assert.deepEqual([(await get("/api/shared-moments")).body.moments.length, (await buildSharedMoments(w.client as any, BEN)).length, await mayViewUnderOverride(w.client as any, BEN, CARL, "shared_moment", { entity: { entityType: "post", entityId: THING } })], [1, 1, true]);
+  });
   it("nor pick one's own posts for it", () => neverAcross(() => status("contributable-posts"), moment, 200, 403, ANNA));
   it("nor manage it", () => neverAcross(() => status("requests"), benIs("manager"), 200, 403, ANNA));
   it("but one can always leave it", () => neverAcross(() => status("leave", {}), moment, 200, 200, ANNA));
+  it("and the page says so to whoever is still in it, without a word about the moment", async () => {
+    world(); moment(); w.block(ANNA, BEN);
+    const r = await get(`/api/shared-moments/${MOMENT}`);
+    assert.deepEqual([r.status, r.body.canLeave, r.text.includes("Lanterns"), r.text.includes(ANNA)], [404, true, false, false]);
+    w.tables.shared_moment_memberships!.find((m) => m.user_id === BEN)!.status = "left";
+    assert.deepEqual([(await get(`/api/shared-moments/${MOMENT}`)).status, (await get(`/api/shared-moments/${MOMENT}`)).body.canLeave], [404, undefined], "not in it: as one that does not exist");
+  });
+  const added = (role: string, contributor_id: string) => () => { benIs(role)(); w.add("shared_moment_contributions", { id: idOf("f", 3), moment_id: MOMENT, contributor_id, caption: "Lovely", post_id: null, status: "approved" }); };
+  const takeBack = async () => (await routes.call("ben", `/api/shared-moments/${MOMENT}/contributions/${idOf("f", 3)}`, "DELETE")).status;
+  for (const role of ["member", "manager"]) it(`and take back what one added, as ${role}`, () => neverAcross(takeBack, added(role, BEN), 200, 200, ANNA));
+  it("also after leaving, but never what somebody else added", async () => {
+    world(); added("member", BEN)(); w.tables.shared_moment_memberships!.find((m) => m.user_id === BEN)!.status = "left"; assert.equal(await takeBack(), 200);
+    assert.equal(w.tables.shared_moment_contributions![0]!.status, "removed");
+    world(); added("member", CARL)(); assert.equal(await takeBack(), 403); assert.equal(w.tables.shared_moment_contributions![0]!.status, "approved");
+    await neverAcross(takeBack, added("manager", CARL), 200, 403, ANNA);
+  });
+
+  const invited = () => { benIs("member")(); const m = w.tables.shared_moment_memberships!.find((x) => x.user_id === BEN)!; m.status = "invited"; m.invited_by = ANNA; };
+  const mine = (id = BEN) => w.tables.shared_moment_memberships!.find((m) => m.user_id === id)?.status;
+  it("nor accept an invitation to it", () => neverAcross(async () => [await status("respond", { response: "accept" }), mine()], invited, [200, "accepted"], [404, "invited"], ANNA));
+  it("but decline it", () => neverAcross(async () => [await status("respond", { response: "decline" }), mine()], invited, [200, "declined"], [200, "declined"], ANNA));
+  for (const policy of ["invite_only", "approval_required"]) it(`nor learn that it exists by asking to join (${policy})`, () => neverAcross(
+    async () => [await status("request", {}), (await get(`/api/shared-moments/${MOMENT}`)).status],
+    () => { moment(); w.tables.shared_moments![0]!.join_policy = policy; w.tables.shared_moment_memberships = w.tables.shared_moment_memberships!.filter((m) => m.user_id !== BEN); },
+    [policy === "invite_only" ? 403 : 201, 403], [404, 404], ANNA));
+  it("nor be brought in by its manager", async () => {
+    for (const [from, to] of [[ANNA, CARL], [CARL, ANNA]] as const) {
+      const make = (state: string | null) => { world(); benIs("manager")(); const rows = w.tables.shared_moment_memberships!; if (state) rows.find((m) => m.user_id === CARL)!.status = state; else w.tables.shared_moment_memberships = rows.filter((m) => m.user_id !== CARL); };
+      make(null); assert.equal(await status("invites", { userId: CARL }), 201, "control");
+      make(null); w.block(from, to); assert.deepEqual([await status("invites", { userId: CARL }), mine(CARL)], [403, undefined]);
+      make("requested"); assert.equal(await status(`requests/${CARL}/respond`, { response: "accept" }), 200, "control");
+      make("requested"); w.block(from, to); assert.deepEqual([await status(`requests/${CARL}/respond`, { response: "accept" }), mine(CARL)], [404, "requested"]);
+      assert.deepEqual([await status(`requests/${CARL}/respond`, { response: "decline" }), mine(CARL)], [200, "declined"], "an answer of no is always possible");
+    }
+  });
+  it("and there too an unreadable block list is neither yes nor no", async () => {
+    const failing = () => { w.readErrors.blocks = { code: "08006", message: "connection lost" }; };
+    world(); invited(); failing(); assert.deepEqual([await status("respond", { response: "accept" }), mine()], [503, "invited"]);
+    world(); moment(); failing(); assert.equal(await status("request", {}), 503);
+    world(); moment(); w.tables.shared_moments![0]!.owner_id = BEN; benIs("owner"); w.tables.shared_moment_memberships!.find((m) => m.user_id === BEN)!.role = "owner"; failing();
+    assert.equal(await status("invites", { userId: person(9) }), 503);
+  });
+
+  /** The notice of Anna's invitation, as it stands in Ben's list. */
+  const notice = async () => {
+    const r = await get("/api/me/notifications"); assert.equal(r.status, 200, r.text);
+    const [n] = r.body.notifications; return [n.title, n.actionUrl, n.sourceId, n.actorId, r.text.includes(MOMENT)];
+  };
+  const told = (make: () => void) => () => { make(); w.add("notifications", { id: idOf("f", 8), user_id: BEN, category: "plans", event_type: "shared_moment.invited", priority: "normal", title: "You were invited to a Shared Moment", body: "Open it to accept or decline.", action_url: `/shared-moments/${MOMENT}`, source_type: "shared_moment", source_id: MOMENT, actor_id: ANNA, metadata: { momentId: MOMENT }, read_at: null, dismissed_at: null, expires_at: null, created_at: at(-3) }); };
+  const OPEN = ["You were invited to a Shared Moment", `/shared-moments/${MOMENT}`, MOMENT, ANNA, true];
+  it("nor find it in an old notice", () => neverAcross(notice, told(invited), OPEN, ["A Shared Moment", null, null, null, false], ANNA));
+  it("which still leads whoever joined it to the place where one can leave", () => neverAcross(notice, told(moment), OPEN, ["A Shared Moment", `/shared-moments/${MOMENT}`, null, null, true], ANNA));
+  it("and says nothing when the block list could not be read", async () => { unread(); told(() => {})(); assert.deepEqual(await notice(), ["A Shared Moment", null, null, null, false]); });
+
+  it("nor learn from the pictures of people who is in it", () => neverAcross(async () => [...(await loadPeopleAffinities(w.client as any, BEN)).sharedMomentIds].sort(), moment, [ANNA, CARL], [], ANNA));
+  it("nor from the same question answered by the database", () => neverAcross(async () => [...(await loadPeopleAffinities(w.client as any, BEN)).sharedMomentIds].sort(), () => {
+    moment(); w.add("feature_flags", { flag: "roam_v2_for_you_enabled", enabled: true }); w.functions.roam_people_peers = () => ({ data: { trips: [], moments: [ANNA, CARL] }, error: null });
+  }, [ANNA, CARL], [], ANNA));
+  it("nor from the number of moments two people share", () => neverAcross(async () => (await buildSharedContext(w.client as any, CARL, BEN)).facts.filter((f) => f.key === "shared_moments").map((f) => f.label), moment, ["1 Shared Moment"], [], ANNA));
+
+  const TRIP = idOf("e", 5), OLGA = person(4);
+  /** Olga's trip with Anna and Ben on it. Carl is only in the moment that Anna made of it. */
+  const journey = () => {
+    w.add("profiles", { ...w.profile(ANNA), id: OLGA, handle: "olga", username: "olga" });
+    w.add("trips", { id: TRIP, owner_id: OLGA, title: "Oslo", destination_city: "Oslo", destination_country: "Norway", start_date: at(-240).slice(0, 10), end_date: at(-120).slice(0, 10), status: "completed", visibility: "public", show_on_profile: true, created_at: at(-900) });
+    for (const user_id of [OLGA, ANNA, BEN]) w.add("trip_members", { trip_id: TRIP, user_id, status: "accepted", role: user_id === OLGA ? "owner" : "member" });
+    w.add("shared_moments", { id: MOMENT, owner_id: ANNA, trip_id: TRIP, title: "Lanterns", status: "active" });
+    for (const user_id of [ANNA, CARL]) w.add("shared_moment_memberships", { moment_id: MOMENT, user_id, role: "member", status: "accepted" });
+  };
+  const there = async (viewer: string) => { const { years } = await buildJourneys(w.client as any, OLGA, { isSelf: viewer === OLGA, canSeeTrips: true, canSeeRestricted: false, viewerId: viewer } as any); return years.flatMap((y: any) => y.countries).flatMap((c: any) => c.cities).flatMap((c: any) => c.journeys).flatMap((j: any) => (j.people ?? []).map((p: any) => p.userId ?? p.id)).sort(); };
+  it("nor from who was there on a trip", () => neverAcross(() => there(BEN), journey, [ANNA, CARL], [], ANNA));
+  it("nor in a passport of one's own", async () => { world(); journey(); assert.deepEqual(await there(OLGA), [ANNA, BEN, CARL], "control"); for (const [from, to] of [[ANNA, OLGA], [OLGA, ANNA]]) { world(); journey(); w.block(from!, to!); assert.deepEqual(await there(OLGA), [BEN]); } });
   it("and an unreadable block list is no permission and no refusal", async () => {
     for (const [path, body] of [["feed"], ["contributions"], ["contributions", { caption: "Lovely" }], ["contributable-posts"]] as Array<[string, unknown?]>) {
       unread(); assert.equal(await status(path, body), 503, path);

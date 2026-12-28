@@ -240,7 +240,7 @@ export const own: GroupProposals = { group: {
     table: 'circle_member_visibility_overrides', fate: 'goes', steps: [],
     holds: 'Whom they hide from on one trip or event, or do not want to see.',
     why: 'It is about two people. Once one of them is gone, there is nothing left to hide.',
-    evidence: 'measured: user_id gone; target_user_id gone; made in src/migrations/0108_circle_schema_tracked.sql:250; no writer found in the server, read at src/lib/mediaVisibility.ts:252, 261; rule 1.',
+    evidence: 'measured: user_id gone; target_user_id gone; made in src/migrations/0108_circle_schema_tracked.sql:250; no writer found in the server, read at src/lib/mediaVisibility.ts:255, 264; rule 1.',
   },
   {
     table: 'circle_visibility_settings', fate: 'goes', steps: [],

@@ -74,6 +74,13 @@ describe('detail vs preview', () => {
     if (!r2.ok) expect(r2.code).toBe('network');
   });
 
+  it('one that is closed to somebody still in it says that they can leave', async () => {
+    responses.push({ status: 404, json: { error: 'not_found', message: 'This Moment is closed to you.', canLeave: true } });
+    expect(await loadSharedMoment(SM)).toEqual({ ok: false, code: 'not_found', message: 'This Moment is closed to you.', canLeave: true });
+    responses.push({ status: 404, json: { error: 'not_found', message: 'x' } });
+    expect(await loadSharedMoment(SM)).toEqual({ ok: false, code: 'not_found', message: 'x' });
+  });
+
   it('the preview reads GET /shared-moments/:id/preview', async () => {
     const preview = { moment: { id: SM, title: 'Sunset', joinPolicy: 'approval_required', status: 'active' }, myStatus: 'invited', myRole: null };
     responses.push({ status: 200, json: preview });

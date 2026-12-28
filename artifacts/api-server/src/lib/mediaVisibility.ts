@@ -83,7 +83,7 @@ export async function mayViewUnderOverride(
   viewerId: string,
   ownerId: string,
   override: unknown,
-  opts: { context?: MediaContext; entity?: MediaAttachmentEntity } = {},
+  opts: { context?: MediaContext; entity?: MediaAttachmentEntity; blocks?: () => Promise<Set<string> | null> } = {}, // `blocks`: the viewer's block list, for a caller that asks about a whole page
 ): Promise<boolean> {
   if (override == null) return true;
   if (viewerId === ownerId) return true;
@@ -101,7 +101,7 @@ export async function mayViewUnderOverride(
       case "trip_crew":
         return await isContextParticipant(sc, viewerId, opts.context);
       case "shared_moment":
-        return await isSharedMomentAudience(sc, viewerId, opts.entity);
+        return await isSharedMomentAudience(sc, viewerId, opts.entity, opts.blocks);
       default:
         return false;
     }
@@ -175,7 +175,7 @@ async function isContextParticipant(
 async function isSharedMomentAudience(
   sc: SupabaseClient,
   viewerId: string,
-  entity: MediaAttachmentEntity | undefined,
+  entity: MediaAttachmentEntity | undefined, blocks = () => fetchBlockedSet(sc, viewerId),
 ): Promise<boolean> {
   if (!entity || !entity.entityId) return false;
   let momentIds: string[];
@@ -202,8 +202,8 @@ async function isSharedMomentAudience(
     .in("moment_id", momentIds)
     .limit(SHARED_MOMENT_LOOKUP_CAP);
   if (mErr || !Array.isArray(m)) return false;
-  const owners = m.map((row: any) => row.shared_moments).filter((moment: any) => moment?.owner_id && !isRemovedMoment(moment)).map((moment: any) => moment.owner_id as string); // one that a moderator took down opens nothing
-  const blocked = owners.length > 0 ? await fetchBlockedSet(sc, viewerId) : null; // nor does one across a block with its owner: its page is closed too
+  const owners = m.map((row: any) => row.shared_moments).filter((moment: any) => moment && !isRemovedMoment(moment)).map((moment: any) => moment.owner_id as string); // one that a moderator took down opens nothing
+  const blocked = owners.length > 0 ? await blocks() : null; // nor does one across a block with its owner: its page is closed too
   return blocked !== null && owners.some((owner) => !blocked.has(owner));
 }
 

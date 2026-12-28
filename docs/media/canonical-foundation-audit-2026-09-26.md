@@ -240,10 +240,10 @@ storage fields and the privacy rules §33 applies to what is served.
   - `shared_moment` means accepted members of an approved Moment: `artifacts/api-server/src/lib/mediaVisibility.ts:175#async function isSharedMomentAudience(`.
   - Any read error denies.
 - **The projection's override filter.**
-  - Its entry is `artifacts/api-server/src/services/media/MediaProjectionService.ts:1683#export async function prepareCanonicalRows(`.
+  - Its entry is `artifacts/api-server/src/services/media/MediaProjectionService.ts:1686#export async function prepareCanonicalRows(`.
   - It is called first on the projection path: `artifacts/api-server/src/services/media/MediaProjectionService.ts:679#rows = await prepareCanonicalRows(sc, viewer, rows);`.
-  - Only attachments that carry an override are narrowed: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1693#const narrowed = canonical.filter(`.
-  - If one is withheld, the row's legacy branches are cleared, so the item cannot fall back to serving the same file from `post_media`: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1724#out.push({ ...row, canonical_media: kept, post_media: [], media_urls: [] });`.
+  - Only attachments that carry an override are narrowed: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1696#const narrowed = canonical.filter(`.
+  - If one is withheld, the row's legacy branches are cleared, so the item cannot fall back to serving the same file from `post_media`: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1727#out.push({ ...row, canonical_media: kept, post_media: [], media_urls: [] });`.
   - An item with nothing left is dropped.
 - **The location axis** is `artifacts/api-server/src/lib/mediaLocationVisibility.ts:354#export function resolveMediaLocationWithGemProtection(`.
 

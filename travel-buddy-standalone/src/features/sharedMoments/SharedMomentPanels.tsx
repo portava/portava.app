@@ -110,7 +110,16 @@ export function PendingContributionsPanel({ momentId, canManage, reloadKey, onAp
                 <Text style={s.smallSecondaryText}>Remove</Text>
               </Pressable>
             </View>
-          ) : <Text style={s.meta}>Awaiting approval</Text>}
+          ) : (
+            <View style={s.row}>
+              <Text style={[s.meta, s.flex]}>Awaiting approval</Text>
+              {c.mine ? (
+                <Pressable testID={`moment-contribution-withdraw-${c.id}`} onPress={() => act(c, 'remove')} disabled={busy !== null} style={s.smallSecondary} accessibilityRole="button">
+                  <Text style={s.smallSecondaryText}>Take back</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          )}
         </View>
       )) : null}
     </View>
@@ -168,7 +177,7 @@ export function ContributePanel({ momentId, onContributed }: { momentId: string;
 }
 
 // ── Approved feed ─────────────────────────────────────────────────────────────
-export function MomentFeedPanel({ momentId, canManage, reloadKey }: { momentId: string; canManage: boolean; reloadKey: number }) {
+export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null }: { momentId: string; canManage: boolean; reloadKey: number; ownId?: string | null }) { // what one added oneself (`ownId`) one can take back without managing it
   const { state, load } = useList<SharedMomentFeedItem>(async () => {
     const res = await loadSharedMomentFeed(momentId);
     return res.ok ? { ok: true, data: res.data.items } : res;
@@ -199,7 +208,7 @@ export function MomentFeedPanel({ momentId, canManage, reloadKey }: { momentId: 
           <View key={item.id} style={s.card}>
             <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} style={s.image} alt={item.caption ?? 'Contribution photo'} />
             <Text style={s.body}>{item.caption ?? 'Shared a contribution'}</Text>
-            {canManage ? (
+            {canManage || (ownId !== null && item.contributorId === ownId) ? (
               <Pressable testID={`moment-contribution-remove-${item.id}`} onPress={() => remove(item)} accessibilityRole="button" style={s.link}>
                 <Text style={s.linkText}>Remove from Moment</Text>
               </Pressable>

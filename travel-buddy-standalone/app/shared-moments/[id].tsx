@@ -33,10 +33,10 @@ type State =
   | { kind: 'loading' }
   | { kind: 'member'; detail: SharedMomentDetail }
   | { kind: 'preview'; preview: SharedMomentPreview }
-  | { kind: 'unavailable' }
+  | { kind: 'unavailable' } | { kind: 'closed' }
   | { kind: 'error'; message: string };
 
-function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
+function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void; userId: string | null }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const momentId = Array.isArray(id) ? id[0] : id;
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -52,6 +52,7 @@ function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
       setState({ kind: 'error', message: errorCopy(detail.message, 'This moment could not be loaded.') });
       return;
     }
+    if (detail.canLeave) { setState({ kind: 'closed' }); return; } // no preview either: it is closed to them
     const preview = await getSharedMomentPreview(momentId);
     if (preview.ok) setState({ kind: 'preview', preview: preview.data });
     else if (preview.code === 'not_found' || preview.code === 'forbidden') setState({ kind: 'unavailable' });
@@ -59,7 +60,7 @@ function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);
-  const exitAfterLeaving = useExitAfterLeaving();
+  const exitAfterLeaving = useExitAfterLeaving(); const askLeave = leaving(momentId, exitAfterLeaving);
   if (state.kind === 'loading') {
     return <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><ActivityIndicator style={styles.loader} color={color.signal} /></SafeAreaView>;
   }
@@ -80,6 +81,16 @@ function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
       </View></SafeAreaView>
     );
   }
+  if (state.kind === 'closed') {
+    return (
+      <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center} testID="moment-closed">
+        <Text style={styles.title}>This Moment is closed to you</Text>
+        <Text style={styles.body}>You are still in it. You can leave it or report it.</Text>
+        <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>
+        {momentId ? <ReportMoment onPress={() => onReport(momentId)} /> : null}
+      </View></SafeAreaView>
+    );
+  }
   if (state.kind === 'preview') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -92,12 +103,9 @@ function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
   const { detail } = state;
   const canManage = detail.moment.role === 'owner' || detail.moment.role === 'manager';
   const active = detail.moment.status === 'active';
-  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert('Couldn’t leave Moment'); };
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
 
-  // Neither has a way back on this page, so both ask first.
-  const askLeave = () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
-    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
+  // Neither has a way back on this page, so both ask first (for Leave: `leaving`, at the foot).
   const askArchive = () => Alert.alert('Archive this Moment?', 'It leaves the lists, and nobody can add posts or join any more. Outings planned in it can no longer be opened, also by people who have a place.', [
     { text: 'Keep it open', style: 'cancel' }, { text: 'Archive', style: 'destructive', onPress: () => void archive() }]);
 
@@ -113,7 +121,7 @@ function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
         {active ? <ContributePanel momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
         <PendingContributionsPanel momentId={detail.moment.id} canManage={canManage} reloadKey={pendingKey} onApproved={() => setFeedKey((k) => k + 1)} />
-        <MomentFeedPanel momentId={detail.moment.id} canManage={canManage} reloadKey={feedKey} />
+        <MomentFeedPanel momentId={detail.moment.id} canManage={canManage} ownId={userId} reloadKey={feedKey} />
         {active ? (
           <View style={styles.actions}>
             {canManage
@@ -143,7 +151,7 @@ export default function SharedMomentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId } = useSession();
   const { report, sheet } = usePageReport('shared_moment', JSON.stringify([id, userId]));
-  return <><MomentPage onReport={(momentId) => report({ subjectId: momentId })} />{sheet}</>;
+  return <><MomentPage userId={userId} onReport={(momentId) => report({ subjectId: momentId })} />{sheet}</>;
 }
 
 /** For everybody but the person whose Moment it is, also where only its title and description are shown. */
@@ -187,4 +195,11 @@ function useExitAfterLeaving() {
   const [left, setLeft] = useState(false);
   useFocusEffect(useCallback(() => { if (left) returnFromMoment(); }, [left]));
   return () => setLeft(true);
+}
+
+/** Leave: asks first, because there is no way back from here, then sends it and leaves the screen. */
+function leaving(momentId: string | undefined, exit: () => void) {
+  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exit(); else Alert.alert('Couldn’t leave Moment'); };
+  return () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
+    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
 }

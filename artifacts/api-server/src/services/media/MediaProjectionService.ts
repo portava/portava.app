@@ -1080,6 +1080,7 @@ export async function loadPeopleAffinities(
   sc: SupabaseClient,
   viewerId: string,
 ): Promise<PeopleAffinities> {
+  const tripCrewIds = new Set<string>(), sharedMomentIds = new Set<string>(); let viaDatabase = false;
   if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
     const { data, error } = await sc.rpc("roam_people_peers", {
       actor: viewerId,
@@ -1089,13 +1090,14 @@ export async function loadPeopleAffinities(
         "eligibility",
         "People membership unavailable.",
       );
-    return {
-      tripCrewIds: new Set<string>(data.trips),
-      sharedMomentIds: new Set<string>(data.moments),
-    };
+    // roam_people_peers does not ask about a block with the maker of a moment. Its answer stands while every moment of the
+    // viewer is open; with a closed one among them, the moments are asked below.
+    const closed = data.moments.length > 0 ? await viewerHasClosedMoment(sc, viewerId) : false;
+    if (closed === null) throw new MediaCandidatesUnavailableError("eligibility", "People membership unavailable.");
+    if (!closed) return { tripCrewIds: new Set<string>(data.trips), sharedMomentIds: new Set<string>(data.moments) };
+    for (const id of data.trips) tripCrewIds.add(id);
+    viaDatabase = true;
   }
-  const tripCrewIds = new Set<string>();
-  const sharedMomentIds = new Set<string>();
 
   // THE READS ARE PASSED IN, NOT BUILT FROM A TABLE NAME. Both hops used to be
   // one `.from(table).select(`${groupCol}, user_id, status`)` parameterised by
@@ -1112,7 +1114,7 @@ export async function loadPeopleAffinities(
     groupCol: string,
     readMine: () => PromiseLike<{ data: unknown; error: unknown }>,
     readGroup: (groups: string[]) => PromiseLike<{ data: unknown; error: unknown }>,
-    into: Set<string>,
+    into: Set<string>, openOf?: (groups: string[]) => Promise<Set<string> | null>,
   ): Promise<void> => {
     let mine: string[] = [];
     try {
@@ -1136,6 +1138,7 @@ export async function loadPeopleAffinities(
     if (mine.length === 0) return;
 
     try {
+      if (openOf) { const open = await openOf(mine); mine = mine.filter((id) => open?.has(id)); if (mine.length === 0) return; }
       const { data, error } = await readGroup(mine.slice(0, DEFAULT_CANDIDATE_LIMIT));
       if (error) return;
       for (const r of (data as any[]) ?? []) {
@@ -1151,7 +1154,7 @@ export async function loadPeopleAffinities(
   };
 
   await Promise.all([
-    peers(
+    viaDatabase ? undefined : peers(
       "trip_members",
       "trip_id",
       () => (sc as any).from("trip_members").select("trip_id, user_id, status, role, permissions").eq("user_id", viewerId),
@@ -1171,7 +1174,7 @@ export async function loadPeopleAffinities(
           .from("shared_moment_memberships")
           .select("moment_id, user_id, status")
           .in("moment_id", groups),
-      sharedMomentIds,
+      sharedMomentIds, (ids) => openMomentIds(sc, viewerId, ids), // one across a block with its maker is closed, and tells nobody who is in it
     ),
   ]);
 
@@ -1819,7 +1822,7 @@ export async function prepareCanonicalRows(
   rows: MediaCandidateRow[],
 ): Promise<MediaCandidateRow[]> {
   await attachCanonicalMedia(sc, rows);
-  const memo = new Map<string, Promise<boolean>>();
+  const memo = new Map<string, Promise<boolean>>(); let blocked: Promise<Set<string> | null> | undefined; const blocks = () => (blocked ??= fetchBlockedSet(sc, viewer.viewerId)); // once a page
   const out: MediaCandidateRow[] = [];
   for (const row of rows) {
     const canonical = Array.isArray(row.canonical_media) ? row.canonical_media : [];
@@ -1842,7 +1845,7 @@ export async function prepareCanonicalRows(
       if (!decision) {
         decision = mayViewUnderOverride(sc, viewer.viewerId, ownerId, m.visibility_override, {
           context: tripId ? { contextType: "trip", contextId: tripId } : undefined,
-          entity: { entityType: "post", entityId: String(row.id) },
+          entity: { entityType: "post", entityId: String(row.id) }, blocks,
         });
         memo.set(key, decision);
       }
@@ -2081,3 +2084,13 @@ async function hiddenByModeratorOrRefuse(sc: SupabaseClient, ownerId: string, ro
   return hidden;
 }
 import { hiddenByModeratorAmong } from "../../lib/postRejection.js"; // at the foot, so that no cited line moves
+
+/** Is one of the moments this person joined closed to them (lib/places/sharedMoments openMomentIds)? `null`: not read. */
+async function viewerHasClosedMoment(sc: SupabaseClient, viewerId: string): Promise<boolean | null> {
+  const { data, error } = await sc.from("shared_moment_memberships").select("moment_id").eq("user_id", viewerId).eq("status", "accepted");
+  if (error || !Array.isArray(data)) return null;
+  const mine = [...new Set((data as any[]).map((r) => r.moment_id as string))], open = await openMomentIds(sc, viewerId, mine);
+  return open && open.size < mine.length;
+}
+import { fetchBlockedSet } from "../../lib/blocks.js";
+import { openMomentIds } from "../../lib/places/sharedMoments.js";
