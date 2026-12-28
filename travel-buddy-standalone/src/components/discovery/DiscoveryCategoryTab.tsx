@@ -416,6 +416,7 @@ export function DiscoveryCategoryTab({
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const pageRequest = useRef<AbortController | null>(null);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Stores the coords that were active when the last fetch fired. */
@@ -461,6 +462,9 @@ export function DiscoveryCategoryTab({
   const load = useCallback(async (nextPage: number, currentFilters: DiscoveryFilters, reset: boolean) => {
     if (!destination) return;
     const loadId = ++loadIdRef.current;
+    pageRequest.current?.abort();
+    const controller = new AbortController();
+    pageRequest.current = controller;
     if (reset) setLoading(true);
     setError(null); setMoreRefused(false);
 
@@ -487,7 +491,8 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng, false,
+      { signal: controller.signal, foreground: nextPage === 1 });
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -562,7 +567,7 @@ export function DiscoveryCategoryTab({
     }
     setPage(1);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
-    return () => { loadIdRef.current += 1; };
+    return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and

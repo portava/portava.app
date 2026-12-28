@@ -10,10 +10,14 @@
  * Failures are silent — callers fall back to category artwork. Never throws.
  */
 import { reportPhotoLookupResult } from './photoProviderOutage.ts';
+import { placePhotoUrl } from '../lib/placePhotoUrl.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
-const TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Keep successful photos for the session. A provider outage during startup
+// should only suppress immediate duplicate lookups, never the whole day.
+const TTL_MS = 24 * 60 * 60 * 1000;
 
 interface CacheEntry { url: string | null; ts: number }
 const photoCache = new Map<string, CacheEntry>();
@@ -52,7 +56,7 @@ export async function lookupGooglePhoto(
   const cKey = cacheKey(name, resolvedLat, resolvedLng, placeKey);
 
   const cached = photoCache.get(cKey);
-  if (cached && Date.now() - cached.ts < TTL_MS) return cached.url;
+  if (cached && Date.now() - cached.ts < (cached.url ? TTL_MS : 30_000)) return cached.url;
 
   // Return the existing in-flight promise so concurrent callers for the same
   // venue share one fetch instead of double-billing the API quota.
@@ -60,6 +64,7 @@ export async function lookupGooglePhoto(
   if (existing) return existing;
 
   const request = (async (): Promise<string | null> => {
+    const deadline = requestDeadline(8_000);
     try {
       const params = new URLSearchParams({ name: name.trim() });
       if (resolvedLat != null && resolvedLng != null) {
@@ -72,10 +77,8 @@ export async function lookupGooglePhoto(
       // and the route behaves exactly as before.
       if (placeKey) params.set('placeKey', placeKey);
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${apiBase()}/api/places/photo?${params}`, { signal: controller.signal });
-      clearTimeout(timer);
+      const base = apiBase();
+      const res = await deadline.wait(() => fetch(`${base}/api/places/photo?${params}`, { signal: deadline.signal }));
 
       if (!res.ok) {
         // The proxy itself is unreachable or erroring. That is an outage, not
@@ -85,8 +88,8 @@ export async function lookupGooglePhoto(
         return null;
       }
 
-      const body = (await res.json()) as { photoUrl?: string | null; reason?: string | null };
-      const photoUrl = typeof body.photoUrl === 'string' ? body.photoUrl : null;
+      const body = (await deadline.wait(() => res.json())) as { photoUrl?: string | null; reason?: string | null };
+      const photoUrl = placePhotoUrl(body.photoUrl, base);
       // SERVICE_DISABLED arrives here as `google_places_api_new_service_disabled`.
       // Discarding it is what let a project-wide disabled API look like a run
       // of places that happen to have no pictures.
@@ -98,6 +101,7 @@ export async function lookupGooglePhoto(
       photoCache.set(cKey, { url: null, ts: Date.now() });
       return null;
     } finally {
+      deadline.dispose();
       inFlightPhotos.delete(cKey);
     }
   })();

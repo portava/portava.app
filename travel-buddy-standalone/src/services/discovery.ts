@@ -7,6 +7,8 @@ import { openDiscoveryLease, currentDiscoveryScope, viewerKeyForToken, isCurrent
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
+import { stagingStartup } from '../lib/stagingWake.ts';
+import { beginVisiblePage, readBadges, readFirstPage } from './discoveryRequests.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -748,6 +750,7 @@ export async function getDiscoveryPlaces(
    * corrupt personalization weights with non-intent traffic.
    */
   emitSignal = false,
+  request?: { signal: AbortSignal; foreground?: boolean },
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
@@ -771,12 +774,27 @@ export async function getDiscoveryPlaces(
     // Last, and only when chosen: with no selection the URL is the one sent before modes existed.
     ...(isDiscoveryIntentMode(filters.intentMode) ? { intentMode: filters.intentMode } : {}),
   });
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const foreground = page === 1 && request?.foreground;
+  const finish = foreground ? beginVisiblePage() : undefined;
+  const startup = stagingStartup(request?.signal);
+  if (startup) await startup;
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal);
   try {
     const lease = openDiscoveryLease(await deadline.wait(freshToken));
-    const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, { ...lease.init, signal: deadline.signal }));
+    const read = async (budget: typeof deadline) => {
+      const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: budget.signal };
+      const res = await budget.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+      const body: unknown = res.ok ? await budget.wait(() => res.json()) : undefined;
+      return { res, body };
+    };
+    const { res, body } = foreground
+      ? await readFirstPage(deadline, read, ({ res, body }) => {
+          if (!res.ok) return [502, 503, 504].includes(res.status);
+          const places = (body as { places?: unknown } | null)?.places;
+          return Array.isArray(places) && !places.length && parseRefusal(body)?.code === 'overpass_unavailable';
+        }, () => isCurrentDiscoveryScope(lease.scope))
+      : await read(deadline);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const body = (await deadline.wait(() => res.json())) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
@@ -801,11 +819,11 @@ export async function getDiscoveryPlaces(
     return { ok: true, data };
   } catch {
     return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
-  } finally { deadline.dispose(); }
+  } finally { deadline.dispose(); finish?.(); }
 }
 
 /**
- * Fetch total result counts for every countable Discovery category in parallel.
+ * Fetch totals for countable categories after the visible page gets priority.
  * Uses broad defaults (radius 25 km, no open-now, no min-rating) so the counts
  * reflect the full set of available places for the destination.
  * Skips `for_you` — the personalised feed has no stable total count.
@@ -825,30 +843,27 @@ export async function getDiscoveryCategoryCounts(
   ageFilter?: DiscoveryAgeFilter | null,
   customMinAge?: number | null,
   customMaxAge?: number | null,
+  lat?: number | null, lng?: number | null,
+  signal?: AbortSignal,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge),
-    ),
-  );
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
-  results.forEach((result, i) => {
-    if (result.status !== 'fulfilled' || !result.value.ok) return;
-    // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
-    // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
-    // category the server never read contribute a real-looking ZERO — and the
-    // badge row then said "0" about a category nobody counted. That is not the
-    // "silently dropped failure" this function's own docstring promises; it is a
-    // fabricated number, the exact thing getDiscoveryCountsResult's type comment
-    // warns about for the batch sibling.
-    //
-    // An ABSENT key is the only honest value this return type can carry for
-    // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is a real count over real rows, so it is reported.
-    if (refusedEverything(result.value.data.refusal)) return;
-    counts[COUNTABLE_CATEGORIES[i]] = result.value.data.total;
+  let scope = currentDiscoveryScope();
+  const active = () => {
+    // On a cold start the first token establishes the viewer.
+    if (scope.viewer === undefined && currentDiscoveryScope().epoch === scope.epoch + 1) {
+      scope = currentDiscoveryScope();
+    }
+    return !signal?.aborted && isCurrentDiscoveryScope(scope);
+  };
+  await readBadges(COUNTABLE_CATEGORIES, active, async category => {
+    const result = await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, undefined, undefined, false, signal ? { signal } : undefined);
+    if (!result.ok) return;
+    // A refused read is unknown, never a fabricated zero. Partial totals are usable.
+    const { refusal, total } = result.data;
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[category] = total;
   });
-  return counts;
+  return active() ? counts : {};
 }
 
 /**

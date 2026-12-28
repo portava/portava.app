@@ -68,6 +68,8 @@ const CASES: Case[] = [
   { name: "beta, web URL missing (API alone is fine; the build is not)", vars: { PORTAVA_DEPLOYMENT_ENV: "beta", NODE_ENV: "production", SUPABASE_URL: BETA }, api: true, build: false },
   { name: "beta, a pooler URL still on production", vars: { PORTAVA_DEPLOYMENT_ENV: "beta", SUPABASE_URL: BETA, EXPO_PUBLIC_SUPABASE_URL: BETA, DATABASE_URL: "postgresql://postgres.ajrurzioarfkagpuxfnb:pw@pooler.example:6543/postgres" }, api: false, build: false },
   { name: "verifier M3: beta with production's API origin, web origin and CORS list", vars: { PORTAVA_DEPLOYMENT_ENV: "beta", SUPABASE_URL: BETA, EXPO_PUBLIC_SUPABASE_URL: BETA, EXPO_PUBLIC_API_BASE_URL: "https://portava.replit.app", EXPO_PUBLIC_WEB_ORIGIN: "https://portava.replit.app", ALLOWED_ORIGINS: "https://portava.replit.app" }, api: false, build: false },
+  { name: "beta with the production Render API", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi-production-api.onrender.com" }, api: false, build: false },
+  { name: "beta with the staging API", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi-staging.onrender.com" }, api: true, build: true },
   // Production's public domain (rumazi.com, 2026-11) is production's host too: a beta fork that inherited it is refused.
   { name: "beta with production's public domain as its API origin", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi.com" }, api: false, build: false },
   { name: "beta with production's public domain in its CORS list, upper-cased", vars: { ...BETA_OK, ALLOWED_ORIGINS: "https://portava-beta.replit.app,https://RUMAZI.COM" }, api: false, build: false },
@@ -232,7 +234,7 @@ describe("the .replit a beta fork inherits — every production value in it is c
 
   it("the inherited production values are the ones the runbook names (not vacuous)", () => {
     // Pinned so a parse that silently finds nothing cannot pass the per-key test below.
-    for (const k of ["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "ALLOWED_ORIGINS"]) {
+    for (const k of ["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "ALLOWED_ORIGINS", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_WEB_ORIGIN"]) {
       assert.ok(productionKeys().includes(k), `${k} is not detected as a production value in .replit`);
     }
   });

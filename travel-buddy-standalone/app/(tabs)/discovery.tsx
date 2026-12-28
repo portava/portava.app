@@ -585,21 +585,22 @@ function DiscoveryHubScreen() {
   // Fetch per-category result counts whenever the destination, filters, context
   // mode, or age filter changes. Both the city (debouncedDestination) and custom
   // age inputs use debounced values: city to guard Foursquare quota on rapid
-  // picker scrolling, age to avoid 7 parallel requests per keystroke.
+  // picker scrolling, age to avoid repeated badge reads per keystroke.
   // countsLoading gates tab dimming so no tab flickers "dimmed" before the full
   // batch resolves.
   useEffect(() => {
     setCategoryCounts({});
     if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
-    let cancelled = false;
-    getDiscoveryCategoryCounts(debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max).then((counts) => {
-      if (!cancelled) { setCategoryCounts(counts); setCountsLoading(false); }
+    if (destination !== debouncedDestination || destinationLat !== debouncedDestLat || destinationLng !== debouncedDestLng) return;
+    const controller = new AbortController();
+    getDiscoveryCategoryCounts(debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, controller.signal).then((counts) => {
+      if (!controller.signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); }
     }).catch(() => {
-      if (!cancelled) setCountsLoading(false);
+      if (!controller.signal.aborted) setCountsLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange]);
+    return () => controller.abort();
+  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, ageFilter, debouncedAgeRange]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
