@@ -22,13 +22,8 @@ const STYLES_KEY = "  ('passport_stamp_styles','user_stamp_id','user_stamps','c'
 export interface OtherDesigns { withoutIssuer: boolean; styles: boolean }
 export async function otherDesigns(db: Db): Promise<OtherDesigns> {
   // Never applied, and not a column that somebody took away: nothing else that 2481 makes is there either, and no ledger names it.
-  const { rows: [found] } = await db.query(`SELECT to_regclass('public.passport_stamp_styles') IS NOT NULL AS styles,
-    to_regclass('public.sensing_contribution_sessions') IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.sensing_contribution_sessions') AND attname='issued_to_profile_id' AND NOT attisdropped)
-    AND NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname IN ('sensing_contribution_sessions_issuer_fk','sensing_contribution_sessions_option_a_check'))
-    AND to_regclass('public.sensing_contribution_sessions_issuer_idx') IS NULL
-    AND NOT EXISTS(SELECT 1 FROM pg_proc WHERE proname='revoke_sensing_sessions_for_profile')
-    AND NOT EXISTS(SELECT 1 FROM public.schema_migration_ledger WHERE filename='2481_sensing_sessions_option_a_issuer.sql') AS "withoutIssuer"`);
+  const query = readFileSync(new URL('./tableFatesOtherDesigns.sql', import.meta.url), 'utf8');
+  const { rows: [found] } = await db.query(query);
   return found;
 }
 /** What the file says, as far as it can be true here. */

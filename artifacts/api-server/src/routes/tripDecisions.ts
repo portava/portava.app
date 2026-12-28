@@ -190,7 +190,14 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
   const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (await softRead("trip_plan_items", sc.from("trip_plan_items")
     .select("id, starts_at, ends_at, day_date, source_type, source_id, category, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null && !isLayoverRow(p))), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) urgencyInputsUnread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists. TR425: a layover depends on nothing that the crew decides, so it counts for nobody
   const propRows = await readAll("trip_proposals", sc.from("trip_proposals")
-    .select("id, proposal_type, payload_json, status, expires_at, decision_rule, proposed_by").eq("trip_id", tripId)); for (const p of propRows) if (p.status === "pending" && p.expires_at && Date.parse(p.expires_at) <= Date.now()) p.status = "expired"; // the kernel takes no vote on it any more (4471)
+    .select("id, proposal_type, payload_json, status, expires_at, decision_rule, proposed_by").eq("trip_id", tripId));
+  // Evaluate ballot expiry and the recommendations at the same instant.
+  const now = new Date();
+  for (const p of propRows) {
+    if (p.status === "pending" && p.expires_at && Date.parse(p.expires_at) <= now.getTime()) {
+      p.status = "expired"; // 4471 also rejects late votes under the proposal lock.
+    }
+  }
 
   // The caller's OWN ballots, and nobody else's. See the header on why this is
   // the narrow default rather than a settled answer.
@@ -281,7 +288,6 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
     tallies[p.id] = data;
   }
 
-  const now = new Date();
   const recommendations = recommendAll(tasks, proposals, goals, risks, now);
   const elementRisks = propagateRisks(risks);
 
