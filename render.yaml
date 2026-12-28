@@ -62,3 +62,58 @@ services:
       - path: /*
         name: Content-Security-Policy
         value: "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; manifest-src 'self'; connect-src 'self' https://ajrurzioarfkagpuxfnb.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    # Links that people share, and the two files that let iOS and Android open them in
+    # the app. A file of this site always wins over a rule, so the pages here stay as they
+    # are. Check with: node tools/check-link-routing.mjs [https://the-deployed-site]
+    routes:
+      # Apple and Google do not follow a redirect for these two.
+      - type: rewrite
+        source: /.well-known/apple-app-site-association
+        destination: https://rumazi-production-api.onrender.com/.well-known/apple-app-site-association
+      - type: rewrite
+        source: /.well-known/assetlinks.json
+        destination: https://rumazi-production-api.onrender.com/.well-known/assetlinks.json
+      # Redirects and not rewrites: a rewritten page may get the security header above,
+      # which blocks the style and the picture of a share page.
+      - type: redirect
+        source: /u/*
+        destination: https://rumazi-production-api.onrender.com/u/*
+      - type: redirect
+        source: /passport/*
+        destination: https://rumazi-production-api.onrender.com/passport/*
+      - type: redirect
+        source: /posts/*
+        destination: https://rumazi-production-api.onrender.com/posts/*
+      - type: redirect
+        source: /trips/*
+        destination: https://rumazi-production-api.onrender.com/trips/*
+      - type: redirect
+        source: /trip/*
+        destination: https://rumazi-production-api.onrender.com/trip/*
+      - type: redirect
+        source: /event/*
+        destination: https://rumazi-production-api.onrender.com/event/*
+      - type: redirect
+        source: /place/*
+        destination: https://rumazi-production-api.onrender.com/place/*
+      - type: redirect
+        source: /memory/*
+        destination: https://rumazi-production-api.onrender.com/memory/*
+      - type: redirect
+        source: /stamp/*
+        destination: https://rumazi-production-api.onrender.com/stamp/*
+      - type: redirect
+        source: /gems/*
+        destination: https://rumazi-production-api.onrender.com/gems/*
+      - type: redirect
+        source: /buddy/*
+        destination: https://rumazi-production-api.onrender.com/buddy/*
+      - type: redirect
+        source: /shared-moments/*
+        destination: https://rumazi-production-api.onrender.com/shared-moments/*
+      - type: redirect
+        source: /plan/*
+        destination: https://rumazi-production-api.onrender.com/plan/*
+      - type: redirect
+        source: /invite/*
+        destination: https://rumazi-production-api.onrender.com/invite/*
