@@ -45,6 +45,26 @@ const revocations = [
 ];
 
 export interface RevocationRow extends Receipt { permitted: boolean | null }
+export interface ShadowPolicy {
+  receipt: string | null;
+  helper: boolean;
+  view: boolean;
+  control_view: boolean;
+  raw_read: boolean;
+  safe_view: boolean;
+}
+
+export function usesShadowRetention(policy: ShadowPolicy | undefined): boolean {
+  if (!policy) throw new Error("Missing shadow retention metadata");
+  if (policy.receipt === null && !policy.helper && !policy.view && !policy.control_view) return false;
+  const expected = revocations.find(r => r.table === "discovery_shadow_serves")!;
+  if (policy.receipt !== expected.checksum || !policy.helper || !policy.view ||
+      !policy.control_view || !policy.safe_view || policy.raw_read !== false) {
+    throw new Error("Incomplete or unsafe shadow retention policy");
+  }
+  return true;
+}
+
 export const revocationQuery = `
   SELECT l.filename, l.checksum,
          has_any_column_privilege('service_role', to_regclass('public.' || v.rel), v.priv) AS permitted

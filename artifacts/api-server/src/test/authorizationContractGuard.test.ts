@@ -13,7 +13,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { contractForReceipts, verifiedRevocations } from "../scripts/lib/ciGrantHistory.js";
+import { contractForReceipts, usesShadowRetention, verifiedRevocations } from "../scripts/lib/ciGrantHistory.js";
 import {
   evaluateContract,
   loadContract,
@@ -74,6 +74,15 @@ describe("authorization contract guard (self-test)", () => {
     const row = { filename: "4075_discovery_shadow_event_retention.sql",
       checksum: "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3", permitted: false };
     const key = "discovery_shadow_serves.service_role.select";
+    const scoped = { receipt: row.checksum, helper: true, view: true, control_view: true, raw_read: false, safe_view: true };
+    const legacy = { receipt: null, helper: false, view: false, control_view: false, raw_read: true, safe_view: false };
+    assert.equal(usesShadowRetention(legacy), false);
+    assert.equal(usesShadowRetention(scoped), true);
+    for (const change of [{ receipt: null }, { receipt: "wrong" }, { helper: false }, { view: false },
+      { control_view: false }, { raw_read: true }, { safe_view: false }]) {
+      assert.throws(() => usesShadowRetention({ ...scoped, ...change }), /unsafe/);
+    }
+    assert.throws(() => usesShadowRetention(undefined), /Missing/);
     assert.equal(verifiedRevocations([], new Set()).size, 0);
     assert.deepEqual([...verifiedRevocations([row], new Set())], [
       ["2092_discovery_shadow_serves.sql", "grant:" + key],
