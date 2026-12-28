@@ -1,7 +1,7 @@
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
-import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
+import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts'; import { useMessageJump } from '../../src/features/telegraph/lifecycle/useMessageJump.ts'; import type { MessageSeek } from '../../src/hooks/useMessaging.ts';
 import { gifProviderKey } from '../../src/features/telegraph/gifs/giphyApi.ts';
 import { GifPickerSheet } from '../../src/features/telegraph/gifs/GifPickerSheet.tsx';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -114,7 +114,7 @@ import { canonicalMediaLink } from '../../src/features/telegraph/sharing/canonic
 import { ThreadSharePlaybackContext, SHARED_MEDIA_VIEWABILITY, useThreadSharePlayback } from '../../src/features/telegraph/sharing/threadSharePlayback.tsx';
 import { useDataSaver } from '../../src/features/telegraph/hooks/useDataSaver'; import { reportThreadSend, reportMeetAtSend } from '../../src/features/telegraph/composer/composerTaskOutcome.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { useLinkPreviews } from '../../src/features/telegraph/linkPreview/useLinkPreviews.ts'; import { LinkPreviewCard } from '../../src/features/telegraph/linkPreview/LinkPreviewCard.tsx'; import { LINK_PREVIEWS_FLAG, type LinkPreview } from '../../src/features/telegraph/linkPreview/linkPreviewApi.ts'; // census T404, one line: this file is cited by line
 import * as Haptics from 'expo-haptics';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset';
 import * as Clipboard from 'expo-clipboard';
 import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingThreadHeader';
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
@@ -873,7 +873,7 @@ interface MeetupSheetCtx {
 }
 
 export default function TelegraphThread() {
-  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string }>();
+  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string }>();
   const { userId, sessionRevision } = useSession();
   // Do not retain drafts, open sheets or pending prompts across navigations or logins.
   return <ThreadContent key={JSON.stringify([params.id, userId, sessionRevision])}
@@ -881,12 +881,13 @@ export default function TelegraphThread() {
 }
 
 function ThreadContent({ params, userId, sessionRevision }: {
-  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string };
+  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string };
   userId: string | null;
   sessionRevision: number;
 }) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const { id, muted } = params;
+  const keyboardOpen = useKeyboardVisible();
   const insets = useSafeAreaInsets();
   const telegraphHeader = useConversationHeader(id);
   const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event or a trip keeps its id while this chat is open
@@ -905,7 +906,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const contextId = sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : sameContext ? params.title : undefined;
-  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { messages, loading, error, sending, send, reload, seekMessage, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
@@ -1193,33 +1194,63 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // and omits rows owned by a different layer. Re-find the ID on a retry.
   const currentRows = useRef(listItems);
   currentRows.current = listItems;
-  const requestedJump = useRef<{ messageId: string; retried: boolean } | null>(null);
-  useFocusEffect(useCallback(() => () => { requestedJump.current = null; }, []));
-  const unavailable = () => {
-    requestedJump.current = null;
-    Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
-  };
-  function jumpToDrawerMessage(messageId: string) {
-    const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
-      row.data.id === messageId && !row.data.deleted);
-    if (index < 0 || !listRef.current) return unavailable();
-    listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
-  }
+  const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, unavailable);
+  useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
+  // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
+  const openedResult = useRef<string | null>(null);
+  const shownFromCopy = useRef<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [lookAgain, setLookAgain] = useState(0);
+  const linked = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
+  // Chosen in this conversation (the drawer, Ask): it counts until another link or conversation is opened.
+  const [chosen, setChosen] = useState<{ messageId: string; thread: string | undefined; linked: string | null } | null>(null);
+  const target = chosen && chosen.thread === id && chosen.linked === linked ? chosen.messageId : linked;
   /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
-  function openDrawerMessage(messageId: string) {
-    requestedJump.current = {messageId, retried:false};
-    jumpToDrawerMessage(messageId);
-  }
-  function retryDrawerJump({index, averageItemLength}: {index:number; averageItemLength:number}) {
-    const jump = requestedJump.current;
-    if (!jump) return;
-    if (jump.retried || !averageItemLength) return unavailable();
-    jump.retried = true;
-    listRef.current?.scrollToOffset({offset:index * averageItemLength, animated:false});
-    requestAnimationFrame(() => {
-      if (requestedJump.current === jump && activeRoute.current) jumpToDrawerMessage(jump.messageId);
-    });
-  }
+  const openDrawerMessage = (messageId: string) => {
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
+    openedResult.current = shown ? messageId : null;
+    shownFromCopy.current = null;
+    setChosen({ messageId, thread: id, linked });
+    setLookAgain(n => n + 1); // ends a search that is still running
+    if (shown) jump.open(messageId);
+  };
+  useFocusEffect(useCallback(() => {
+    if (!target || !id || loading || error || openedResult.current === target) return;
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
+    if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
+    if (shown && shownFromCopy.current === target) {
+      if (fetched) openedResult.current = target; // still there, and the reader may have moved on
+      return;
+    }
+    let active = true;
+    const again = (title: string, text: string, stay: string, go: string) => Alert.alert(title, text, [
+      { text: stay, style: 'cancel' },
+      { text: go, onPress: () => {
+        if (!activeRoute.current) return;
+        openedResult.current = null;
+        setLookAgain(n => n + 1);
+      } },
+    ]);
+    const finish = (result: MessageSeek) => {
+      if (!active) return;
+      setLooking(false);
+      if (result === 'left') return;
+      if (fetched) openedResult.current = target; else shownFromCopy.current = target;
+      if (result === 'found') jump.open(target, true);
+      else if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
+      else if (result === 'failed') again('Message not opened', 'We could not look for this message. Check your connection and try again.', 'Not now', 'Try again');
+      else unavailable();
+    };
+    if (shown) {
+      finish('found');
+    } else {
+      setLooking(true);
+      void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish('failed'));
+    }
+    return () => { active = false; setLooking(false); };
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1744,12 +1775,12 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
-      {quickActionBar()}
+      {!keyboardOpen && quickActionBar()}
 
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
           canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
+      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id && !keyboardOpen ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
       {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
         CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
         ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
@@ -1762,7 +1793,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
+      {id && !keyboardOpen ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
@@ -1772,7 +1803,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
-        onScrollToIndexFailed={retryDrawerJump}
+        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={jump.stop}
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -1925,16 +1956,17 @@ function ThreadContent({ params, userId, sessionRevision }: {
             </MessageEntrance>
           );
         }}
-        onContentSizeChange={viewport.onContentSizeChange}
+        onContentSizeChange={() => { viewport.onContentSizeChange(); jump.onContentSizeChange(); }}
         onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 
+      {looking ? <Text accessibilityLiveRegion="polite" style={[styles.typingRow, styles.typingText]} testID="chat-looking">Looking for the message…</Text> : null}
       {/* Scroll-to-bottom FAB */}
       {showJumpFab && (
         <Pressable
           style={styles.jumpFab}
-          onPress={viewport.jumpToLatest}
+          onPress={() => { jump.stop(); viewport.jumpToLatest(); }}
           accessibilityRole="button"
           accessibilityLabel={viewport.newMessageCount ? `${viewport.newMessageCount} new messages. Jump to latest` : 'Jump to latest message'}
           testID="chat-new-messages"

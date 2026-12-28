@@ -11,15 +11,15 @@ export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minim
 export function useConversationViewport(threadId: string | null, viewerId: string | null, messages: readonly ReadStateMessage[], list: RefObject<Pick<FlatList, 'scrollToEnd'> | null>) {
   const identity = `${viewerId ?? ''}:${threadId ?? ''}`;
   const [view, setView] = useState({ identity, visible: [] as string[], pending: [] as string[], away: false });
-  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null });
-  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null };
+  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null, jumped: false, held: false });
+  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null, jumped: false, held: false };
   const currentMessages = useRef(messages); currentMessages.current = messages;
   useLayoutEffect(() => {
     const state = scope.current;
     if (messages.length === 0) return;
     const later = (a: ReadStateMessage, b: ReadStateMessage) => Number.isSafeInteger(a.sequence) && Number.isSafeInteger(b.sequence) ? a.sequence! > b.sequence! : Date.parse(a.createdAt) > Date.parse(b.createdAt);
     const arrivals = state.initialized ? messages.filter(message => !state.known.has(message.id) && (!state.newest || later(message, state.newest))) : [];
-    if (arrivals.length) state.follow ||= !state.away;
+    if (arrivals.length) state.follow ||= !state.away && !state.held;
     else if (state.initialized && messages.some(message => !state.known.has(message.id))) state.follow = false; // older ones came in above
     const incoming = arrivals.filter(message => message.senderId !== viewerId && !message.deleted && message.deliveryStatus !== 'sending' && message.deliveryStatus !== 'failed');
     setView(previous => {
@@ -42,9 +42,10 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     const { contentSize, layoutMeasurement, contentOffset } = event.nativeEvent;
     const below = contentSize.height - layoutMeasurement.height - contentOffset.y;
     const away = below > 120;
-    scope.current.away = away;
     const now = { content: contentSize.height, height: layoutMeasurement.height, y: contentOffset.y }, last = scope.current.last;
     scope.current.last = now;
+    if (scope.current.held) return; // on its way to a message: the list's first scroll to the end can still be reported after that began
+    scope.current.away = away;
     if (below <= 40) scope.current.follow = true;
     else if (last && last.content === now.content && last.height === now.height && now.y < last.y) scope.current.follow = false;
     setView(previous => ({ ...previous, away }));
@@ -53,7 +54,18 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     if (!scope.current.follow || !currentMessages.current.length) return;
     list.current?.scrollToEnd({ animated: false });
   }, [list]);
-  const jumpToLatest = useCallback(() => { scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
+  /** Until `release` nothing but the caller moves the list. */
+  const holdPosition = useCallback(() => {
+    Object.assign(scope.current, { follow: false, jumped: false, away: true, held: true });
+    setView(previous => previous.away ? previous : { ...previous, away: true });
+  }, []);
+  const release = useCallback(() => {
+    if (!scope.current.held) return;
+    const last = scope.current.last, below = last ? last.content - last.height - last.y : Infinity;
+    Object.assign(scope.current, { held: false, follow: below <= 40, away: below > 120 });
+    setView(previous => ({ ...previous, away: below > 120 }));
+  }, []);
+  const jumpToLatest = useCallback(() => { scope.current.held = false; scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
   const visibleMessageIds = view.identity === identity ? view.visible : [];
-  return { visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
+  return { holdPosition, release, visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
 }

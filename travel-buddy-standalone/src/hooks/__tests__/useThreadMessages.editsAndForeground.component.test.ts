@@ -542,3 +542,91 @@ describe('outgoing request after a refusal', () => {
     expect(result.current.requestId).toBe('r');
   });
 });
+
+describe('opening an older saved or searched message', () => {
+  const page = (messages: unknown[], historyRevision = 'allowed') => ({
+    ok: true, data: { threadId: 't-1', messages, historyRevision },
+  });
+  async function latest() {
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('new', 'latest'), sequence: 20 }]));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    await waitFor(() => expect(result.current.messages[0]?.id).toBe('new'));
+    return result;
+  }
+  it('uses authorized history, not the snippet, without repeating an overlapping row', async () => {
+    const result = await latest();
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('mid', 'middle'), sequence: 19 }]))
+      .mockResolvedValueOnce(page([M('mid', 'repeat'), M('old', 'authorized body')]));
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe('found'); });
+    expect(result.current.messages.map(row => row.body)).toEqual(['authorized body', 'middle', 'latest']);
+    expect(mockGetThreadMessages).toHaveBeenLastCalledWith('t-1', '2026-08-01T10:00:00Z', 'conversation', 19);
+  });
+  it.each([['deleted', 'missing'], ['withdrawn', 'failed'], ['other thread', 'missing'], ['left screen', 'left'], ['repeated page', 'missing']])('refuses %s: %s', async (reason, says) => {
+    const result = await latest();
+    let active = true;
+    mockGetThreadMessages.mockImplementationOnce(async () => {
+      if (reason === 'left screen') active = false;
+      const hit = { ...M('old', 'never show'), deleted: reason === 'deleted', threadId: reason === 'other thread' ? 't-2' : 't-1' };
+      return page([reason === 'repeated page' ? M('new', 'repeat') : hit], reason === 'withdrawn' ? 'changed' : 'allowed');
+    });
+    await act(async () => { expect(await result.current.seekMessage('old', () => active)).toBe(says); });
+    expect(result.current.messages.map(row => row.id)).toEqual(['new']);
+  });
+
+  /** Page n holds one row, m<n>; `target` is on the page with its number. */
+  const history = (end = Infinity) => {
+    let n = 0;
+    mockGetThreadMessages.mockImplementation(async () => { n += 1; return page(n > end ? [] : [{ ...M(`m${n}`, `row ${n}`), sequence: 1000 - n }]); });
+  };
+  it('stops after 12 pages, adds nothing, and goes on from there only when asked', async () => {
+    const result = await latest();
+    history();
+    await act(async () => { expect(await result.current.seekMessage('m20', () => true)).toBe('further'); });
+    expect(mockGetThreadMessages).toHaveBeenCalledTimes(13);
+    expect(result.current.messages.map(row => row.id)).toEqual(['new']);
+    await act(async () => { expect(await result.current.seekMessage('m20', () => true)).toBe('found'); });
+    expect(mockGetThreadMessages).toHaveBeenCalledTimes(21); // no page twice
+    expect(result.current.messages.map(row => row.id)).toEqual([...Array.from({ length: 20 }, (_, i) => `m${20 - i}`), 'new']);
+  });
+  it('says that it is not there at the beginning of the conversation', async () => {
+    const result = await latest();
+    history(3);
+    await act(async () => { expect(await result.current.seekMessage('nobody', () => true)).toBe('missing'); });
+    expect(mockGetThreadMessages).toHaveBeenCalledTimes(5);
+  });
+  it('goes on after a lost connection, but not into another target', async () => {
+    const result = await latest();
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('m1', 'row 1'), sequence: 19 }])).mockResolvedValueOnce({ ok: false, errorKind: 'network' });
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe('failed'); });
+    mockGetThreadMessages.mockResolvedValue(page([{ ...M('old', 'here'), sequence: 18 }]));
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe('found'); });
+    expect(mockGetThreadMessages).toHaveBeenLastCalledWith('t-1', '2026-08-01T10:00:00Z', 'conversation', 19);
+    expect(result.current.messages.map(row => row.id)).toEqual(['old', 'm1', 'new']);
+    mockGetThreadMessages.mockResolvedValue(page([]));
+    await act(async () => { expect(await result.current.seekMessage('else', () => true)).toBe('missing'); });
+    expect(mockGetThreadMessages).toHaveBeenLastCalledWith('t-1', '2026-08-01T10:00:00Z', 'conversation', 18);
+  });
+  it('finds each of several rows of one moment by their sequence', async () => {
+    const result = await latest(); // every row here has the same createdAt
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('b', 'b'), sequence: 19 }, { ...M('a', 'a'), sequence: 18 }]));
+    await act(async () => { expect(await result.current.seekMessage('a', () => true)).toBe('found'); });
+    expect(result.current.messages.map(row => row.id)).toEqual(['a', 'b', 'new']);
+  });
+  it('a refusal in the middle empties the conversation and reports nothing about the message', async () => {
+    const result = await latest();
+    mockGetThreadMessages.mockResolvedValueOnce(page([{ ...M('m1', 'row 1'), sequence: 19 }]))
+      .mockResolvedValueOnce({ ok: false, errorKind: 'forbidden', status: 403 });
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe('left'); });
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.error).toBe('Conversation unavailable.');
+  });
+  it('is not ready while only the stored copy is there', async () => {
+    let answer!: (value: unknown) => void;
+    mockGetThreadMessages.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    expect(result.current.fetched).toBe(false);
+    await act(async () => { expect(await result.current.seekMessage('old', () => true)).toBe('left'); });
+    await act(async () => { answer(page([{ ...M('new', 'latest'), sequence: 20 }])); });
+    expect(result.current.fetched).toBe(true);
+  });
+});

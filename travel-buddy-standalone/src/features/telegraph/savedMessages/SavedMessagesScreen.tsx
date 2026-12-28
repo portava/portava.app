@@ -125,9 +125,9 @@ export function SavedMessagesScreen() {
             <View style={s.row}>
               <Pressable
                 style={s.info}
-                onPress={() => router.push(`/messages/${item.threadId}` as never)}
+                onPress={() => router.push(`/messages/${encodeURIComponent(item.threadId)}?messageId=${encodeURIComponent(item.messageId)}` as never)}
                 accessibilityRole="button"
-                accessibilityLabel="Open the conversation" accessibilityValue={{ text: `${savedPreview(item)}, Saved ${new Date(item.savedAt).toLocaleDateString()}` }}
+                accessibilityLabel="Open saved message in conversation" accessibilityValue={{ text: `${savedPreview(item)}, Saved ${new Date(item.savedAt).toLocaleDateString()}` }}
                 testID={`saved-message-${item.messageId}`}
               >
                 <Text style={s.body} numberOfLines={3}>{savedPreview(item)}</Text>
