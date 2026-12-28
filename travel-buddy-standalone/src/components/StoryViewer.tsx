@@ -21,10 +21,10 @@ import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.t
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, TextInput,
+  ActivityIndicator, Animated, AppState, Easing, Pressable,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
-} from 'react-native';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
@@ -148,7 +148,6 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   const progressAnim = useMemo(() => new Animated.Value(0), [token]);
 
   const [holds, setHolds] = useState<Holds>(() => ({ ...NO_HOLDS, background: isBackground(AppState.currentState) }));
-  const held = Object.values(holds).some(Boolean);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<StoryViewer[]>([]);
   const [viewersHidden, setViewersHidden] = useState(false);
@@ -163,6 +162,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   const replyText = draft?.text ?? '';
   const replies = usePendingStories();
   const replying = !!current && replies.ids.has(current.id);
+  const unsent = [...drafts].some(([id, reply]) => reply.text.trim() !== '' && !replies.ids.has(id)); const held = Object.values(holds).some(Boolean) || (replyText.trim() !== '' && !replying); // it would go on without the reply
   useLayoutEffect(() => {
     const allowed = new Set(live.map(s => s.id));
     setDrafts(previous => {
@@ -187,7 +187,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   }, [holds.background, shown, loaded, token, ready]);
   const liveRef = useRef(live);
   const posRef = useRef(pos);
-  const heldRef = useRef(held);
+  const heldRef = useRef(held); const unsentRef = useRef(unsent);
   const endedWhileHeld = useRef<number | null>(null);
   const remaining = useRef({ seq: 0, ms: STORY_DURATION_MS });
   const viewersRequest = useRef(0);
@@ -199,7 +199,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     onCloseRef.current = onClose;
     liveRef.current = live;
     posRef.current = pos;
-    heldRef.current = held;
+    heldRef.current = held; unsentRef.current = unsent;
   });
   useEffect(() => {
     mounted.current = true;
@@ -244,9 +244,9 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     const list = liveRef.current;
     const next = posRef.current + delta;
     if (next < 0) return;
-    if (next >= list.length) { finish(); return; }
+    if (next >= list.length) { if (unsentRef.current) hold('user', true); else finish(); return; } // the viewer goes with the replies in it
     present(list[next].id, next);
-  }, [finish, present]);
+  }, [finish, present, hold]);
 
   // Settle on what is now displayable: the story in this position when the
   // current one was removed or expired, and close once when nothing is left.
@@ -462,7 +462,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
 
   return (
     <Modal
-      visible
+      visible dirty={unsent}
       animationType="slide"
       statusBarTranslucent
       supportedOrientations={[...ORIENTATIONS]}
@@ -522,9 +522,9 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               <Flag size={20} color="#fff" />
             </Pressable>
           )}
-          <Pressable onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
+          <DraftDismiss onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
             <X size={24} color="#fff" />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {/* Media — routed through DisplayMediaImage for signed-URL hydration.
@@ -617,7 +617,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               ))}
             </View>
             <View style={s.replyRow}>
-              <TextInput
+              <DraftInput
                 key={current.id}
                 testID="story-reply-input"
                 value={replyText}

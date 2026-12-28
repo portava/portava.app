@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import NotificationsScreen from '../notifications.tsx';
 
 // NOTE: synthetic preferences provide the active owner, stored time, and pending result.
@@ -72,7 +73,9 @@ it('discards a cancelled draft, reopens at the confirmed time and saves only the
   const ui = await render(<NotificationsScreen />);
   await press('Start');
   await fireEvent.changeText(screen.getByPlaceholderText('22'), '21');
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await fireEvent.press(screen.getByText('Cancel'));
+  await act(async () => { asked.mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
   mockPrefs = { ...mockPrefs, quietStart:'19:45' };
   await ui.rerender(<NotificationsScreen />);
   await press('Start');

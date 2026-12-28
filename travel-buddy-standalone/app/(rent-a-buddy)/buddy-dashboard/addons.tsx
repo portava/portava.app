@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
-  TextInput, Switch, ScrollView,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  View, Text, FlatList, StyleSheet, Pressable, Alert,   TextInput, Switch, ScrollView,
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Plus, Edit2, Trash2, X, Save } from 'lucide-react-native';
@@ -58,13 +57,13 @@ function EditSheet({
   function canSave() { return form.title.trim().length > 0 && form.priceUsd > 0; }
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet />
+    <Modal dirty={busy ? false : undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet /><DraftChoices now={[form]} />
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>Add-on details</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView
           offset={insets.top}
@@ -97,7 +96,7 @@ function EditSheet({
 
           {/* Title */}
           <Text style={sh.fieldLabel}>Title</Text>
-          <TextInput
+          <DraftInput
             style={[fi.input, { marginBottom: space.lg }]}
             value={form.title}
             onChangeText={(v) => update({ title: v })}
@@ -107,7 +106,7 @@ function EditSheet({
 
           {/* Description */}
           <Text style={sh.fieldLabel}>Description <Text style={{ color: color.mute, fontWeight: '400' }}>(optional)</Text></Text>
-          <TextInput
+          <DraftInput
             style={[fi.input, fi.multi, { marginBottom: space.lg }]}
             value={form.description}
             onChangeText={(v) => update({ description: v })}

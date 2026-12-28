@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+  View, Text, ScrollView, StyleSheet, Pressable, Alert, TextInput, ActivityIndicator, Linking, AppState,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import {
@@ -94,9 +94,9 @@ function ReasonSheet({
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
@@ -113,7 +113,7 @@ function ReasonSheet({
               <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
             </Pressable>
           ))}
-          {!plain && <TextInput
+          {!plain && <DraftInput
             style={modal.input}
             value={detail}
             onChangeText={setDetail}

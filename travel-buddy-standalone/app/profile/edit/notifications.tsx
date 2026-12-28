@@ -9,8 +9,8 @@
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
-  Modal, TextInput,
-} from 'react-native';
+  TextInput,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t } from '../../../src/theme/tokens';
@@ -80,11 +80,11 @@ function QuietTimePicker({
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
-        <Pressable accessible={false} style={pk.overlay} onPress={onClose}>
+        <DraftDismiss accessible={false} style={pk.overlay} onPress={onClose}>
           <Pressable accessible={false} accessibilityViewIsModal style={pk.sheet} onPress={() => {}}>
             <Text accessibilityRole="header" style={pk.label}>{label}</Text>
             <View style={pk.inputs}>
-              <TextInput
+              <DraftInput
                 style={pk.input}
                 accessibilityLabel={`${label}, hours`}
                 value={hh}
@@ -95,7 +95,7 @@ function QuietTimePicker({
                 placeholderTextColor={PP.inkMuted}
               />
               <Text style={pk.colon}>:</Text>
-              <TextInput
+              <DraftInput
                 style={pk.input}
                 accessibilityLabel={`${label}, minutes`}
                 value={mm}
@@ -109,15 +109,15 @@ function QuietTimePicker({
             {/* The boxes take 24 hours. What they mean is said on the phone's own clock, so that "10" is not saved for 10 PM. */}
             <Text style={pk.reads} testID="quiet-time-reads">{hh.trim() ? showClock(typed, 'numeric') : ' '}</Text>
             <View style={pk.actions}>
-              <Pressable accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
+              <DraftDismiss accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
                 <Text style={pk.cancelText}>Cancel</Text>
-              </Pressable>
+              </DraftDismiss>
               <Pressable accessibilityRole="button" onPress={handleSave} style={pk.saveBtn}>
                 <Text style={pk.saveText}>Save</Text>
               </Pressable>
             </View>
           </Pressable>
-        </Pressable>
+        </DraftDismiss>
       </KeyboardSafeScrollView>
     </Modal>
   );

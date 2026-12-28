@@ -50,7 +50,7 @@ import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
-import { PortavaSheet } from './ui/PortavaSheet.tsx';
+import { PortavaSheet } from './ui/PortavaSheet.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { SectionHeader } from './ui/SectionHeader.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
@@ -462,7 +462,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   return (
     <PortavaSheet
-      visible={visible}
+      visible={visible} dirty={caption.trim() ? true : undefined}
       onClose={handleClose}
       onDismiss={handleDismiss}
       avoidKeyboard={mode !== 'menu'}
@@ -499,9 +499,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           <>
             <View style={s.header}>
               <Text style={s.title}>{shareTitle}</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <DraftDismiss onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
-              </Pressable>
+              </DraftDismiss>
             </View>
 
             <ScrollView
@@ -559,9 +559,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               />
             </ScrollView>
 
-            <Pressable accessibilityRole="button" style={s.cancel} onPress={handleClose}>
+            <DraftDismiss accessibilityRole="button" style={s.cancel} onPress={handleClose}>
               <Text style={s.cancelText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
           </>
         ) : (
           <>
@@ -570,12 +570,12 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 <Text style={s.backText}>‹ Back</Text>
               </Pressable>
               <Text style={s.title}>Send to</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <DraftDismiss onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
                 <X size={20} color={color.ink} />
-              </Pressable>
+              </DraftDismiss>
             </View>
 
-            <TextInput
+            <DraftInput saved=""
               style={s.captionInput}
               accessibilityLabel="Note (optional)" placeholder="Add a note (optional)…"
               placeholderTextColor={color.mute}
@@ -620,7 +620,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
             {/* New Telegraph — only when not in search mode */}
             {!threadSearch.trim() && (
-              <Pressable accessibilityRole="button"
+              <DraftDismiss accessibilityRole="button"
                 style={s.newThreadRow}
                 onPress={() => {
                   // BUG CC/CD fix: defer navigation until after the sheet close animation.
@@ -634,7 +634,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   <Text style={s.newThreadLabel}>New Telegraph</Text>
                   <Text style={s.newThreadSub}>Start a new conversation</Text>
                 </View>
-              </Pressable>
+              </DraftDismiss>
             )}
 
             {(() => {

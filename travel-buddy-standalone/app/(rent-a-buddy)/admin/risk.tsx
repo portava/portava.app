@@ -15,7 +15,7 @@
  * server did not confirm is reported and nothing changes locally.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, Modal, TextInput, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -114,7 +114,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
                 ))}
               </>
             )}
-            <TextInput
+            <DraftInput
               style={m.input}
               value={note}
               onChangeText={setNote}
@@ -124,7 +124,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
               testID="risk-note"
             />
             <View style={c.actions}>
-              <Pressable accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
+              <DraftDismiss accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></DraftDismiss>
               <Pressable accessibilityRole="button"
                 style={[c.btn, c.btnPrimary, { flex: 1 }, !canSave && { opacity: 0.4 }]}
                 disabled={!canSave}

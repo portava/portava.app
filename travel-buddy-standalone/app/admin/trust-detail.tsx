@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
-  Pressable,
+    Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
-} from 'react-native'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+} from 'react-native';
+import { Modal, DraftInput, DraftDismiss } from '../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -134,7 +133,7 @@ function RestrictModal({onClose,onApply}:{
       <View style={s.modalContainer}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Apply Restriction</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
+          <DraftDismiss accessibilityRole="button" onPress={onClose}><Text style={s.modalClose}>Cancel</Text></DraftDismiss>
         </View>
 
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
@@ -150,7 +149,7 @@ function RestrictModal({onClose,onApply}:{
           ))}
 
           <Text style={[s.fieldLabel, { marginTop: 8 }]}>Reason (required)</Text>
-          <TextInput
+          <DraftInput
             style={s.textArea}
             value={reason}
             onChangeText={setReason}

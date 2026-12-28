@@ -36,8 +36,8 @@
  */
 import React from 'react';
 import {
-  Modal, View, Pressable, StyleSheet, type ViewStyle, type StyleProp,
-} from 'react-native';
+  View, StyleSheet, type ViewStyle, type StyleProp,
+} from 'react-native'; import { Modal, DraftDismiss } from './Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from './KeyboardSafeView.tsx';
 import { color, space, shadow } from '../../theme/tokens.ts';
@@ -56,6 +56,8 @@ export interface PortavaSheetProps {
   /** iOS: runs after the native modal has fully dismissed. */
   onDismiss?: () => void;
   children: React.ReactNode;
+  /** See Modal: the sheet holds text that closing would lose, also while its field is not shown. */
+  dirty?: boolean;
   /** Grab handle at the top edge. Three of the four sheets had one. */
   showHandle?: boolean;
   /**
@@ -78,6 +80,7 @@ export function PortavaSheet({
   onClose,
   onDismiss,
   children,
+  dirty,
   showHandle = true,
   avoidKeyboard = false,
   maxHeightPercent = 80,
@@ -109,13 +112,14 @@ export function PortavaSheet({
   return (
     <Modal
       visible={visible}
+      dirty={dirty}
       transparent
       animationType="slide"
       onRequestClose={onClose}
       onDismiss={onDismiss}
       statusBarTranslucent
     >
-      <Pressable
+      <DraftDismiss
         style={s.backdrop}
         onPress={onClose}
         accessibilityRole="button"

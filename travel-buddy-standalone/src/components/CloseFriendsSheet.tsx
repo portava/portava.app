@@ -4,9 +4,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Modal, Pressable,
+  ActivityIndicator, Alert, FlatList, Pressable,
   StyleSheet, Text, TextInput, View,
-} from 'react-native';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
@@ -76,16 +76,16 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
+      <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.handle} />
 
         <View style={s.headerRow}>
           <Heart size={18} color={color.signal} fill={color.signal} />
           <Text style={s.title}>Close Friends</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <Text style={s.sub}>Only people on this list can see your Close Friends stories. They are not notified.</Text>
@@ -93,7 +93,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
         {/* Add by user ID */}
         <View style={s.addRow}>
           <Search size={16} color={color.mute} style={{ flexShrink: 0 }} />
-          <TextInput
+          <DraftInput
             style={s.addInput}
             placeholder="Enter user ID to add..." accessibilityLabel="User ID to add"
             placeholderTextColor={color.faint}

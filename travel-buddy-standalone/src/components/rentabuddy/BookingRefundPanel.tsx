@@ -7,12 +7,12 @@
  * Nothing is chosen beforehand, also where there is only one payment. The server decides whether the refund may be made.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View} from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
 import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
 import { formatMinorUnits, typedToMinor } from '../../lib/currencyDigits.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
-import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts'; import { DraftInput } from '../ui/Modal.tsx';
 
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en');
 
@@ -124,7 +124,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
       })}
       {payment && (
         <>
-          <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.faint} accessibilityLabel="Amount to refund" />
+          <DraftInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.faint} accessibilityLabel="Amount to refund" />
           {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>Enter an amount up to {money(payment.remainingMinor, payment.currency)}.</Text>}
           <Pressable testID="refund-payment" disabled={!ready} onPress={confirm} accessibilityRole="button" accessibilityState={{ disabled: !ready }} style={[s.button, !ready && s.off]}>
             <Text style={s.buttonText}>{sending ? 'Refunding…' : 'Refund this payment'}</Text>

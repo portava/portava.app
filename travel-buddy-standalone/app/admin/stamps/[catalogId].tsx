@@ -8,15 +8,14 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Modal,
-  Pressable,
+    Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx';
 import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -311,7 +310,7 @@ export default function StampCatalogDetail() {
           <View style={styles.modalCard} testID="reject-modal">
             <Text style={styles.modalTitle}>Reject Entry</Text>
             <Text style={styles.modalSubtitle}>Enter reason for rejection:</Text>
-            <TextInput
+            <DraftInput
               style={styles.modalInput}
               value={rejectReason}
               onChangeText={setRejectReason}
@@ -322,13 +321,13 @@ export default function StampCatalogDetail() {
               testID="reject-reason-input"
             />
             <View style={styles.modalBtnRow}>
-              <Pressable accessibilityRole="button"
+              <DraftDismiss accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnCancel]}
                 onPress={() => setRejectVisible(false)}
                 testID="reject-cancel-btn"
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
-              </Pressable>
+              </DraftDismiss>
               <Pressable accessibilityRole="button"
                 style={[styles.modalBtn, styles.modalBtnConfirm, !rejectReason.trim() && styles.modalBtnDisabled]}
                 onPress={submitReject}

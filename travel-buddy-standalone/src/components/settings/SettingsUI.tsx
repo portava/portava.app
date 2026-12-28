@@ -18,11 +18,11 @@
  */
 import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert, Platform,
+  View, Text, Pressable, ScrollView, StyleSheet, Alert, Platform,
   ActivityIndicator, Switch,
   type StyleProp, type ViewStyle, type TextInputProps,
 } from 'react-native';
-import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx'; import { DraftInput } from '../ui/Modal.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, Check, AlertCircle, RotateCcw } from 'lucide-react-native';
@@ -361,7 +361,7 @@ export function FieldHint({ children, tone, inRow }: { children: React.ReactNode
 
 export function TextField(props: TextInputProps) {
   return (
-    <TextInput
+    <DraftInput
       placeholderTextColor={PP.inkMuted + '99'}
       {...props}
       style={[st.input, props.style]}

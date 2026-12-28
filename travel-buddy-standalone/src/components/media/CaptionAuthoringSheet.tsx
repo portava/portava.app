@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Modal, View, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'und', draftId, onClose, onSaved }: {
@@ -46,15 +46,15 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
       {draftId ? <Text style={styles.copy}>AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.</Text> : null}
       <Text style={styles.copy}>Type or paste WebVTT for this video. Captions share the video's audience. No audio is sent to a transcription provider.</Text>
       <Text style={styles.copy}>Measured video length: {(source.durationMs / 1000).toFixed(1)} seconds.</Text>
-      <TextInput accessibilityLabel="Caption language code" value={language} onChangeText={setLanguage} editable={!busy && !draftId} maxLength={35} autoCapitalize="none" autoCorrect={false} style={styles.language} />
-      <TextInput accessibilityLabel="WebVTT timed captions" multiline textAlignVertical="top" value={vtt} onChangeText={setVtt} editable={!busy} maxLength={262144} style={styles.input} autoCorrect={false} autoCapitalize="none" />
+      <DraftInput accessibilityLabel="Caption language code" value={language} onChangeText={setLanguage} editable={!busy && !draftId} maxLength={35} autoCapitalize="none" autoCorrect={false} style={styles.language} />
+      <DraftInput accessibilityLabel="WebVTT timed captions" multiline textAlignVertical="top" value={vtt} onChangeText={setVtt} editable={!busy} maxLength={262144} style={styles.input} autoCorrect={false} autoCapitalize="none" />
       <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to share these captions with this video's audience" accessibilityState={{ checked: consent, disabled: busy }} disabled={busy} onPress={() => setConsent(!consent)} style={styles.button}>
         <Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to share these captions with this video's audience.</Text>
       </Pressable>
       {message ? <Text accessibilityRole="alert" style={styles.copy}>{message}</Text> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Save timed captions" accessibilityState={{ disabled: !consent || busy, busy }} disabled={!consent || busy} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{busy ? 'Saving…' : 'Save timed captions'}</Text></Pressable>
       {initialVtt !== null && !draftId ? <Pressable accessibilityRole="button" accessibilityLabel={confirmDelete ? 'Confirm delete captions' : 'Delete captions'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDelete ? void submit(true) : setConfirmDelete(true)} style={styles.button}><Text style={styles.buttonText}>{confirmDelete ? 'Confirm delete captions' : 'Delete all caption tracks'}</Text></Pressable> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="Close caption editor" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Close caption editor" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></DraftDismiss>
     </FormScrollView>
   </Modal>;
 }

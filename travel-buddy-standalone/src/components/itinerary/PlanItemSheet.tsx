@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { notDone } from '../../lib/notDone.ts';
 import {
-  View, Text, Pressable, Modal, TextInput,
+  View, Text, Pressable,
   Alert, StyleSheet,
-} from 'react-native';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import {
   MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';
@@ -157,11 +157,13 @@ function EditForm({
 
   return (
     <View style={ef.wrap}>
+      <DraftChoices now={[category, dayDate, startsAt, locationName, status, lockType]}
+        saved={[item.category, opened.day, opened.hour, item.locationName ?? '', item.status, item.lockType ?? 'flexible']} />
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={8}>
+        <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={13}>
           <X size={18} color={color.mute} />
-        </Pressable>
+        </DraftDismiss>
       </View>
 
       {!submitting && onReloadRevision && (
@@ -176,7 +178,7 @@ function EditForm({
       )}
       {follows ? <Text style={ef.follows}>This follows your layover. Change it there.</Text> : <>
       <Text style={ef.label}>Title</Text>
-      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+      <DraftInput saved={item.title} accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
 
       <Text style={ef.label}>Category</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
@@ -251,7 +253,7 @@ function EditForm({
       </>}
 
       <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
-      <TextInput
+      <DraftInput saved={item.notes ?? ''}
         accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
         placeholder="Any extra details…" placeholderTextColor={color.faint}
         multiline numberOfLines={3} textAlignVertical="top"
@@ -337,15 +339,15 @@ export function PlanItemSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
+        <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
-            </Pressable>
+            </DraftDismiss>
             {canAct && !formOpen && (
               <View style={sh.actionBtns}>
                 {mayEdit && <Pressable accessibilityRole="button" style={sh.editBtn} onPress={() => setEditing(true)}>

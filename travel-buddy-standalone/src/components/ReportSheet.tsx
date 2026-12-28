@@ -12,9 +12,9 @@
 import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet,
   ActivityIndicator, ScrollView, Alert, Linking,
-} from 'react-native';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { X, ShieldAlert } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
@@ -177,13 +177,13 @@ export function ReportSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={visible} dirty={step !== 3 && !submitting && details !== ''} draftFor={`${subjectType}:${subjectId}`}
       transparent
       animationType="slide"
       onRequestClose={handleClose}
     >
       <KeyboardSafeScrollView style={rs.overlay}>
-        <Pressable accessible={false} testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <DraftDismiss accessible={false} testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rs.sheet}>
           <View style={rs.handle} />
 
@@ -192,9 +192,9 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <Text style={rs.sub}>What's the issue?</Text>
               <ScrollView showsVerticalScrollIndicator={false}>
@@ -235,13 +235,13 @@ export function ReportSheet({
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <Text style={rs.title}>Additional details</Text>
               <Text style={rs.sub}>Optional — helps our team understand the issue.</Text>
-              <TextInput
+              <DraftInput
                 testID="report-sheet-details"
                 accessibilityLabel="Additional report details (optional)"
                 editable={!submitting}
@@ -290,9 +290,9 @@ export function ReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report submitted</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <View style={rs.doneRow}>
                 <Text style={rs.doneIcon}>✓</Text>
@@ -336,9 +336,9 @@ export function ReportSheet({
                 </Pressable>
               )}
 
-              <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose}>
+              <DraftDismiss accessibilityRole="button" style={rs.doneBtn} onPress={handleClose}>
                 <Text style={rs.doneBtnLabel}>Done</Text>
-              </Pressable>
+              </DraftDismiss>
             </>
           )}
         </View>

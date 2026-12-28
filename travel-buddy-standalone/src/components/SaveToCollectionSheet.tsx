@@ -6,9 +6,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
-  StyleSheet, TextInput, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, ScrollView,
+  StyleSheet, ActivityIndicator,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { Bookmark, FolderPlus, Check, X } from 'lucide-react-native';
 import type { EntityType, Collection } from '../services/collections.ts';
 import {
@@ -216,15 +216,15 @@ export function SaveToCollectionSheet({
 
   const contents = (
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable accessible={false} style={s.backdrop} onPress={close} disabled={pending} />
+      <DraftDismiss accessible={false} style={s.backdrop} onPress={close} disabled={pending} />
       <View style={s.sheet}>
         <View style={s.handle} />
 
         <View style={s.header}>
           <Text style={s.title}>Save to collections</Text>
-          <Pressable onPress={close} disabled={pending} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close collections">
+          <DraftDismiss onPress={close} disabled={pending} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close collections">
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {loading ? (
@@ -284,7 +284,7 @@ export function SaveToCollectionSheet({
             {/* New collection */}
             {creating ? (
               <View style={s.createBox}>
-                <TextInput
+                <DraftInput
                   style={s.createInput}
                   value={newName}
                   onChangeText={setNewName}
@@ -344,9 +344,9 @@ export function SaveToCollectionSheet({
                 {removing ? <ActivityIndicator color={color.signal} /> : <Text style={s.newText}>Remove from saved and all collections</Text>}
               </Pressable>
             ) : null}
-            <Pressable style={[s.confirmBtn, { flex: 0 }, pending && s.btnDisabled]} onPress={close} disabled={pending} accessibilityRole="button" accessibilityLabel="Done">
+            <DraftDismiss style={[s.confirmBtn, { flex: 0 }, pending && s.btnDisabled]} onPress={close} disabled={pending} accessibilityRole="button" accessibilityLabel="Done">
               <Text style={s.confirmText}>Done</Text>
-            </Pressable>
+            </DraftDismiss>
           </ScrollView>
         )}
       </View>

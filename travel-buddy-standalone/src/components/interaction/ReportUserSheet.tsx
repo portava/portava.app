@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, TextInput, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal, DraftInput, useDraftDismiss, useDraftHeld } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
@@ -29,9 +29,12 @@ export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
   );
 }
 
-function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }: Omit<Props, 'visible' | 'onDismiss'> & { title: React.RefObject<Text | null> }) {
+function ReportForm({ displayName, onSubmit, onCancel: close, loading, failed, title }: Omit<Props, 'visible' | 'onDismiss'> & { title: React.RefObject<Text | null> }) {
   const [selected, setSelected] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
+  const dismiss = useDraftDismiss();
+  const onCancel = () => dismiss(close);
+  useDraftHeld(details !== '' && !loading); // also while another reason hides the field; what is being sent is not lost
 
   function handleSubmit() {
     if (loading || !selected) return;
@@ -59,7 +62,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
               </Pressable>
             ))}
             {selected === 'other' && (
-              <TextInput
+              <DraftInput saved={loading ? details : ''}
                 style={styles.input}
                 accessibilityLabel="Report details"
                 editable={!loading}

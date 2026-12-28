@@ -4,8 +4,8 @@ import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
-  ActivityIndicator, Modal, TextInput, Alert,
-} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+  ActivityIndicator, TextInput, Alert,
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -147,7 +147,7 @@ function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; test
   );
 }
 
-function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
+export function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
   const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
@@ -271,17 +271,17 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[photoUri, removePhoto]} saved={[null, false]} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={8} disabled={isBusy}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={11} disabled={isBusy}>
             <X size={22} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <FormScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
           <Text style={cm.label}>Title *</Text>
-          <TextInput
+          <DraftInput
             style={cm.input}
             value={title}
             onChangeText={setTitle}
@@ -292,7 +292,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
           />
 
           <Text style={cm.label}>Description</Text>
-          <TextInput
+          <DraftInput
             style={[cm.input, cm.multiline]}
             value={description}
             onChangeText={setDescription}
@@ -309,7 +309,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>City</Text>
-              <TextInput
+              <DraftInput
                 style={cm.input}
                 value={city}
                 onChangeText={setCity}
@@ -322,7 +322,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>Country</Text>
-              <TextInput
+              <DraftInput
                 style={cm.input}
                 value={country}
                 onChangeText={setCountry}
@@ -665,30 +665,30 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const isBusy = saving || uploading;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet /><DraftChoices now={[category, visibility, photoUri]} saved={['city', 'private', null]} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={11}><X size={22} color={color.ink} /></DraftDismiss>
         </View>
         <View style={cm.body}>
           <Text style={cm.label}>Title *</Text>
-          <TextInput style={cm.input} value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
+          <DraftInput style={cm.input} value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
 
           <Text style={cm.label}>Description</Text>
-          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} accessibilityLabel="Description" placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
+          <DraftInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} accessibilityLabel="Description" placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
 
           <PickPlaceRow testID="memory-create-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>City</Text>
-              <TextInput style={cm.input} accessibilityLabel="City" value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <DraftInput style={cm.input} accessibilityLabel="City" value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
               <Text style={cm.label}>Country</Text>
-              <TextInput style={cm.input} value={country} onChangeText={setCountry} accessibilityLabel="Country" placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <DraftInput style={cm.input} value={country} onChangeText={setCountry} accessibilityLabel="Country" placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
           </View>
 

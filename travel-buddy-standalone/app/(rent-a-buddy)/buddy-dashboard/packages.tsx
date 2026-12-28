@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
-  TextInput, ScrollView, Switch,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  View, Text, FlatList, StyleSheet, Pressable, Alert,   TextInput, ScrollView, Switch,
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native';
@@ -85,13 +84,13 @@ function EditSheet({
   }
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet />
+    <Modal dirty={busy ? false : undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet /><DraftChoices now={[form]} />
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>Package details</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView
           offset={insets.top}
@@ -99,11 +98,11 @@ function EditSheet({
         >
           {/* Title */}
           <FieldLabel label="Package title" />
-          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} accessibilityLabel="Package title" placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.mute} />
+          <DraftInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} accessibilityLabel="Package title" placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.mute} />
 
           {/* Description */}
           <FieldLabel label="Description" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} accessibilityLabel="Description" placeholder="What's special about this package?" placeholderTextColor={color.mute} multiline />
+          <DraftInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} accessibilityLabel="Description" placeholder="What's special about this package?" placeholderTextColor={color.mute} multiline />
 
           {/* Category */}
           <FieldLabel label="Category" />
@@ -160,7 +159,7 @@ function EditSheet({
           <FieldLabel label="Included stops" optional />
           {form.stops.map((stop, i) => (
             <View key={i} style={stop_.row}>
-              <TextInput
+              <DraftInput
                 style={[fi.input, { flex: 1 }]}
                 value={stop}
                 onChangeText={(v) => {
@@ -185,7 +184,7 @@ function EditSheet({
 
           {/* Meetup rules */}
           <FieldLabel label="Meetup rules" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} accessibilityLabel="Meetup rules" placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.mute} multiline />
+          <DraftInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} accessibilityLabel="Meetup rules" placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.mute} multiline />
 
           {/* Active */}
           <View style={sh.toggleRow}>

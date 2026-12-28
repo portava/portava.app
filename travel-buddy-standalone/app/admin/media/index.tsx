@@ -17,15 +17,15 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Modal,
-  Pressable,
+    Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native';
+import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -143,18 +143,18 @@ function ModerateSheet({
     const post = await moderateMediaItem(reportedPost!, 'reject', { target: 'post', reason: reason.trim() }); if (!post.ok) Alert.alert('Error', staffErrorCopy(post.error, 'The post was not taken down.')); return post.ok; }
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
+      <DraftDismiss accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle} numberOfLines={1}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           <Text style={sc.sectionLabel}>{target === 'report' ? (reportedPost ? 'Reason (required, except for Handled). If you take the post down, the author is shown it.' : 'Reason (required, except for Handled)') : target === 'post' ? 'Reason (required for reject / flag). If you reject, the author is shown it.' : 'Reason (required for reject / flag)'}</Text>
-          <TextInput
+          <DraftInput
             style={sc.input}
             value={reason}
             onChangeText={setReason}

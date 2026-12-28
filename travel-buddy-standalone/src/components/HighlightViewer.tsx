@@ -22,9 +22,9 @@ import { POST_REFERENCE_MEDIA_TYPE } from '../services/postDestinations.ts';
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
-  Alert, Dimensions, ActivityIndicator, TextInput, Platform,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet,
+  Alert, Dimensions, ActivityIndicator, Platform,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
@@ -495,7 +495,7 @@ export function HighlightViewer({
     : 'none';
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={visible} dirty={replyText.trim() !== ''} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={s.container} pointerEvents={share.covered ? 'none' : 'auto'} onTouchStart={share.touched}>
         {/* Media — web <video> on web, expo-av Video on native, Image for photos */}
         {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><Pressable accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></Pressable></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
@@ -645,9 +645,9 @@ export function HighlightViewer({
               <Plus size={20} color="#fff" />
             </Pressable>
           )}
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
+          <DraftDismiss onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
             <X size={20} color="#fff" />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
@@ -686,7 +686,7 @@ export function HighlightViewer({
 
           {replyOpen && (
             <View style={s.replyRow}>
-              <TextInput
+              <DraftInput
                 style={s.replyInput}
                 placeholder="Send a reply…" accessibilityLabel="Reply"
                 placeholderTextColor="rgba(255,255,255,0.5)"

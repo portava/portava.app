@@ -16,7 +16,7 @@
  * suggestions is an error with a retry, never "no suggestions".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx';
 import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar, UserX, MessageSquare } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
 import {
@@ -115,13 +115,13 @@ function NoShowAccountModal({ visible, busy, onClose, onSend }: {
           <View style={m.sheet}>
             <Text style={m.title}>What happened?</Text>
             <Text style={m.sub}>Our support team reads this together with the report. The other side does not see it.</Text>
-            <TextInput
+            <DraftInput
               style={[m.field, m.account]} value={account} onChangeText={setAccount} multiline maxLength={1000}
               placeholder="Where were you, when, and how did you try to reach each other?" placeholderTextColor={color.mute}
               accessibilityLabel="What happened" testID="no-show-account"
             />
             <View style={m.actions}>
-              <Pressable style={m.cancel} onPress={onClose} accessibilityRole="button"><Text style={m.cancelText}>Never mind</Text></Pressable>
+              <DraftDismiss style={m.cancel} onPress={onClose} accessibilityRole="button"><Text style={m.cancelText}>Never mind</Text></DraftDismiss>
               <Pressable
                 style={[m.send, !ready && { opacity: 0.4 }]} disabled={!ready} accessibilityRole="button"
                 onPress={() => onSend(account.trim())} testID="no-show-account-send"
