@@ -1,4 +1,4 @@
-/** Whole local catalog and every public/auth non-ledger table. Used only by isolated
+/** Whole local catalog and every public/auth non-ledger table. A table without a list of rights has its owner's, written out or not. Used only by isolated
  * migration roundtrip tests; snapshots never leave the local test process. */
 import assert from "node:assert/strict";
 import type { PressedDb } from "./pressedLayoverDb.js";
@@ -6,12 +6,12 @@ const DUMP_SQL = `
 WITH ext AS (SELECT classid, objid FROM pg_depend WHERE deptype = 'e'),
 nsps AS (SELECT oid, nspname FROM pg_namespace
           WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND nspname NOT LIKE 'pg\\_temp%' AND nspname NOT LIKE 'pg\\_toast\\_temp%'),
-rels AS (SELECT c.oid, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity, c.relacl, n.nspname
+rels AS (SELECT c.oid, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity, c.relacl, c.relowner, n.nspname
            FROM pg_class c JOIN nsps n ON n.oid = c.relnamespace
           WHERE c.oid NOT IN (SELECT objid FROM ext WHERE classid = 'pg_class'::regclass))
 SELECT k, v FROM (
   SELECT 'rel:' || nspname || '.' || relname AS k,
-         relkind::text || '|' || relrowsecurity || '|' || relforcerowsecurity || '|' || coalesce(relacl::text, '') || '|' || coalesce(obj_description(oid, 'pg_class'), '') AS v
+         relkind::text || '|' || relrowsecurity || '|' || relforcerowsecurity || '|' || coalesce(relacl, acldefault(CASE WHEN relkind = 'S' THEN 's' ELSE 'r' END::"char", relowner))::text || '|' || coalesce(obj_description(oid, 'pg_class'), '') AS v
     FROM rels WHERE relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'i')
   UNION ALL
   SELECT 'view:' || nspname || '.' || relname, md5(pg_get_viewdef(oid)) FROM rels WHERE relkind IN ('v', 'm')

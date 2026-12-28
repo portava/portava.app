@@ -1710,7 +1710,7 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     await pause(w);
     const undo = (n: number) => reviewed(ROLLBACKS, new RegExp(`-${n}-.*rollback\\.sql$`)), again = (n: number) => reviewed(MIGRATIONS, new RegExp(`^${n}_`));
     await w.script(noticesOff()); // 4441 is on 4440, which counts on 4343
-    for (const n of [4440, 4369, 4363, 4348, 4343, 4334]) await w.script(undo(n)); // 4434 went before 4391
+    for (const n of [4440, 4432, 4369, 4363, 4348, 4343, 4334]) await w.script(undo(n)); // 4434 went before 4391. 4363 asks for the receipt of 4432, if there is one
     for (const n of [4343, 4363, 4369, 4440, 4441]) await w.script(again(n));
     assert.equal(await w.root.one("SELECT position('R4334' IN prosrc) FROM pg_proc WHERE proname='roam_trip_action'"), 0);
   }

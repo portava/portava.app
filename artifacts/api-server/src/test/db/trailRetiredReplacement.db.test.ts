@@ -268,6 +268,7 @@ it("the paired cutover function cannot be invoked directly by a client or worker
   assert.deepEqual(exec(`BEGIN;
     ${pairedExpiry}
     SELECT role_name,has_function_privilege(role_name,'public.trail_stop_pair(uuid,boolean,boolean)','EXECUTE')
+      OR has_function_privilege(role_name,'public.trail_pair_sent(public.trail_mixed_recoveries)','EXECUTE')
     FROM unnest(ARRAY['anon','authenticated','service_role']) role_name;
     ROLLBACK;`), ["anon|f","authenticated|f","service_role|f"]);
 });
@@ -336,6 +337,14 @@ it("a paired permit cannot outlive the original deadline or a lost lease at eith
       `ALTER TABLE trail_mixed_recoveries DISABLE TRIGGER trail_pair_clock;
        UPDATE trail_mixed_recoveries SET enqueued_at=now()-interval '15 minutes' WHERE id='${next.id}';
        ALTER TABLE trail_mixed_recoveries ENABLE TRIGGER trail_pair_clock;`,
+      // The earlier native deadlines, one at a time, while the 15 minutes and the lease still last.
+      // On a Buddy write the payer's own evidence already ends with the Buddy attestation.
+      ...[...(effect === reserve || effect === submit ? [`rab_owner_operations SET valid_until=now()-interval '1 second' WHERE id='${next.rab}'`] : []),
+        `rent_buddy_bookings SET rab_starts_at=now()-interval '1 second' WHERE id='${next.booking}'`,
+        `roam_trip_coordinators SET expires_at=now()-interval '1 second' WHERE trip='${trip}'`,
+        `roam_delegations SET approved_until=now()-interval '1 second' WHERE link='${next.link}'`,
+        `roam_occurrences SET request_until=now()-interval '1 second' WHERE id='${next.outing}'`,
+      ].map((set) => `SET LOCAL session_replication_role=replica; UPDATE ${set}; SET LOCAL session_replication_role=origin;`),
     ]) {
       assert.throws(() => rehearsal("", "1 minute", lease + before + stale + effect), /ERROR:  paired_recovery_requires_review/);
     }

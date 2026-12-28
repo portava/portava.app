@@ -66,6 +66,11 @@ const ORDER: [number, string[], string[]][] = [
 /** Script, and the later file whose receipt it refuses to leave behind. */
 const ONCE: [number, number][] = [[4330, 4428], [4363, 4432]];
 
+/** The files of December 28 that put functions back or drop them, and how many. 4471 names its one in a patch. */
+const CHANGED_LATER: [number, number][] = [[4467, 5], [4469, 5], [4470, 8], [4471, 1], [4472, 8]];
+const replacedBy = (n: number) => [...new Set([...rollback(n).matchAll(/(?:DROP|CREATE OR REPLACE) FUNCTION public\.(\w+)\(/g)].map((m) => m[1]!))];
+const earlierReviews = readFileSync(new URL("../fixtures/earlierBuddyReviewDesign.sql", import.meta.url), "utf8");
+
 it("each guard checks an object the later file creates and its rollback removes", () => {
   for (const [n, laters, objects] of ORDER) {
     laters.forEach((later, i) => {
@@ -116,7 +121,12 @@ it("the digests are those of the files, and 4400 is recognised by the status its
 
 describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   let w: World;
-  before(async () => { w = await bookingOwnerWorld("rollback_order"); });
+  before(async () => {
+    w = await bookingOwnerWorld("rollback_order");
+    // Whether 4428 and 4432 have run is a receipt and nothing else, so the two databases may differ in it. This copy starts
+    // without them. The cases that are about them write their own.
+    await w.root.all("DELETE FROM public.schema_migration_ledger WHERE filename=ANY($1)", [ONCE.map(([, later]) => fileOf(later))]);
+  });
   after(async () => { await w?.close(); });
   const exists = (signature: string) => w.root.one<boolean>("SELECT to_regprocedure($1) IS NOT NULL", [`public.${signature}`]);
   async function undone<T>(run: () => Promise<T>) {
@@ -195,6 +205,54 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       }
       await w.script(statements(n));
     }));
+
+  // Each of 4417, 4421 and 4471 changes other passages of the kernel, and nothing asks for an order between them.
+  it("4417, 4421 and 4471 come off in any order, end at one text, and leave the way back of 4440 open", async () => {
+    const kernel = () => w.root.one<string>("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_kernel_execute(jsonb)'::regprocedure");
+    const installed = await kernel(), ends = new Set<string>();
+    for (const order of [[4471, 4417, 4421], [4417, 4471, 4421], [4421, 4471, 4417], [4417, 4421, 4471]]) await undone(async () => {
+      await w.root.all("DELETE FROM public.trip_departure_notices"); // departures of other suites
+      for (const n of order) await w.script(statements(n));
+      ends.add(await kernel());
+      await w.root.all("SAVEPOINT s");
+      await assert.rejects(w.script(statements(4471)), /4471 is not installed/);
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+      for (const n of [4417, 4421, 4471]) await w.script(inside(migration(n))[1]);
+      assert.equal(await kernel(), installed, `${order.join(", ")} and applied again`);
+      for (const n of [...order, 4441, 4440]) await w.script(statements(n));
+      assert.equal(await exists("trip_apply_departure(uuid,uuid,timestamptz)"), false);
+    });
+    assert.equal(ends.size, 1);
+  });
+
+  // A script that puts an earlier body back must not lose what a later file made of the present one.
+  for (const [n, count] of CHANGED_LATER) it(`${n} refuses when one of its functions was changed since, and goes through as it is`, () => undone(async () => {
+    if (n === 4472 && !await exists("rb_cache_visible_review_rating(uuid)")) { // the part of 4472 that only the earlier design has
+      await w.script(statements(4472));
+      await w.script(earlierReviews);
+      await w.script(inside(migration(4472))[1]);
+    }
+    const names: string[] = [];
+    for (const name of n === 4471 ? ["trip_kernel_execute"] : replacedBy(n)) if (await w.root.one("SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [name])) names.push(name);
+    assert.equal(names.length, count, names.join(", "));
+    const refusesAfter = async (change: string, what: string) => {
+      await w.root.all("SAVEPOINT s");
+      await w.script(change);
+      await assert.rejects(w.script(statements(n)), new RegExp(`is not the text of ${n}`), what);
+      await w.root.all("ROLLBACK TO SAVEPOINT s");
+    };
+    for (const name of names) {
+      const now = await w.root.one<string>("SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [name]);
+      const later = now.replace(/\$function\$\s*$/, () => "\n-- a later rule\n$function$");
+      assert.notEqual(later, now);
+      await refusesAfter(later, name);
+    }
+    if (n === 4472) {
+      const view = (await w.root.one<string>("SELECT pg_get_viewdef('public.rb_visible_review_ratings'::regclass)")).replace("WHERE (", "WHERE (true AND ");
+      await refusesAfter(`CREATE OR REPLACE VIEW public.rb_visible_review_ratings WITH (security_invoker=true) AS ${view}`, "the view of the stars");
+    }
+    await w.script(statements(n));
+  }));
 
   it("CONTROL: without the checks 4340, 4326 and 4372 run in the wrong order and leave a broken caller", async () => {
     await undone(async () => {
@@ -584,6 +642,54 @@ it("queued and leased requests survive a refused dispatch rollback", { skip: !HA
         assert.deepEqual(await s.durable(), before);
       }
     }
+  } finally { await w.close(); }
+});
+
+it("the 4472 rollback never finishes beside a review policy that is being stored", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("policy_race");
+  try {
+    if (await w.root.one("SELECT to_regprocedure('public.rb_cache_visible_review_rating(uuid)') IS NULL")) {
+      for (const sql of [rollback(4472), earlierReviews, migration(4472)]) await w.script(sql);
+    }
+    const [undoing, operator, holder] = [await w.session("owner"), await w.session("owner"), await w.session("owner")];
+    const pid = (s: typeof undoing) => s.one<number>("SELECT pg_backend_pid()");
+    const [undoingPid, operatorPid] = [await pid(undoing), await pid(operator)];
+    const store = () => operator.all(`INSERT INTO public.rab_review_policies(market,service,version,approval_reference,effective_from,release_on_pair,delay_seconds)
+      VALUES ('synthetic','svc','rab-review-v1.0','local exercise only',now(),true,604800)`);
+    /** The table for which this session waits. */
+    async function waitsFor(waiting: number) {
+      for (let n = 0; n < 100; n++) {
+        const table = await w.root.one<string | null>("SELECT (SELECT relation::regclass::text FROM pg_locks WHERE pid=$1 AND NOT granted AND relation IS NOT NULL)", [waiting]);
+        if (table) return table.replace(/^public\./, "");
+        await new Promise((ok) => setTimeout(ok, 20));
+      }
+      return null;
+    }
+    const state = () => w.root.all(`SELECT (SELECT count(*)::int FROM public.rab_review_policies WHERE market='synthetic') policies,
+      to_regprocedure('public.rab_set_public_rating(uuid)') IS NOT NULL installed`);
+
+    // The policy came first and is not committed yet: the rollback waits for it, sees it and refuses.
+    await operator.all("BEGIN"); await store();
+    let end = undoing.all(rollback(4472)).then(() => "ran", (e) => String(e.message));
+    assert.equal(await waitsFor(undoingPid), "rab_review_policies");
+    await operator.all("COMMIT");
+    assert.match(await end, /a review policy is on record/);
+    await undoing.all("ROLLBACK");
+    assert.deepEqual(await state(), [{ policies: 1, installed: true }]);
+    await w.root.all("DELETE FROM public.rab_review_policies WHERE market='synthetic'");
+
+    // The rollback came first and waits for a review that is being written: the policy waits until it is over.
+    await holder.all("BEGIN; LOCK TABLE public.rent_buddy_reviews IN ROW EXCLUSIVE MODE");
+    end = undoing.all(rollback(4472)).then(() => "ran", (e) => String(e.message));
+    assert.equal(await waitsFor(undoingPid), "rent_buddy_reviews");
+    const stored = store();
+    stored.catch(() => {});
+    assert.equal(await waitsFor(operatorPid), "rab_review_policies");
+    await holder.all("COMMIT");
+    assert.equal(await end, "ran");
+    // It has waited, and the trigger that the rollback brings back would publish too early: no policy until 4472 is there again.
+    await assert.rejects(stored, /4472 has to be applied again before a review policy is approved/);
+    assert.deepEqual(await state(), [{ policies: 0, installed: false }]);
   } finally { await w.close(); }
 });
 
