@@ -157,8 +157,9 @@ QA_ACCOUNT_EMAIL = "arxaitrading@gmail.com"
 # travel-buddy.io retired 2026-08-05; rumazi.com live since release 1 (2026-11-03),
 # portava.replit.app kept for the Replit preview. app.ts fallback is defense-in-depth only.
 ALLOWED_ORIGINS = "https://rumazi.com,https://www.rumazi.com,https://portava.replit.app"
-# The published Expo bundle builds every /api URL from this (no fallback); production's live origin is rumazi.com.
-EXPO_PUBLIC_API_BASE_URL = "https://rumazi.com"
+# Expo uses the Render API for requests and the public site for links.
+EXPO_PUBLIC_API_BASE_URL = "https://rumazi-production-api.onrender.com"
+EXPO_PUBLIC_WEB_ORIGIN = "https://rumazi.com"
 
 [nix]
 channel = "stable-25_05"

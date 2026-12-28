@@ -457,6 +457,7 @@ export function DiscoveryCategoryTab({
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const pageRequest = useRef<AbortController | null>(null);
   const walk = useRef<string | null | undefined>(undefined);
   const [scopeRevision, setScopeRevision] = useState(0);
   useEffect(() => {
@@ -521,6 +522,9 @@ export function DiscoveryCategoryTab({
   const load = useCallback(async function loadPage(nextPage: number, currentFilters: DiscoveryFilters, reset: boolean): Promise<void> {
     if (!destination) return;
     const loadId = ++loadIdRef.current;
+    pageRequest.current?.abort();
+    const controller = new AbortController();
+    pageRequest.current = controller;
     loadingMore.current = true;
     if (nextPage === 1) walk.current = undefined;
     if (reset) setLoading(true);
@@ -553,7 +557,8 @@ export function DiscoveryCategoryTab({
     const origin = nextPage > 1 && currentFilters.sortBy === 'nearest' ? lastFetchedCoords.current : null;
     const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter,
       customMinAge, customMaxAge, lat, lng, origin?.lat ?? nearestUserLat, origin?.lng ?? nearestUserLng,
-      false, nextPage === 1 ? 'start' : walk.current ?? undefined);
+      false, nextPage === 1 ? 'start' : walk.current ?? undefined,
+      { signal: controller.signal, foreground: nextPage === 1 });
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -637,7 +642,7 @@ export function DiscoveryCategoryTab({
     }
     setPage(1);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
-    return () => { loadIdRef.current += 1; };
+    return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and
