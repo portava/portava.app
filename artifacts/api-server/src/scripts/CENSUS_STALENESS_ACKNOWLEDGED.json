@@ -2585,7 +2585,8 @@
         "travel-buddy-standalone/src/services/__tests__/languageSettings.component.test.ts": "985282f3ecf9ce3d6f34883cc03f9cee10925bcf",
         "travel-buddy-standalone/src/services/__tests__/telegraphRealtimeLifetime.component.test.ts": "5e8d0ea27ce106f558a2e4e55dcb64e6a3d82ae2",
         "travel-buddy-standalone/src/services/pushTokenService.ts": "c767b56123212cfedf4f99472218d7adaf13d464",
-        "travel-buddy-standalone/src/services/telegraphRealtimeService.ts": "f53e779278bb849ca42c6b52384940883491549b"
+        "travel-buddy-standalone/src/services/telegraphRealtimeService.ts": "f53e779278bb849ca42c6b52384940883491549b",
+        "artifacts/api-server/src/test/telegraphCertificationHarness.ts": "edb8be9258bb6aa2a7e5e4d8ebaa13b61bad04eb"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -2717,7 +2718,7 @@
       "review20261227": "T62, T265, T349, T422 and T430. A removed member now gets an event, a share without an end time counts as ended, and both cards show live information. T265 should be graded again. What changed in each of the 206 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 149 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, SharedContextService.ts, notifications.ts.",
-      "review20261228CombinedLocal": "a9486f8982. Friend requests, event approvals, invitations, meetups and tag responses now check the stored decision before another notice or write. Failed reads and blocks remain distinct from successful actions. This review does not establish device delivery."
+      "review20261228CombinedLocal": "a9486f8982. Friend requests, event approvals, invitations, meetups and tag responses now check the stored decision before another notice or write. Failed reads and blocks remain distinct from successful actions. This review does not establish device delivery. The test gateway supplies the stored friend decision and models the missing meetup RPC on older schemas."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3054,7 +3055,10 @@
         "travel-buddy-standalone/app/(tabs)/ai.tsx": "e20304da39623d68d6ec3ace419ea7244f2a019b",
         "travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx": "9eb650422df3b1c0613e4c652e35a216a2f02243",
         "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "890fe628f1f85479292eb5a5b3165faf708a9982",
-        "artifacts/api-server/src/compass/PassportRemembersService.ts": "077442134a1584d308224c445da6af0ad2b21253"
+        "artifacts/api-server/src/compass/PassportRemembersService.ts": "077442134a1584d308224c445da6af0ad2b21253",
+        "artifacts/api-server/src/routes/compassAutopilot.ts": "e7c741c74435c1d890d5aea6378cd4002411c6e9",
+        "artifacts/api-server/src/routes/tripDecisions.ts": "fa3b6f8fdf266a6b0f8e796327f2f6c1043bc88e",
+        "artifacts/api-server/src/test/compass-autopilot.test.ts": "6e3e454f380f20f3305e724674c5ee695ab891cf"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261113Activation": {
@@ -3122,7 +3126,7 @@
       "review20261227": "CT-11, CX-09 and CC-12. The Safe Return hold also covers Ask Compass, Telegraph cards and Compass Home. A flag table that cannot be read closes the capabilities and leaves the safety stops on. What changed in each of the 64 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 47 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: PassportRemembersService.ts.",
-      "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving."
+      "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -6862,7 +6866,7 @@
         "travel-buddy-standalone/src/components/trip/TripBudgetSection.tsx": "9b3a108b28d9ecd59ce1516bffddbb918555cc2d",
         "travel-buddy-standalone/src/components/trip/TripEntrySection.tsx": "36161b7603eddf4b2ff5aa1e4e7e6619d327018a",
         "travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx": "63fdf5112b180c2b25be88c66aba7cb67e30b66d",
-        "travel-buddy-standalone/src/components/trip/TripReservationsSection.tsx": "87b38a6a999dc7e34bfa6b3dfd6cd813fb6d30c3",
+        "travel-buddy-standalone/src/components/trip/TripReservationsSection.tsx": "e2058589c2c9b0e3f642fc7811b49ba4fb2c8b03",
         "travel-buddy-standalone/src/components/trip/__tests__/TripEntrySection.serverContract.component.test.tsx": "dd69ad2b2da9c1e94d24e6e091c1ee89fd4a31f4",
         "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx": "05d642d1841417db43b48de49cd706f824369971",
         "travel-buddy-standalone/src/features/telegraph/composer/PortavaTripShareSheet.tsx": "c4453a40de90283e0f361e1337075be1446e43a9",
@@ -6895,7 +6899,10 @@
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraft.sql": "4ae3e151d1098ff0eace4079fd34217d597d887e",
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraftRollback.sql": "b29e51a33ef7b6faea5b82bf8b461ce0cff2c28e",
         "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "5d7f53be1c3240c4b10967f515b2c55171cccf94",
-        "artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts": "ffa6ea7e1ceb9e2113b931ce549b0a8152c4c8fe"
+        "artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts": "ffa6ea7e1ceb9e2113b931ce549b0a8152c4c8fe",
+        "travel-buddy-standalone/src/features/trips/planning/tripBallots.ts": "e80d04e00e2912b403fb9af9bfaff71b88c9776c",
+        "artifacts/api-server/src/routes/tripDecisions.ts": "fa3b6f8fdf266a6b0f8e796327f2f6c1043bc88e",
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "d4f725091623eb586120a6dd688e3df394fff9c5"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -7144,7 +7151,7 @@
       "review20261226RecordTripOver": "Two layover cases about somebody who holds only the record of a trip stored a trip that still goes on. The trip is over now, as the cases mean it, and the case about its flights also asks for the answer while a trip goes on. No server code changed. No verdict moves.",
       "review20261227": "TR6, TR23, TR87, TR103, TR116, TR150, TR213, TR319, TR376, TR401 and TR402. Several rows named a migration or a switch as the obstacle that has since reached production. TR23, TR87 and TR319 should be graded again. What changed in each of the 312 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 109 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
-      "review20261228CombinedLocal": "a9486f8982. Reservations and trip transitions compare the observed state. Buddy changes are serialized by 4467 and reviews check the booking. Test fixtures cover session cleanup, account table variants, rollback order, notifications, media and checkout. No new trip authority is inferred from those fixtures."
+      "review20261228CombinedLocal": "a9486f8982. Reservations and trip transitions compare the observed state. Buddy changes are serialized by 4467 and reviews check the booking. Test fixtures cover session cleanup, account table variants, rollback order, notifications, media and checkout. No new trip authority is inferred from those fixtures. The ballot reports expiry separately and a refused dismissal restores the visible reservation. The server retains authority over both decisions."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8594,7 +8601,9 @@
         "travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx": "5eddc69f8bd7eeca83189fa472b62de4f3fe9461",
         "travel-buddy-standalone/src/components/passport/PassportOwnerMenuSheet.tsx": "de04503baad008c0240f6ba1a1b9778222a02569",
         "travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx": "fc493b7e06ca800081bcff5acd4ace2cdb363852",
-        "travel-buddy-standalone/src/components/trust/__tests__/VerifiedBadge.component.test.tsx": "35ca19601b0b7b4069c092dfa0262af90039e85a"
+        "travel-buddy-standalone/src/components/trust/__tests__/VerifiedBadge.component.test.tsx": "35ca19601b0b7b4069c092dfa0262af90039e85a",
+        "travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts": "82e1cd410415b5c95051f5d1fd40a6b979121e39",
+        "artifacts/api-server/src/routes/rentABuddyRollout.ts": "84b587460d5cf74f683076cf55b532a2f484694f"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -8684,7 +8693,7 @@
       "review20261227": "TV-4a and the statements about 3705 and 3994. Reported content of more kinds can be removed. The capture flag is still off. What changed in each of the 93 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 69 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
-      "review20261228CombinedLocal": "a9486f8982. The API rejects duplicate or stale decisions, counts phone attempts before comparison, checks blocked or suspended friendship actions and routes Buddy reviews through their booking. The new refusal is explicit. These changes do not verify a live identity or external provider."
+      "review20261228CombinedLocal": "a9486f8982. The API rejects duplicate or stale decisions, counts phone attempts before comparison, checks blocked or suspended friendship actions and routes Buddy reviews through their booking. The new refusal is explicit. These changes do not verify a live identity or external provider. The rollout metric uses public reviews only. Refusals explain when the other person can identify the author."
     },
     {
       "census": "census-wall.md",
@@ -10277,7 +10286,9 @@
         "travel-buddy-standalone/src/services/__tests__/pushTokenService.capabilities.test.ts": "89b3820cd3b62110b3cbb156391c487999fff760",
         "travel-buddy-standalone/src/services/layover.ts": "2a07fab84139642b1f59dff710cc9acc7b47fe1c",
         "travel-buddy-standalone/src/services/pushTokenService.ts": "c767b56123212cfedf4f99472218d7adaf13d464",
-        "artifacts/api-server/src/security/authorization-contract.json": "a959b5ac6152510f044ed66a9a1f6c348a9ebd74"
+        "artifacts/api-server/src/security/authorization-contract.json": "a959b5ac6152510f044ed66a9a1f6c348a9ebd74",
+        "artifacts/api-server/src/services/airport/LayoverBuddyBooking.ts": "0733b3d912b46f9b44ca0b4b0278d868e6dd25e7",
+        "artifacts/api-server/src/routes/rentABuddyRollout.ts": "84b587460d5cf74f683076cf55b532a2f484694f"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",
@@ -10338,7 +10349,7 @@
       "review20261227": "L99 and L261, and the statements about timed reminders. A report of being back at the airport now also stops the reminders and warnings that send the person back. L261 stays open: there are no snapshots on the server. What changed in each of the 109 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 86 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: notifications.ts.",
-      "review20261228CombinedLocal": "a9486f8982. Buddy booking changes now recheck the booking under lock after the existing Layover certification and blocked-date checks. Eligibility to review and timing of public release remain separate from attendance."
+      "review20261228CombinedLocal": "a9486f8982. Buddy booking changes now recheck the booking under lock after the existing Layover certification and blocked-date checks. Eligibility to review and timing of public release remain separate from attendance. A certified change carries its earlier terms and allowed time interval into the locked decision. The city average uses released public reviews."
     }
   ],
   "retired": [
