@@ -3034,7 +3034,7 @@
         "artifacts/api-server/src/routes/memories.ts": "85fd67db4398a3822727ffba2ec836b755ae61f3",
         "artifacts/api-server/src/routes/messaging.ts": "00de17505048d13b20bc97a78d78b286ea22fb73",
         "artifacts/api-server/src/routes/trips.ts": "7a16a91aa7b85232ddb69fb437ccd6f5ffb5d0ef",
-        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "48040692675f41d1bd81699a9bc9c4d06515809a",
+        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "157cc4d416b57e91795d41916fd9e7e941259f95",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "2e81284bbc58489627314987f812ea7e218fea8e",
         "artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts": "e1eda3cd0f91dee7b508cc642dc18b3d0afcf78b",
         "artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts": "d4b7f762dc718d5ee29bf02f15b4474ca39c2a92",
@@ -3128,7 +3128,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 47 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: PassportRemembersService.ts.",
       "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses.",
-      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged."
+      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged.",
+      "review20261228BuddyDependencies": "6876cce318 extends only the rent_buddy_enabled inventory in this script. All four functions also have runtime receipt checks. The 157 capability and prerequisite tests passed. Compass judgments are unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
