@@ -1,0 +1,78 @@
+# One-off, isolated test branch only. No checkout, repository permissions,
+# database client or project credential. Use a non-sensitive test marker.
+name: CI app isolation rehearsal
+on:
+  push:
+    branches:
+      - codex/ci-app-probe-863-389d
+permissions: {}
+jobs:
+  outside:
+    name: Verify marker absent outside environment
+    if: github.repository_id == '1297531458' && github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-app-probe-863-389d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm marker is environment-only
+        shell: bash
+        env:
+          HAS_MARKER: ${{ secrets.CI_APP_PROBE_863 != '' }}
+        run: |
+          set -euo pipefail
+          test "$HAS_MARKER" = false
+  inside:
+    name: Verify marker after app decision
+    needs: outside
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: ci-app-probe-863
+    steps:
+      - name: Confirm approved marker
+        shell: bash
+        env:
+          MATCHES: ${{ secrets.CI_APP_PROBE_863 == 'app-probe-863-389d' }}
+        run: |
+          set -euo pipefail
+          test "$MATCHES" = true
+  parallel_a:
+    name: Parallel A marker approval
+    needs: inside
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: ci-app-probe-863
+    steps:
+      - name: Confirm approved marker
+        shell: bash
+        env:
+          MATCHES: ${{ secrets.CI_APP_PROBE_863 == 'app-probe-863-389d' }}
+        run: |
+          set -euo pipefail
+          test "$MATCHES" = true
+  parallel_b:
+    name: Parallel B marker approval
+    needs: inside
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: ci-app-probe-863
+    steps:
+      - name: Confirm approved marker
+        shell: bash
+        env:
+          MATCHES: ${{ secrets.CI_APP_PROBE_863 == 'app-probe-863-389d' }}
+        run: |
+          set -euo pipefail
+          test "$MATCHES" = true
+  final_stage:
+    name: Final marker approval
+    needs: [parallel_a, parallel_b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: ci-app-probe-863
+    steps:
+      - name: Confirm approved marker
+        shell: bash
+        env:
+          MATCHES: ${{ secrets.CI_APP_PROBE_863 == 'app-probe-863-389d' }}
+        run: |
+          set -euo pipefail
+          test "$MATCHES" = true
