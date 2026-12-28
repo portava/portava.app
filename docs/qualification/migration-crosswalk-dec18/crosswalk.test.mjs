@@ -128,6 +128,20 @@ test('the replay workflow starts for every file the replay reads outside this di
   for (const f of readdirSync(HERE).filter((f) => f.endsWith('.mjs'))) for (const [, from] of readFileSync(join(HERE, f), 'utf8').matchAll(/from '((?:\.\.\/){3}[^']+)'/g)) assert.ok(covered(from.replace('../../../', '')), `${f} imports ${from}`);
 });
 
+// The two plan files wait for the owner. While they do not fit, their tests are red and the replay still has to run.
+test('the plan is checked in a job of its own, and every other test before the replay', () => {
+  const jobs = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8').split('\njobs:\n')[1];
+  const job = Object.fromEntries(jobs.split(/^ {2}(?=\w+:$)/m).slice(1).map((text) => [text.slice(0, text.indexOf(':')), text]));
+  assert.deepEqual(Object.keys(job), ['replay', 'plan', 'suites']);
+  const own = ['verify-release-plan', 'propose-plan'];
+  assert.ok(job.replay.includes(`          shopt -s extglob\n          node --test "$CROSSWALK"/!(${own.join('|')}).test.mjs\n`));
+  assert.ok(job.plan.includes(`        run: node --test ${own.map((f) => `"$CROSSWALK/${f}.test.mjs"`).join(' ')}\n`));
+  for (const f of own) assert.ok(readdirSync(HERE).includes(`${f}.test.mjs`), f);
+  // Its failure stays visible, and nothing waits for it or switches it off.
+  assert.doesNotMatch(jobs, /continue-on-error|needs:/);
+  assert.doesNotMatch(job.plan, /^ {4}if:|^ {8}if:/m);
+});
+
 test('every finding named by the list of known failures exists, and every entry says which error to expect', () => {
   const ids = new Set(readFileSync(join(HERE, 'findings.csv'), 'utf8').split('\n').slice(1).map((l) => l.split(',')[0]));
   for (const k of knownFailures(LIST)) for (const id of k.finding.match(/\b[A-Z]\d+\b/g) ?? []) assert.ok(ids.has(id) || /^D\d$/.test(id), `${id} for ${k.key}`);

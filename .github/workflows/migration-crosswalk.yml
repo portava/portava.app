@@ -70,6 +70,7 @@ jobs:
             docs/qualification/rab-finance-reconciliation
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
+            docs/qualification/trip-invitations
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@v4
@@ -87,7 +88,12 @@ jobs:
         with:
           node-version: '24'
       - name: Check verifier and suite evidence handling
-        run: node --test "$CROSSWALK"/*.test.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Every test file except the two of the job "plan" below. A new one runs here without being named.
+          shopt -s extglob
+          node --test "$CROSSWALK"/!(verify-release-plan|propose-plan).test.mjs
       - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
         shell: bash
         env:
@@ -220,6 +226,31 @@ jobs:
           path: crosswalk-out
           if-no-files-found: error
           retention-days: 30
+
+  # The owner approved dec21-plan.csv, and dec27-plan-proposal.csv waits for a decision. When a migration
+  # changes after either was written, this job fails and stays red until the plan is settled. It is a job
+  # of its own, so a plan that still has to be decided does not keep the orders above from running.
+  plan:
+    name: approved plan and proposal match the files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/src
+            scripts/package.json
+            artifacts/api-server/src/lib
+            artifacts/api-server/src/migrations
+            artifacts/api-server/src/scripts/lib
+            docs/qualification/migration-crosswalk-dec18
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check the approved plan and the unapproved proposal against today's files
+        run: node --test "$CROSSWALK/verify-release-plan.test.mjs" "$CROSSWALK/propose-plan.test.mjs"
 
   suites:
     if: ${{ github.event_name == 'workflow_dispatch' }}
