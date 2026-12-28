@@ -6154,3 +6154,15 @@ An explicit request to add an item to an identified trip now checks edit access 
 Compass consumes each new navigation handoff while its tab remains mounted. It queues a handoff received during an active reply, clears the consumed route parameters, and sends the queued prompt with its media identifier after that reply finishes. The same prompt can be submitted again through a later navigation. The handoff retains its originating viewer scope and the send checks that scope (`travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current`).
 
 A viewer-scope change remounts the conversation so the previous account's transcript and cards leave the screen (`travel-buddy-standalone/app/(tabs)/ai.tsx:62#return <CompassConversation key={scope + ':' + epoch}`). Requests obtain a refreshed token through the scoped token helper (`travel-buddy-standalone/src/services/compass.ts:45#async function tokenForCompass(owner?`). Existing requirement grades remain historical pending broader product certification.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 116. When the flag table cannot be read, every capability flag of Compass reads as off, but the safety stop of every item type reads as on, so it is not "every flag off". CX-09 stays C.
+- Line 238. A database error on the flag table no longer gives an empty map: the capability flags read as off, the safety stop of every item type reads as on, and the caller is told that the read failed. Compass still turns off and not on, and a check of cards already on a screen is answered with "could not check"; CC-12 stays C.
+- Line 856. The Safe Return hold now also covers the picks given to Ask Compass, telegraph cards and Compass Home, and there commercial items are withheld when the Safe Return state cannot be read. In the feed and the place and event searches an unreadable state falls back to what the stored profile last said, and otherwise still withholds nothing; CT-11 stays C.
+- Line 4154. Catalog places do name who added them, and search_places now leaves out those added by somebody this person muted, by somebody in a block with them, or by a closed account. When that cannot be checked, the tool says that the place search is unavailable right now.
+- Line 4421. "Place not found." is now also the answer for a place that is no longer active, or whose author is in a block with this person or has a closed account; add_to_trip uses the same check. When the catalog or the check of the author cannot be read, both tools still say that the catalog is unreadable right now.

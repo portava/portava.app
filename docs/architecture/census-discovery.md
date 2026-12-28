@@ -18168,3 +18168,14 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 The trip discovery projection now distinguishes current trip eligibility and expiry when returning results. Saved Places merges eligible collection and saved-place records under the current viewer. These changes refine retrieval and reader state. They do not supply new travel observations, source coverage, paid provider access, or evidence for a revised Discovery percentage.
 
 Migration 4021 applies the existing restrictive place moderation policy to all roles holding SELECT. The original owner and visibility predicate still governs which rows are readable (`artifacts/api-server/src/migrations/4021_reference_guard_and_place_policy.sql:7#ALTER POLICY discovery_places_canonical_moderation`).
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 6591. The mixed feed now also reads canonical places, and before pagination it leaves out places a moderator withheld, places the viewer marked "Not interested" and places the viewer's own choices exclude. Event posts follow the block list and the viewer's choices but not their mutes; if the block list cannot be read, no event post is served and the answer names `event_posts` as a failed source.
+- Line 6592. The community list now also leaves out places a moderator withheld and places the viewer marked "Not interested", applies the viewer's own choices, and treats suspended and banned submitters like closed accounts. If the moderation state cannot be read the list is refused; if the dismissals cannot be read the answer says it is partial.
+- Line 6593. The category counts now resolve a signed-in caller and leave out places of people they blocked or muted, or who blocked them, and places a moderator withheld. If the block or mute list cannot be read, the counts are refused.
+- Line 16510. This is no longer so: when a presented sign-in could not be checked, the mixed feed now withholds every place that a person submitted, because that viewer may have blocked or muted the submitter. Places without a submitter are still served, a rejected sign-in is still treated as an anonymous request, and DV-83 keeps its verdict.

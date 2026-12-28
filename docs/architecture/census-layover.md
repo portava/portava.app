@@ -13635,3 +13635,15 @@ switch is off, and no push was sent.*
 ### Headline
 
 No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §87. Open: apply 4462, the releases, the switch, and physical phones.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 8842. A traveler's own report of being back at the airport now also stops the server's timed return reminders and the warnings to head back after a changed flight, not only landside suggestions. The return time, the verdict and the return state still do not change, and a report that cannot be read stops no warning.
+- Line 10131. For a traveler who reported being back at the airport, the warning to start back or to leave now is left out, and the ordinary notice of the change goes out in its place where there is one. A connection at risk is still told, without the words that send the person to the airport; L99 stays C.
+- Line 10224. Two exceptions now apply: no "leave now" is attempted for a traveler who reported being back at the airport, and none when the server's timed reminder has already told every phone the same for the return time that still holds. The second exception has no effect while the switch of the timed reminders is off.
+- Line 10259. The kept return time and the kept plan are now erased when somebody signs out or another account signs in, and the layover page waits for that before it reads a copy. The record of the return alerts is removed after the login has ended, once the phone no longer holds any of those alerts; L261 stays N, because it is about snapshots on the server.
+- Line 13626. The sender also sends nothing to a traveler whose newest report says they are back at the airport, and it asks this again just before the push. A reminder goes out once for a return time, and again only when that time has moved later by five minutes or more.

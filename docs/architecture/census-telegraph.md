@@ -16249,3 +16249,18 @@ row in `notification_dispatch_pending` (migration 4362). It does not hold for th
 person whose request was declined would never be told. The template of the decline has no push, and the router's push
 does not carry the `type` of today's one. Changing that is a decision about who gets which push, not a repair.
 
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 1077. T422 stays W, but "the rest is absent" is out of date: message animations follow the reduced-motion setting (T134), and the chat screens and their sheets carry screen-reader roles and labels, larger touch areas on small buttons and a stronger colour for quiet text. Captions and transcripts are still missing in Telegraph, and none of this was checked on a device.
+- Line 4533. The trip chat (`GroupChatScreen`) no longer sends every system message through the pill: a meetup, a shared place, a shared post and a Compass pick are drawn with the same cards as in the direct chat. Other system messages still use the safe fallback; T430 stays C.
+- Line 5676. T349 stays C. Since 27 December 2026 a live share without an end time is refused as ended and counted as `ok`; it is no longer admitted and counted as a `violation`, and the target of zero stays (§17.5).
+- Line 5764. Decided by the owner on 27 December 2026: an active share without an end time counts as ended, and the server already refuses it. Migration 4450, applied nowhere yet, stops the stored ones and forbids new active shares without an end; the column itself stays nullable.
+- Line 10185. As of 27 December 2026 component tests mount both chat screens under jest-expo: the thread screen in `threadEntry.component.test.tsx` and others, the trip chat in the three `GroupChatScreen.*.component.test.tsx` suites. This also replaces the same statements in the TEL-F section and in §56; only what those suites assert is covered.
+- Line 14313. Since December 2026 a removal does send an event: the existing `member.left` goes to the removed person's own open phones as well as to the group. The 30-second re-read stays as the fallback. The same holds for the sentence that no server event was added.
+- Line 14340. A removal from a group now sends `member.left` to the removed person's own open phones as well, so compact playback stops at once when that event arrives. The checks within 30 seconds remain for a missed event and for polling; T62 stays C.
+- Line 15367. T265: "no client draws `liveIntelligence` yet" is out of date. The shared-object card and the older Discovery card now show the current information of a shared place until it expires, and the shared-object card also speaks it. No verdict changes in this review; T265 needs its own re-grade, and nothing was checked on a device or in production.
+- Line 15882. For T265 the named code remainder is gone: both cards that can show a shared place now draw its live information. The row stays W here only because this review moves no verdict; it should be graded again. The remainders of the other four rows in that line were not re-read for this correction.

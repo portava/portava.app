@@ -3666,3 +3666,21 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 The map readers use current trip eligibility, scoped cached view state and the shared Saved Places results. This resolves presentation/source consistency without measuring provider latency, live traffic accuracy or physical nearby-radio behavior. Existing map grades retain their historical meaning.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 754. The button on the empty card opens the filters only when a place is known. Without one it reads 'Choose a city' and opens the city picker, and when the map could not be read an error card with a retry takes its place. In the other empty states it still opens the FILTERS overlay, so M226 stays C.
+- Line 755. In the map header only the search button now opens the SEARCH overlay; the city name opens a separate city picker. The overlay is still dispatched and rendered from the map screen, so M227 stays C.
+- Line 790. The tree now holds a cold-start module with the two-second budget and a pass/fail function, covered by unit tests, and a written device protocol. The map screen does not feed it yet and no run on a phone is recorded, so M254 stays unverified.
+- Line 904. A two-second budget for the first usable map now exists in the map's performance folder with unit tests, and the API server's tests contain a timing budget for the map projection (M256, sections 48.1 and 51.1). Neither measures a cold start on a phone, so M254 stays unverified.
+- Line 2820. The device-geocoder fallback still runs when the server channel is off or unreachable, but no longer unchanged: the whole lookup is given up after six seconds, is cancelled when the traveler asks for another place, and shows a country from further out. Both Compass flies still go through the same handler, and no row moves.
+- Line 2864. The sentence that the map behaves as before with the flag off described the change of that day. The note above on the device-geocoder fallback applies here as well.
+- Line 3031. The same holds for the earlier statements about M65: `navigation_start` is now wired as a third observed family next to `next_stop_contribution` and `accepted_plan`. It shares its consent with `accepted_plan` and counts with it as one. M65 stays W while the consent is switched off.
+- Line 3550. The code this row called missing now exists: a way to give and withdraw route-flow consent, a navigation-start contribution sent from the map, and a store of protected places that suppresses it. M65 stays W, because the consent flag is seeded off and nobody can opt in until a reviewed disclosure text is supplied.
+- Line 3551. Dependency (1) is met in code: a server route and a section in the location settings can now grant and withdraw this consent. M67 stays W, because granting is refused until the consent flag is on and a reviewed disclosure is supplied, and no curated zones were recorded in production at the last reading.
+- Line 3590. A store has since been built: a person can mark home, work or school as a protected area, kept as a rounded position with a radius of one to five kilometres, readable only by that person and the server, and can remove it again. No ruling on the open owner questions listed above was found.
+- Line 3630. The authority for a person's protected places is now the table map_personal_protected_places, managed through the map privacy routes. The navigation contribution, Telegraph's nearby-people query and Passport's place stamps all apply it.

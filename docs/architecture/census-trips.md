@@ -12035,3 +12035,22 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 - NOT-GRADED: artifacts/api-server/src/routes/geofence.ts — attendance is graded elsewhere; cited for who opens it and who is expected.
 
 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 3141. The gap recorded here is closed in the server. An active Safe Return share without an end time is now refused as ended, by the guard and by the read behind it, and the end moment itself counts as ended. Migration 4450, which forbids storing such a share, is written and not recorded as applied to production; TR332 stays C.
+- Line 3565. TR103, stays C: the visibility ladder has one more step. A draft, cancelled or archived trip is closed to everybody who is not on it, also when it is public or for buddies, with `TRIP_PRIVACY_NOT_VISIBLE`; its organizer and crew still open it.
+- Line 5604. TR351 stays C. A picked city in such a request still applies, but a request with an older fix does not clear one. Since 2026-12-27 a city picked on another phone also stands when this phone had asked for its position before the pick; an app that does not say when it asked still replaces the city.
+- Line 6226. Under each day the card names both plans of a conflict, also when the other plan stands on another day, as with an overlap across midnight, and it takes titles only from this reader's own timeline. TR130 stays C.
+- Line 6710. TR319, stays W until it is read again: the one reason given here is out of date, because the flag has been on in production since 2026-10-23. Compass also withholds commercial and entertainment suggestions, without any flag, while the person's own Safe Return is active. Still open: no use of either switch was found in the Discovery routes, and that has to be read before the row can move.
+- Line 9067. The party size given with the cost estimate and used in the budget sandbox is now the accepted crew without people who hold only the record of an ended trip. TR150 stays W: the budget still does not read who takes part in a single plan.
+- Line 9802. `/trips/me` and `countUserTrips` now send the trip ids in parts, so a long list no longer goes into one query; the read of the memberships themselves still has no bound. Both leave out archived trips and the record of a trip that was opened again: the count did not until this review, so a Passport showed more trips than the list.
+- Line 11421. TR87, TR23: 3741 is recorded as applied to production since 2026-10-21, so the hold named here is gone. Both rows stay W in the count until they are graded again; this review changes no score.
+- Line 11490. TR116, stays W: 3720 and 3727 are recorded as applied to production since 2026-10-21, and the switch for people chosen by name was on there on 2026-10-23, so neither is a reason any more. Still W because the app offers only private, crew and public, and the sheet that adds a plan passes no scope.
+- Line 11583. TR6: the operational flag no longer makes the ledger a per-process ring, because it is on in production; of the kinds of decision the server records, the table refuses only route_chain. The row stays W until it is read again as a whole.
+- Line 11625. Reason restated for TR213, TR376, TR401 and TR402: the operational flag no longer holds them, because it is on in production and the table accepts every kind of decision the server records except route_chain. That one is refused, and since 2026-12-27 the refusal is logged with its kind and the database's code only, so how a route was worked out cannot be explained after a restart; a proposal that adds the word has no number and is applied nowhere, and the rows stay W.
+- Line 11986. The chat of a trip does not keep a person after they left: with 3763, which is on production, the database closes their place in the chat in the same transaction (T319 is C in the Telegraph census). The question about a current place on both sides stays as a second safeguard.

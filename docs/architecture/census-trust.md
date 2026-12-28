@@ -6040,3 +6040,15 @@ Tests: `artifacts/api-server/src/test/appealReversalAffectedRows.test.ts` (what 
 - NOT-GRADED: artifacts/api-server/src/test/appealRestorePendingQueue.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/test/appealEventPlaceOwed.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/services/appeals/eventPlace.ts — what an approved appeal about a place at an event still owes; no Trust row rests on it.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 773. It is no longer true that one of the two screens shows a blank label whichever level the server writes: the safety page now also names the two identity-check levels, so a finished identity check has a label on both screens. Only a platform level such as Trusted Traveler still has no label on the verification screen, and whether both vocabularies should share one column is still open (D-LEVEL-VOCAB).
+- Line 3864. TV-4a (2026-12-27): the code now reads a snapshot for thirteen kinds of reported content, not nine; story, highlight, memory and shared moment were added. No numbered migration lets the database store a report of these four kinds yet, so the server answers such a report as temporarily unavailable and stores nothing; the row stays W.
+- Line 4201. The committed production schema captures from 2026-10-24 on already contain what migrations 3705 and 3994 create, so the statements that neither is applied are out of date. The capture flag was still off in the last capture (2026-11-14), so TV-4a stays W.
+- Line 4467. TV-4a (2026-12-27): it is no longer true that reported comments, messages and listings have no removal route. An administrator can now remove a reported post, comment, message, media item or event, or suspend a reported listing, with an audit record linked to the report (`artifacts/api-server/src/routes/reportedContentRemoval.ts`, migration 4004), and the committed production schema capture of 2026-11-09 already lists its database function; the row stays W because the capture flag is still held off by D-38b and D-39.
+- Line 4778. The Discovery community list now also leaves out places whose submitter is suspended or banned, so it is no longer true that no other list reads bans and suspensions. The review lists still check only whether the reviewer's account is active.

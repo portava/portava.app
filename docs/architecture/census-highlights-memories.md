@@ -10402,3 +10402,14 @@ Evidence: 154 tests of what is left afterwards, the file, the rows and the ledge
 - NOT-GRADED: artifacts/api-server/src/lib/media/fileUses.ts — the file clean-up of Stories; no row here rests on it
 - NOT-GRADED: artifacts/api-server/src/services/stories/storyRetention.ts — the file clean-up of Stories; no row here rests on it
 - NOT-GRADED: artifacts/api-server/src/test/fileUses.test.ts — the evidence of this section; no row here rests on it alone
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 10283. Since 2026-12-26 a Story that does not show its file also leaves the decision to the owner's Memories, event covers, photos and post pictures in events, gems and Buddy listing, each by the rule of its own page, and after the recovery window the owner keeps the file while one of these still shows it to them. The cover of a trip still does not bring the file back.
+- Line 10352. A Highlight and a Memory are no longer the only uses that may still open such a file: an event cover, a photo or post picture in an event, a gem and the Buddy listing of the file's owner are asked as well, each by the rule of its own page. The cover of a trip is still not asked, and a Story a moderator removed still closes the file for all of them.
+- Line 10375. Closed since 2026-12-26: while `stories` cannot be read, no Highlight, Memory, cover or other later use opens the file, and its owner is refused as well. Only a post or a message that shows the file still opens it, because those are decided before the Story.
+- Line 10392. The owner no longer waits for the clean-up where the file is an event cover, a photo or post picture in an event, the picture of a gem or part of their Buddy listing: it stays open to them as long as that place still shows it to them. For the cover of a trip and the remaining places they still wait.

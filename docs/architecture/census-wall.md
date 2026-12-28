@@ -2600,3 +2600,12 @@ byline and the ring still render first and in place, and only the source an outs
 |---|---|---|---|
 | W31 | C | C | `ActorByline` still renders first; its avatar is Portava storage or initials. |
 | W72 | C | C | The row is unchanged; a ring's avatar is Portava storage or initials. |
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 304. The handoff gives Compass a question in words, with the public place name and city or, without a place, the person's shown name or @handle. Only the analytics record is limited to ids. It asks and asserts nothing, so W87 stays C.
+- Line 305. The handoff opens the canonical Compass surface with a question in words and passes no id of the object; the object's id goes only to the analytics record. This file therefore does not show whether Compass's answers refer to canonical objects, and W88 should be read again on that point.
