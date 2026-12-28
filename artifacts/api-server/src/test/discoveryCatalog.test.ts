@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import { regionalPlaces } from '../lib/discoveryCatalog.js';
-import { photonAttribution } from '../lib/discoveryPhoton.js';
+import { photonAttribution, warmPlaceCatalog } from '../lib/discoveryPhoton.js';
 
 test('city searches prefer a daily release, keep the signed lookup private and retain an offline copy',async t=>{
   const env = {...process.env};
@@ -35,4 +35,21 @@ test('city searches prefer a daily release, keep the signed lookup private and r
   assert.equal(calls.at(-1)?.has('skip_hosted'),false);
   assert.deepEqual(await regionalPlaces(91,1,2000,'places'),[]);
   assert.equal(calls.length,5);
+});
+
+test('successful searches prepare a rounded area once without a hosted credit or user query',async t=>{
+  const env = {...process.env};
+  Object.assign(process.env,{RENDER:'true',SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'test-only'});
+  t.after(()=>{for (const key of ['RENDER','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']) {
+    if (env[key] == null) delete process.env[key]; else process.env[key] = env[key];
+  }});
+  const seen:string[]=[];
+  t.mock.method(globalThis,'fetch',async (_url:string,init:RequestInit)=>{
+    seen.push(String(init.body));
+    return Response.json({});
+  });
+  await Promise.all([warmPlaceCatalog(49.4111,8.7102),warmPlaceCatalog(49.412,8.711)]);
+  await warmPlaceCatalog(49.41,8.71);
+  await warmPlaceCatalog(94,12);
+  assert.deepEqual(seen,['lat=49.41&lon=8.71&radius=1&limit=50&osm_tag=tourism%3Amuseum&skip_hosted=1']);
 });

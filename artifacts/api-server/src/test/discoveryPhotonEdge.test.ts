@@ -96,7 +96,28 @@ const museum = {type:'Feature', geometry:{type:'Point',coordinates:[13.4,52.52]}
 const archive = async () => ({type:'FeatureCollection',dataDate:'2026-03-31',
   source:'protomaps' as const,features:[museum]});
 
-test('daily limit falls back on the same search, preserves the index, and resumes at reset',async t => {
+const missing = async () => ({...await archive(),features:[]});
+
+test('worldwide daily matches win, and only empty unpaused lookups may spend a credit',async t=>{
+  const hosted = t.mock.method(globalThis,'fetch',async()=>Response.json({features:[museum]}));
+  const daily = t.mock.fn(archive);
+  for (const query of [overseas,overseas+'&skip_hosted=1']) {
+    const response=await handlePhoton(signed(query),[secret],'configured',daily);
+    assert.equal(response.headers.get('x-rumazi-provider'),'protomaps');
+    assert.deepEqual(await responseFeatures(response),[museum]);
+  }
+  assert.equal(daily.mock.callCount(),2);
+  const empty=t.mock.fn(missing);
+  const paused=await handlePhoton(signed(overseas+'&skip_hosted=1'),[secret],'configured',empty);
+  assert.deepEqual(await responseFeatures(paused),[]);
+  assert.equal(hosted.mock.callCount(),0);
+  const gap=await handlePhoton(signed(overseas),[secret],'configured',empty);
+  assert.equal(gap.headers.get('x-rumazi-provider'),'heigit');
+  assert.equal(hosted.mock.callCount(),1);
+  assert.equal(empty.mock.callCount(),2);
+});
+
+test('daily quota on a gap preserves subsequent daily lookups and resumes at reset',async t => {
   const old = {...process.env};
   Object.assign(process.env, {RENDER:'true', SUPABASE_URL:origin, SUPABASE_SERVICE_ROLE_KEY:secret});
   t.after(() => {
@@ -107,7 +128,8 @@ test('daily limit falls back on the same search, preserves the index, and resume
   let clock = Date.now();
   t.mock.method(Date,'now',()=>clock);
   let hosted = 0;
-  const backup = t.mock.fn(archive);
+  let covered = false;
+  const backup = t.mock.fn(async () => covered ? archive() : missing());
   t.mock.method(globalThis,'fetch',async (url:URL|string,init:RequestInit):Promise<Response>=>{
     if (String(url) === endpoint) return handlePhoton(new Request(url,init),[secret],'credential',backup);
     assert.match(String(url),/^https:\/\/api\.heigit\.org\/photon\/v1\/reverse\?/);
@@ -119,6 +141,8 @@ test('daily limit falls back on the same search, preserves the index, and resume
     return Response.json({features:[museum]});
   });
   const query = () => photonPlaces(52.52,13.40,2000,'places');
+  assert.deepEqual(await query(),[]);
+  covered = true;
   const first=await query();
   assert.equal(first.length,1);
   assert.equal(photonAttribution(first[0]!),'© OpenStreetMap contributors via Protomaps · 2026-03-31');
@@ -127,7 +151,8 @@ test('daily limit falls back on the same search, preserves the index, and resume
   const local = await photonPlaces(41.15,-8.61,2000,'places');
   assert.ok(local.length>0 && local.every(r=>r.photonDate));
   assert.equal(hosted,1);
-  assert.equal(backup.mock.callCount(),3); // Two Berlin requests and one Porto freshness check.
+  assert.equal(backup.mock.callCount(),4); // Three Berlin requests and one Porto freshness check.
+  covered = false;
   clock+=101_000;
   assert.match(photonAttribution((await query())[0]!),/by HeiGIT$/);
   assert.equal(hosted,2);
@@ -148,11 +173,11 @@ test('last credit succeeds and sends reset, quota errors never expose provider r
   ] as const) {
     const stub=t.mock.method(globalThis,'fetch',async()=>Response.json(status===200?{features:[museum]}:{error},
       {status,headers:new Headers(headers)}));
-    const reply=await handlePhoton(signed(overseas),[secret],'credential',archive);
+    const reply=await handlePhoton(signed(overseas),[secret],'credential',missing);
     assert.equal(reply.status,200);
     assert.equal(reply.headers.get('x-rumazi-hosted-retry'),String(delay));
-    assert.equal(reply.headers.get('x-rumazi-provider'),status===200?'heigit':'protomaps');
-    assert.deepEqual(await responseFeatures(reply),[museum]);
+    assert.equal(reply.headers.get('x-rumazi-provider'),status===200?'heigit':null);
+    assert.deepEqual(await responseFeatures(reply),status===200?[museum]:[]);
     stub.mock.restore();
   }
 });

@@ -140,3 +140,32 @@ export function providerErrorCode(e: unknown): string {
   const code = (e as {cause?:{code?:unknown}})?.cause?.code;
   return typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? code : 'no_status';
 }
+
+// An uncached, successful Overpass search can prepare the same neighbourhood
+// without altering the answer or consuming a hosted lookup. Use a fixed tag
+// and radius because the edge saves all kinds before filtering. Keep this
+// best-effort work independent of interactive slots and provider backoff.
+const warmed = new Map<string,number>();
+let warming = 0;
+export async function warmPlaceCatalog(lat:number, lon:number):Promise<void> {
+  if (!(process.env.RENDER === 'true' || process.env.RENDER_EXTERNAL_HOSTNAME) ||
+      !Number.isFinite(lat) || Math.abs(lat)>85.05 || !Number.isFinite(lon) || Math.abs(lon)>180 ||
+      warming>=2 || active>=3 || Date.now()<retryAfter) return;
+  const body = new URLSearchParams({lat:lat.toFixed(2),lon:lon.toFixed(2),radius:'1',limit:'50',
+    osm_tag:'tourism:museum',skip_hosted:'1'}).toString();
+  if ((warmed.get(body) ?? 0) > Date.now()) return;
+  if (warmed.size >= 256) warmed.delete(warmed.keys().next().value!);
+  warmed.set(body,Date.now()+600000);
+  warming++;
+  try {
+    const request=edgeLookup(body);
+    await readDiscoveryProvider(request.url, request.init, async res=>{
+      if (!res.ok) throw Error('Catalog unavailable');
+      await res.body?.cancel();
+    },6500);
+  } catch {
+    warmed.delete(body);
+  } finally {
+    warming--;
+  }
+}

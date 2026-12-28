@@ -1,8 +1,8 @@
-import { indexedPlaces, regionalTile } from './lookup.ts';
+import { indexedPlaces } from './lookup.ts';
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-type Backup = (...args: [...Parameters<typeof indexedPlaces>, AbortSignal]) =>
+type DailyLookup = (...args: [...Parameters<typeof indexedPlaces>, AbortSignal]) =>
   Promise<ReturnType<typeof indexedPlaces>>;
 
 // HeiGIT uses an epoch reset for the daily window and Retry-After for
@@ -20,7 +20,7 @@ function delaySeconds(headers: Headers, daily: boolean) {
 // Render signs only a bounded, rounded place lookup. The service never
 // accepts a caller-supplied endpoint or a free-form search.
 export async function handlePhoton(req: Request, keys: string[], heigitKey?: string,
-  backup?: Backup): Promise<Response> {
+  lookup?: DailyLookup): Promise<Response> {
   const reject = (status: number) => new Response(null, { status });
   if (req.method !== 'POST') return reject(405);
   const timestamp = req.headers.get('x-rumazi-time') ?? '';
@@ -65,29 +65,22 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
   const local = indexedPlaces(...args);
   const headers = new Headers({'Cache-Control':'no-store'});
 
-  // Share a budget between providers. A quick quota response leaves more
-  // time for a cold archive read within the API's 6.5 second deadline.
+  // One daily lookup everywhere. Reserve time for a hosted gap fill only
+  // where neither Render nor this worker has a matching offline answer.
   const deadline = AbortSignal.timeout(5400);
-  // Portugal and catalog requests read the daily spatial index first.
-  // The bootstrap extract only wins over missing, failed or older data.
-  const regional = local.features.length > 0 || regionalTile(args[0], args[1]);
-  async function dailyPlaces() {
-    if (!backup) return;
+  const canHost = !!heigitKey && !skip && !local.features.length;
+  if (lookup) {
     try {
-      const results = await backup(...args, deadline);
-      if (!results.features.length || (local.features.length && results.dataDate < local.dataDate)) return;
-      headers.set('x-rumazi-provider','protomaps');
-      return Response.json(results, {headers});
+      const results = await lookup(...args, canHost ? AbortSignal.timeout(3600) : deadline);
+      if (results.features.length && (!local.features.length || results.dataDate >= local.dataDate)) {
+        headers.set('x-rumazi-provider','protomaps');
+        return Response.json(results, {headers});
+      }
     } catch {
       console.warn('Place archive unavailable');
-      return;
     }
   }
-  if (regional || skip) {
-    const updated = await dailyPlaces();
-    if (updated) return updated;
-  }
-  if (local.features.length || skip || !heigitKey) return Response.json(local, {headers});
+  if (!canHost || !heigitKey) return Response.json(local, {headers});
 
   const url = new URL('https://api.heigit.org/photon/v1/reverse');
   url.search = query.toString();
@@ -96,6 +89,7 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
       headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
       redirect: 'error', signal: AbortSignal.any([deadline,AbortSignal.timeout(2300)]),
     });
+    console.info('Hosted Photon gap', response.status);
     const exhausted = response.headers.get('x-ratelimit-remaining') === '0';
     if (response.ok) {
       // The last successful response still belongs to the caller.
@@ -113,11 +107,6 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
     console.warn('Hosted Photon unavailable', response.status, daily ? 'quota' : 'request');
   } catch {
     headers.set('x-rumazi-hosted-retry', '30');
-  }
-  // A failed regional request already tried the archive within this budget.
-  if (!regional) {
-    const alternate = await dailyPlaces();
-    if (alternate) return alternate;
   }
   return Response.json(local, {headers});
 }

@@ -10,11 +10,6 @@ function km(lat: number, lon: number, y: number, x: number) {
   return 12742 * Math.asin(Math.sqrt(Math.min(a,1)));
 }
 
-// A newly mapped category can be absent from the bundled snapshot.
-export function regionalTile(lat: number, lon: number) {
-  return Object.hasOwn(tiles, Math.floor(lat*4) + '/' + Math.floor(lon*4));
-}
-
 // Each tile is a quarter degree. Read every tile intersecting the padded
 // radius, including across the antimeridian, then order by actual distance.
 export function indexedPlaces(lat: number, lon: number, radius: number, tags: string[]) {

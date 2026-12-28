@@ -4721,12 +4721,16 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }
 
-import { photonAttribution } from '../lib/discoveryPhoton.js';
+import { photonAttribution, warmPlaceCatalog } from '../lib/discoveryPhoton.js';
 import { regionalPlaces, catalogHours } from '../lib/discoveryCatalog.js';
 
 async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string) {
   const primary = await queryOverpass(lat, lng, radiusM, category);
-  if (!overpassReadFailed(primary) || process.env.PORTAVA_DEPLOYMENT_ENV !== 'beta') return primary;
+  if (process.env.PORTAVA_DEPLOYMENT_ENV !== 'beta') return primary;
+  if (!overpassReadFailed(primary)) {
+    void warmPlaceCatalog(lat, lng);
+    return primary;
+  }
   const alternate = await regionalPlaces(lat, lng, radiusM, category);
   if (!alternate.length) return primary;
   return alternate.map(el => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution: photonAttribution(el) }))
