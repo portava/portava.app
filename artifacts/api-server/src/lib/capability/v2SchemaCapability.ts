@@ -392,6 +392,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_raise_booking_change()",
     "rab_review_receipts()",
     "rab_review_right()",
+    "rab_set_public_rating()", // 4472: the release of reviews rests on it inside the database; no request asks for its receipt
     "rab_decide_segment()",
     "rab_due_slot_watches()",
     "rab_experience_editions",

@@ -72,9 +72,9 @@ Key transitions:
 ### Submission
 - Route: `POST /api/rent-a-buddy/bookings/:bookingId/review`
 - Who can review: both traveler and buddy, once per booking
-- Gate: booking must be in `completed` status
+- Gate: the meeting was confirmed and the service took place (`rab_review_right`), and the booking is completed, waits for the traveler's confirmation or is disputed
 - Duplicate guard: returns `409 already_reviewed` if reviewer already submitted
-- Fields: `rating` (required), `body`, `safetyScore`, `communicationScore`, `punctualityScore`, `photos[]`
+- Fields: `rating` (required), `body`, `safetyScore`, `communicationScore`, `punctualityScore`, `categoryRatings` (whole numbers from 1 to 5), `privateNote`. `body` holds 2,000 characters. Photos are refused with `400`
 
 ### Visibility
 Reviews start with `is_public: false` and `moderation_status: 'pending_moderation'`. A review only becomes publicly visible (`is_public: true`) after admin approval (see Moderation below). There is no automatic double-blind unblinding — `blind_until` is stored on the row but visibility is governed entirely by the moderation status, not by whether both sides have reviewed.

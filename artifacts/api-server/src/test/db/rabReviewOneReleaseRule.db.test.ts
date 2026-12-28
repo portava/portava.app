@@ -79,10 +79,10 @@ async function open(copy: string, prepare: () => void): Promise<void> {
   globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
   https.request = (() => { throw new Error("no other computer"); }) as any;
   _setTestServiceClient(bridge.client);
-  const { default: api } = await import("../../routes/rentABuddy.js");
+  const { default: api } = await import("../../routes/rentABuddy.js"), { default: decisions } = await import("../../routes/rentABuddySpec.js");
   const app = express();
   app.use(express.json(), (req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error() {} }; next(); });
-  app.use("/api", api);
+  app.use("/api", api, decisions);
   server = createServer(app);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/rent-a-buddy`;
@@ -245,6 +245,50 @@ const CHECKS: Check[] = [
     assert.deepEqual(refused, [], "offered and then refused");
   } },
 
+  // The end of such a service is on no row of the booking: the two may still be together. The dispute says until when it is proven.
+  { name: "a verified session that is disputed while it runs can be reviewed by both, before and after the decision", fault: /disputed while it ran/, plain: /disputed while it ran/, async run() {
+    for (const how of ["dispute", "cash"]) for (const when of ["before", "after"]) {
+      const w = world(), b = booking(w, { status: "in_progress", segment: false }), what = `${how}, ${when} the decision`;
+      assert.equal((await right(w.traveler, b)).body.eligible, false, `${what}: still running`);
+      const disputed = how === "dispute" ? await call(w.traveler, "POST", `/bookings/${b}/dispute`, { reason: "other" })
+        : await call(w.buddy, "POST", `/bookings/${b}/confirm-cash`, { confirmed: false });
+      assert.equal(disputed.status, 200, JSON.stringify(disputed.body));
+      if (when === "after") {
+        const decided = await call(admin, "POST", `/admin/bookings/${b}/resolve-dispute`, { resolution: "synthetic", favorTraveler: false });
+        assert.equal(decided.status, 200, JSON.stringify(decided.body));
+      }
+      assert.deepEqual(rows(`SELECT status::text,completed_at FROM rent_buddy_bookings WHERE id='${b}'`), [{ status: when === "after" ? "completed" : "disputed", completed_at: null }], "no end is made up on the booking");
+      for (const side of SIDES) {
+        const offered = (await right(w[side], b)).body.eligible, saved = await post(w, side, b);
+        assert.deepEqual([offered, saved.status], [true, 201], `${what}, ${side}: disputed while it ran`);
+      }
+      assert.equal(scalar(`SELECT count(*) FROM rent_buddy_reviews r JOIN rent_buddy_disputes d USING (booking_id)
+        WHERE r.booking_id='${b}' AND r.rab_served_until=d.created_at AND r.blind_until=d.created_at+interval '7 days'`), "2", `${what}: the seven days begin when the dispute was opened`);
+    }
+    // A dispute proves no service: not without a meeting, not before it, and not once the booking is cancelled.
+    for (const [what, o, opened] of [["never met", { met: false }, "now()"], ["opened before the meeting", {}, "now()-interval '3 days'"], ["cancelled", { status: "cancelled" }, "now()"]] as const) {
+      const w = world(), b = booking(w, { status: "disputed", segment: false, ...o });
+      exec(`INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,created_at) VALUES('${b}','${w.traveler}','other',${opened})`);
+      for (const side of SIDES) assert.deepEqual([(await right(w[side], b)).body.eligible, (await post(w, side, b)).status], [false, 409], `${what}, ${side}`);
+    }
+  } },
+
+  { name: "a review holds stars, scores and words within their limits, and no photos; anything else is refused and nothing is saved", async run() {
+    const w = world(), b = booking(w), send = (more: Row) => call(w.traveler, "POST", `/bookings/${b}/review`, { rating: 5, ...more });
+    for (const more of [{ photos: [`post-media/${w.buddy}/1.jpg`] }, { photos: ["https://elsewhere.invalid/x.jpg"] }, { photos: [`post-media/${w.traveler}/1.jpg`] }, { photos: [1, { a: 1 }] }, { photos: "x" },
+      { body: "x".repeat(2001) }, { body: { a: 1 } }, { safetyScore: 99999 }, { safetyScore: "abc" }, { communicationScore: 0 }, { punctualityScore: 4.5 },
+      { categoryRatings: { safety: 6 } }, { categoryRatings: { safety: "five" } }, { categoryRatings: [5] }, { categoryRatings: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`c${i}`, 5])) }]) {
+      const refused = await send(more);
+      assert.deepEqual([refused.status, refused.body.error], [400, "invalid_payload"], JSON.stringify(more).slice(0, 80));
+    }
+    assert.equal(scalar(`SELECT count(*) FROM rent_buddy_reviews WHERE booking_id='${b}'`), "0");
+    // What the review form sends, and the empty values that a client may send for what was left out.
+    const saved = await send({ body: "x".repeat(2000), safetyScore: 5, communicationScore: 1, punctualityScore: null, categoryRatings: { safety: 5, onTime: 1 }, photos: [] });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    assert.deepEqual(rows(`SELECT length(body) AS words,safety_score,communication_score,punctuality_score,category_ratings,photos FROM rent_buddy_reviews WHERE booking_id='${b}'`),
+      [{ words: 2000, safety_score: 5, communication_score: 1, punctuality_score: null, category_ratings: { safety: 5, onTime: 1 }, photos: [] }]);
+  } },
+
   { name: "without a verified service, or for somebody else, nothing is offered and nothing is saved", async run() {
     const stranger = person("reviewstranger");
     const cases: Array<[string, Served]> = [
@@ -376,6 +420,21 @@ const CHECKS: Check[] = [
     assert.deepEqual([out.inPublic, out.reviews, out.stars, out.asBuddy, out.toTraveler], [false, 0, 0, 0, true], "removed; the other person's stays");
   } },
 
+  { name: "a hold that was already decided is not answered as if it held the review again", fault: /as if it were held/, plain: /as if it were held/, async run() {
+    const w = world(), b = booking(w), mine = await write(w, "traveler", b);
+    const hold = (reason: string) => call(admin, "POST", `/admin/reviews/${mine}/eligibility-hold`, { basis: "attendance", reason });
+    const held = await hold("first");
+    assert.deepEqual([held.status, await hold("first")], [200, held], "the same request again while it is held");
+    const id = scalar(`SELECT id FROM rab_review_appeals WHERE review_id='${mine}'`);
+    assert.equal((await call(admin, "POST", `/admin/review-appeals/${id}`, { uphold: true, reason: "synthetic" })).status, 200);
+    for (const reason of ["first", "new evidence"]) {
+      const again = await hold(reason);
+      assert.deepEqual([again.status, again.body.error], [409, "decision_conflict"], `${reason}: as if it were held`);
+    }
+    assert.equal(scalar(`SELECT count(*) FROM rab_review_appeals WHERE review_id='${mine}' AND disposition='upheld'`), "1", "the first decision stays on record");
+    assert.equal(scalar(`SELECT rab_review_under_hold('${mine}',true)`), "f");
+  } },
+
   { name: "a review that is out and then rejected goes, comes back when it is approved again, and gives its credit once", fault: /must wait|once/, async run() {
     const w = world(), b = booking(w), mine = await write(w, "traveler", b), theirs = await write(w, "buddy", b);
     await decide(mine, "approve");
@@ -413,6 +472,29 @@ const CHECKS: Check[] = [
     } finally { await worker.query("RESET lock_timeout"); moderator.release(); worker.release(); }
     await sweep();
     await sees(w, b, ONLY_TRAVELERS(), "the next run");
+  } },
+
+  { name: "an answer that deadlocks with a decision about the review it would release is stored, once", async run() {
+    const w = world(), b = booking(w), first = await write(w, "traveler", b);
+    await decide(first, "approve");
+    later(b, "6 days 1 minute"); // due, and the worker has not come yet
+    const undone = bridge.failed.length, moderator = await pool.connect();
+    try {
+      // The moderator holds the review, the answer holds the booking and waits for the review, then the moderator wants the booking.
+      await moderator.query(`BEGIN; SET LOCAL deadlock_timeout='20s'; SELECT FROM rent_buddy_reviews WHERE id='${first}' FOR UPDATE`);
+      const answer = post(w, "buddy", b);
+      for (const end = Date.now() + 10_000; ; await new Promise((ok) => setTimeout(ok, 5))) {
+        if (scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") === "1") break;
+        assert.ok(Date.now() < end, "the answer never waited");
+      }
+      await moderator.query(`UPDATE rent_buddy_reviews SET moderation_status='rejected' WHERE id='${first}'; COMMIT`);
+      const saved = await answer;
+      assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    } finally { await moderator.query("ROLLBACK"); moderator.release(); }
+    assert.match(bridge.failed.slice(undone).join("\n"), /rent_buddy_reviews.*40P01/, "PostgreSQL did undo the answer once");
+    assert.equal(scalar(`SELECT count(*) FROM rent_buddy_reviews WHERE booking_id='${b}' AND role='buddy'`), "1");
+    await sweep();
+    await sees(w, b, NOTHING, "one rejected, the other not yet looked at");
   } },
 
   { name: "a decision that began before a review came out and ends after it does not take that review out of the stars", plain: /stars/, async run() {
@@ -640,7 +722,7 @@ describe("Buddy reviews as this database was migrated", { skip }, () => {
       assert.equal(data(), made, "no row changes");
       exec(BACK);
       const faults = CHECKS.filter((c) => c.plain);
-      assert.equal(faults.length, 2);
+      assert.equal(faults.length, 4);
       for (const c of faults) await assert.rejects(c.run, (e: Error) => { assert.match(e.message, c.plain!, c.name); return true; }, `4310 alone: ${c.name}`);
     }
     assert.equal(scalar("SELECT count(*) FROM pg_trigger WHERE tgname='rb_set_review_deadline'"), hasEarlierDesign() ? "1" : "0");
@@ -656,6 +738,8 @@ describe("Buddy reviews on a database that carries the earlier design", { skip }
       exec("SET session_replication_role=replica; DELETE FROM rab_review_effects; DELETE FROM rab_review_appeals; DELETE FROM rent_buddy_reviews; DELETE FROM rab_review_policies;");
       exec(BACK);
       if (!hasEarlierDesign()) exec(EARLIER);
+      // The rollback allows no policy beside the earlier design. The faults below need one, as a database had it that never saw 4472.
+      exec("DROP TRIGGER IF EXISTS rab_policy_waits_for_4472 ON rab_review_policies");
     });
   });
   after(() => close(`${COPY}_b`));
@@ -773,6 +857,24 @@ describe("Buddy reviews on a database that carries the earlier design", { skip }
       assert.notEqual(scalar("SELECT count(*) FROM rab_review_policies"), "0");
       assert.match(psql(BACK).stderr, /a review policy is on record/);
       assert.equal(scalar("SELECT count(*) FROM pg_trigger WHERE tgname='rb_set_review_deadline'"), "0");
+    });
+    it("no policy can be approved between the way back and the next 4472, so nothing comes out early", async () => {
+      exec("SET session_replication_role=replica; DELETE FROM rab_review_effects; DELETE FROM rab_review_appeals; DELETE FROM rent_buddy_reviews; DELETE FROM rab_review_policies;");
+      exec(BACK);
+      const w = world(false), b = booking(w);
+      await decide(await write(w, "traveler", b), "approve");
+      assert.throws(() => approvePolicy(w), /4472 has to be applied again before a review policy is approved/);
+      await write(w, "buddy", b);
+      await sweep();
+      await sees(w, b, NOTHING, "one approved, the answer waits");
+      exec(REPAIR);
+      approvePolicy(w);
+      await sweep();
+      await sees(w, b, NOTHING, "one day after the service, with the policy");
+      later(b, "6 days 1 minute");
+      await sweep();
+      await sees(w, b, ONLY_TRAVELERS(), "after the deadline");
+      assert.equal(scalar("SELECT count(*) FROM pg_proc WHERE proname='rab_policy_waits_for_4472'"), "0", "4472 takes the lock off again");
     });
   });
 
