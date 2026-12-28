@@ -9,6 +9,12 @@ export function isUuid(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
+/** For router.param: an id in a path is compared and sorted as text, and the database gives it in lower case. */
+export function inLowerCase(req: { params: Record<string, unknown> }, _res: unknown, next: () => void, value: string, name: string): void {
+  req.params[name] = value.toLowerCase();
+  next();
+}
+
 /** Caller wants to send a friend request. */
 export function decideSendRequest(
   requesterId: string,

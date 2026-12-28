@@ -449,6 +449,16 @@ describe("DELETE /circles/:circleOwnerId/members/:memberId, while an acceptance 
   });
 });
 
+it("an id in capitals is the same person: no invitation across a block, and none to oneself", async () => {
+  for (const [, by, whom] of DIRECTIONS) {
+    const w = world(); w.tables.circle_invites!.pop(); w.block(by, whom);
+    const r = await call(w, ANA, "POST", "/circle-invites", { recipientId: BEN.toUpperCase() });
+    assert.deepEqual([r.status, r.body.error, w.writes], [403, "forbidden", []]);
+  }
+  const w = world();
+  assert.deepEqual([(await call(w, ANA, "POST", "/circle-invites", { recipientId: ANA.toUpperCase() })).status, w.writes], [400, []]);
+});
+
 describe("the pause after a declined circle invitation", () => {
   const DECLINES = [`/circle-invites/${INVITE}/decline`, `/me/requests/circle_invite/${INVITE}/decline`];
   const invite = (w: World, whom = BEN) => call(w, ANA, "POST", "/circle-invites", { recipientId: whom });

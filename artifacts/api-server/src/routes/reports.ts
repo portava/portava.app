@@ -39,7 +39,7 @@ const REASON_CODES = REPORT_REASON_CODES;
 
 const CreateReportSchema = z.object({
   target_type:   z.enum(TARGET_TYPES),
-  target_id:     z.string().uuid("target_id must be a UUID"),
+  target_id:     z.string().uuid("target_id must be a UUID").toLowerCase(), // compared with the reporter as text
   reason_code:   z.enum(REASON_CODES),
   reason_detail: z.string().max(500).optional().nullable(),
   context_type:  z.string().optional().nullable(),
@@ -216,13 +216,13 @@ router.post("/reports", async (req, res) => {
       req.log.error({ err: restrictErr, reportId }, "auto-restrict upsert failed");
     }
 
-    // Anti-retaliation cooldowns: block target from DMing or friend-requesting reporter
+    // Anti-retaliation cooldowns: block target from DMing or friend-requesting reporter. A pause that has run out or ends sooner is replaced; the database keeps a longer one (interaction_pause_kept, 4469).
     const { error: cooldownErr } = await sc.from("user_interaction_cooldowns").upsert(
       [
         { user_id: subjectUserId, target_user_id: user.id, cooldown_type: "message_request", expires_at: expiresAt },
         { user_id: subjectUserId, target_user_id: user.id, cooldown_type: "friend_request",  expires_at: expiresAt },
       ],
-      { onConflict: "user_id,target_user_id,cooldown_type", ignoreDuplicates: true },
+      { onConflict: "user_id,target_user_id,cooldown_type" },
     );
     if (cooldownErr) {
       protectionApplied = false;

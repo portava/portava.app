@@ -105,7 +105,7 @@ export function exclusions(ids: Iterable<string>): ExclusionSet {
 export function isExcluded(set: ExclusionSet, id: string | null | undefined): boolean {
   if (!set.ok) return true;
   if (!id) return false;
-  return set.ids.has(id);
+  return set.ids.has(id) || set.ids.has(id.toLowerCase()); // a request may write an id in capitals
 }
 
 /**

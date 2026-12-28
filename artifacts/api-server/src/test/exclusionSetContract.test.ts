@@ -127,6 +127,12 @@ describe("ExclusionSet contract", () => {
     assert.equal(isExcluded(good, FRIEND), false);
   });
 
+  it("isExcluded knows a blocked person by an id in capitals, which a request may carry", async () => {
+    const id = "abcdef00-0000-4000-8000-00000000000b";
+    const set = await readBlockExclusions(makeClient({ blocks: [{ id: "b1", blocker_id: ME, blocked_id: id }] }), ME);
+    assert.deepEqual([isExcluded(set, id), isExcluded(set, id.toUpperCase())], [true, true]);
+  });
+
   it("the scoped (`among`) read fails closed on EITHER direction's error", async () => {
     const ok = await readBlockExclusions(makeClient({ blocks: BLOCK_ROWS }), ME, { among: [FRIEND, BLOCKED] });
     assert.equal(ok.ok, true);

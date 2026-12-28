@@ -8,22 +8,28 @@
 --   3  An accept that stopped between its two writes was 'accepted' without a friendship, and could not be repeated.
 --   4  A block that came in between left two people friends across the block.
 --   5  Two people who asked each other at the same moment waited for each other.
+--   6  A pause was replaced by a shorter one: a decline left one day of the 90 that a report gives.
 --
 -- From here:
 --   friend_request_decide   asks, accepts, declines and withdraws. The request and the friendship are stored together.
 --                           `changed` is true for the one call that made the difference: only that one tells the other
 --                           person. A repeated call changes nothing. The pause after a decline is stored with it; a
---                           decline stands without it (`paused` is false then), as it always has.
+--                           decline stands without it (`paused` is false then), as it always has. `at` is the moment
+--                           of a change: a notice from after it is about this change, one from before it is not.
 --   friend_pair_blocked     a new block ends the friendship and the requests of the two, in the transaction of the block.
 --   friend_pair_joined      no friendship is stored while a block stands, whoever wants to store it: the server from before
 --                           this file writes it by itself, after the request, and a block fits in between. It also stores
 --                           the two in one order, the one in which every reader looks for them.
---   friend_pair_parted      the end of a friendship ends its request, whoever ends it. Both can ask again.
+--   friend_pair_parted      the end of a friendship ends the requests of the two, whoever ends it: the one it came from, and
+--                           an older one of the other person that was refused or withdrawn. Both can ask again.
+--   interaction_pause_kept  a pause that is in force is never replaced by one that ends sooner, whoever writes it: a
+--                           decline, a report, a block, an invitation. One that has run out is. An end that is not in the
+--                           future ends the pause, and a pause can be deleted: both are done on purpose.
 -- The first three take one lock for the pair (4469) before they look, so each sees what the other did. After it rows are
 -- taken in one order: the friendship, then the requests.
 --
 -- A request in one direction is one row (friend_requests_one_per_direction). An ended friendship is 'cancelled' with the
--- time of the accept still in responded_at, before updated_at. That is how asking again after it is told from asking again
+-- time of the answer still in responded_at, before updated_at. That is how asking again after it is told from asking again
 -- after a withdrawal: it is a new question, with a new date.
 --
 -- Rows that are there:
@@ -35,7 +41,8 @@
 --   friends, pending    the question is answered: accepted.
 --   accepted, no friendship   cancelled. It is what ending a friendship left every time, and what a stopped accept left
 --                       now and then. No row says which, and nobody may be made the friend of somebody who left them: a
---                       friend sees a private profile. Whoever lost an accept can ask again with one tap.
+--                       friend sees a private profile. Whoever lost an accept can ask again with one tap. What the other
+--                       person had asked before that accept is over with it.
 -- Nobody becomes a friend by this file. Two people who are waiting for each other become friends when one of them asks or
 -- answers again.
 --
@@ -54,20 +61,22 @@ BEGIN
   IF to_regclass('public.friend_requests') IS NULL OR to_regclass('public.user_friendships') IS NULL OR to_regclass('public.blocks') IS NULL
      OR to_regclass('public.user_interaction_cooldowns') IS NULL
      OR (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('public.friend_requests') AND attname IN ('responded_at','updated_at') AND NOT attisdropped)<>2
+     OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.user_interaction_cooldowns') AND attname='expires_at' AND NOT attisdropped)
      OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.user_friendships') AND attname='accepted_request_id' AND NOT attisdropped) THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4469): the tables of friend requests, friendships, blocks or pauses are not as this file needs them';
   END IF;
   -- Nothing is replaced that is not the text of this file.
   FOR known IN SELECT * FROM (VALUES
-      ('friend_request_decide','9024302d74da9336540d236e7e6bf068'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')) v(name,body) LOOP
+      ('friend_request_decide','382edc5f9fe537a9276b71778b11745e'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','0d9b57310b89f6c2005114184244b598'),('interaction_pause_kept','9f037bd6fc89b552730352712dec3201')) v(name,body) LOOP
     SELECT string_agg(md5(prosrc),',') INTO found FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=known.name;
     IF found<>known.body THEN RAISE EXCEPTION 'PRECONDITION FAILED (4469): % is not a text this file knows (found %)',known.name,found; END IF;
   END LOOP;
-  SELECT string_agg(tgname||' on '||tgrelid::regclass,', ') INTO found FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('friend_pair_blocked','friend_pair_joined','friend_pair_parted')
+  SELECT string_agg(tgname||' on '||tgrelid::regclass,', ') INTO found FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('friend_pair_blocked','friend_pair_joined','friend_pair_parted','interaction_pause_kept')
     AND (tgrelid,tgname::text,tgfoid) NOT IN (
       ('public.blocks'::regclass,'friend_pair_blocked',coalesce(to_regprocedure('public.friend_pair_blocked()')::oid,0)),
       ('public.user_friendships'::regclass,'friend_pair_joined',coalesce(to_regprocedure('public.friend_pair_joined()')::oid,0)),
-      ('public.user_friendships'::regclass,'friend_pair_parted',coalesce(to_regprocedure('public.friend_pair_parted()')::oid,0)));
+      ('public.user_friendships'::regclass,'friend_pair_parted',coalesce(to_regprocedure('public.friend_pair_parted()')::oid,0)),
+      ('public.user_interaction_cooldowns'::regclass,'interaction_pause_kept',coalesce(to_regprocedure('public.interaction_pause_kept()')::oid,0)));
   IF found IS NOT NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4469): another trigger has a name of this file (%)',found; END IF;
   IF to_regclass('public.friend_requests_one_per_direction') IS NOT NULL AND pg_get_indexdef(to_regclass('public.friend_requests_one_per_direction'))
      <>'CREATE UNIQUE INDEX friend_requests_one_per_direction ON public.friend_requests USING btree (requester_id, recipient_id)' THEN
@@ -75,8 +84,8 @@ BEGIN
   END IF;
 END
 $guard$;
--- In the order in which a block takes them.
-LOCK TABLE public.blocks,public.user_friendships,public.friend_requests IN SHARE ROW EXCLUSIVE MODE;
+-- In the order in which a block and a decline take them.
+LOCK TABLE public.blocks,public.user_friendships,public.friend_requests,public.user_interaction_cooldowns IN SHARE ROW EXCLUSIVE MODE;
 
 -- p_seen_*: the sender's own request as the server read it before it asked whether they may ask (null: there was none). A
 -- closed request that changed since then was answered or withdrawn meanwhile, and that stands.
@@ -113,11 +122,11 @@ BEGIN
       RETURN jsonb_build_object('result','paused','changed',false);
     ELSIF mine.id IS NULL THEN
       INSERT INTO public.friend_requests(requester_id,recipient_id,status,created_at) VALUES(p_actor,p_other,'pending',moment) RETURNING * INTO mine;
-      RETURN jsonb_build_object('result','pending','request',mine.id,'how','created','changed',true);
+      RETURN jsonb_build_object('result','pending','request',mine.id,'how','created','changed',true,'at',moment);
     ELSE
       how := CASE WHEN mine.status='accepted' OR (mine.status='cancelled' AND mine.responded_at<mine.updated_at) THEN 'anew' ELSE 'again' END;
       UPDATE public.friend_requests SET status='pending',responded_at=NULL,updated_at=moment,created_at=CASE how WHEN 'anew' THEN moment ELSE created_at END WHERE id=mine.id;
-      RETURN jsonb_build_object('result','pending','request',mine.id,'how',how,'changed',true);
+      RETURN jsonb_build_object('result','pending','request',mine.id,'how',how,'changed',true,'at',moment);
     END IF;
   ELSE
     IF p_action='cancel' THEN r := mine; ELSE r := theirs; END IF;
@@ -130,7 +139,7 @@ BEGIN
     RETURN jsonb_build_object('result','cancelled','request',r.id,'changed',true);
   ELSIF p_action='decline' THEN
     UPDATE public.friend_requests SET status='declined',responded_at=moment,updated_at=moment WHERE id=r.id;
-    BEGIN -- who was declined waits a day; the decline does not depend on it
+    BEGIN -- who was declined waits a day, or longer where a longer pause is in force; the decline does not depend on it
       INSERT INTO public.user_interaction_cooldowns(user_id,target_user_id,cooldown_type,expires_at) VALUES(p_other,p_actor,'friend_request',moment+interval '24 hours')
         ON CONFLICT (user_id,target_user_id,cooldown_type) DO UPDATE SET expires_at=excluded.expires_at;
     EXCEPTION WHEN OTHERS THEN
@@ -143,7 +152,7 @@ BEGIN
   INSERT INTO public.user_friendships(user_a,user_b,accepted_request_id,created_at) VALUES(a,b,r.id,moment) ON CONFLICT (user_a,user_b) DO NOTHING;
   UPDATE public.friend_requests SET status='accepted',responded_at=moment,updated_at=moment
     WHERE (requester_id,recipient_id) IN ((a,b),(b,a)) AND status='pending';
-  RETURN jsonb_build_object('result','friends','request',r.id,'changed',NOT friends);
+  RETURN jsonb_build_object('result','friends','request',r.id,'changed',NOT friends,'at',moment);
 END $$;
 REVOKE ALL ON FUNCTION public.friend_request_decide(uuid,uuid,text,uuid,text,timestamptz) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.friend_request_decide(uuid,uuid,text,uuid,text,timestamptz) TO service_role;
@@ -169,10 +178,15 @@ END $$;
 CREATE OR REPLACE FUNCTION public.friend_pair_parted() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN
   UPDATE public.friend_requests SET status='cancelled',responded_at=coalesce(responded_at,created_at,'epoch'),updated_at=clock_timestamp()
-    WHERE (requester_id,recipient_id) IN ((OLD.user_a,OLD.user_b),(OLD.user_b,OLD.user_a)) AND status IN ('accepted','pending');
+    WHERE (requester_id,recipient_id) IN ((OLD.user_a,OLD.user_b),(OLD.user_b,OLD.user_a));
   RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION public.friend_pair_blocked(),public.friend_pair_joined(),public.friend_pair_parted() FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.interaction_pause_kept() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF NEW.expires_at>clock_timestamp() AND (OLD.expires_at IS NULL OR OLD.expires_at>NEW.expires_at) THEN NEW.expires_at := OLD.expires_at; END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.friend_pair_blocked(),public.friend_pair_joined(),public.friend_pair_parted(),public.interaction_pause_kept() FROM PUBLIC,anon,authenticated,service_role;
 
 DO $rows$
 DECLARE parted integer; refused integer; turned integer; repeated integer; settled integer; ended integer;
@@ -200,9 +214,15 @@ BEGIN
   UPDATE public.friend_requests r SET status='accepted',responded_at=coalesce(f.created_at,now()),updated_at=now() FROM public.user_friendships f
     WHERE r.status='pending' AND f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id);
   GET DIAGNOSTICS settled = ROW_COUNT;
-  UPDATE public.friend_requests r SET status='cancelled',responded_at=coalesce(r.responded_at,r.updated_at,r.created_at,'epoch'),updated_at=clock_timestamp()
-    WHERE r.status='accepted' AND NOT EXISTS (SELECT FROM public.user_friendships f WHERE f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id));
-  GET DIAGNOSTICS ended = ROW_COUNT;
+  WITH closed AS (
+    UPDATE public.friend_requests r SET status='cancelled',responded_at=coalesce(r.responded_at,r.updated_at,r.created_at,'epoch'),updated_at=clock_timestamp()
+      WHERE r.status='accepted' AND NOT EXISTS (SELECT FROM public.user_friendships f WHERE f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id))
+      RETURNING r.requester_id,r.recipient_id,r.responded_at
+  ), older AS (
+    UPDATE public.friend_requests o SET status='cancelled',responded_at=coalesce(o.responded_at,o.updated_at,o.created_at,'epoch'),updated_at=clock_timestamp() FROM closed c
+      WHERE o.requester_id=c.recipient_id AND o.recipient_id=c.requester_id AND o.status IN ('declined','cancelled') AND coalesce(o.updated_at,o.responded_at,o.created_at,'epoch')<c.responded_at
+  )
+  SELECT count(*) INTO ended FROM closed;
   RAISE NOTICE '4469: across a block % friendship(s) and % request(s) ended; % friendship(s) turned round; % repeated request(s) merged; % answered by a friendship; % accepted without one closed',
     parted,refused,turned,repeated,settled,ended;
 END
@@ -211,24 +231,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS friend_requests_one_per_direction ON public.fr
 CREATE OR REPLACE TRIGGER friend_pair_blocked AFTER INSERT OR UPDATE OF blocker_id,blocked_id ON public.blocks FOR EACH ROW EXECUTE FUNCTION public.friend_pair_blocked();
 CREATE OR REPLACE TRIGGER friend_pair_joined BEFORE INSERT OR UPDATE OF user_a,user_b ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_joined();
 CREATE OR REPLACE TRIGGER friend_pair_parted AFTER DELETE ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_parted();
+CREATE OR REPLACE TRIGGER interaction_pause_kept BEFORE UPDATE OF expires_at ON public.user_interaction_cooldowns FOR EACH ROW EXECUTE FUNCTION public.interaction_pause_kept();
 
 DO $post$
 BEGIN
   IF (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND (proname::text,md5(prosrc)) IN
-       (('friend_request_decide','9024302d74da9336540d236e7e6bf068'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')))<>4 THEN
+       (('friend_request_decide','382edc5f9fe537a9276b71778b11745e'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','0d9b57310b89f6c2005114184244b598'),('interaction_pause_kept','9f037bd6fc89b552730352712dec3201')))<>5 THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a function was not written as expected';
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND (tgrelid,tgname::text,tgfoid) IN
        (('public.blocks'::regclass,'friend_pair_blocked','public.friend_pair_blocked()'::regprocedure),
         ('public.user_friendships'::regclass,'friend_pair_joined','public.friend_pair_joined()'::regprocedure),
-        ('public.user_friendships'::regclass,'friend_pair_parted','public.friend_pair_parted()'::regprocedure)))<>3 THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a block does not reach the friendships, or the end of one does not reach the requests';
+        ('public.user_friendships'::regclass,'friend_pair_parted','public.friend_pair_parted()'::regprocedure),
+        ('public.user_interaction_cooldowns'::regclass,'interaction_pause_kept','public.interaction_pause_kept()'::regprocedure)))<>4 THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a block does not reach the friendships, the end of one does not reach the requests, or a pause can be shortened';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_index WHERE indexrelid='public.friend_requests_one_per_direction'::regclass AND indisunique AND indisvalid) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): one direction can hold more than one request';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('friend_request_decide','friend_pair_blocked','friend_pair_joined','friend_pair_parted')
+       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('friend_request_decide','friend_pair_blocked','friend_pair_joined','friend_pair_parted','interaction_pause_kept')
          AND g.grantee<>f.proowner AND NOT (f.proname='friend_request_decide' AND g.grantee='service_role'::regrole)) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): only the server may decide about a friend request';
   END IF;
