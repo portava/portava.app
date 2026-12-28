@@ -258,6 +258,7 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
   // that they were not charged.
   prior_payment_reconciliation_required: "We're still checking the payment for your earlier booking, so this can't go ahead yet. Please try again in a few minutes. If this keeps happening, contact support.",
   verified_segment_required: "This booking can't be reviewed. A review needs a meeting that was confirmed in the app and a service that took place.",
+  review_not_anonymous: 'The other person on this booking can see who wrote the review. Nothing was saved. Choose Public only if you want to share it.',
   already_reviewed: 'You have already reviewed this booking. A booking takes one review from you.',
 };
 /** The server could not read something it has to know first, so it did nothing. A caller that can say what it was says so itself. */

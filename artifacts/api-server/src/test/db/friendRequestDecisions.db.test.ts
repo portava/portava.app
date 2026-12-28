@@ -58,8 +58,8 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
   before(async () => {
     w = await bookingOwnerWorld("friend_requests");
     if (!(await installed(w))) await w.script(DECIDE);
-    // The notice writer works only with the receipts that the migration runner writes (4387).
-    for (const [filename, checksum] of migrationContracts) if (/^43(62|87)_/.test(filename)) await w.root.all(`INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by)
+    // The decision and the notice writer both require receipts on this isolated clone.
+    for (const [filename, checksum] of migrationContracts) if (/^(4362|4387|4469)_/.test(filename)) await w.root.all(`INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by)
       VALUES ($1,$2,'ci') ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by='ci'`, [filename, checksum]);
     gateway = await localGateway(w.url);
     // Notices are written beside the answer. What the server still has open is counted, so that a case can wait for it.

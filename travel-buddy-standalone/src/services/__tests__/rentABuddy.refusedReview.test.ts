@@ -21,6 +21,7 @@ describe('a refused review of a Buddy booking', () => {
 
   it('invites another try only where it can help', () => {
     for (const code of ['verified_segment_required', 'already_reviewed']) assert.doesNotMatch(bookingErrorCopy(code), /try again|our side/i, code);
+    assert.match(bookingErrorCopy('review_not_anonymous'), /who wrote the review.*Nothing was saved.*Public/);
     assert.match(bookingErrorCopy('precondition_unavailable'), /nothing was changed\. Please try again/);
   });
 

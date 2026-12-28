@@ -192,5 +192,6 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4461_event_community_assignment.sql", "a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414", ["assign_event_menu_community()", "event_menu_community_assignments"]],
   ["4462_layover_server_return_reminders.sql", "812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c", ["notification_devices.layover_return_reminders_capable"]],
   ["4467_rab_one_change_decision.sql", "4fc2b9a63fb84be82337d32bea976b5a7074540d1873d2f05ef88f4aca5f1b73", ["rab_decide_booking_change()", "rab_raise_booking_change()"]],
+  ["4469_friend_request_decisions.sql", "e4fe0cdcf37db733cb21ba6998b6b2d8ce63b368604f4f2f0f63c15e250f19c6", ["friend_request_decide()"]],
   ["4472_rab_review_one_release_rule.sql", "b0a6b98b421013312c7732b520d9c612573990bc0f8c5133e5e6524034a9b599", ["rab_set_public_rating()"]],
 ];
