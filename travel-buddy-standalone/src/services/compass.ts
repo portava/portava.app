@@ -1420,7 +1420,7 @@ export async function resolveAutopilotProposal(
       method: 'POST',
       body: JSON.stringify({}),
     });
-    if (!r.ok) return { ok: false, error: `http_${r.status}` };
+    if (!r.ok) return { ok: false, error: r.status === 409 && (await r.json().catch(() => null))?.status === 'pending' ? 'under_way' : `http_${r.status}` };
     const body = await r.json();
     return { ok: true, applied: body.applied, blocked: body.blocked, expired: body.status === 'expired' };
   } catch {

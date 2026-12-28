@@ -47,7 +47,7 @@ export type BallotResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided',
+  TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided', 'TRIP_PROPOSAL_NOT_PENDING expired': 'the time for this vote is over',
   TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
   TRIP_AUTH_NOT_CREW: 'only the trip crew can vote',
   TRIP_AUTH_NOT_HOST: 'only the host can decide this one',
@@ -57,7 +57,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 function toResult(r: TripCommandResult): BallotResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, "the trip didn't accept that") };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.detail === 'expired' ? `${r.reason} expired` : r.reason] ?? errorCopy(r.detail, "the trip didn't accept that") };
 }
 
 /** A fresh key for one tap. Keep it to retry that tap; mint a new one for the next. */

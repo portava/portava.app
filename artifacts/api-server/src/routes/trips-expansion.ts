@@ -648,10 +648,10 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
     const { data: cancelRows, error: cancelErr } = await sc
       .from("trips")
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
-      .eq("id", tripId)
+      .eq("id", tripId).eq("status", (trip as any).status)
       .select("id");
     if (cancelErr) { sendError(res, "db_error", cancelErr.message); return; }
-    if ((cancelRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
+    if ((cancelRows ?? []).length === 0) { await answerTripMeanwhile(res, sc, tripId, "cancelled", (trip as any).status); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_cancelled");
 
@@ -745,10 +745,10 @@ router.post("/trips/:tripId/complete", async (req, res) => {
     const { data: completeRows, error: completeErr } = await sc
       .from("trips")
       .update({ status: "completed", updated_at: new Date().toISOString() })
-      .eq("id", tripId)
+      .eq("id", tripId).eq("status", (trip as any).status)
       .select("id");
     if (completeErr) { sendError(res, "db_error", completeErr.message); return; }
-    if ((completeRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
+    if ((completeRows ?? []).length === 0) { await answerTripMeanwhile(res, sc, tripId, "completed", (trip as any).status); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_completed");
   // §20.2: the closeout, AFTER the transition, so a failed step cannot
@@ -806,10 +806,10 @@ router.post("/trips/:tripId/archive", async (req, res) => {
     const { data: archiveRows, error: archiveErr } = await sc
       .from("trips")
       .update({ status: "archived", updated_at: new Date().toISOString() })
-      .eq("id", tripId)
+      .eq("id", tripId).eq("status", (trip as any).status)
       .select("id");
     if (archiveErr) { sendError(res, "db_error", archiveErr.message); return; }
-    if ((archiveRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
+    if ((archiveRows ?? []).length === 0) { await answerTripMeanwhile(res, sc, tripId, "archived", (trip as any).status); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_archived");
 
@@ -1702,7 +1702,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
   //   'claimed'           — slot consumed, attempt row recorded.
   //   'already_attempted' — prior slot already claimed; skip re-claiming and
   //                         retry the member insert using the dangling slot.
-  //   'limit_reached'     — no slot available (max_uses exhausted).
+  //   'limit_reached'     — no slot available (max_uses exhausted, or since 4470 the link was revoked or ran out).
   //
   // The max_members pre-flight check above is an optimistic early-return that
   // avoids consuming a slot when the trip is obviously full, but it is NOT a
@@ -1731,7 +1731,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     if (retryMembership) {
       res.json({ status: "already_member", tripId, idempotent: true });
       return;
-    }
+    } if (await answerIfLinkEnded(res, sc, lk.id)) return;
     res.status(410).json({ error: "gone", message: "This invite link has reached its usage limit" });
     return;
   }
@@ -1773,7 +1773,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     if (r.ok) { setTripVersionHeader(res, r.version); return { error: null }; }
     if (r.reason === "TRIP_PARTICIPANT_ALREADY_EXISTS") return { error: { code: "23505", message: "duplicate key value violates unique constraint" } };
     if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") return { error: { code: "P0001", message: "trip_full" } };
-    kernelJoinOutcome.rejection = r;
+    kernelJoinOutcome.rejection = r; if (r.reason === "TRIP_AUTH_NOT_LINK_HOLDER" || r.detail?.includes("invite_link_closed")) return { error: { code: "P0001", message: "invite_link_closed" } };
     return { error: { code: "TRIP_KERNEL", message: r.detail ?? r.reason } };
   };
 
@@ -1812,8 +1812,8 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     // when the trip is obviously full at claim time.  This branch catches the
     // residual race where two requests both receive 'claimed' but only one's
     // INSERT commits — the trigger serialises the concurrent inserts and the
-    // second one reaches this error path.
-    if ((memErr as { code?: string }).code === "P0001" && memErr.message === "trip_full") {
+    // second one reaches this error path. 'invite_link_closed' (4470) is the same for a link that was revoked, or ran out, after the claim.
+    if ((memErr as { code?: string }).code === "P0001" && ["trip_full", "invite_link_closed"].includes(memErr.message)) {
       if (!isRetryAttempt) {
         const { error: releaseErr } = await sc.rpc("release_invite_link_slot", { link_id: lk.id });
         if (releaseErr) {
@@ -1823,7 +1823,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
           );
         }
       }
-      await clearAttempt();
+      await clearAttempt(); if (memErr.message === "invite_link_closed") { if (await answerIfLinkEnded(res, sc, lk.id)) return; if (kernelJoinOutcome.rejection) { sendKernelRejection(res, kernelJoinOutcome.rejection, req.log); return; } res.status(410).json({ error: "gone", message: "This invite link no longer works" }); return; }
       res.status(410).json({ error: "gone", reason: "trip_full", message: "This trip is already full" });
       return;
     }
@@ -3595,3 +3595,21 @@ async function answerSeatedMeanwhile(res: Response, sc: any, requestId: string, 
 }
 
 import { readByIds, readFirstByIds } from "../lib/idParts.js";
+
+/** Nothing was written: the trip got another state after this request had read it. The state that was asked for is an answer, any other a refusal. */
+async function answerTripMeanwhile(res: Response, sc: any, tripId: string, wanted: "cancelled" | "completed" | "archived", seen: string): Promise<void> {
+  const { data, error } = await sc.from("trips").select("status").eq("id", tripId).maybeSingle();
+  if (error) throw readUnavailable("trips", error);
+  if (!data || data.status === seen) { sendError(res, "not_found", "Trip not found"); return; }
+  if (data.status === wanted) { res.json({ status: wanted, idempotent: true }); return; }
+  sendError(res, "invalid_state_transition", `This trip is ${data.status} by now, so nothing was changed. Look at it again before you decide.`);
+}
+
+/** Answers in the words of a link that was revoked or ran out while somebody was joining by it. */
+async function answerIfLinkEnded(res: Response, sc: any, linkId: string): Promise<boolean> {
+  const { data, error } = await sc.from("trip_invite_links").select("revoked_at, expires_at").eq("id", linkId).maybeSingle();
+  if (error) throw readUnavailable("trip_invite_links", error);
+  const ended = !data || data.revoked_at ? "been revoked" : data.expires_at && Date.parse(data.expires_at) <= Date.now() ? "expired" : null;
+  if (ended) res.status(410).json({ error: "gone", message: `This invite link has ${ended}` });
+  return ended !== null;
+}

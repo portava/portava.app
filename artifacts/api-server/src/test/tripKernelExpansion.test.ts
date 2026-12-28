@@ -388,17 +388,17 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
       } },
     { name: "POST /trips/:id/cancel", run: (p) => call(p, "POST", `/api/trips/${TRIP}/cancel`, "alice-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP }); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "cancelled"]); assert.match(w[0].payload.updated_at, ISO); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "cancelled"]); assert.match(w[0].payload.updated_at, ISO); } },
     { name: "POST /trips/:id/complete", run: (p) => call(p, "POST", `/api/trips/${TRIP}/complete`, "alice-tok"),
       // §20.2 (census-trips §40.6): the body carries the closeout report beside
       // the legacy two keys. The WRITE is still the one legacy update — the
       // closeout on this fixture has nothing to stop, so it writes nothing.
       expect: (s, r) => { const { closeout, ...legacy } = r.body; assert.deepEqual(legacy, { status: "completed", tripId: TRIP }); assertCloseoutShape(closeout);
         const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "completed"]); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "completed"]); } },
     { name: "POST /trips/:id/archive", run: (p) => call(p, "POST", `/api/trips/${TRIP}/archive`, "alice-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "archived", tripId: TRIP }); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "archived"]); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "archived"]); } },
     { name: "DELETE /trips/:id (even when already archived: legacy re-writes)", run: async (p, s) => { s.tables.trips[0].status = "archived"; return call(p, "DELETE", `/api/trips/${TRIP}`, "alice-tok"); },
       expect: (s, r) => { assert.equal(r.status, 204); const w = canonicalWrites(s); assert.equal(w.length, 1, "legacy writes archived again, unconditionally");
         assert.deepEqual([w[0].table, w[0].verb, w[0].payload.status], ["trips", "update", "archived"]); } },

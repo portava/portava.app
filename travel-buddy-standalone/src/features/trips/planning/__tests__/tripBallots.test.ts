@@ -81,4 +81,9 @@ describe('ballots', () => {
     assert.equal(mod.proposalTitle(proposal({ payload: {}, rationale: 'The museum runs late' }) as any), 'The museum runs late');
     assert.equal(mod.proposalTitle(proposal({ rationale: 'The museum runs late' }) as any), 'Move dinner to 8pm', 'a title still wins');
   });
+
+  it('a vote or a decision after the time was over says so: nobody has decided it', async () => {
+    answer = () => ({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'expired', currentVersion: null, expectedVersion: null });
+    for (const late of [mod.castBallot('t1', 'p1', 'no', 'k'), mod.decideProposal('t1', 'p1', 'accept', 'k')]) assert.deepEqual(await late, { state: 'refused', reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'the time for this vote is over' });
+  });
 });

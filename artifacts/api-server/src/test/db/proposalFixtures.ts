@@ -16,13 +16,17 @@ function only(dir: URL, name: RegExp) {
 export const migration = (n: number) => only(MIGRATIONS, new RegExp(`^${n}_.*\\.sql$`));
 export const rollback = (n: number) => only(ROLLBACKS, new RegExp(`-${n}-.*-rollback\\.sql$`));
 /** Newer numbered files that changed or need what an older one installs, oldest first. 4434 is on 4391 and 4429 and comes off before them. */
-export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4333: [4431], 4369: [4391, 4429], 4391: [4429] };
+export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4333: [4431], 4369: [4391, 4429], 4391: [4429], 4440: [4471] };
 /** The rollbacks that have to run before the one of `n`, in their order. */
 export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollback);
 /** A script beside the rollbacks that is a step of its own, by its full name. */
 export const script = (name: string) => readFileSync(new URL(`${name}.sql`, ROLLBACKS), "utf8");
-/** The 4441 rollback for a clone. Other suites leave departures behind, and here nobody waits for their notices. */
-export const noticesOff = () => rollback(4441).replace(/^BEGIN;$/m, "BEGIN;\nDELETE FROM public.trip_departure_notices;");
+/** 4471 taken out where it is installed: the rollback of 4440 refuses above it. */
+const proposalsOff = () => `DO $above$ BEGIN
+  IF position('-- 4471. A proposal' IN pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure))>0 THEN EXECUTE $undo4471$${rollback(4471).replace(/^(BEGIN|COMMIT);$/gm, "")}$undo4471$; END IF;
+END $above$;`;
+/** What stands on 4440, for a clone: 4471, and 4441. Other suites leave departures behind, and here nobody waits for their notices. */
+export const noticesOff = () => rollback(4441).replace(/^BEGIN;$/m, () => `BEGIN;\n${proposalsOff()}\nDELETE FROM public.trip_departure_notices;`);
 /** The 4329 rollback without its check on returned travelers: as it was before that check, or where only the order matters. */
 export const chatsOff = () => {
   const text = rollback(4329), bare = text.replace(/DO \$guard\$[^]*?END \$guard\$;\n/, "");

@@ -178,7 +178,7 @@ describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, ()
     a = await w.worker(undefined, REAL);
     assert.deepEqual([(await act(a, allowed, "place_hold")).status, await w.standing(allowed.instruction)], [503, null], "4385 alone is not enough");
     await a.stop();
-    for (const n of [4395, 4403, 4411, 4440, 4441]) install(n);
+    for (const n of [4395, 4403, 4411, 4440, 4441, 4471]) install(n);
     const receipts = await w.all<{ filename: string; checksum: string }>(said("SELECT filename, checksum FROM public.schema_migration_ledger"));
     assert.deepEqual(receipts.map((r) => r.filename), ["4385_trail_capture_withdrawal_fence.sql", "4395_trail_payment_cancellation.sql"]);
     for (const r of receipts) assert.ok(page.includes(r.checksum), `${r.filename} has the checksum of the page`);

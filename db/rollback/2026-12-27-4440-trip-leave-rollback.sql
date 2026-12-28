@@ -24,6 +24,8 @@ BEGIN
   IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NULL THEN
     RAISE EXCEPTION 'trip_apply_departure is not installed';
   END IF;
+  -- 4471 adds to this function, and its rollback knows only the text that 4440 left.
+  IF position('-- 4471. A proposal' IN body)>0 THEN RAISE EXCEPTION 'Roll back 4471 before 4440'; END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_apply_departure(uuid,uuid,timestamptz)'::regprocedure)
      IS DISTINCT FROM 'd200b5aa333b40b43a3225c39290e3c2' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
   IF EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trip_members m ON m.trip_id=g.trip_id AND m.user_id=g.payer

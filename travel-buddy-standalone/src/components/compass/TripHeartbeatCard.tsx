@@ -243,6 +243,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 /** What to tell somebody whose answer to a suggestion was not carried out, or only in part. */
 function whatWasNotDone(action: 'confirm' | 'decline', result: Awaited<ReturnType<typeof resolveAutopilotProposal>>): string[] {
   if (!result.ok) {
+    if (result.error === 'under_way') return ['This suggestion is being carried out just now. Look at it again in a minute.'];
     if (result.error === 'http_404' || result.error === 'http_409') return ['This suggestion is no longer open.'];
     if (result.error === 'http_403') return ['You cannot change this plan at the moment.'];
     return ['This could not be finished right now. Please try again in a moment.'];

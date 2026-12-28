@@ -33,7 +33,7 @@ A row that stays is somebody else's session or a waiting statement. Find out whi
 
 1. Leave the older server running. Today's server may already run beside it: it refuses invitation answers and changes nothing.
 2. **Stop every server, the older ones and today's, as above.**
-3. Apply 4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443. Then `NOTIFY pgrst, 'reload schema';`.
+3. Apply 4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471. Then `NOTIFY pgrst, 'reload schema';`.
 4. Start today's server and let traffic in. **Never start an older one again on this database.**
 
 The way back:
@@ -45,7 +45,7 @@ The way back:
 2. Look for the refusals in the table below and settle them, as long as there is a server to do it with.
 3. Stop every server as above. Count the notices once more. If the count is not 0, start that server again without traffic
    until it is, and stop it.
-4. The rollback files of 4443, 4442, 4441 and 4440.
+4. The rollback files of 4471, 4443, 4442, 4441 and 4440.
 5. `2026-12-27-4440-return-to-previous-server.sql`: a server from before 4440 takes a person who left for a traveler.
 6. The rollback files of 4427, 4329, 4328, 4327 and 4326. From here a server from before 4326 can run.
 7. The rollback file of 4325. From here a server from before 4325 can run.
@@ -56,7 +56,7 @@ Each file is one transaction. One that refuses has changed nothing, but the file
 | File | It refuses while | What to do |
 | --- | --- | --- |
 | 4441 | a departure notice waits (`Drain departure notices before rollback`) | Step 1 |
-| 4440 | somebody who left has an unfinished Trail payment | Settle that payment |
+| 4440 | 4471 is installed (`Roll back 4471 before 4440`), or somebody who left has an unfinished Trail payment | Take 4471 back first. Settle that payment |
 | 4427 | the holder of a trip's record has an unanswered invitation | Cancel it, or `trip_close_return_invite(trip, traveler)` |
 | 4329 | somebody who returned is not in the trip chat yet | Open that trip's chat once |
 | 4329 | somebody who returned, or was removed and is back, still waits for the chat | Turn the history protection on while 4442 and 4443 are installed. The head of 4442 has the three steps |

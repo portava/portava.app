@@ -80,3 +80,15 @@ it('offers the removal only to who added it and to the owner of the trip', async
   await view.rerender(<TripReservationsSection tripId="trip-1" zone="UTC" isOwner />);
   expect(screen.getByText('Remove')).toBeTruthy();
 });
+
+it('says why a booking could not be dismissed, and shows it again', async () => {
+  const words = 'This booking was changed meanwhile, so it was not dismissed. Look at it again before you decide.';
+  lists(booking('a', 'pending_confirm'));
+  jest.mocked(dismissReservation).mockResolvedValueOnce(words).mockResolvedValueOnce(false);
+  await render(<TripReservationsSection tripId="trip-1" zone="UTC" />);
+  await fireEvent.press(await screen.findByRole('button', { name: /^Check and confirm/ }));
+  await fireEvent.press(screen.getByText('Dismiss'));
+  expect(await screen.findByText(words)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Dismiss'));
+  expect(await screen.findByText('Failed to dismiss — try again')).toBeTruthy();
+});

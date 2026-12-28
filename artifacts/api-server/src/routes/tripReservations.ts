@@ -538,9 +538,9 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   }
   const canonical=reviewed?{title:reviewed.title,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})}:{};
   let confirming=sc.from("trip_reservations").update({ ...canonical,status:"confirmed",updated_at:new Date().toISOString() })
-    .eq("id",reservation.id).eq("trip_id",trip.id);
+    .eq("id",reservation.id).eq("trip_id",trip.id).eq("status",reservation.status); // not over an answer that came in between
   if(reviewed) confirming=confirming.eq("version",reviewed.version);
-  const {data:updated,error}=await confirming.select("*").maybeSingle();
+  let {data:updated,error}=await confirming.select("*").maybeSingle(); if(!error && !updated && !reviewed)({data:updated,error}=await alreadyInState(sc,reservation.id,"confirmed"));
   if(error){sendError(res,"db_error",error.message);return;}
   if(!updated){sendError(res,"conflict","The reservation changed. Review the latest version.");return;}
   let planItem: any = null;
@@ -605,7 +605,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
             visibility:          "members",
           },
         });
-        if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+        if (!r.ok) { const there = await placedMeanwhile(sc, trip.id, updated.id, r.code); if (there) res.json({ reservation: bookingAnswer(userId, updated), planItem: there }); else sendKernelRejection(res, r, req.log); return; }
         setTripVersionHeader(res, r.version);
         res.json({ reservation: bookingAnswer(userId, updated), planItem: r.result });
         return;
@@ -636,8 +636,8 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
         })
         .select("*")
         .single();
-      if (planError) { sendError(res, "db_error", planError.message); return; }
-      planItem = item;
+      planItem = item ?? await placedMeanwhile(sc, trip.id, updated.id, planError?.code);
+      if (!planItem) { sendError(res, "db_error", planError?.message); return; }
     }
   }
 
@@ -659,13 +659,13 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
     return;
   }
 
-  const { data: updated, error } = await sc
+  let { data: updated, error } = await sc
     .from("trip_reservations")
     .update({ status: "dismissed", updated_at: new Date().toISOString() })
-    .eq("id", (reservation as any).id)
-    .select("*")
-    .single();
+    .eq("id", (reservation as any).id).eq("status", (reservation as any).status)
+    .select("*").maybeSingle(); if (!error && !updated) ({ data: updated, error } = await alreadyInState(sc, (reservation as any).id, "dismissed"));
   if (error) { sendError(res, "db_error", error.message); return; }
+  if (!updated) { sendError(res, "conflict", "This booking was changed meanwhile, so it was not dismissed. Look at it again before you decide."); return; }
 
   res.json({ reservation: bookingAnswer(userId, updated) });
 }));
@@ -881,3 +881,15 @@ async function refuseLinkedPrivatePlan(res: any, sc: any, booking: { id: string;
   return linked !== null && refusePrivateItemChange(res, sc, { tripId: booking.trip_id, itemId: linked.id, userId }, ["starts_at", "ends_at", "status"]);
 }
 import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js";
+
+/** The booking, if somebody else has just given it this same answer; null when it got another one. */
+async function alreadyInState(sc: any, id: string, status: "confirmed" | "dismissed"): Promise<{ data: any; error: any }> {
+  return sc.from("trip_reservations").select("*").eq("id", id).eq("status", status).maybeSingle();
+}
+
+/** The plan item of a booking whose insert met another one (`code` 23505): the same confirmation, sent twice, has put it there. */
+async function placedMeanwhile(sc: any, tripId: string, bookingId: string, code: string | undefined): Promise<any> {
+  if (code !== "23505") return null;
+  const { data } = await sc.from("trip_plan_items").select("id, version, starts_at, ends_at, category, notes").eq("trip_id", tripId).eq("source_type", "manual").eq("source_id", bookingId).is("removed_at", null).maybeSingle();
+  return data ?? null;
+}

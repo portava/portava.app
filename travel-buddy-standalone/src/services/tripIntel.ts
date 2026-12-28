@@ -467,14 +467,15 @@ export async function removeReservation(tripId: string, booking: Pick<TripReserv
   }
 }
 
-export async function dismissReservation(tripId: string, reservationId: string): Promise<boolean> {
+/** The answers read as those of `confirmReservation`: a booking that was confirmed or changed meanwhile stays. */
+export async function dismissReservation(tripId: string, reservationId: string): Promise<boolean | string> {
   if (!isSupabaseConfigured || !apiBase()) return false;
   try {
     const res = await authedFetch(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/dismiss`,
       { method: 'POST' },
     );
-    return res.ok;
+    return res.ok || await refusalForPerson(res);
   } catch {
     return false;
   }

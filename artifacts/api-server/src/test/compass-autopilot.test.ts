@@ -62,10 +62,10 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
 
     function applyPendingUpdate(): void {
       if (!_pendingUpdate) return;
-      for (const r of tbl(tableName)) {
-        if (filters.every((f) => f(r))) Object.assign(r, _pendingUpdate);
-      }
-      _lastWritten = null;
+      const hit = tbl(tableName).filter((r) => filters.every((f) => f(r)));
+      for (const r of hit) Object.assign(r, _pendingUpdate);
+      // A write answers with the rows it changed, as they are afterwards.
+      _lastWritten = hit;
       _pendingUpdate = null;
     }
 

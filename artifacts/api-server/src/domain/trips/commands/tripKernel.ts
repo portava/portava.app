@@ -958,3 +958,10 @@ import { createHash } from "node:crypto"; // census-trips hotfix 2026-10-24; at 
 export function isTripFull(error: { code?: string; message?: string } | null | undefined): boolean {
   return error?.code === "P0001" && error.message === "trip_full";
 }
+
+/** How many commands with these idempotency keys the kernel has carried out for the trip. Null when that could not be read. */
+export async function acceptedCommands(sc: any, tripId: string, keys: string[]): Promise<number | null> {
+  if (keys.length === 0) return 0;
+  const { data, error } = await sc.from("trip_command_receipts").select("idempotency_key").eq("trip_id", tripId).in("idempotency_key", keys);
+  return error ? null : (data ?? []).length;
+}

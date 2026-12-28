@@ -22,7 +22,7 @@ const { BEFORE_4325, BEFORE_4326, TRIPS_LOCAL_POSTGREST: binary } = process.env;
 assert.ok(BEFORE_4325 && BEFORE_4326 && binary, "Set BEFORE_4325, BEFORE_4326 and TRIPS_LOCAL_POSTGREST");
 const TODAY = fileURLToPath(api);
 
-const FILES = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443];
+const FILES = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471];
 const nameOf = (n) => readdirSync(new URL("migrations/", api)).find((f) => f.startsWith(`${n}_`));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (text) => console.log(text);
@@ -268,7 +268,7 @@ await onOwnCopy("trip_two_servers", async (database) => {
     await stopAll(worker);
     assert.equal(notices(), 0);
     say("5 the real 4441 rollback refuses four waiting notices; today's worker takes them, and the organizer has heard of each departure once, with the kernel on and off");
-    for (const n of [4443, 4442, 4441, 4440]) back(n);
+    for (const n of [4471, 4443, 4442, 4441, 4440]) back(n);
     exec(script("2026-12-27-4440-return-to-previous-server"));
     for (const n of [4427, 4329, 4328, 4327, 4326]) back(n);
     exec(RELOAD);

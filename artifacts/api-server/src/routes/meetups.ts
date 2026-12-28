@@ -36,7 +36,7 @@ import {
   AGE_NOT_VERIFIED_ADULT_MESSAGE,
   AGE_CHECK_UNAVAILABLE_MESSAGE,
 } from "../lib/gateAge.js";
-import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
+import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { affectedRows } from "../lib/affectedRows.js";
 import { truncateDisplayName } from "../lib/displayName.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { circleMeetupsClosedTo, meetupEntry, peopleOfCircleMeetup, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 
 const router = Router();
@@ -468,10 +468,10 @@ router.patch("/meetups/:meetupId", async (req, res) => {
     patch.max_age = b.ageLimitEnabled ? (b.maxAge ?? null) : null;
   }
 
-  const { data: updated, error } = await client
-    .from("meetups").update(patch).eq("id", meetupId).select("*").single();
+  let saving = client.from("meetups").update(patch).eq("id", meetupId); if (b.status !== undefined && b.status !== "cancelled") saving = saving.neq("status", "cancelled"); // cancelled is the end: its invitations are gone
+  const { data: updated, error } = await saving.select("*").maybeSingle();
 
-  if (error) { req.log.error({ err: error }, "update meetup"); sendError(res, "db_error", error.message); return; }
+  if (error) { req.log.error({ err: error }, "update meetup"); sendError(res, "db_error", error.message); return; } if (!updated) { await answerMeetupMeanwhile(res, client, meetupId); return; }
 
   // Audit log: age limit updated (fire-and-forget)
   if (b.ageLimitEnabled !== undefined) {
@@ -513,13 +513,12 @@ router.delete("/meetups/:meetupId", async (req, res) => {
   if (await refuseUnlessManager(res, client, meetup, user.id, "Only the creator can cancel this meetup", "cancels")) return; if ((meetup as any).creator_id !== user.id && await refuseRetainedTripWrite(res, getServiceClient() ?? client, (meetup as any).trip_id, user.id)) return; // a retained-record-only member may still cancel a meetup of their own
 
   const now = new Date().toISOString();
-  const { error: cancelErr } = await client.from("meetups").update({ status: "cancelled", updated_at: now }).eq("id", meetupId);
+  const { data: cancelledNow, error: cancelErr } = await client.from("meetups").update({ status: "cancelled", updated_at: now }).eq("id", meetupId).neq("status", "cancelled").select("id");
   if (cancelErr) { req.log.error({ err: cancelErr }, "cancel meetup"); sendError(res, "db_error", cancelErr.message); return; }
-  const { error: inviteCancelErr } = await client.from("meetup_invites").update({ status: "cancelled", updated_at: now }).eq("meetup_id", meetupId).eq("status", "pending");
-  if (inviteCancelErr) { req.log.error({ err: inviteCancelErr }, "cancel meetup invites"); sendError(res, "db_error", inviteCancelErr.message); return; }
 
-  // Post a system message to the linked chat thread (best-effort)
-  postCancelSystemMessage(
+  // Post a system message to the linked chat thread (best-effort), once: not for a meetup that was cancelled before.
+  // It goes out before the invitations are written: when that fails, the next try finds the meetup cancelled already.
+  if (affectedRows(cancelledNow) > 0) postCancelSystemMessage(
     client,
     meetupId,
     (meetup as any).title as string,
@@ -527,7 +526,8 @@ router.delete("/meetups/:meetupId", async (req, res) => {
     (meetup as any).circle_owner_id as string | null,
     user.id,
   ).catch(() => {});
-
+  const { error: inviteCancelErr } = await client.from("meetup_invites").update({ status: "cancelled", updated_at: now }).eq("meetup_id", meetupId).eq("status", "pending");
+  if (inviteCancelErr) { req.log.error({ err: inviteCancelErr }, "cancel meetup invites"); sendError(res, "db_error", inviteCancelErr.message); return; }
   res.status(200).json({ status: "cancelled", meetupId });
 });
 
@@ -820,7 +820,7 @@ router.post("/meetups/:meetupId/confirm-time", async (req, res) => {
   const { meetupId } = req.params;
   if (!UUID.test(meetupId)) { sendError(res, "invalid_payload", "Invalid meetupId"); return; }
 
-  const { data: meetup, error: meetupErr } = await client.from("meetups").select("creator_id, status, title, trip_id, circle_owner_id, location_name").eq("id", meetupId).maybeSingle();
+  const { data: meetup, error: meetupErr } = await client.from("meetups").select("creator_id, status, title, trip_id, circle_owner_id, location_name, starts_at, updated_at").eq("id", meetupId).maybeSingle();
   if (meetupErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; } if (!meetup) { sendError(res, "not_found", "Meetup not found"); return; }
   if (await refuseUnlessManager(res, client, meetup, user.id, "Only the creator can confirm the time")) return; if (await refuseRetainedTripWrite(res, getServiceClient() ?? client, (meetup as any).trip_id, user.id)) return; // census-trips §86: a retained-record-only member of the meetup's trip changes nothing
   if ((meetup as any).status === "cancelled") { sendError(res, "invalid_payload", "Meetup is cancelled"); return; }
@@ -847,20 +847,20 @@ router.post("/meetups/:meetupId/confirm-time", async (req, res) => {
     startsAt = `${date}T${String(hour).padStart(2, "0")}:00:00`;
   }
 
-  const now = new Date().toISOString();
-  // Clear any previously confirmed options for this meetup first (single winner)
-  const { error: clearErr } = await client.from("meetup_time_options").update({ confirmed: false }).eq("meetup_id", meetupId).eq("confirmed", true);
-  if (clearErr) { req.log.error({ err: clearErr }, "clear confirmed time options"); sendError(res, "db_error", clearErr.message); return; }
-  const { error: confirmOptErr } = await client.from("meetup_time_options").update({ confirmed: true }).eq("id", parsed.data.optionId);
-  if (confirmOptErr) { req.log.error({ err: confirmOptErr }, "confirm time option"); sendError(res, "db_error", confirmOptErr.message); return; }
-  const { data: updated, error } = await client
-    .from("meetups")
-    .update({ starts_at: startsAt, status: "confirmed", updated_at: now })
-    .eq("id", meetupId)
-    .select("*")
-    .single();
+  // One step in the database (4470): it locks the meetup and looks again, so a
+  // cancellation or another confirmation that came in between is not written
+  // over. Only what this request itself confirmed is announced below.
+  const { outcome, meetup: updated, error } = await confirmMeetupTime(
+    client,
+    meetupId,
+    meetup as any, option as any,
+    startsAt,
+  );
 
   if (error) { req.log.error({ err: error }, "confirm time"); sendError(res, "db_error", error.message); return; }
+  if (outcome === "already") { res.json({ startsAt, status: "confirmed", meetupId, meetup: toCamelMeetup(updated) }); return; }
+  if (outcome === "option_not_found") { sendError(res, "not_found", "Time option not found in this meetup"); return; }
+  if (outcome !== "confirmed") { await answerMeetupMeanwhile(res, client, meetupId); return; }
 
   // Notify invitees via the trip/circle chat thread (best-effort)
   await postConfirmTimeSystemMessage(
@@ -1559,4 +1559,39 @@ async function circleChatOpenTo(client: any, chat: { data: { id: string } | null
 function onceId(...parts: (string | null | undefined)[]): string {
   const h = createHash("sha256").update(JSON.stringify(parts.map((p) => p?.toLowerCase() ?? null))).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Nothing was written: the meetup was cancelled or changed after this request had read it. */
+async function answerMeetupMeanwhile(res: Response, client: any, meetupId: string): Promise<void> {
+  const { data, error } = await client.from("meetups").select("status").eq("id", meetupId).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
+  if (!data) { sendError(res, "not_found", "Meetup not found"); return; }
+  sendError(res, "conflict", data.status === "cancelled" ? "This meetup was cancelled, so nothing was changed." : "This meetup was changed meanwhile, so nothing was saved. Look at it again before you decide.");
+}
+
+/**
+ * Confirms one proposed time: confirm_meetup_time (4470). `already` when that very time was confirmed before.
+ * Without the function the meetup is written first, and only as it was read; the times follow the one that won.
+ */
+async function confirmMeetupTime(client: any, meetupId: string, seen: any, option: any, startsAt: string): Promise<{ outcome: string; meetup?: any; error?: { message: string } }> {
+  const { data, error } = await client.rpc("confirm_meetup_time", { p_meetup_id: meetupId, p_option_id: option.id, p_starts_at: startsAt, p_seen: seen.updated_at });
+  if (!error) return data?.outcome ? data : { outcome: "", error: { message: "confirm_meetup_time gave no answer" } };
+  if (error.code !== "PGRST202" && error.code !== "42883") return { outcome: "", error };
+
+  if (option.confirmed && seen.status === "confirmed" && Date.parse(seen.starts_at) === Date.parse(`${startsAt}Z`)) {
+    const now = await client.from("meetups").select("*").eq("id", meetupId).neq("status", "cancelled").maybeSingle();
+    return now.error ? { outcome: "", error: now.error } : { outcome: now.data ? "already" : "cancelled", meetup: now.data };
+  }
+  const { data: meetup, error: notStored } = await client
+    .from("meetups")
+    .update({ starts_at: startsAt, status: "confirmed", updated_at: new Date().toISOString() })
+    .eq("id", meetupId).eq("updated_at", seen.updated_at).neq("status", "cancelled")
+    .select("*")
+    .maybeSingle();
+  if (notStored) return { outcome: "", error: notStored };
+  if (!meetup) return { outcome: "changed" };
+  const { error: clearErr } = await client.from("meetup_time_options").update({ confirmed: false }).eq("meetup_id", meetupId).eq("confirmed", true).neq("id", option.id);
+  if (clearErr) return { outcome: "", error: clearErr };
+  const { error: markErr } = await client.from("meetup_time_options").update({ confirmed: true }).eq("id", option.id);
+  return markErr ? { outcome: "", error: markErr } : { outcome: "confirmed", meetup };
 }
