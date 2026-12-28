@@ -3666,3 +3666,20 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 The map readers use current trip eligibility, scoped cached view state and the shared Saved Places results. This resolves presentation/source consistency without measuring provider latency, live traffic accuracy or physical nearby-radio behavior. Existing map grades retain their historical meaning.
+
+### 2026-12-28 map attribution browser review — no row moves
+
+The map's attribution badge and full credit alert are unchanged. Only the alert's
+Copyright page action now uses the shared, validating browser opener, with the
+actual context “Map credits / OpenStreetMap”
+(`travel-buddy-standalone/src/components/map/MapCredit.tsx:16#{ text: 'Copyright page', onPress:`).
+The mounted test checks that displaying the credit opens no website and that the
+separate action sends the same copyright URL and source label to the opener
+(`travel-buddy-standalone/src/components/map/__tests__/MapCredit.component.test.tsx:16#expect(openInAppBrowser).not.toHaveBeenCalled();`).
+
+This changes a viewer-requested reference link. It changes no map provider, tile,
+camera, GPS, projection, visibility or location-sharing rule. The browser retains
+the originating map screen; that implementation and its device acceptance boundary
+are recorded in the [browser design](../../travel-buddy-standalone/docs/design/rumazi-browser.md).
+The attribution test stubs the opener, so it proves delegation rather than native
+WebView behavior. No Map grade, total or production observation is renewed here.

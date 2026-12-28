@@ -813,7 +813,7 @@ async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: str
   const {data:now,error:unread}=await ctx.sc.rpc('trip_reservation_calendar_review',{actor:ctx.userId,target:ctx.trip.id,item:id,p:{}}); // it only reads: may this person review it?
   if(unread || !now)return 'degraded_unavailable';
   if(now.error)return now.error==='forbidden'?'forbidden':'conflict';
-  const {data,error}=await ctx.sc.from('trip_reservations').update({...times,updated_at:new Date().toISOString()})
+  const {data,error}=await ctx.sc.from('trip_reservations').update({starts_at:times.starts_at,ends_at:times.ends_at,updated_at:new Date().toISOString()})
     .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
   return error?'degraded_unavailable':data?Number(data.version):'conflict';
 }

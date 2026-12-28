@@ -365,7 +365,7 @@ async function registerPage(sc: SupabaseClient, userId: string, page: Pick<FeedP
   const { enrichedFeed, registrationRows } = enrichFeedWithRecommendationIds(userId, page, sectionName);
   if (registrationRows.length) {
     const { error } = await sc.from("compass_served_recommendations")
-      .upsert(registrationRows, { onConflict: "recommendation_id" });
+      .upsert(registrationRows.map(row => ({ user_id: row.user_id, recommendation_id: row.recommendation_id, explanation_key: row.explanation_key, item_id: row.item_id, item_type: row.item_type, section_name: row.section_name, ranking_factors: row.ranking_factors })), { onConflict: "recommendation_id" });
     if (error) {
       sendError(res, "degraded_unavailable", "Could not verify recommendation receipts.");
       return null;

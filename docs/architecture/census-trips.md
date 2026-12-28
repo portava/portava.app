@@ -11885,3 +11885,38 @@ The product enters flights since 2026-10-21 (`travel-buddy-standalone/src/featur
 | TR4 Trips owns execution | W | **W** | **Stated reason corrected:** flights are issued by the product, and neither flag holds the row any more. **Still W:** no product surface issues START_PLAN (`travel-buddy-standalone/src/services/tripCommands.ts:58#START_PLAN', 'SKIP_PLAN', 'START_STAGE', 'COMPLETE_STAGE'` is a list of names and issues nothing). |
 
 TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPORT_STATE. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+### 2026-12-28 trip reference browser review — no row moves
+
+The entry-requirement card still reads the server's `official_source_url`
+(`travel-buddy-standalone/src/components/trip/TripEntrySection.tsx:183#const sourceUrl = typeof req?.official_source_url`).
+Pressing it now delegates to the shared, validating browser opener
+(`travel-buddy-standalone/src/components/trip/TripEntrySection.tsx:216#onPress={() => { void openInAppBrowser(sourceUrl, {`),
+using the actual destination country or “Entry requirements” as its source label.
+The source trip screen stays mounted while the website is open. The card's existing
+server-read, passport, status and disclaimer contracts remain unchanged; its
+component suite checks the browser URL and context as well as those contracts.
+
+The watched Telegraph screen also gains an explicit message-link tap callback.
+This changes neither the owned-trip picker nor confirmation, canonical sharing,
+membership or the Trip command path. A link to a recognized public Rumazi
+destination uses the existing native route and its authorization; an ordinary
+website is not an invitation or an access grant. See the
+[browser design and release checks](../../travel-buddy-standalone/docs/design/rumazi-browser.md)
+for retained-source, account-lifetime, native build and device-verification limits.
+No Trip row, total, rollout claim or prior production measurement is changed.
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The watched crew-preference writer names its existing IDs, timestamp and optional
+controls, retaining omission and the newer-write/hide ordering. The reservation
+calendar update now spells out the same two times plus its update timestamp
+(`artifacts/api-server/src/routes/tripReservations.ts:816#.update({starts_at:times.starts_at`).
+The permission RPC, owner/trip/status/version predicates and conflict outcomes
+remain unchanged. The Buddy booking writer retains its optional meeting label and
+legacy fallback, and the Compass receipt write maps its existing seven fields.
+
+This exposes finite column sets without changing a Trip command, membership rule,
+reservation state transition or current caller payload. It does not establish live
+schema availability or migration deployment. The historical Trip rows and totals
+are retained.

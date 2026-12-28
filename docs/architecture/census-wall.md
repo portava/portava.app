@@ -2600,3 +2600,17 @@ byline and the ring still render first and in place, and only the source an outs
 |---|---|---|---|
 | W31 | C | C | `ActorByline` still renders first; its avatar is Portava storage or initials. |
 | W72 | C | C | The row is unchanged; a ring's avatar is Portava storage or initials. |
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The postcard operation lookup now accepts a boolean selecting the same two fixed
+projection strings (`artifacts/api-server/src/routes/postcards.ts:1999#const lookup = (withCanonicalLocation: boolean)`).
+It preserves the author/operation filters and retries without canonical_location_id
+only on the existing missing-column condition. The watched Buddy booking writes
+explicitly copy the one optional meeting label supplied by their helper; an absent
+label remains absent, including on the legacy-schema fallback.
+
+These changes make current database column sets visible to the static checker.
+They change no Wall candidate, ranking, media retrieval, visibility or publication
+rule. No live-schema or production result is inferred, and the historical census
+head, grades and totals remain unchanged.

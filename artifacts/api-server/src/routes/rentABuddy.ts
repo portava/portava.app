@@ -2464,7 +2464,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       route_plan: [],
       updated_at: new Date(nowMs).toISOString(),
     };
-  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await insertWithPlace(req.body.appointmentProtocol === 1 ? null : placeIn(meetupLocation), (place) => serviceClient.from("rent_buddy_bookings").insert({ ...bookingPayload, ...place }).select().maybeSingle()); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
+  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await insertWithPlace(req.body.appointmentProtocol === 1 ? null : placeIn(meetupLocation), (place) => serviceClient.from("rent_buddy_bookings").insert({ ...bookingPayload, ...("rab_meeting_label" in place ? { rab_meeting_label: place.rab_meeting_label } : {}) }).select().maybeSingle()); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
   if (openKey && (error?.code==="23505" || error?.message==="prior_payment_reconciliation_required") && await replayOpen()) return;
   if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
@@ -9442,7 +9442,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
 
   const { data: newBooking, error } = await insertWithPlace(placeOf(original as any) ?? null, (place) => serviceClient
     .from("rent_buddy_bookings")
-    .insert({ ...place,
+    .insert({ ...("rab_meeting_label" in place ? { rab_meeting_label: place.rab_meeting_label } : {}),
       buddy_id: buddyProfileId,
       traveler_id: auth.user.id,
       package_id: null,

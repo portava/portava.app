@@ -6346,7 +6346,7 @@ No migration. No flag changed. No write bypasses the memory kernel: the only Mem
   - The organiser answers join requests (`travel-buddy-standalone/src/features/sharedMoments/SharedMomentPanels.tsx:50#JoinRequestsPanel`) and approves or removes contributions.
   - A failed read is an error with a retry. The old screen told everyone, including an invitee on a bad connection, "you may need an invitation".
 - **HM-F18.** The place's Moments screen shows your invitations to Moments at this place, and the server's labelled suggestions ("Suggestion — no one is joined or added automatically.") with Open and Dismiss: `travel-buddy-standalone/src/features/sharedMoments/MomentInvitesAndSuggestions.tsx:25#MomentInvitesAndSuggestions`. Its Moments list no longer turns a failed read into "No Shared Moments yet".
-- **HM-F19.** `listPlaceRecaps` answered `[]` for every failure. It now keeps the refusal (`travel-buddy-standalone/src/services/placeRecaps.ts:28#listPlaceRecaps`). The place screen shows your recaps of the place, published first, each opening `/recaps/:id`. That is `travel-buddy-standalone/src/features/placeRecaps/PlaceRecapsSection.tsx:31#PlaceRecapsSection`, mounted line-neutrally at `travel-buddy-standalone/app/place/[id].tsx:502#PlaceRecapsSection`.
+- **HM-F19.** `listPlaceRecaps` answered `[]` for every failure. It now keeps the refusal (`travel-buddy-standalone/src/services/placeRecaps.ts:28#listPlaceRecaps`). The place screen shows your recaps of the place, published first, each opening `/recaps/:id`. That is `travel-buddy-standalone/src/features/placeRecaps/PlaceRecapsSection.tsx:31#PlaceRecapsSection`, mounted line-neutrally at `travel-buddy-standalone/app/place/[id].tsx:505#PlaceRecapsSection`.
 
 ### §TM.3 Decisions (no Highlights/Memories decision register exists, so they are recorded here)
 
@@ -10343,3 +10343,22 @@ Evidence: 22 tests of the account (`artifacts/api-server/src/test/storyMemoryOwn
 - NOT-GRADED: artifacts/api-server/src/test/storyMemoryFileAudience.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/test/tripRecordIsNoCrew.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/services/layover/LayoverPresenceStore.ts — a caller of the crew rule, graded by census-layover; no row here rests on it
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The projection-policy writer still validates the same own consent entries and
+accepts only true, false or null; an unknown dimension or invalid value refuses
+the operation before the write
+(`artifacts/api-server/src/services/highlights/highlightControlWrites.ts:475#const consentEntries = Object.entries`).
+It then emits the validated entries in the shared declared dimension list
+(`artifacts/api-server/src/services/highlights/highlightControlWrites.ts:489#for (const dimension of MEMORY_CONSENT_DIMENSIONS)`).
+An absent dimension is still omitted and an explicit null remains the unknown state.
+The reply route likewise names only the optional idempotency_key returned by its
+existing context/text-key helpers; retry and conflict outcomes remain unchanged.
+The watched Compass receipt and airport mirror writes explicitly name the same
+current producer fields.
+
+This makes finite database columns readable by the static checker. It changes no
+consent choice, content visibility, feature flag or retention policy, and supplies
+no new live-schema or production measurement. Existing census grades and totals
+remain historical and unchanged.

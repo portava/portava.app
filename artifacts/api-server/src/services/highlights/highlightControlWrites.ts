@@ -472,7 +472,8 @@ export async function setProjectionPolicy(
     }
     update.person_visibility = patch.personVisibility;
   }
-  for (const [dimension, value] of Object.entries(patch.consent ?? {})) {
+  const consentEntries = Object.entries(patch.consent ?? {});
+  for (const [dimension, value] of consentEntries) {
     if (!(MEMORY_CONSENT_DIMENSIONS as readonly string[]).includes(dimension)) {
       return fail("invalid", `unknown consent dimension ${JSON.stringify(dimension)}`);
     }
@@ -482,7 +483,12 @@ export async function setProjectionPolicy(
       // rather than by decision.
       return fail("invalid", `consent.${dimension} must be true, false or null`);
     }
-    update[`consent_${dimension.toLowerCase()}`] = value;
+  }
+  // The validated entries keep own-property/omission semantics; walking the
+  // declared dimensions makes every possible SQL column visible to the check.
+  for (const dimension of MEMORY_CONSENT_DIMENSIONS) {
+    const entry = consentEntries.find(([name]) => name === dimension);
+    if (entry) update[`consent_${dimension.toLowerCase()}`] = entry[1];
   }
   if (Object.keys(update).length === 0) {
     return fail("invalid", "no policy field was named; send at least one");

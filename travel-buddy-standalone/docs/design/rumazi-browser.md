@@ -45,6 +45,8 @@ Android Back dismisses browser options or a pending handoff first, then navigate
 
 The iOS host uses `FullWindowOverlay` so it can be presented above an already-open place sheet without destroying that sheet. Browser menus are inline views. Before native Share, the browser frame becomes invisible and inaccessible while its WebView stays mounted. Sharing restores the frame only if the same browser session still owns it. The iPad share button provides a popover anchor. Android uses a native Modal and its `onRequestClose` callback.
 
+The host uses the shared `KeyboardSafeScrollView` as a bare keyboard-avoidance wrapper. It adds no scroll container: the webpage keeps its own scrolling. The wrapper uses padding on iOS, height on Android, and the full-window host needs no additional header offset. Controlled keyboard-event tests preserve the page instance, edited form, URL and source context; physical-device keyboard and WebView behavior remain device acceptance checks.
+
 ### Native package boundary
 
 Expo SDK 54 uses `react-native-webview` **13.15.0**. The committed pnpm patch is part of this implementation, not an optional local edit:

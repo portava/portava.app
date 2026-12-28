@@ -39,13 +39,18 @@
  * environment variable. Adding one would re-create the coupling it exists to
  * remove; `src/test/schemaReferenceStatic.test.ts` asserts that it stays clean.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 // ── AST extraction ────────────────────────────────────────────────────────────
 
 const WRITE_METHODS = new Set(["insert", "upsert", "update"]);
+// A bounded walk, not an evaluation of application code. Nested, finite row
+// builders are readable; cycles and deeper/dynamic shapes remain unresolved.
+const MAX_RESOLUTION_DEPTH = 16;
+type PayloadShape = { keys: string[]; unresolved: boolean };
+const activePayloadBindings = new Map<ts.Node, PayloadShape>();
 
 export interface WriteSite {
   file: string; // relative to artifacts/api-server
@@ -92,6 +97,13 @@ function listTsFiles(dir: string): string[] {
  * Returns the table name, "<dynamic>" if `.from()` was called with a
  * non-literal, or null if no `.from()` appears in the chain.
  */
+function unwrap(expr: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr)
+    || ts.isNonNullExpression(expr) || ts.isSatisfiesExpression(expr)
+    || ts.isTypeAssertionExpression(expr)) expr = expr.expression;
+  return expr;
+}
+
 function findTableInChain(expr: ts.Expression): string | null {
   let cur: ts.Expression = expr;
   while (true) {
@@ -99,7 +111,7 @@ function findTableInChain(expr: ts.Expression): string | null {
       const callee = cur.expression;
       if (ts.isPropertyAccessExpression(callee)) {
         if (callee.name.text === "from") {
-          const arg = cur.arguments[0];
+          const arg = cur.arguments[0] && unwrap(cur.arguments[0]);
           if (arg && ts.isStringLiteralLike(arg)) return arg.text;
           return "<dynamic>";
         }
@@ -143,7 +155,7 @@ function keysFromObjectLiteral(
         unresolved = true; // computed key
       }
     } else if (ts.isSpreadAssignment(prop)) {
-      const inner = resolvePayload(prop.expression, sf, usePos, depth + 1);
+      const inner = resolvePayload(prop.expression, sf, usePos, depth + 1, true);
       if (inner) {
         keys.push(...inner.keys);
         unresolved = unresolved || inner.unresolved;
@@ -160,21 +172,23 @@ function keysFromObjectLiteral(
 /**
  * Resolve a payload expression to its column keys.
  * Handles object literals, arrays of object literals, conditional
- * expressions (union of both branches), identifiers whose same-file `const`
- * initializer is an object literal, calls to a row builder DECLARED IN THE
- * SAME FILE (its returns are unioned), and `xs.map(cb)` batches.
+ * expressions (union of both branches), lexical initializers and their bounded
+ * mutations, local/relative named row builders, and `xs.map(cb)` batches.
  */
 function resolvePayload(
   expr: ts.Expression,
   sf: ts.SourceFile,
   usePos: number,
   depth = 0,
+  spread = false,
 ): { keys: string[]; unresolved: boolean } | null {
-  if (depth > 3) return null;
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
   if (
     ts.isParenthesizedExpression(expr) ||
     ts.isAsExpression(expr) ||
     ts.isNonNullExpression(expr) ||
+    ts.isTypeAssertionExpression(expr) ||
+    ts.isAwaitExpression(expr) ||
     (ts.isSatisfiesExpression?.(expr) ?? false)
   ) {
     return resolvePayload(
@@ -182,7 +196,21 @@ function resolvePayload(
       sf,
       usePos,
       depth,
+      spread,
     );
+  }
+  // Object spread of null/booleans/numbers contributes no properties. This
+  // does NOT bless null as a row or infer keys from a parameter's type.
+  if (spread && (expr.kind === ts.SyntaxKind.NullKeyword
+    || expr.kind === ts.SyntaxKind.FalseKeyword || expr.kind === ts.SyntaxKind.TrueKeyword
+    || ts.isNumericLiteral(expr)
+    || ts.isIdentifier(expr) && expr.text === "undefined" && !findBinding(expr.text, sf, expr.getStart(sf)))) {
+    return { keys: [], unresolved: false };
+  }
+  // A falsy left operand of && has no enumerable keys; only the right branch
+  // can add columns. || and ?? do not have that property and stay unresolved.
+  if (spread && ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return resolvePayload(expr.right, sf, expr.right.getStart(sf), depth + 1, true);
   }
   if (ts.isObjectLiteralExpression(expr)) {
     return keysFromObjectLiteral(expr, sf, usePos, depth);
@@ -202,8 +230,8 @@ function resolvePayload(
     return { keys, unresolved };
   }
   if (ts.isConditionalExpression(expr)) {
-    const a = resolvePayload(expr.whenTrue, sf, usePos, depth + 1);
-    const b = resolvePayload(expr.whenFalse, sf, usePos, depth + 1);
+    const a = resolvePayload(expr.whenTrue, sf, usePos, depth + 1, spread);
+    const b = resolvePayload(expr.whenFalse, sf, usePos, depth + 1, spread);
     if (!a && !b) return null;
     return {
       keys: [...(a?.keys ?? []), ...(b?.keys ?? [])],
@@ -212,8 +240,43 @@ function resolvePayload(
   }
   if (ts.isIdentifier(expr)) {
     // Same-file const/let with a statically resolvable initializer.
-    const init = findInitializer(expr.text, sf, usePos);
-    if (init) return resolvePayload(init, sf, usePos, depth + 1);
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (binding && init) {
+      const active = activePayloadBindings.get(binding.node);
+      if (active) return active;
+      const current: PayloadShape = { keys: [], unresolved: true };
+      activePayloadBindings.set(binding.node, current);
+      try {
+        const first = resolvePayload(init, sf, init.getStart(sf), depth + 1, spread);
+        if (!first) return null;
+        current.keys.push(...first.keys);
+        current.unresolved = first.unresolved;
+        // Mutable row builders still have finite keys when every assignment
+        // names them. Unknown replacements/computed keys keep the blind spot.
+        for (const write of writesTo(binding.node, sf)) {
+          if (write.key !== undefined) current.keys.push(write.key);
+          else if (write.computedKey) {
+            const keys = resolveColumnKeys(write.computedKey, sf, depth + 1);
+            if (keys) current.keys.push(...keys);
+            else current.unresolved = true;
+          }
+          else if (write.expression) {
+            // Only built-in array append/prepend shapes are understood here.
+            // An arbitrary object's method with the same name is not a row
+            // builder contract, even when its initial keys are visible.
+            if (write.arrayItem && !ts.isArrayLiteralExpression(unwrap(init))) {
+              current.unresolved = true;
+              continue;
+            }
+            const shape = resolvePayload(write.expression, sf, write.expression.getStart(sf), depth + 1, write.spread ?? spread);
+            if (shape) { current.keys = [...new Set([...current.keys, ...shape.keys])]; current.unresolved ||= shape.unresolved; }
+            else current.unresolved = true;
+          } else current.unresolved = true;
+        }
+        return { keys: [...new Set(current.keys)], unresolved: current.unresolved };
+      } finally { activePayloadBindings.delete(binding.node); }
+    }
     return null;
   }
   // `rowFor(a, b)` — a payload built by a NAMED function declared in the same
@@ -225,17 +288,40 @@ function resolvePayload(
   // punished the better-factored code: inlining the literal at the call site
   // would have made the checker happy and the tests worse.
   //
-  // Resolution is deliberately SAME-FILE ONLY, the same bound `findInitializer`
-  // keeps for identifiers. Following an import would mean resolving module
-  // specifiers and re-parsing arbitrary files, and a builder that lives
-  // elsewhere is a genuine blind spot rather than one this pass can honestly
-  // close. The returned object's own spreads recurse back through
-  // `keysFromObjectLiteral`, so a builder that spreads another builder resolves
-  // too, up to the shared depth bound.
+  // A named export from a relative TypeScript source can also be read without
+  // running that module. Parameter payloads, package imports and arbitrary
+  // returned values remain unknown; only the actual return expressions count.
+  // Nested builders share the same depth bound and propagate unknown branches.
   if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
-    const fn = findFunctionDeclaration(expr.expression.text, sf);
-    if (fn) return resolveFunctionReturn(fn, sf, usePos, depth + 1);
+    const fn = findFunctionDeclaration(expr.expression.text, sf, expr.expression.getStart(sf));
+    if (fn) return resolveFunctionReturn(fn, sf, usePos, depth + 1, spread);
+    const imported = findImportedDeclaration(expr.expression.text, sf, expr.expression.getStart(sf));
+    if (imported && ts.isFunctionDeclaration(imported.node)) {
+      return resolveFunctionReturn(imported.node, imported.sf, imported.node.getStart(imported.sf), depth + 1, spread);
+    }
     return null;
+  }
+  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
+    && ts.isIdentifier(expr.expression.expression) && expr.expression.expression.text === "Object"
+    && expr.expression.name.text === "freeze" && !findBinding("Object", sf, expr.getStart(sf))
+    && expr.arguments.length === 1) {
+    return resolvePayload(expr.arguments[0], sf, expr.arguments[0].getStart(sf), depth + 1, spread);
+  }
+  if (ts.isPropertyAccessExpression(expr)
+    || ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
+      && !["map", "flatMap"].includes(expr.expression.name.text)) {
+    const member = ts.isPropertyAccessExpression(expr) ? expr : expr.expression as ts.PropertyAccessExpression;
+    const values = propertyValues(member.expression, member.name.text, sf, depth + 1);
+    if (!values) return null;
+    if (values.some(value => !value) && (!spread || ts.isCallExpression(expr))) return null;
+    const shapes = values.map(value => {
+      if (!value) return spread && !ts.isCallExpression(expr) ? { keys: [], unresolved: false } : null;
+      const expression = unwrap(value.expr);
+      if (!ts.isCallExpression(expr)) return resolvePayload(expression, value.sf, expression.getStart(value.sf), depth + 1, spread);
+      return ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)
+        ? resolveFunctionReturn(expression, value.sf, expression.getStart(value.sf), depth + 1, spread) : null;
+    });
+    return { keys: shapes.flatMap(shape => shape?.keys ?? []), unresolved: shapes.some(shape => !shape || shape.unresolved) };
   }
   // `xs.map(cb)` / `xs.flatMap(cb)` — a batch of rows built from ONE row
   // shape. The array is variable-length so it can never be an array literal,
@@ -271,14 +357,15 @@ function resolveFunctionReturn(
   sf: ts.SourceFile,
   usePos: number,
   depth: number,
+  spread = false,
 ): { keys: string[]; unresolved: boolean } | null {
-  if (depth > 3) return null;
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
   // A FunctionDeclaration may have no body at all (an overload signature or an
   // ambient declaration). There is nothing to read, and guessing is exactly the
   // blind spot this resolver exists to remove.
   if (!fn.body) return null;
   if (!ts.isBlock(fn.body)) {
-    return resolvePayload(fn.body as ts.Expression, sf, usePos, depth);
+    return resolvePayload(fn.body as ts.Expression, sf, fn.body.getStart(sf), depth, spread);
   }
   const returns: ts.Expression[] = [];
   const visit = (node: ts.Node) => {
@@ -298,7 +385,7 @@ function resolveFunctionReturn(
   const keys: string[] = [];
   let unresolved = false;
   for (const r of returns) {
-    const inner = resolvePayload(r, sf, usePos, depth + 1);
+    const inner = resolvePayload(r, sf, r.getStart(sf), depth + 1, spread);
     if (inner) {
       keys.push(...inner.keys);
       unresolved = unresolved || inner.unresolved;
@@ -309,165 +396,412 @@ function resolveFunctionReturn(
   return { keys, unresolved };
 }
 
-// Per-file map of function name → its declaration, for payloads built by a
-// named same-file builder. Unlike `initializerCache` this is not
-// position-sensitive: a function declaration is hoisted and a file may not
-// declare the same function name twice, so there is no "nearest" to choose.
-// A name that IS declared more than once (legal only across different scopes)
-// resolves to nothing rather than to a guess.
-const functionCache = new Map<
-  ts.SourceFile,
-  Map<string, ts.FunctionDeclaration | null>
->();
-
-function findFunctionDeclaration(
-  name: string,
-  sf: ts.SourceFile,
-): ts.FunctionDeclaration | undefined {
-  let map = functionCache.get(sf);
-  if (!map) {
-    map = new Map();
-    const visit = (node: ts.Node) => {
-      if (ts.isFunctionDeclaration(node) && node.name) {
-        // Second sighting of a name means ambiguity; record it as unresolvable
-        // rather than picking one.
-        map!.set(node.name.text, map!.has(node.name.text) ? null : node);
-      }
+type ExpressionSource = { expr: ts.Expression; sf: ts.SourceFile };
+/** Read a named member from finite object-return branches. Missing members are
+ * distinct from unreadable members; only object-spread use may omit the former.
+ * Later explicit properties override earlier spreads, as in JavaScript. */
+function propertyValues(expr: ts.Expression, key: string, sf: ts.SourceFile, depth: number): Array<ExpressionSource | undefined> | null {
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
+  expr = unwrap(expr);
+  if (ts.isAwaitExpression(expr)) return propertyValues(expr.expression, key, sf, depth + 1);
+  if (ts.isIdentifier(expr)) {
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    if (binding && writesTo(binding.node, sf).length) return null;
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (init) return propertyValues(init, key, sf, depth + 1);
+    const imported = findImportedDeclaration(expr.text, sf, expr.getStart(sf));
+    return imported && ts.isVariableDeclaration(imported.node) && imported.node.initializer
+      ? propertyValues(imported.node.initializer, key, imported.sf, depth + 1) : null;
+  }
+  if (ts.isConditionalExpression(expr)) {
+    const a = propertyValues(expr.whenTrue, key, sf, depth + 1), b = propertyValues(expr.whenFalse, key, sf, depth + 1);
+    return a && b ? [...a, ...b] : null;
+  }
+  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+    const local = findFunctionDeclaration(expr.expression.text, sf, expr.getStart(sf));
+    const imported = local ? null : findImportedDeclaration(expr.expression.text, sf, expr.getStart(sf));
+    const fn = local ?? (imported && ts.isFunctionDeclaration(imported.node) ? imported.node : undefined);
+    const source = local ? sf : imported?.sf;
+    if (!fn?.body || !source) return null;
+    const returned: Array<ts.Expression | undefined> = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isFunctionLike(node)) return;
+      if (ts.isReturnStatement(node)) returned.push(node.expression);
       ts.forEachChild(node, visit);
     };
-    visit(sf);
-    functionCache.set(sf, map);
+    ts.forEachChild(fn.body, visit);
+    if (!returned.length) return null;
+    const branches = returned.map(value => value ? propertyValues(value, key, source, depth + 1) : null);
+    return branches.every(branch => branch !== null) ? branches.flatMap(branch => branch!) : null;
   }
-  return map.get(name) ?? undefined;
+  if (!ts.isObjectLiteralExpression(expr)) return null;
+  let values: Array<ExpressionSource | undefined> | null = [undefined];
+  for (const property of expr.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = propertyValues(property.expression, key, sf, depth + 1);
+      if (!spread) values = null;
+      else if (!spread.includes(undefined)) values = spread;
+      else if (values) values = [...values, ...spread.filter(value => value !== undefined)];
+    } else if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+      if (!(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name))) values = null;
+      else if (property.name.text === key) values = [{ expr: ts.isPropertyAssignment(property) ? property.initializer : property.name, sf }];
+    } else if (property.name && (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) && property.name.text === key) values = null;
+  }
+  return values;
 }
 
-// Per-file map of variable name → declarations (position + initializer),
-// so identifier payloads resolve against the NEAREST declaration BEFORE the
-// call site (files legally reuse names like `payload` in separate handlers).
-const initializerCache = new Map<
-  ts.SourceFile,
-  Map<string, { pos: number; init: ts.Expression }[]>
->();
+// Resolve lexical bindings rather than the nearest same-spelled declaration in
+// the file. A callback parameter must never borrow an unrelated row/constant.
+interface Binding { node: ts.Node; scope: ts.Node; depth: number; ambiguous?: boolean }
+const bindingCache = new WeakMap<ts.SourceFile, Map<string, Binding[]>>();
 
-function findInitializer(
-  name: string,
-  sf: ts.SourceFile,
-  usePos: number,
-): ts.Expression | undefined {
-  let map = initializerCache.get(sf);
-  if (!map) {
-    map = new Map();
-    const visit = (node: ts.Node) => {
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer
-      ) {
-        const list = map!.get(node.name.text) ?? [];
-        list.push({ pos: node.getStart(sf), init: node.initializer });
-        map!.set(node.name.text, list);
+function declarationScope(node: ts.Node, blockScoped: boolean): ts.Node {
+  let scope = node.parent;
+  while (scope && !ts.isSourceFile(scope)) {
+    if (ts.isFunctionLike(scope)) return scope;
+    if (blockScoped && (ts.isBlock(scope) || ts.isCaseBlock(scope) || ts.isCatchClause(scope)
+      || ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope))) return scope;
+    scope = scope.parent;
+  }
+  return scope;
+}
+
+function findBinding(name: string, sf: ts.SourceFile, usePos: number): Binding | undefined {
+  let bindings = bindingCache.get(sf);
+  if (!bindings) {
+    bindings = new Map();
+    const add = (nameNode: ts.BindingName | ts.Identifier, node: ts.Node, scope: ts.Node): void => {
+      if (!ts.isIdentifier(nameNode)) {
+        for (const element of nameNode.elements) if (ts.isBindingElement(element)) add(element.name, node, scope);
+        return;
+      }
+      let depth = 0;
+      for (let at: ts.Node | undefined = scope; at; at = at.parent) depth++;
+      const list = bindings!.get(nameNode.text) ?? [];
+      list.push({ node, scope, depth });
+      bindings!.set(nameNode.text, list);
+    };
+    const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node)) {
+        const blockScoped = !ts.isVariableDeclarationList(node.parent)
+          || !!(node.parent.flags & ts.NodeFlags.BlockScoped);
+        add(node.name, node, declarationScope(node, blockScoped));
+      } else if (ts.isParameter(node)) {
+        add(node.name, node, node.parent);
+      } else if (ts.isFunctionDeclaration(node) && node.name) {
+        add(node.name, node, declarationScope(node, true));
+      } else if (ts.isFunctionExpression(node) && node.name) {
+        add(node.name, node, node);
+      } else if ((ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) && node.name) {
+        add(node.name, node, declarationScope(node, true));
+      } else if (ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) {
+        add(node.name, node, sf);
+      } else if (ts.isImportClause(node) && node.name) {
+        add(node.name, node, sf);
       }
       ts.forEachChild(node, visit);
     };
     visit(sf);
-    initializerCache.set(sf, map);
+    bindingCache.set(sf, bindings);
   }
-  const decls = map.get(name);
-  if (!decls) return undefined;
-  let best: { pos: number; init: ts.Expression } | undefined;
-  for (const d of decls) {
-    if (d.pos < usePos && (!best || d.pos > best.pos)) best = d;
+  const visible = (bindings.get(name) ?? []).filter(b => b.scope.pos <= usePos && usePos < b.scope.end);
+  if (!visible.length) return undefined;
+  const depth = Math.max(...visible.map(b => b.depth));
+  const closest = visible.filter(b => b.depth === depth);
+  return closest.length === 1 ? closest[0] : { ...closest[0], ambiguous: true };
+}
+
+function findFunctionDeclaration(name: string, sf: ts.SourceFile, usePos: number): ts.FunctionDeclaration | undefined {
+  const binding = findBinding(name, sf, usePos);
+  return binding && !binding.ambiguous && ts.isFunctionDeclaration(binding.node)
+    && writesTo(binding.node, sf).length === 0 ? binding.node : undefined;
+}
+
+function findInitializer(name: string, sf: ts.SourceFile, usePos: number): ts.Expression | undefined {
+  const binding = findBinding(name, sf, usePos);
+  return binding && !binding.ambiguous && ts.isVariableDeclaration(binding.node)
+    && ts.isIdentifier(binding.node.name) ? binding.node.initializer : undefined;
+}
+
+type BindingWrite = { key?: string; computedKey?: ts.Expression; expression?: ts.Expression; spread?: boolean; arrayItem?: boolean };
+const writesCache = new WeakMap<ts.SourceFile, Map<ts.Node, BindingWrite[]>>();
+function writesTo(declaration: ts.Node, sf: ts.SourceFile): BindingWrite[] {
+  let writes = writesCache.get(sf);
+  if (!writes) {
+    writes = new Map();
+    const add = (target: ts.Expression, write: BindingWrite): void => {
+      target = unwrap(target);
+      if (!ts.isIdentifier(target)) return;
+      const binding = findBinding(target.text, sf, target.getStart(sf));
+      if (!binding || binding.ambiguous) return;
+      const list = writes!.get(binding.node) ?? [];
+      list.push(write);
+      writes!.set(binding.node, list);
+    };
+    const visit = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node)
+        && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+        && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+        const left = unwrap(node.left);
+        if (ts.isIdentifier(left)) add(left, node.operatorToken.kind === ts.SyntaxKind.EqualsToken ? { expression: node.right } : {});
+        else if (ts.isPropertyAccessExpression(left)) add(left.expression, { key: left.name.text });
+        else if (ts.isElementAccessExpression(left)) {
+          const key = left.argumentExpression && unwrap(left.argumentExpression);
+          add(left.expression, key && ts.isStringLiteralLike(key) ? { key: key.text } : { computedKey: key });
+        }
+      } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Object"
+        && node.expression.name.text === "assign" && node.arguments[0]) {
+        if (findBinding("Object", sf, node.getStart(sf))) add(node.arguments[0], {});
+        else for (const source of node.arguments.slice(1)) add(node.arguments[0], { expression: source, spread: true });
+      } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && ["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"].includes(node.expression.name.text)) {
+        if (node.expression.name.text === "push" || node.expression.name.text === "unshift") {
+          for (const item of node.arguments) add(node.expression.expression, {
+            expression: ts.isSpreadElement(item) ? item.expression : item,
+            arrayItem: true,
+          });
+        } else add(node.expression.expression, {});
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    writesCache.set(sf, writes);
   }
-  // Fall back to the sole declaration when the variable is declared after
-  // the call site textually (e.g. hoisted helpers) — only safe when unique.
-  if (!best && decls.length === 1) best = decls[0];
-  return best?.init;
+  return writes.get(declaration) ?? [];
+}
+
+// Read only relative TypeScript sources. No module is imported or executed;
+// package/default/namespace imports and computed exports remain unknown.
+const importSourceCache = new WeakMap<ts.SourceFile, Map<string, ts.SourceFile | null>>();
+function relativeSource(sf: ts.SourceFile, specifier: string): ts.SourceFile | null {
+  if (!specifier.startsWith(".")) return null;
+  let sources = importSourceCache.get(sf);
+  if (!sources) { sources = new Map(); importSourceCache.set(sf, sources); }
+  if (sources.has(specifier)) return sources.get(specifier)!;
+  const base = resolve(dirname(sf.fileName), specifier);
+  const candidates = /\.js$/.test(base) ? [base.replace(/\.js$/, ".ts")]
+    : /\.ts$/.test(base) ? [base] : [base + ".ts", join(base, "index.ts")];
+  const file = candidates.find(candidate => existsSync(candidate) && statSync(candidate).isFile());
+  const source = file ? ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true) : null;
+  sources.set(specifier, source);
+  return source;
+}
+
+function findImportedDeclaration(name: string, sf: ts.SourceFile, usePos: number): { node: ts.VariableDeclaration | ts.FunctionDeclaration; sf: ts.SourceFile } | null {
+  const binding = findBinding(name, sf, usePos);
+  if (!binding || binding.ambiguous || !ts.isImportSpecifier(binding.node) || binding.node.isTypeOnly) return null;
+  const declaration = binding.node.parent.parent.parent;
+  if (!ts.isImportDeclaration(declaration) || declaration.importClause?.isTypeOnly
+    || !ts.isStringLiteralLike(declaration.moduleSpecifier)) return null;
+  const imported = relativeSource(sf, declaration.moduleSpecifier.text);
+  if (!imported) return null;
+  const exportedName = binding.node.propertyName?.text ?? binding.node.name.text;
+  for (const statement of imported.statements) {
+    if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === exportedName
+      && writesTo(statement, imported).length === 0) return { node: statement, sf: imported };
+    if (ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const)) {
+      const variable = statement.declarationList.declarations.find(d => ts.isIdentifier(d.name) && d.name.text === exportedName);
+      if (variable?.initializer && writesTo(variable, imported).length === 0) return { node: variable, sf: imported };
+    }
+  }
+  return null;
+}
+
+/** Finite string alternatives, kept separate so concatenation cannot invent
+ * a column by joining two mutually exclusive projections. */
+type SelectStrings = { texts: string[]; unresolved: boolean };
+const UNKNOWN_SELECT = "(__unresolved__)";
+const MAX_SELECT_ALTERNATIVES = 64;
+
+function concatenateSelect(left: SelectStrings | null, right: SelectStrings | null): SelectStrings | null {
+  if (!left && !right) return null;
+  const a = left?.texts ?? [UNKNOWN_SELECT], b = right?.texts ?? [UNKNOWN_SELECT];
+  if (a.length * b.length > MAX_SELECT_ALTERNATIVES) return { texts: [UNKNOWN_SELECT], unresolved: true };
+  return { texts: [...new Set(a.flatMap(x => b.map(y => x + y)))], unresolved: !left || !right || left.unresolved || right.unresolved };
+}
+
+function selectReturns(fn: ts.FunctionDeclaration, sf: ts.SourceFile, depth: number): SelectStrings | null {
+  if (!fn.body || depth > MAX_RESOLUTION_DEPTH) return null;
+  const expressions: Array<ts.Expression | undefined> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node)) expressions.push(node.expression);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(fn.body, visit);
+  if (!expressions.length) return null;
+  const results = expressions.map(expr => expr ? resolveSelectString(expr, sf, expr.getStart(sf), depth + 1) : null);
+  // Parameter-dependent helpers remain one unresolved projection. Reading a
+  // fixed prefix from their body cannot prove what their callers append.
+  if (results.some(result => !result || result.unresolved)) return null;
+  const texts = [...new Set(results.flatMap(result => result!.texts))];
+  return texts.length > MAX_SELECT_ALTERNATIVES ? { texts: [UNKNOWN_SELECT], unresolved: true }
+    : { texts, unresolved: results.some(result => result!.unresolved) };
+}
+
+function literalStringArray(expr: ts.Expression, sf: ts.SourceFile, depth: number): string[] | null {
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
+  expr = unwrap(expr);
+  if (ts.isIdentifier(expr)) {
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    if (binding && writesTo(binding.node, sf).length) return null;
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (init) return literalStringArray(init, sf, depth + 1);
+    const imported = findImportedDeclaration(expr.text, sf, expr.getStart(sf));
+    return imported && ts.isVariableDeclaration(imported.node) && imported.node.initializer
+      ? literalStringArray(imported.node.initializer, imported.sf, depth + 1) : null;
+  }
+  if (!ts.isArrayLiteralExpression(expr)) return null;
+  const items: string[] = [];
+  for (const item of expr.elements) {
+    if (ts.isSpreadElement(item)) {
+      const nested = literalStringArray(item.expression, sf, depth + 1);
+      if (!nested) return null;
+      items.push(...nested);
+    } else {
+      const text = resolveSelectString(item, sf, item.getStart(sf), depth + 1);
+      if (!text || text.unresolved || text.texts.length !== 1) return null;
+      items.push(text.texts[0]);
+    }
+  }
+  return items;
+}
+
+/** A finite property-key source, never a type assertion or request value.
+ * Supports the common `for (const key of COLUMNS)` / Object.entries(map)
+ * builders while keeping arbitrary computed assignments on the ledger. */
+function resolveColumnKeys(expr: ts.Expression, sf: ts.SourceFile, depth: number): string[] | null {
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
+  expr = unwrap(expr);
+  if (ts.isStringLiteralLike(expr)) return [expr.text];
+  if (ts.isIdentifier(expr)) {
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    if (!binding || binding.ambiguous || writesTo(binding.node, sf).length) return null;
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (init) return resolveColumnKeys(init, sf, depth + 1);
+    if (!ts.isVariableDeclaration(binding.node) || !ts.isVariableDeclarationList(binding.node.parent)) return null;
+    const loop = binding.node.parent.parent;
+    if (!ts.isForOfStatement(loop) || binding.node.parent.declarations.length !== 1) return null;
+    if (ts.isIdentifier(binding.node.name)) return literalStringArray(loop.expression, sf, depth + 1);
+    const source = unwrap(loop.expression);
+    if (!ts.isArrayBindingPattern(binding.node.name) || !ts.isCallExpression(source)
+      || !ts.isPropertyAccessExpression(source.expression) || source.expression.name.text !== "entries"
+      || !ts.isIdentifier(source.expression.expression) || source.expression.expression.text !== "Object"
+      || findBinding("Object", sf, source.getStart(sf)) || source.arguments.length !== 1) return null;
+    const index = binding.node.name.elements.findIndex(element => ts.isBindingElement(element)
+      && ts.isIdentifier(element.name) && element.name.text === expr.text);
+    if (index !== 0 && index !== 1) return null;
+    const element = binding.node.name.elements[index];
+    if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) return null;
+    const record = literalStringRecord(source.arguments[0], sf, depth + 1);
+    return record ? record.map(entry => entry[index]) : null;
+  }
+  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && expr.arguments.length === 0
+    && (expr.expression.name.text === "toLowerCase" || expr.expression.name.text === "toUpperCase")) {
+    const keys = resolveColumnKeys(expr.expression.expression, sf, depth + 1);
+    const lower = expr.expression.name.text === "toLowerCase";
+    return keys?.map(key => lower ? key.toLowerCase() : key.toUpperCase()) ?? null;
+  }
+  const combine = (left: string[] | null, right: string[] | null): string[] | null =>
+    !left || !right || left.length * right.length > MAX_SELECT_ALTERNATIVES
+      ? null : [...new Set(left.flatMap(a => right.map(b => a + b)))];
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return combine(resolveColumnKeys(expr.left, sf, depth + 1), resolveColumnKeys(expr.right, sf, depth + 1));
+  }
+  if (ts.isTemplateExpression(expr)) {
+    let keys: string[] | null = [expr.head.text];
+    for (const span of expr.templateSpans) {
+      keys = combine(keys, resolveColumnKeys(span.expression, sf, depth + 1));
+      keys = combine(keys, [span.literal.text]);
+    }
+    return keys;
+  }
+  return null;
+}
+
+function literalStringRecord(expr: ts.Expression, sf: ts.SourceFile, depth: number): Array<[string, string]> | null {
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
+  expr = unwrap(expr);
+  if (ts.isIdentifier(expr)) {
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    if (binding && writesTo(binding.node, sf).length) return null;
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (init) return literalStringRecord(init, sf, depth + 1);
+    return null;
+  }
+  if (!ts.isObjectLiteralExpression(expr)) return null;
+  const entries: Array<[string, string]> = [];
+  for (const property of expr.properties) {
+    if (!ts.isPropertyAssignment(property)
+      || !(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name))) return null;
+    const values = resolveSelectString(property.initializer, sf, property.getStart(sf), depth + 1);
+    if (!values || values.unresolved || values.texts.length !== 1) return null;
+    entries.push([property.name.text, values.texts[0]]);
+  }
+  return entries;
 }
 
 /**
- * Resolve a `.select(expr)` argument to its string text.
- *
- * Handles:
- *  - string literals and no-substitution template literals → fully resolved
- *  - identifiers whose same-file const initializer is a resolvable string
- *  - binary `+` expressions — concatenates both sides; marks unresolved if
- *    either side could not be statically resolved (e.g. an `await` call)
- *  - template expressions with `${}` substitutions — extracts the literal
- *    head/span text and marks unresolved (substitutions are unknowns)
- *
- * Returns null when the expression is fundamentally unresolvable (not a
- * string at all — e.g. a function call result stored in a variable whose
- * initializer is not a string literal).
+ * Read literals, lexical constants, relative named exports, finite conditional
+ * projections and fixed-return helpers. Application code is never executed.
+ * Dynamic branches/spreads/calls remain unknown, including when no base column
+ * is visible alongside the unknown part of a projection.
  */
 function resolveSelectString(
   expr: ts.Expression,
   sf: ts.SourceFile,
   usePos: number,
   depth = 0,
-): { text: string; unresolved: boolean } | null {
-  if (depth > 6) return null;
-
-  // Strip wrapping parens / type assertions
-  if (
-    ts.isParenthesizedExpression(expr) ||
-    ts.isAsExpression(expr) ||
-    ts.isNonNullExpression(expr) ||
-    (ts.isSatisfiesExpression?.(expr) ?? false)
-  ) {
-    return resolveSelectString(
-      (expr as ts.ParenthesizedExpression).expression,
-      sf,
-      usePos,
-      depth,
-    );
-  }
-
-  // Plain string literal or no-substitution template — fully static
-  if (ts.isStringLiteralLike(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
-    return { text: expr.text, unresolved: false };
-  }
-
-  // Identifier → try to resolve to its same-file const initializer
+): SelectStrings | null {
+  if (depth > MAX_RESOLUTION_DEPTH) return null;
+  expr = unwrap(expr);
+  if (ts.isAwaitExpression(expr)) return resolveSelectString(expr.expression, sf, expr.expression.getStart(sf), depth + 1);
+  if (ts.isStringLiteralLike(expr)) return { texts: [expr.text], unresolved: false };
   if (ts.isIdentifier(expr)) {
-    const init = findInitializer(expr.text, sf, usePos);
-    if (init) return resolveSelectString(init, sf, usePos, depth + 1);
+    const binding = findBinding(expr.text, sf, expr.getStart(sf));
+    if (binding && writesTo(binding.node, sf).length) return null;
+    const init = findInitializer(expr.text, sf, expr.getStart(sf));
+    if (init) return resolveSelectString(init, sf, init.getStart(sf), depth + 1);
+    const imported = findImportedDeclaration(expr.text, sf, expr.getStart(sf));
+    if (imported && ts.isVariableDeclaration(imported.node) && imported.node.initializer) {
+      return resolveSelectString(imported.node.initializer, imported.sf, imported.node.getStart(imported.sf), depth + 1);
+    }
     return null;
   }
-
-  // Binary `+` — recurse on both sides, concatenate whatever we can resolve
-  if (
-    ts.isBinaryExpression(expr) &&
-    expr.operatorToken.kind === ts.SyntaxKind.PlusToken
-  ) {
-    const left = resolveSelectString(expr.left, sf, usePos, depth + 1);
-    const right = resolveSelectString(expr.right, sf, usePos, depth + 1);
-    if (!left && !right) return null;
-    return {
-      text: (left?.text ?? "") + (right?.text ?? ""),
-      unresolved: !left || !right || left.unresolved || right.unresolved,
-    };
+  if (ts.isConditionalExpression(expr)) {
+    const a = resolveSelectString(expr.whenTrue, sf, expr.whenTrue.getStart(sf), depth + 1);
+    const b = resolveSelectString(expr.whenFalse, sf, expr.whenFalse.getStart(sf), depth + 1);
+    if (!a || !b) return null;
+    const texts = [...new Set([...a.texts, ...b.texts])];
+    return texts.length > MAX_SELECT_ALTERNATIVES ? { texts: [UNKNOWN_SELECT], unresolved: true }
+      : { texts, unresolved: a.unresolved || b.unresolved };
   }
-
-  // Template expression with ${}  substitutions — extract literal spans
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return concatenateSelect(resolveSelectString(expr.left, sf, usePos, depth + 1), resolveSelectString(expr.right, sf, usePos, depth + 1));
+  }
   if (ts.isTemplateExpression(expr)) {
-    let text = expr.head.text;
-    let unresolved = false;
+    let value: SelectStrings | null = { texts: [expr.head.text], unresolved: false };
     for (const span of expr.templateSpans) {
-      const sub = resolveSelectString(span.expression, sf, usePos, depth + 1);
-      if (sub) {
-        text += sub.text;
-        unresolved = unresolved || sub.unresolved;
-      } else {
-        // Unknown substitution — leave a placeholder that the embedded-resource
-        // parser will skip (it contains a paren, guaranteeing the "(" skip rule)
-        text += "(__unresolved__)";
-        unresolved = true;
-      }
-      text += span.literal.text;
+      value = concatenateSelect(value, resolveSelectString(span.expression, sf, span.expression.getStart(sf), depth + 1));
+      value = concatenateSelect(value, { texts: [span.literal.text], unresolved: false });
     }
-    return { text, unresolved };
+    return value;
   }
-
+  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+    const fn = findFunctionDeclaration(expr.expression.text, sf, expr.expression.getStart(sf));
+    if (fn) return selectReturns(fn, sf, depth + 1);
+    const imported = findImportedDeclaration(expr.expression.text, sf, expr.expression.getStart(sf));
+    return imported && ts.isFunctionDeclaration(imported.node) ? selectReturns(imported.node, imported.sf, depth + 1) : null;
+  }
+  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && expr.expression.name.text === "join") {
+    const array = literalStringArray(expr.expression.expression, sf, depth + 1);
+    const separator = expr.arguments.length === 0 ? { texts: [","], unresolved: false }
+      : resolveSelectString(expr.arguments[0], sf, usePos, depth + 1);
+    if (!array || !separator || separator.unresolved || separator.texts.length !== 1) return null;
+    return { texts: [array.join(separator.texts[0])], unresolved: false };
+  }
   return null;
 }
 
@@ -585,28 +919,25 @@ function scanFile(
         if (arg === undefined) {
           // `.select()` → `*` — nothing to check.
         } else {
-          // Only split whole projections. Combining branches inside a string
-          // concatenation could invent a column or lose a suffix. Keep an
-          // unknown arm on the unresolved ledger, even for a wildcard peer.
+          // Keep finite alternatives separate through concatenation, then
+          // check their union. An unknown arm stays on the unresolved ledger,
+          // including when the other arm is a wildcard.
           const arms = ts.isConditionalExpression(arg) ? [arg.whenTrue, arg.whenFalse] : [arg];
           const projections = arms.map(arm => resolveSelectString(arm, sf, node.getStart(sf)));
           const resolved = projections.every(p => p !== null);
           if (resolved) {
-            const columns = projections.flatMap(p => parseSelectList(p!.text).columns);
+            const columns = projections.flatMap(p => p!.texts.flatMap(text => parseSelectList(text).columns));
             const unresolved = projections.some(p => p!.unresolved);
-            if (columns.length > 0 || !unresolved) {
-              sites.push({
-                file: rel,
-                line,
-                table,
-                method: "select",
-                columns: [...new Set(columns)],
-                unresolved,
-              });
-            } else {
-              // Resolved to something but extracted 0 columns (e.g. pure `*`
-              // or only embedded resources) — no columns to audit; skip.
-            }
+            // An unknown-only interpolation is still a blind spot even when
+            // it yielded no visible base columns. Do not silently drop it.
+            sites.push({
+              file: rel,
+              line,
+              table,
+              method: "select",
+              columns: [...new Set(columns)],
+              unresolved,
+            });
           } else {
             skipped.push({
               file: rel,

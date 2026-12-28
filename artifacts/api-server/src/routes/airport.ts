@@ -303,7 +303,7 @@ export async function mirrorSessionToTrip(
     const iata  = airport?.iataCode && airport.iataCode !== "UNK" ? airport.iataCode : session.manualIata ?? "";
     const title = iata ? `Layover in ${city} (${iata})` : `Layover in ${city}`;
     const tz    = airport?.timezone ?? "UTC";
-    const record: Record<string, unknown> = {
+    const record: MirrorRowPatch = {
       trip_id:       session.tripId,
       creator_id:    userId,
       title,
@@ -6078,9 +6078,25 @@ export async function retireLayoverMirror(
 }
 
 /** The one direct write of a mirror row that exists: every flag-off twin (the mirror's update, and the three ways it is retired) goes through it. */
-async function writeMirrorRow(sc: any, itemId: string, patch: Record<string, unknown>, about: { sessionId: string; tripId: string | null }): Promise<void> {
+type MirrorRowPatch = Partial<{ trip_id: string; creator_id: string; title: string; category: string; status: string; source_type: string; source_id: string; day_date: string; starts_at: string; ends_at: string; location_name: string | null; updated_at: string; plan_scope: string; removed_at: string }>;
+async function writeMirrorRow(sc: any, itemId: string, patch: MirrorRowPatch, about: { sessionId: string; tripId: string | null }): Promise<void> {
   // trip-kernel:legacy-path — flag-off twin of UPDATE_PLAN (mirrorSessionToTrip) and of COMPLETE_ACTIVITY / CANCEL_PLAN / REMOVE_PLAN (retireLayoverMirror).
-  const { error } = await sc.from("trip_plan_items").update(patch).eq("id", itemId);
+  const { error } = await sc.from("trip_plan_items").update({
+    ...("trip_id" in patch ? { trip_id: patch.trip_id } : {}),
+    ...("creator_id" in patch ? { creator_id: patch.creator_id } : {}),
+    ...("title" in patch ? { title: patch.title } : {}),
+    ...("category" in patch ? { category: patch.category } : {}),
+    ...("status" in patch ? { status: patch.status } : {}),
+    ...("source_type" in patch ? { source_type: patch.source_type } : {}),
+    ...("source_id" in patch ? { source_id: patch.source_id } : {}),
+    ...("day_date" in patch ? { day_date: patch.day_date } : {}),
+    ...("starts_at" in patch ? { starts_at: patch.starts_at } : {}),
+    ...("ends_at" in patch ? { ends_at: patch.ends_at } : {}),
+    ...("location_name" in patch ? { location_name: patch.location_name } : {}),
+    ...("updated_at" in patch ? { updated_at: patch.updated_at } : {}),
+    ...("plan_scope" in patch ? { plan_scope: patch.plan_scope } : {}),
+    ...("removed_at" in patch ? { removed_at: patch.removed_at } : {}),
+  }).eq("id", itemId);
   if (error) logger.warn({ err: error, itemId, ...about }, "layover trip mirror: the timeline row was not updated");
 }
 

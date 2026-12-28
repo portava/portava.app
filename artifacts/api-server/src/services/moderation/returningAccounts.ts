@@ -139,7 +139,7 @@ export async function decideMatch(sc: any, id: string, decision: Decision, by: s
   const match = taken.data?.[0] as ReturnMatch | undefined;
   if (!match) return { ok: false, why: 'not_open' };
   const finish = async (start: object = {}) => {
-    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, ...start }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
+    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, ...('start_score' in start ? { start_score: start.start_score } : {}), ...('trust_event_id' in start ? { trust_event_id: start.trust_event_id } : {}) }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
     if (done.length === 0) throw new Error('somebody else has decided meanwhile');
     return { ok: true as const, match: { ...match, ...start } };
   };

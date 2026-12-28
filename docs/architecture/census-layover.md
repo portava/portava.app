@@ -10492,7 +10492,7 @@ Lead ruling L164 (2026-10-07): *"stays N — the import-graph guard's exceptions
 
 - **A read-only half of the location context.** `src/context/locationContextValue.ts` holds `ResolvedLocation`, a context whose value is that object and nothing else (`travel-buddy-standalone/src/context/locationContextValue.ts:54#export const ResolvedLocationContext = createContext`), and `useResolvedLocation()` (`travel-buddy-standalone/src/context/locationContextValue.ts:63#export function useResolvedLocation(): ResolvedLocation {`). The module imports `react` and types only.
   - The root provider supplies it with the same object `useLocationContext().resolvedLocation` returns (`travel-buddy-standalone/src/context/LocationContext.tsx:180#<ResolvedLocationContext.Provider value={resolvedLocation}>`).
-  - `PlaceDetailSheet` reads it (`travel-buddy-standalone/src/components/discovery/PlaceDetailSheet.tsx:84#const resolvedLocation = useResolvedLocation();`).
+  - `PlaceDetailSheet` reads it (`travel-buddy-standalone/src/components/discovery/PlaceDetailSheet.tsx:85#const resolvedLocation = useResolvedLocation();`).
   - The full context and every other screen are unchanged.
   - Three plain types moved, line for line, into `src/hooks/activeLocation.types.ts` (`travel-buddy-standalone/src/hooks/activeLocation.types.ts:22#export type LocationSource =`). The hook re-exports them, so the read-only module names them without importing the hook. The line numbers cited below them in `useActiveLocation.ts` do not move.
 - **One door.** `src/lib/location/locationRequestDoor.ts` takes a request that must name a press and a known purpose. Today that purpose is `map_context` only. Anything else is refused before the OS is touched, with the result shape a denied permission gets (`travel-buddy-standalone/src/lib/location/locationRequestDoor.ts:78#if (!isUserLocationRequest(request)) return { ...NO_USER_ACTION_RESULT };`). An accepted request is exactly `getCurrentGps()`.
@@ -13615,3 +13615,18 @@ The dashboard's "Reminder set" could stand above a phone that would not ring.
 ### Headline
 
 No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §86.
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The flag-off airport mirror write now names its bounded patch fields
+(`artifacts/api-server/src/routes/airport.ts:6081#type MirrorRowPatch =`).
+The full mirror retains its identifiers, title, category, status, times, nullable
+location and solo scope. Moving writes only removed_at; ending writes status and
+updated_at. Current membership, kernel, terminal-state and failure rules remain.
+The other watched changes name existing Compass receipt fields, retain the push
+registration's optional session fields, choose the same two postcard replay
+projections, and copy only the optional Buddy meeting label. Their missing-column
+fallbacks and omitted fields retain their previous behavior.
+
+This is bounded source equivalence for the current callers, not a database run or
+a new layover rollout claim. No migration, flag, census grade or total changes.

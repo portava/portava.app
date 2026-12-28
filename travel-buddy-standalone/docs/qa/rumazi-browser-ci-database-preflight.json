@@ -266,5 +266,43 @@
       "item": "STOP",
       "detail": "4 stop, 1 review"
     }
-  ]
+  ],
+  "definition_comparison": {
+    "source": "docs/qualification/migration-crosswalk-dec18/rehearse-memory-definitions.mjs",
+    "database_changed": false,
+    "results": [
+      {
+        "signature": "public.erase_memory_for_user(uuid)",
+        "current_sha256": "2bc20344d9f445e8127796b74e94879a8581ac7a441802613d11217e41bd6c48",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.memory_item_source_ready()",
+        "current_sha256": "86ab0141759b04a85a409823d9a5f2d5f559104039537fc27b3ea954860340ed",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.memory_kernel_execute(jsonb)",
+        "current_sha256": "680225f066f5f2aaa8af4f5b3649684945f89b6e7c4818ae8cdbd4bcae561356",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      },
+      {
+        "signature": "public.postcard_canonical_lifecycle_ready()",
+        "current_sha256": "52d51b0e125095eda81b2248313b41ae578fb248f7e9eee8237366ee8379c24c",
+        "matches_observed_dec21": true,
+        "matches_replay": false,
+        "read_only": "on",
+        "checked_at": "2026-12-28 12:46:47.732152+00"
+      }
+    ]
+  }
 }

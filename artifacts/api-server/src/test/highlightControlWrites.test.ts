@@ -345,7 +345,7 @@ describe("§10 PUT /highlights/:id/projection-policy stores the owner's selected
     try {
       await call(app, "PUT", `/api/highlights/${H_MINE}/projection-policy`, VIEWER, {
         locationPrecision: "CITY",
-        consent: { RESURFACE: true, PERSONALIZE: false },
+        consent: { STORE: null, RESURFACE: true, PERSONALIZE: false, SHARE: null, CONTRIBUTE_TO_AGGREGATE_INTEL: false },
       });
       const second = await call(app, "PUT", `/api/highlights/${H_MINE}/projection-policy`, VIEWER, {
         personVisibility: "CREW_ONLY",
@@ -358,6 +358,7 @@ describe("§10 PUT /highlights/:id/projection-policy stores the owner's selected
       assert.equal(second.body.locationPrecision, "CITY");
       assert.equal(second.body.consent.RESURFACE, true);
       assert.equal(second.body.consent.PERSONALIZE, false);
+      assert.deepEqual(second.body.consent, { STORE: null, RESURFACE: true, PERSONALIZE: false, SHARE: null, CONTRIBUTE_TO_AGGREGATE_INTEL: false });
       assert.equal(second.body.personVisibility, "CREW_ONLY");
       assert.equal(app.tables[POLICIES].length, 1, "the policy is upserted on highlight_id, not appended");
     } finally { await app.close(); }

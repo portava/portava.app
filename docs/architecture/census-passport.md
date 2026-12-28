@@ -3098,3 +3098,17 @@ unchanged.
 | ID | Was | Now | Current requirement |
 |---|---|---|---|
 | P42 | **W** | **W** | Both Compass consumers and Discovery's existing explicit-intent term have current local proof, including served Passport-window fallback and refusal controls. The old missing-implementation claim is retired. Current deployed-state and served-receipt evidence remain unverified; no production flag was changed. |
+
+### 2026-12-28 explicit database-column review — no row moves
+
+The watched airport mirror, Compass receipt and Buddy booking writes now spell
+out their existing column sets. The meeting-place helper still contributes either
+rab_meeting_label or no field, so the booking's missing-column fallback retains its
+omission. The mirror's full update and retirement patches retain their existing
+values, while Compass retains its receipt tokens, ranking snapshot and deduplication
+(`artifacts/api-server/src/routes/compass.ts:368#.upsert(registrationRows.map(row =>`).
+
+These are explicit projections of current helper results. They change no stamp,
+visited-place, passport permission or eligibility rule. They provide no new
+live-schema or production evidence; the census's historical head, rows and totals
+are retained.
