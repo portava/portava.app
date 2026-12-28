@@ -1918,7 +1918,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/lib/postVisibility.ts", "artifacts/api-server/src/lib/postLikersGate.ts", "artifacts/api-server/src/routes/engagement.ts", "artifacts/api-server/src/test/engagementPostLikersReadGate.test.ts", // ADDED 2026-10-14 by B58 lane POSTS-LIKERS (census-media §57): the post likers gate, its two call sites and its suite; on this line so no cited line moves
     "artifacts/api-server/src/migrations/3320_media_canonical_contract_constraints.sql",
     "artifacts/api-server/src/migrations/3321_media_moderation_canonical_state.sql",
-    "artifacts/api-server/src/test/mediaCanonicalLayers.test.ts",
+    "artifacts/api-server/src/test/mediaCanonicalLayers.test.ts", "artifacts/api-server/src/test/smallListsAcrossABlock.test.ts",
     "artifacts/api-server/src/test/mediaModerationCanonical.test.ts",
     "artifacts/api-server/src/test/db/mediaCanonicalContract.db.test.ts",
     "artifacts/api-server/src/test/mediaEvidenceEligibility.test.ts",

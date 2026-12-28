@@ -2609,3 +2609,4 @@ Nothing was run on a device or in production for this review.
 
 - Line 304. The handoff gives Compass a question in words, with the public place name and city or, without a place, the person's shown name or @handle. Only the analytics record is limited to ids. It asks and asserts nothing, so W87 stays C.
 - Line 305. The handoff opens the canonical Compass surface with a question in words and passes no id of the object; the object's id goes only to the analytics record. This file therefore does not show whether Compass's answers refer to canonical objects, and W88 should be read again on that point.
+- Line 452. The reason line of a Context Thread is `color.mute`, and the file uses `color.faint` nowhere. Type, ground and border are as described. W165 stays C.

@@ -30,6 +30,16 @@ The Trips report said that the number of trips on a Passport and the trip list f
 
 In a temporary Git index, `routes/safeReturn.ts` was replaced by its older version. The check then failed for each report that pins this file. With the real index it passes. Nothing in the working tree was changed for this.
 
+## Files that were covered by name only
+
+Older entries of the ledger name a file without the version that was read. The check then accepts any later change of that file. In this branch 657 such files had changed, in 920 pairs of a file and a report, and nobody had been asked to read them.
+
+They have now been read, each change against the rows that rest on it. Every pair whose file still exists is pinned to its version. No verdict or count changes. 31 statements were out of date and are corrected at the end of the seven reports concerned: Telegraph, Media, Trips, Discovery, Layover, Highlights and Memories, and Wall. T31 should be graded again.
+
+The reading also found a defect. After a block between a member and the owner of a Shared Moment, the page of the Moment was closed, but its title still stood beside a picture. The same gap was found in the member's own list, the feed, adding to it, managing it, what the app remembers, and the picture audience "members of the Moment". [One question](../../artifacts/api-server/src/lib/places/sharedMoments.ts) now closes them all. Leaving a Moment and reporting it stay possible.
+
+Files that are covered by name only and that this branch did not change keep their older entries. The check says so in its own output.
+
 ## Limits
 
 - The review read code and reports. It ran nothing in production and nothing on a phone.
