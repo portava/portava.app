@@ -114,6 +114,10 @@ jobs:
               echo "$name"; psql -Xq -v ON_ERROR_STOP=1 "$PG/cancel_before" -f "$file"
             fi
           done 2>&1 | tee evidence/between.log
+      - name: Take the draft of 19 December off and install the present 4395
+        run: |
+          bash docs/qualification/rc-capture-withdrawal/suite.sh draft "$GITHUB_WORKSPACE/artifacts/api-server" \
+            "$PG/cancel_before" "$GITHUB_WORKSPACE/evidence"
       - name: The same for 4395, and the order of the two rollbacks
         run: bash docs/qualification/rc-capture-withdrawal/roundtrip-4395.sh "$PG" "$GITHUB_WORKSPACE/evidence" cancel_before
       - name: Check K58 in isolation before the full run

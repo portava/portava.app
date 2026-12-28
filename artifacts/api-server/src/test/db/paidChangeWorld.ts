@@ -615,8 +615,23 @@ async function setUp(opts: { processor?: FakePaymentProvider; payoutsOff?: boole
 
   /** Another session on this world's own database. Whoever opens it ends it. */
   const session = async () => { const c = new pg.Client({ connectionString: urlFor(name) }); await c.connect(); return c; };
+  /**
+   * A copy of this world's database as it is now, and its address. Whoever asks for it drops it. PostgreSQL copies only
+   * a database that nobody is connected to, so no worker may run, and this world connects again afterwards.
+   */
+  const copy = async (label: string) => {
+    const url = urlFor(`${name}_${label}`);
+    await db.end();
+    useDatabase(urlFor("postgres"));
+    try { exec(`CREATE DATABASE ${name}_${label} TEMPLATE ${name}`, { timeoutMs: 180_000 }); } finally { useDatabase(urlFor(name)); }
+    db = await session();
+    await db.query("SET TIME ZONE 'UTC'");
+    return { url, drop: () => { useDatabase(urlFor("postgres")); try { exec(`DROP DATABASE ${name}_${label} WITH (FORCE)`); } finally { useDatabase(urlFor(name)); } } };
+  };
+  const end = close;
+  close = async () => { await db.end(); await end(); };
 
-  return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, buyShared, refund, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  return { id, trip: shared, newTrip, session, copy, get db() { return db; }, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, buyShared, refund, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
     refuse: (r: typeof refused) => { refused = r; },

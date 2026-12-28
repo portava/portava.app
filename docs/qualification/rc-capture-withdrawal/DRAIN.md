@@ -22,7 +22,7 @@ The owner approved these rules for the revision. The revised file has all three,
 | Green CI on the revised commit | Open. One hosted run of this checksum is on record, of 24 December: the database job [passed its 6,353 tests on the full schema](../claude-erasure-reconciliation/README.md#results-for-the-three-steps-of-24-december) and then stopped at a test that builds a small database of its own. One unit test failed there too. Both were repaired after it. No complete green run is on record. |
 | Backup restore and drain | Rehearsed with invented data only. Open for a real backup. |
 
-**Look first which 4395 the target has.** This file refuses to install where one is on already (`payment cancellation is already installed`). A list of the production schema on the local branch `codex/stamps-local-production-snapshot-20261227` (`7bad28b036`, 27 December) has all 18 functions and all new columns of the draft at `874efd6442` (19 December, `4548f1d1db2d…`), and nothing that only later drafts added. Names do not prove the text, and nobody read production for this page. If that draft is there, it has to come off first with its own rollback, the one at `874efd6442`. The rollback in this tree expects other definitions and refuses. That way was not rehearsed and needs the owner's yes.
+**Look first which 4395 the target has.** This file refuses to install where one is on already (`payment cancellation is already installed`). A list of the production schema on the local branch `codex/stamps-local-production-snapshot-20261227` (`7bad28b036`, 27 December) has all 18 functions and all new columns of the draft at `874efd6442` (19 December, `4548f1d1db2d…`), and nothing that only later drafts added. Names do not prove the text, and nobody read production for this page. If that draft is there, it has to come off first with its own rollback, the one at `874efd6442`. The rollback in this tree refuses. That way was rehearsed on 27 December on throwaway databases: [the steps and the result](#if-the-target-has-the-draft-of-19-december). It still needs the owner's yes.
 
 ### Account deletion depends on the shared payment revision
 
@@ -352,7 +352,48 @@ while a notice waited and while a started one was not settled, and went through 
 three files could be installed again. No API process took part, so what is said about that process
 is from reading the code. This holds for the migrations up to 4387.
 
-### Rehearsal only, 23 December
+## If the target has the draft of 19 December
+
+**It works, on throwaway databases with invented payments.** The draft comes off with its own rollback, the present 4395 goes on,
+and the result is the same as in a database that never had the draft: the whole schema as `pg_dump` writes it, every receipt, and every
+value of every row. Nobody did this on a hosted database, and the release hold above stays.
+
+`artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts` carries it out, on a schema that ends with 4394 (this folder's workflow)
+and in the database job of every pull request. It keeps both files of that commit and checks them byte for byte:
+
+| File at `874efd6442` | SHA-256 |
+| --- | --- |
+| `artifacts/api-server/src/migrations/4395_trail_payment_cancellation.sql` | `4548f1d1db2dd2244cc39663c0cddcee422f1cdd0844b5737aa9c69e2652a4c4` |
+| `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql` | `11b755839fa0e1b622edd6fa88edb7d8a88690ac3327e9a4251e5edb0d94fa1b` |
+
+**What refuses while the draft is there.** Nothing of this changes the database.
+
+- The present 4395: `payment cancellation is already installed`. The applier does not get that far. It sees the draft's checksum in the receipt and stops the whole run, so no other file is installed either.
+- The rollback in this tree: `relation "public.trail_fare_outside_returns" does not exist`.
+- [preflight.sql](preflight.sql) in this tree: `trail_fare_instruction_internal … is not the reviewed definition`. It lists nothing then. Use the one at `874efd6442` (tried once by hand, without open payments: `ready`).
+
+**Steps.** Steps 1 to 3 at the top apply first, with that older preflight.
+
+1. Compare the text, not only the names: the receipt has to say `4548f1d1db2d…`. Without a receipt, or with another checksum, stop and find out what is there.
+2. Look for 4403, 4411 and 4440. **The rollback of the draft does not ask for them.** It goes through above 4403, and from then on the question before an account deletion ends with an error
+   (`function public.trail_fare_settled(uuid) does not exist`) until 4395 is back. No account is deleted meanwhile, but take them off first, as for the present file. The list of 27 December has none of the three.
+3. Settle what the draft's rollback names, and only that: a charge that may be on its way (`Unresolved Trail fare captures`), and a payment whose permission ended and that has no outcome on record (`Unreleased Trail fare holds`).
+   The draft ends the permission of every payment that was withdrawn in the review before it, so a hold can be on the second list that nobody touched since.
+   A process of this tree helps only in part. It records the webhooks and releases a hold on the carrier's word. **Its sweep releases nothing, and it takes and holds nothing,** because it wants the receipt of the present file.
+   What is left needs a process that belongs to the draft, or the processor's own word.
+4. Stop every process and run the rollback of the draft. It keeps nine columns with their values, and removes its receipt.
+5. Install the present 4395 before any process starts. Until then only the state after 4385 is there: nothing releases a hold after a withdrawal. The applier would install every other missing file in the same run.
+
+**What was on record in the rehearsal.** A permission, holds, charges, a charge with a part refunded, and a fare that two people share. They went through all of it unchanged, and their payers took and paid them afterwards.
+Others moved while the draft was there: a charge whose answer was lost, a charge that never left and whose payer asked to cancel it, and two withdrawals in the review. The rollback refused until each had its outcome. The marks of the draft stayed. At the end the journal and the processor had the same amounts.
+
+**The draft allowed what the present file does not.** It let one person withdraw their share after the other one was charged. Its own rollback says nothing about that. The present 4395 finds it once it is installed:
+the charge is on the operators' list and stays there until the money went back. So read that list (`GET /admin/trail-payments`) before new payments are allowed.
+
+Not shown: a process of that commit itself (a process of this tree that does not ask for receipts stood for it), a real processor, and a real copy of production. That the target has this draft is known from names only.
+The same list does not have `rab_enable_payouts` of 4394 either, so the target can start from fewer files than the rehearsal did.
+
+## Rehearsal only, 23 December
 
 Deploy the matching 4395 before the server requests trail_fare_payment_window.
 Each call examines up to 50 instructions plus a lookahead key. The cursor is the last
