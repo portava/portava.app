@@ -101,7 +101,8 @@ describe("PROPOSED: recordings that were never sent", { skip: !HAVE_DB }, () => 
     [alice, bob, carol] = ["voice_alice", "voice_bob", "voice_carol"].map(seedUser) as [string, string, string];
     [chat, elsewhere] = [randomUUID(), randomUUID()];
     await w.root.all(`INSERT INTO message_threads (id, thread_type) VALUES ('${chat}', 'group'), ('${elsewhere}', 'group')`);
-    await w.root.all(`INSERT INTO message_thread_members (thread_id, user_id) VALUES ('${chat}', '${alice}'), ('${chat}', '${bob}'), ('${chat}', '${carol}'), ('${elsewhere}', '${bob}'), ('${elsewhere}', '${carol}')`);
+    // Everybody was there before the oldest recording: with telegraph_history_bound_enabled nobody sees, or can report, what was sent before they came.
+    await w.root.all(`INSERT INTO message_thread_members (thread_id, user_id, joined_at) SELECT thread, person, now() - interval '30 days' FROM (VALUES ('${chat}'::uuid, '${alice}'::uuid), ('${chat}', '${bob}'), ('${chat}', '${carol}'), ('${elsewhere}', '${bob}'), ('${elsewhere}', '${carol}')) m(thread, person)`);
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { (req as any).log = { error() {}, warn() {}, info() {}, debug() {}, child() { return this; } }; next(); });
