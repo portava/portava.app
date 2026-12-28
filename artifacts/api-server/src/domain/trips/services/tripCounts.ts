@@ -14,8 +14,8 @@
  *      (a) trip_members where role != 'invited'
  *      (b) trips where owner_id = userId
  *   2. Union + dedup by trip ID.
- *   3. Count only trips that still exist with a non-null status — matching
- *      the .not("status", "is", null) filter in GET /api/trips/me.
+ *   3. Count only trips that still exist with a non-null status and that were
+ *      not deleted or archived, matching the filters in GET /api/trips/me.
  *
  * A FAILED READ IS NOT A COUNT OF ZERO.
  * =====================================
@@ -37,7 +37,7 @@ export async function countUserTrips(
   const [memberships, ownerships] = await Promise.all([
     sc
       .from("trip_members")
-      .select("trip_id")
+      .select("trip_id, permissions")
       .eq("user_id", userId)
       .neq("role", "invited").eq("status", "accepted"),
     sc
@@ -59,7 +59,10 @@ export async function countUserTrips(
   }
 
   const tripIds = new Set<string>();
-  for (const r of memberships.data as any[]) if (r.trip_id) tripIds.add(r.trip_id as string);
+  // Somebody who left keeps the record of a trip only while that trip is over, as in the list.
+  const standing = await tripIdsThatStand(sc, memberships.data as any[]).catch(() => null);
+  if (!standing) return { count: null, unavailable: true, reason: "a kept trip record could not be checked" };
+  for (const id of standing) if (id) tripIds.add(id);
   for (const r of ownerships.data as any[]) if (r.id) tripIds.add(r.id as string);
 
   // Genuinely zero: both reads succeeded and neither found anything.
@@ -70,7 +73,8 @@ export async function countUserTrips(
     .from("trips")
     .select("id", { count: "exact", head: true })
     .in("id", part)
-    .not("status", "is", null));
+    .not("status", "is", null)
+    .neq("status", "archived"));
 
   if (tripsErr) {
     return { count: null, unavailable: true, reason: `trips count failed: ${tripsErr.message}` };
@@ -85,3 +89,4 @@ export async function countUserTrips(
 }
 
 import { countByIds } from "../../../lib/idParts.js";
+import { tripIdsThatStand } from "../../../lib/http.js";

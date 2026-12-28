@@ -26,9 +26,9 @@ const TRIP_ID_3  = "trip-00000000-0000-4000-8000-000000000003";
  *   3. trips (count) → filtered by .in("id", [...]) + not("status", null)
  */
 function makeClient(opts: {
-  memberRows: { trip_id: string }[];
+  memberRows: { trip_id: string; permissions?: unknown }[];
   ownerRows:  { id: string }[];
-  activeTrips: { id: string }[];
+  activeTrips: { id: string; status?: string; end_date?: string; timezone?: string }[];
 }) {
   function buildChain(table: string): any {
     const state: Record<string, any> = { table };
@@ -64,7 +64,7 @@ function makeClient(opts: {
         } else {
           // Query (3): count active trips from union set
           const inIds: string[] = state.in_id ?? [];
-          const active = opts.activeTrips.filter((t) => inIds.includes(t.id));
+          const active = opts.activeTrips.filter((t) => inIds.includes(t.id) && (state.neq_status === undefined || t.status !== state.neq_status));
           const countVal = state.options?.head === true ? active.length : active.length;
           result = { count: countVal, data: active, error: null };
         }
@@ -140,5 +140,42 @@ describe("countUserTrips — owner without trip_members row", () => {
 
     const result = await countUserTrips(sc, OWNER_ID);
     assert.equal(result.count, 0, "user with no trips must return count 0");
+  });
+});
+
+describe("countUserTrips — the same trips as GET /trips/me lists", () => {
+  it("does not count a deleted or archived trip, for its owner and for its crew", async () => {
+    const trips = [{ id: TRIP_ID_1, status: "archived" }, { id: TRIP_ID_2, status: "planning" }];
+    const owner = await countUserTrips(makeClient({ memberRows: [], ownerRows: [{ id: TRIP_ID_1 }, { id: TRIP_ID_2 }], activeTrips: trips }), OWNER_ID);
+    assert.equal(owner.count, 1);
+    const crew = await countUserTrips(makeClient({ memberRows: [{ trip_id: TRIP_ID_1 }, { trip_id: TRIP_ID_2 }], ownerRows: [], activeTrips: trips }), MEMBER_ID);
+    assert.equal(crew.count, 1);
+  });
+
+  it("counts the kept record of a trip that is over, and not that of a trip that is open again", async () => {
+    const record = { access: "retained_record_only" };
+    const sc = makeClient({
+      memberRows: [{ trip_id: TRIP_ID_1, permissions: record }, { trip_id: TRIP_ID_2, permissions: record }],
+      ownerRows: [],
+      activeTrips: [{ id: TRIP_ID_1, status: "completed", end_date: "2020-01-02" }, { id: TRIP_ID_2, status: "planning", end_date: "2999-01-02" }],
+    });
+    assert.equal((await countUserTrips(sc, MEMBER_ID)).count, 1);
+  });
+
+  it("says the number is unknown when a kept record cannot be checked", async () => {
+    const base = makeClient({ memberRows: [{ trip_id: TRIP_ID_1, permissions: { access: "retained_record_only" } }], ownerRows: [], activeTrips: [] });
+    const sc = { from: (table: string) => {
+      const chain = base.from(table);
+      if (table !== "trips") return chain;
+      const then = chain.then;
+      let byId = false;
+      const within = chain.in;
+      chain.in = (...a: [string, string[]]) => { byId = true; return within(...a); };
+      chain.then = (resolve: (v: unknown) => void) => byId ? Promise.resolve({ data: null, error: { message: "down" } }).then(resolve) : then(resolve);
+      return chain;
+    } };
+    const result = await countUserTrips(sc, MEMBER_ID);
+    assert.equal(result.count, null);
+    assert.equal(result.unavailable, true);
   });
 });
