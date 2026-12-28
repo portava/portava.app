@@ -59,7 +59,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { changedReviews } from "./lib/censusReviewedBlobs.js";
+import { changedNames, changedReviews } from "./lib/censusReviewedBlobs.js";
 import { readHeadCommit, HEAD_COMMIT_ROW_SHAPE } from "./lib/censusHeadCommit.js";
 
 const REPO = new URL("../../../../", import.meta.url).pathname.replace(/\/$/, "");
@@ -5118,7 +5118,7 @@ interface Ack {
    * that changed and is NOT named makes the census stale again.
    */
   files?: readonly string[];
-  // Older entries name paths only. A reviewed blob narrows that permission,
+  // Older entries name paths only (their version is in the ledger's `notedBlobs`). A reviewed blob narrows that permission,
   // including when a later edit keeps exactly the same pathname.
   reviewedBlobs?: Record<string, string>;
 }
@@ -5143,6 +5143,7 @@ const problems: string[] = [];
 const acks: Ack[] = existsSync(LEDGER)
   ? (JSON.parse(readFileSync(LEDGER, "utf8")).acknowledged ?? [])
   : [];
+const noted: Record<string, string> = existsSync(LEDGER) ? (JSON.parse(readFileSync(LEDGER, "utf8")).notedBlobs ?? {}) : {};
 
 const head = git(["rev-parse", "HEAD"]);
 
@@ -5302,6 +5303,15 @@ for (const f of files) {
       continue;
     }
   }
+  // A path without a reviewed blob is covered by name. Its next change is noticed all the same.
+  if (ack?.since === commit) {
+    const moved = changedNames(ack.files ?? [], ack.reviewedBlobs ?? {}, noted, git);
+    if (moved.length) {
+      stale++;
+      problems.push(`::error::${f} is STALE. Covered by name only, and changed since its version was noted. Read the change, then pin the file under reviewedBlobs:\n    ${moved.join("\n    ")}`);
+      continue;
+    }
+  }
   if (changed.length === 0) {
     rows.push(`  ${f.padEnd(34)} FRESH at ${commit.slice(0, 8)} (0 counted files changed)`);
     continue;
@@ -5380,7 +5390,8 @@ console.log(
 console.log(
   `NOTE: DOES NOT COVER — (1) whether a census's verdicts are RIGHT; this checks age, not accuracy, and ` +
     `check:census-integrity checks only that a census agrees with itself. Neither checks a census against the code. ` +
-    `(2) Legacy acknowledgements without reviewedBlobs cover names only. A rename out of scope may escape those older entries.`,
+    `(2) whether files that an older entry covers by name only were ever READ. Their versions are noted, so a later change is noticed. ` +
+    `A rename out of scope may escape those older entries.`,
 );
 
 if (problems.length > 0) {

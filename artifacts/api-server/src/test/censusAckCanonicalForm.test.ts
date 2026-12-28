@@ -44,7 +44,7 @@
  * `check:census-freshness`'s and a reader's. This pins spelling only.
  */
 import { describe, it } from "node:test";
-import { changedReviews } from "../scripts/lib/censusReviewedBlobs.js";
+import { changedNames, changedReviews } from "../scripts/lib/censusReviewedBlobs.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -155,5 +155,37 @@ describe("Census acknowledgement scope after review", () => {
     assert.deepEqual(changedReviews([], pins, unexpected), [path]);
     assert.deepEqual(changedReviews([path], { [path]: "abc" }, unexpected), [path]);
     assert.ok(changedReviews([path], {}, unexpected).length);
+  });
+});
+
+describe("A path that an entry covers by name only", () => {
+  const path = "app/trip/[id].tsx";
+  const blob = "a".repeat(40);
+  const names = (index: string, noted: Record<string, string>, dirty = "", reviewed: Record<string, string> = {}) =>
+    changedNames([path], reviewed, noted, args => {
+      if (args[1] === "diff") return dirty;
+      if (args.includes("--stage")) return index;
+      return index ? path + "\0" : ""; // ls-files --cached --others: is there such a file at all?
+    });
+  const entry = (id = blob) => `100644 ${id} 0\t${path}\0`;
+
+  it("passes at the version that was noted, and fails at the next one, staged or not", () => {
+    assert.deepEqual(names(entry(), { [path]: blob }), []);
+    assert.deepEqual(names(entry("b".repeat(40)), { [path]: blob }), [path]);
+    assert.deepEqual(names(entry(), { [path]: blob }, path + "\0"), [path]);
+    assert.deepEqual(names("", { [path]: blob }), [path], "a noted file that is gone");
+  });
+  it("fails when a file that exists has no noted version, and lets a name without a file be", () => {
+    assert.deepEqual(names(entry(), {}), [path]);
+    assert.deepEqual(names("", {}), []);
+  });
+  it("leaves a path that was read to its reviewed version", () => {
+    assert.deepEqual(names(entry("b".repeat(40)), {}, "", { [path]: blob }), []);
+  });
+  it("the ledger notes every such file, and none that every entry has read", () => {
+    const ledger = JSON.parse(readFileSync(LEDGER, "utf8")) as { acknowledged: { files?: string[]; reviewedBlobs?: Record<string, string> }[]; notedBlobs: Record<string, string> };
+    const byName = new Set(ledger.acknowledged.flatMap((a) => (a.files ?? []).filter((f) => !Object.hasOwn(a.reviewedBlobs ?? {}, f))));
+    assert.deepEqual(Object.keys(ledger.notedBlobs).filter((f) => !byName.has(f)), []);
+    assert.ok(Object.values(ledger.notedBlobs).every((b) => /^[0-9a-f]{40}$/.test(b)));
   });
 });

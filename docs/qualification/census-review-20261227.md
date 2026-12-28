@@ -38,7 +38,13 @@ They have now been read, each change against the rows that rest on it. Every pai
 
 The reading also found a defect. After a block between a member and the owner of a Shared Moment, the page of the Moment was closed, but its title still stood beside a picture. The same gap was found in the member's own list, the feed, adding to it, managing it, what the app remembers, and the picture audience "members of the Moment". [One question](../../artifacts/api-server/src/lib/places/sharedMoments.ts) now closes them all. Leaving a Moment and reporting it stay possible.
 
-Files that are covered by name only and that this branch did not change keep their older entries. The check says so in its own output.
+Files that are covered by name only and that this branch did not change keep their older entries. Until now a later change of such a file passed unnoticed. The ledger holds the version of each one since (`notedBlobs`), so its next change makes the report stale as well. That says nothing about whether the file was ever read.
+
+A judge who had no part in the work then found six more changed files that were covered by name only, and 38 pairs that the commits giving updates their numbers had pinned without a reason. All 44 are read. Four statements of the Trips report were out of date and are corrected there.
+
+## The reason for each file
+
+[The table of files](census-review-20261227-files.csv) has one line for every pair of a report and a file: what changed, which rows were read and why they hold, and whether a statement was corrected.
 
 ## Limits
 
