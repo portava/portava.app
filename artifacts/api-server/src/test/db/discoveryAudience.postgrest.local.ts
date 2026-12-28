@@ -383,19 +383,24 @@ describe('Discovery audience lab — persistence across a change of access', () 
   it('S11 a stamped response without a durable serve row earns nothing', async () => {
     exec(`UPDATE feature_flags SET enabled=false WHERE flag='discovery_serve_log_enabled'`);
     invalidateServeLogFlagCache();
+    try {
     const before = Number(scalar(`SELECT count(*) FROM rank_events WHERE user_id='${people['A']}' AND outcome <> 'analytics'`));
     const items = await serve('s11');
     const after = Number(scalar(`SELECT count(*) FROM rank_events WHERE user_id='${people['A']}' AND outcome <> 'analytics'`));
-    const q = items.find(i => i.id === places['Q_ctrl'])!;
+    // S9 marked Q_ctrl "Not interested", so it is no longer served; P_key still is.
+    assert.deepEqual([items.some(i => i.id === places['Q_ctrl']), items.some(i => i.id === places['P_key'])], [false, true]);
+    const q = items.find(i => i.id === places['P_key'])!;
     const visible = await call(people['A']!, 'POST', '/api/rank-events/visible',
       {surface: 'discovery', item_id: q.id, recommendation_id: q.recommendationId, session_id: null});
     note('S11', {viewer: 'A', serve_log: 'off', stamped: items.every(i => /^[A-Za-z0-9_-]{22}$/.test(i.recommendationId ?? '')),
       rows_before: before, rows_after: after, visible: visible.status});
-    exec(`UPDATE feature_flags SET enabled=true WHERE flag='discovery_serve_log_enabled'`);
-    invalidateServeLogFlagCache();
     assert.ok(items.every(i => /^[A-Za-z0-9_-]{22}$/.test(i.recommendationId ?? '')), 'the response is still stamped');
     assert.equal(after, before, 'no durable exposure was written');
     assert.equal(visible.status, 409, 'a stamp without a row earns no impression');
+    } finally {
+      exec(`UPDATE feature_flags SET enabled=true WHERE flag='discovery_serve_log_enabled'`);
+      invalidateServeLogFlagCache();
+    }
   });
   it('S16 a later mute stops new credit but preserves the original visible save and its receipt', async () => {
     const actor = people['A']!, item = places['Q_ctrl']!;
