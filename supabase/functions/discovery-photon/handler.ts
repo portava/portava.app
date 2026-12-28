@@ -2,7 +2,8 @@ import { indexedPlaces } from './lookup.ts';
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-type Backup = (...args: Parameters<typeof indexedPlaces>) => Promise<ReturnType<typeof indexedPlaces>>;
+type Backup = (...args: [...Parameters<typeof indexedPlaces>, AbortSignal]) =>
+  Promise<ReturnType<typeof indexedPlaces>>;
 
 // HeiGIT uses an epoch reset for the daily window and Retry-After for
 // shorter throttles. Probe periodically if a reset time is missing.
@@ -65,6 +66,9 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
   const headers = new Headers({'Cache-Control':'no-store'});
   if (local.features.length || !heigitKey) return Response.json(local, {headers});
 
+  // Share a budget between providers. A quick quota response leaves more
+  // time for a cold archive read within the API's 6.5 second deadline.
+  const deadline = AbortSignal.timeout(5400);
   if (!skip) {
     const url = new URL('https://api.heigit.org/photon/v1/reverse');
     url.search = query.toString();
@@ -96,7 +100,7 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
   // An empty result preserves the original failed-source signal in discovery.
   if (backup) {
     try {
-      const results = await backup(...args);
+      const results = await backup(...args, deadline);
       headers.set('x-rumazi-provider','protomaps');
       return Response.json(results, {headers});
     } catch {
