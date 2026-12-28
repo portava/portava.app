@@ -13,6 +13,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { contractForReceipts, verifiedRevocations } from "../scripts/lib/ciGrantHistory.js";
 import {
   evaluateContract,
   loadContract,
@@ -51,6 +52,39 @@ describe("authorization contract guard (self-test)", () => {
       assert.ok(c.tableGrants, `${t}: tableGrants missing`);
       assert.ok(Array.isArray(c.policies), `${t}: policies missing`);
     }
+  });
+
+  it("recognizes only verified post_media receipts and rejects restored upload privileges", () => {
+    const row = { filename: "4047_post_media_owner_descriptions.sql",
+      checksum: "81acf3f0401c3fc4038fa369ee88ae8aaeb9659638c9e1bee8edfb8f2c8e89cd" };
+    assert.equal(contractForReceipts(contract, []), contract);
+    assert.throws(() => contractForReceipts(contract, [{ ...row, checksum: "wrong" }]));
+    const restricted = contractForReceipts(contract, [row]);
+    const { grants, cols, pols } = cleanState(restricted);
+    assert.deepEqual(evaluateContract(restricted, grants, cols, pols), []);
+    assert.deepEqual(restricted.tables.post_media.insertCols, {});
+    assert.deepEqual(restricted.tables.post_media.updateCols, { authenticated: ["caption", "alt_text"] });
+    for (const privilege_type of ["INSERT", "UPDATE"]) {
+      const extra = { table_name: "post_media", column_name: "width", privilege_type, grantee: "authenticated" };
+      assert.match(evaluateContract(restricted, grants, [...cols, extra], pols).join(" "), /NEWLY CLIENT-WRITABLE/);
+    }
+  });
+
+  it("requires genuine receipts and effective denial of the exact superseded grants", () => {
+    const row = { filename: "4075_discovery_shadow_event_retention.sql",
+      checksum: "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3", permitted: false };
+    const key = "discovery_shadow_serves.service_role.select";
+    assert.equal(verifiedRevocations([], new Set()).size, 0);
+    assert.deepEqual([...verifiedRevocations([row], new Set())], [
+      ["2092_discovery_shadow_serves.sql", "grant:" + key],
+      ["2093_discovery_shadow_serves_grants.sql", "grant:" + key],
+    ]);
+    assert.throws(() => verifiedRevocations([row], new Set([key])), /revoked/);
+    for (const permitted of [true, null]) {
+      assert.throws(() => verifiedRevocations([{ ...row, permitted }], new Set()), /revoked/);
+    }
+    assert.throws(() => verifiedRevocations([{ ...row, checksum: "wrong" }], new Set()), /receipt/);
+    assert.throws(() => verifiedRevocations([{ ...row, filename: "4075_other.sql" }], new Set()), /receipt/);
   });
 
   it("a live state that matches the contract yields ZERO violations", () => {

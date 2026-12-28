@@ -12639,7 +12639,7 @@ Date is frozen, so recency terms cannot drift the golden. As a vacuity control, 
 
 **The fix.** The footer is now `unappliedFooter`, and it prints the ledger line only when the snapshot does not list the table (`artifacts/api-server/src/scripts/checkProductionDrift.ts:1200#if (!production.has(LEDGER_TABLE)) {`). Two more changes support it:
 - The snapshot parse is factored into `snapshotTableNames` and used by the reader, unchanged.
-- `main` prints the returned lines (`artifacts/api-server/src/scripts/checkProductionDrift.ts:1328#for (const line of unappliedFooter(`).
+- `main` prints the returned lines (`artifacts/api-server/src/scripts/checkProductionDrift.ts:1332#for (const line of unappliedFooter(`).
 
 **The output.** It differs from `fd1b1fbb1`'s by exactly the three footer lines. The check still exits 0, with 39 unapplied tables.
 

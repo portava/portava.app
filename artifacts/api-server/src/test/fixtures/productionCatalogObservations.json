@@ -1,4 +1,27 @@
 {
-  "$comment": "Names production HAS that the frozen capture (lib/capability/snapshots/current.ts) does not record, each OBSERVED in production's own catalog after the capture was taken. Read ONLY by test/helpers/schemaColumnScan.ts (productionSchema), which grades against the capture PLUS these. This is NOT a capture and must not grow into one: a capture is every table, column and function, digest-verified by production; an observation is the handful of names a read-only catalog query found present, with the query, the date and the evidence. SHRINK-ONLY: schemaColumnProductionScan.test.ts fails when a capture that current.ts names already holds an observed name (delete the observation at that refresh), and when an observed name is not declared by the migration it is attributed to. When production is re-captured, this file empties. RETIRED 2026-10-24: the one observation (2026-10-17, 2998's stories.deleted_at, story_purge_queue and job_health.last_success_at) was deleted at the capability refresh, because snapshots/20261024-production-schema.json records all three names itself. The list is empty, not gone: the next name production holds that a capture predates goes here, with its query, date and evidence.",
-  "observations": []
+  "$comment": "Names production HAS that the frozen capture (lib/capability/snapshots/current.ts) does not record, each OBSERVED in production's own catalog after the capture was taken. Read by the schema column scan, feature prerequisites and production drift checks. Each uses the verified capture plus dated observations. This is NOT a capture and must not grow into one: a capture is every table, column and function, digest-verified by production; an observation is the handful of names a read-only catalog query found present, with the query, the date and the evidence. SHRINK-ONLY: schemaColumnProductionScan.test.ts fails when a capture that current.ts names already holds an observed name (delete the observation at that refresh), and when an observed name is not declared by the migration it is attributed to. When production is re-captured, this file empties. RETIRED 2026-10-24: the one observation (2026-10-17, 2998's stories.deleted_at, story_purge_queue and job_health.last_success_at) was deleted at the capability refresh, because snapshots/20261024-production-schema.json records all three names itself. The list is empty, not gone: the next name production holds that a capture predates goes here, with its query, date and evidence.",
+  "observations": [
+    {
+      "observedOn": "2026-12-28",
+      "migration": "4463_passport_stamp_styles",
+      "by": "Read-only production catalog inspection through the Supabase connector. SELECT filename,checksum,applied_by,applied_at::date AS day, (SELECT json_agg(attname ORDER BY attnum) FROM pg_attribute WHERE attrelid='public.passport_stamp_styles'::regclass AND attnum>0 AND NOT attisdropped) AS columns, to_regprocedure('public.save_passport_stamp_style(uuid,uuid,jsonb,integer)')::text AS rpc, current_date AS observed FROM public.schema_migration_ledger WHERE filename IN ('4463_passport_stamp_styles.sql','4464_stamp_print_editions.sql')",
+      "present": [
+        "table passport_stamp_styles",
+        "column passport_stamp_styles.user_stamp_id",
+        "column passport_stamp_styles.style",
+        "column passport_stamp_styles.revision",
+        "function save_passport_stamp_style"
+      ],
+      "ledgerRow": {
+        "table": "public.schema_migration_ledger",
+        "filename": "4463_passport_stamp_styles.sql",
+        "applied_by": "manual",
+        "checksum": "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2",
+        "readOn": "2026-12-28",
+        "source": "The production ledger records the exact bytes of 4463 on 2026-12-27. Migration 4464 changed the style constraint only."
+      },
+      "why": "The November snapshot predates the live account personalization table and the save function used by Passport and sharing.",
+      "settle": "Delete this observation when the complete production capture and table inventory include these names."
+    }
+  ]
 }

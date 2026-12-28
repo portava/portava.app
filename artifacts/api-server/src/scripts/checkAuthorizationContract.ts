@@ -18,6 +18,7 @@
  * Exit codes: 0 = contract holds; 1 = drift found; 2 = cannot run (missing creds).
  */
 import "../lib/ciProdReadOnlyAuditGuard.mjs";
+import { contractForReceipts, descriptionQuery, type Receipt } from "./lib/ciGrantHistory.js";
 import {
   evaluateContract,
   loadContract,
@@ -48,7 +49,7 @@ async function liveQuery<T = Record<string, unknown>>(query: string): Promise<T[
 }
 
 async function main(): Promise<void> {
-  const contract = loadContract();
+  const contract = contractForReceipts(loadContract(), await liveQuery<Receipt>(descriptionQuery));
   const tables = Object.keys(contract.tables);
   const tableList = tables.map((t) => `'${t}'`).join(",");
 
