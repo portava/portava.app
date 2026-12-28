@@ -14,7 +14,7 @@ import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWit
 
 export { freshToken };
 
-export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; /** A read that got no answer, or an error of the server itself: what is on screen may stay, as old. */ temporary?: true; denied?: boolean; reason?: string; warnings?: string[]; refusal?: AdminRefusal };
+export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; /** A read that got no answer, or an error of the server itself: what is on screen may stay, as old. */ temporary?: true; denied?: boolean; /** A change that the server refused with 409: what is on screen is not how it stands by now. */ conflict?: true; reason?: string; warnings?: string[]; refusal?: AdminRefusal };
 
 /** What the server itself answered. Only with `requestKey`; without it no answer of the server arrived. */
 export interface AdminRefusal { status: number; code: string; unresolved: boolean }
@@ -102,7 +102,7 @@ async function send<T>(
       const b = await res.json().catch(() => ({}));
       const error = (b as any)?.message ?? `HTTP ${res.status}`, code = (b as any)?.error;
       if (init?.method && typeof code !== 'string' && (res.status === 502 || res.status === 504)) return unanswered; // a gateway stopped waiting
-      if (!opts?.requestKey || typeof code !== 'string') return { ok: false, error, ...(!init?.method && res.status >= 500 && { temporary: true as const }) };
+      if (!opts?.requestKey || typeof code !== 'string') return { ok: false, error, ...(!init?.method && res.status >= 500 && { temporary: true as const }), ...(init?.method && res.status === 409 && { conflict: true as const }) };
       return { ok: false, error, refusal: { status: res.status, code, unresolved: (b as any).unresolved !== undefined } };
     }
     // 204 No Content (e.g. DELETE) — no body to parse; return null as data.

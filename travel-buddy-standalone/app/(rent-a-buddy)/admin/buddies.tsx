@@ -143,7 +143,7 @@ export default function AdminBuddiesScreen() {
     setActing(false);
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed'));
-      if (!noReply(res)) return;
+      if (!noReply(res) && !res.conflict) return;
     }
     setSelected(null); // the list is read again
     load(1);

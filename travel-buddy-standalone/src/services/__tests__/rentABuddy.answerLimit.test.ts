@@ -128,7 +128,7 @@ it('an admin change without an answer is uncertain, a refusal is not, and a fail
   answer(502);
   assert.deepEqual(await admin.adminPost('/x'), mayBeSaved);
   answer(409, { error: 'conflict', message: 'Already decided' });
-  assert.deepEqual(await admin.adminPost('/x'), { ok: false, error: 'Already decided' });
+  assert.deepEqual(await admin.adminPost('/x'), { ok: false, error: 'Already decided', conflict: true });
   answer(500, { error: 'db_error', message: 'Down' });
   assert.deepEqual(await admin.adminGet('/x'), { ok: false, error: 'Down', temporary: true });
   answer(403, { error: 'forbidden', message: 'No' });

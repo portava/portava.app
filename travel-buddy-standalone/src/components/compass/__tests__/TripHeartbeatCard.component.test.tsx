@@ -129,6 +129,7 @@ describe('TripHeartbeatCard', () => {
       [{ ok: false, error: 'network_error' }, [TRY_AGAIN]],
       [{ ok: false, error: 'http_403' }, ['You cannot change this plan at the moment.']],
       [{ ok: false, error: 'http_409' }, ['This suggestion is no longer open.']],
+      [{ ok: false, error: 'under_way' }, ['This suggestion is being carried out just now. Look at it again in a minute.']],
       [{ ok: true, applied: 1, blocked: [] }, []],
     ];
     await render(<TripHeartbeatCard tripId="trip-1" />);

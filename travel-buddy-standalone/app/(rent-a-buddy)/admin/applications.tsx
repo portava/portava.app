@@ -178,8 +178,8 @@ export default function AdminApplicationsScreen() {
     setSaving(false);
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed to update', ENTRY_KEPT));
-      if (!noReply(res)) { unanswered.current.delete(actionTarget.action + actionTarget.id); return; }
-      unanswered.current.set(actionTarget.action + actionTarget.id, { notes, categories: approvedCategories });
+      if (!noReply(res)) { unanswered.current.delete(actionTarget.action + actionTarget.id); if (!res.conflict) return; setSelected(null); }
+      else unanswered.current.set(actionTarget.action + actionTarget.id, { notes, categories: approvedCategories });
     } else for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); // all of them write the same notes
     setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);
