@@ -252,7 +252,7 @@
         "travel-buddy-standalone/src/services/passportStampMappers.ts": "21d8f8cbcfba68196b45084ac2002924de3a5cf0",
         "travel-buddy-standalone/src/services/passportStamps.ts": "668a3d3fd39d2d83dcf6966f67a0a62665ce32ae",
         "travel-buddy-standalone/src/theme/tokens.ts": "bd185611d3c4bd05a36f3dddddec1ce00867f720",
-        "artifacts/api-server/src/services/trust/TrustEventService.ts": "d454cbc6a8fc08c639bd1cdc05ab5f7a8b207d2a"
+        "artifacts/api-server/src/services/trust/TrustEventService.ts": "2e4c8c650f5ebd36da08fa784d2681dcea7bb8ff"
       },
       "review20261217StartReceipt": "Reviewed-start source facts are passed only to the timer service. The Passport stamp and consumer projections retain their current guards and behavior.",
       "review20261116People": "P77 now has an explicit private owner-chosen canonical Memory association and a live People view using existing participant policy. Database/API and consumer tests cover ownership, retries, consent/block/name changes, merge/deletion, unreadable data, account changes and uncertain writes. Historical verdict remains W until integration and hosted migration/runtime validation; this does not claim rollout or physical-device completion.",
@@ -315,7 +315,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 47 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: PassportJourneyService.ts, SharedContextService.ts, sharedMoments.ts.",
       "review20261228CombinedLocal": "a9486f8982. Following a private profile uses the same single friend decision as a request. Suspended viewers cannot act. Buddy review eligibility follows the booking and publication rule. This changes neither the stamp award owner nor the Passport audience.",
-      "review20261228Reconciliation": "a82a5c120d. Buddy flag confirmations use a stable event ID for the penalty. The tag withdrawal change and this event insert leave Passport credit decisions intact."
+      "review20261228Reconciliation": "a82a5c120d. Buddy flag confirmations use a stable event ID for the penalty. The tag withdrawal change and this event insert leave Passport credit decisions intact.",
+      "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -6788,7 +6789,7 @@
         "artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts": "632524fe77f3ccb5e6e543b98f9ebab5d3e014fa",
         "artifacts/api-server/src/test/db/signOutAcrossProcesses.db.test.ts": "bcfc3ab74877eae14afe310718eab6f046c42b5b",
         "artifacts/api-server/src/test/db/signOutApiProcess.ts": "7ab2f510afbcdb2e47c254e644d60ac007d7aa8e",
-        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "d9145bcba4434d24ca6b1a8a2d701faabf717495",
+        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "4ec76f46920df7e59cd7ccbef7a999208393f79d",
         "artifacts/api-server/src/test/db/trailDepartureLostDispute.db.test.ts": "f838029e3c0581c504347a1099bae90c5eddc6f5",
         "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "380f63def1b18831eda67a09e1a30a5db20ccaf2",
         "artifacts/api-server/src/test/db/tripChatEveryRole.db.test.ts": "9cc2b32a3877779ced54eddd3f97f69fc7c5854c",
@@ -7178,7 +7179,8 @@
       "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
       "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged.",
       "review20261228Invite": "The plain join also waits for cancellation under 4470. The test requires the specific invite_link_closed refusal and retains the earlier assertion on older schemas.",
-      "review20261228Reconciliation": "a82a5c120d. Reservation retries check for the previously inserted item. The proposal path checks trip command receipts. The new database cases cover late responses, share link counting, blocks and friend requests. Buddy moderation and tag answers check the state read before writing."
+      "review20261228Reconciliation": "a82a5c120d. Reservation retries check for the previously inserted item. The proposal path checks trip command receipts. The new database cases cover late responses, share link counting, blocks and friend requests. Buddy moderation and tag answers check the state read before writing.",
+      "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8631,7 +8633,7 @@
         "travel-buddy-standalone/src/components/trust/__tests__/VerifiedBadge.component.test.tsx": "35ca19601b0b7b4069c092dfa0262af90039e85a",
         "travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts": "82e1cd410415b5c95051f5d1fd40a6b979121e39",
         "artifacts/api-server/src/routes/rentABuddyRollout.ts": "84b587460d5cf74f683076cf55b532a2f484694f",
-        "artifacts/api-server/src/services/trust/TrustEventService.ts": "d454cbc6a8fc08c639bd1cdc05ab5f7a8b207d2a"
+        "artifacts/api-server/src/services/trust/TrustEventService.ts": "2e4c8c650f5ebd36da08fa784d2681dcea7bb8ff"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -8723,7 +8725,8 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
       "review20261228CombinedLocal": "a9486f8982. The API rejects duplicate or stale decisions, counts phone attempts before comparison, checks blocked or suspended friendship actions and routes Buddy reviews through their booking. The new refusal is explicit. These changes do not verify a live identity or external provider. The rollout metric uses public reviews only. Refusals explain when the other person can identify the author.",
       "review20261228LastChanges": "a00760bc. Both friend acceptance routes send a notice only for a new friendship. The two-door database test preserves an existing friendship while closing the obsolete request silently.",
-      "review20261228Reconciliation": "a82a5c120d. A repeated confirmation records at most one penalty per flag. The phone service verifies the consumed challenge and matching profile before returning an earlier success. The event and meetup changes affect recovery of admission and cancellation."
+      "review20261228Reconciliation": "a82a5c120d. A repeated confirmation records at most one penalty per flag. The phone service verifies the consumed challenge and matching profile before returning an earlier success. The event and meetup changes affect recovery of admission and cancellation.",
+      "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged."
     },
     {
       "census": "census-wall.md",
