@@ -88,6 +88,27 @@ describe("authorization contract guard (self-test)", () => {
     assert.match(v[0], /\+\[trust_level\]/);
   });
 
+  it("keeps direct client writes closed and the three host request policies restrictive", () => {
+    for (const table of ["trip_join_requests", "post_media"]) {
+      const entry = contract.tables[table];
+      assert.deepEqual(entry.tableGrants, {});
+      assert.deepEqual(entry.insertCols, {});
+      assert.deepEqual(entry.updateCols, {});
+    }
+    for (const cmd of ["INSERT", "UPDATE", "DELETE"]) {
+      const name = `rent_buddy_trip_request_server_${cmd.toLowerCase()}`;
+      const { grants, cols, pols } = cleanState(contract);
+      const policy = pols.find(p => p.table_name === "trip_join_requests" && p.name === name);
+      assert.ok(policy);
+      assert.equal(policy.cmd, cmd);
+      assert.equal(policy.permissive, false);
+      assert.deepEqual(policy.roles, ["anon", "authenticated"]);
+      policy.permissive = true;
+      const violations = evaluateContract(contract, grants, cols, pols);
+      assert.ok(violations.some(v => v.includes("UNAPPROVED RLS policy") && v.includes(name)));
+    }
+  });
+
   it("INVARIANT 3: an unapproved new RLS policy is caught", () => {
     const { grants, cols, pols } = cleanState(contract);
     pols.push({ table_name: "posts", name: "posts_public_write", cmd: "UPDATE", permissive: true, roles: ["authenticated"] });
