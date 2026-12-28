@@ -30,6 +30,9 @@ test('city searches prefer a daily release, keep the signed lookup private and r
   assert.deepEqual(await paris(),saved);
   await regionalPlaces(49.41,8.71,2000,'places');
   assert.equal(calls.at(-1)?.has('skip_hosted'),false);
+  // An uncovered category inside an existing city also allows gap filling.
+  await regionalPlaces(48.86,2.32,100,'beaches');
+  assert.equal(calls.at(-1)?.has('skip_hosted'),false);
   assert.deepEqual(await regionalPlaces(91,1,2000,'places'),[]);
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,5);
 });

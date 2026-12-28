@@ -8,9 +8,8 @@ import { photonPlaces } from './discoveryPhoton.js';
 type Place = OsmElement & {lat: number; lon: number; categories: string[]};
 type Result = Awaited<ReturnType<typeof photonPlaces>>[number];
 const legacy: {retrieved: string; places: Place[]} = JSON.parse(catalogJson);
-const seed: {date:string; centres:Record<string,[number,number]>; places:Place[]} =
+const seed: {date:string; places:Place[]} =
   JSON.parse(gunzipSync(Buffer.from(cityIndex,'base64')).toString('utf8'));
-const centres = Object.values(seed.centres);
 const details = new Map(legacy.places.map(p => [p.type + '/' + p.id,p]));
 
 function byCategory(places: Place[]) {
@@ -57,16 +56,17 @@ export function catalogHours(id:string,name:string) {
 export async function regionalPlaces(lat:number, lon:number, radiusM:number, category:string):Promise<Result[]> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180 ||
       !(radiusM>0 && radiusM<=100000)) return [];
-  const city = centres.some(([y,x]) => haversineKm(lat,lon,y,x) <= 12);
   const local = nearby(current,lat,lon,radiusM,category);
   const older = nearby(reserve,lat,lon,radiusM,category);
-  const region = city || !!local.length || !!older.length;
-  const live = await photonPlaces(lat,lon,radiusM,category,region);
+  // Every area uses the same daily lookup. Avoid spending a hosted credit
+  // when this exact category and radius already have an offline answer.
+  const hasSaved = local.length > 0 || older.length > 0;
+  const live = await photonPlaces(lat,lon,radiusM,category,hasSaved);
   const found = live[0];
   const date = found?.archiveDate ?? found?.photonDate;
   const offlineDate = local.length ? seed.date : older.length ? legacy.retrieved.slice(0,10) : undefined;
   if (found && (!date || !offlineDate || date >= offlineDate)) {
-    return region ? live.map(withDetails) : live;
+    return live.map(withDetails);
   }
   if (local.length) return local.map(p => withDetails({...p, archiveDate:seed.date}));
   return older.map(p => ({...p,photonDate:legacy.retrieved.slice(0,10)}));

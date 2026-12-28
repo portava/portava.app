@@ -53,7 +53,7 @@ export function photonAttribution(place: PhotonElement) {
 
 // Query only a rounded destination centre. Never forward the viewer, search
 // string, authorization, or exact device position. Filter the padded circle locally.
-export async function photonPlaces(lat:number, lon:number, meters:number, category:string, regional = false):Promise<PhotonElement[]> {
+export async function photonPlaces(lat:number, lon:number, meters:number, category:string, hasSaved = false):Promise<PhotonElement[]> {
   if (!Object.hasOwn(categories,category) || !Number.isFinite(lat) || Math.abs(lat)>90 ||
       !Number.isFinite(lon) || Math.abs(lon)>180 || !Number.isFinite(meters) || meters<=0 ||
       active>=3 || Date.now()<retryAfter) return [];
@@ -67,7 +67,7 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
   const edge = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME;
   // A hosted quota only affects HeiGIT. Keep asking the edge for local
   // places and archived results even when the current credit window is full.
-  if (edge && (regional || Date.now() < hostedUntil)) url.searchParams.set('skip_hosted', '1');
+  if (edge && (hasSaved || Date.now() < hostedUntil)) url.searchParams.set('skip_hosted', '1');
   active++;
   let status = 0;
   let heigit = false;
