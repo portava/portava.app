@@ -984,7 +984,7 @@ describe("the protections around an ending", { skip }, () => {
   });
 
   it("one push: not before the 15 minutes, not refused as too old after many hours, not again by the recovery or after a retry", async () => {
-    const pushes: Row[] = [];
+    const pushes: Row[] = [], kinds: Record<string, string[]> = {};
     let refuse = 0;
     _setTestFetch((async (_url: string, init: { body: string }) => {
       if (refuse > 0) { refuse--; return new Response("{}", { status: 503 }); }
@@ -996,11 +996,11 @@ describe("the protections around an ending", { skip }, () => {
       for (const how of ["complete", "safety/end-early"]) for (const refused of [0, 1]) {
         const w = await makeWorld(), name = `${how}, refused ${refused}`;
         exec(`INSERT INTO public.notification_devices(user_id,push_token) VALUES('${w.buddy}','ExponentPushToken[${w.buddy}]')`);
-        const mine = () => pushes.filter((p) => p.to === `ExponentPushToken[${w.buddy}]`);
+        const all = () => pushes.filter((p) => p.to === `ExponentPushToken[${w.buddy}]`), mine = () => all().filter((p) => p.data?.eventType === "rent_buddy.booking_completed");
         const recover = async () => { await recoverNotificationDispatches(bridge.client); await new PushRetryQueue(bridge.client).processQueue(); await quiet(); };
         await press(w, "traveler", how);
         await recover();
-        assert.deepEqual([mine().length, noticesOf(w.buddy)], [0, []], `${name}: the recovery finds nothing before the time`);
+        assert.deepEqual([all().length, noticesOf(w.buddy)], [0, []], `${name}: the recovery finds nothing before the time`);
         // The session ended nine hours ago and the server was down until now: longer than any push is kept.
         exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET completed_at=completed_at-interval '9 hours' WHERE id='${w.booking}'`, { single: true });
         exec(`UPDATE public.rab_ending_notices SET available_at=now()-interval '9 hours' WHERE booking_id='${w.booking}'`);
@@ -1013,8 +1013,12 @@ describe("the protections around an ending", { skip }, () => {
         assert.equal(mine().length, 1, `${name}: ${JSON.stringify(rows(`SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${w.buddy}'`))}`);
         assert.equal(noticesOf(w.buddy).filter((n) => n === DONE).length, 1);
         assert.deepEqual(rows(`SELECT 1 FROM public.notification_dispatch_pending WHERE recipient_id='${w.buddy}'`), []);
+        kinds[name] = all().map((p) => JSON.stringify([p.data?.eventType, p.title, p.body])).sort();
+        assert.equal(new Set(kinds[name]).size, kinds[name].length, `${name}: nothing comes twice`);
         forget(w);
       }
+      // With the stamps on, a stamp for the meeting is announced as well. It says no more after the safety exit than after a normal end.
+      for (const refused of [0, 1]) assert.deepEqual(kinds[`safety/end-early, refused ${refused}`], kinds[`complete, refused ${refused}`]);
     } finally { _setTestFetch(null); }
   });
 });
