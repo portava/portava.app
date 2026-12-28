@@ -388,6 +388,7 @@ export async function startSession(
 ): Promise<SafeReturnStart> {
   try {
     if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
+    let pendingDeadline: number | undefined;
     if (!review) {
       // Older clients can still start a pending timer without a review receipt.
       // A stored phone number or email has no delivery path for missed check-ins.
@@ -402,11 +403,11 @@ export async function startSession(
       const { status, timerEndAt, createdAt } = saved.value ?? {};
       const deadline = timerEndAt ? Date.parse(timerEndAt) : Infinity;
       const lateAtSetup = deadline <= Date.parse(createdAt ?? "");
-      if (status === "pending" && deadline <= Date.now() && !lateAtSetup) {
-        return { outcome: "no_match", expired: true };
-      }
+      if (status === "pending" && !lateAtSetup) pendingDeadline = deadline;
     }
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    if (pendingDeadline !== undefined && pendingDeadline <= nowMs) return { outcome: "no_match", expired: true };
+    const now = new Date(nowMs).toISOString();
     // The API checks Trips and plan permissions. The reviewed writer must
     // still see those exact sources and contacts when the timer changes.
     // Missing RPC support is unavailable, never a retry as a legacy start.

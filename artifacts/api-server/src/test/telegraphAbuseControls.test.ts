@@ -365,6 +365,7 @@ function readPathClient() {
       if (_order) {
         const { col, asc } = _order;
         rows = [...rows].sort((a, b) => {
+          if (col === "id") return (asc ? 1 : -1) * String(a.id).localeCompare(String(b.id));
           const x = Date.parse(a[col]) || 0, y = Date.parse(b[col]) || 0;
           return asc ? x - y : y - x;
         });
@@ -377,6 +378,7 @@ function readPathClient() {
       neq(col: string, val: any) { preds.push((r) => String(r[col]) !== String(val)); return proxy; },
       is(col: string, val: any) { preds.push((r) => (val === null ? r[col] == null : r[col] === val)); return proxy; },
       in(col: string, vals: any[]) { preds.push((r) => vals.map(String).includes(String(r[col]))); return proxy; },
+      gt(col: string, val: any) { preds.push((r) => String(r[col]).localeCompare(String(val)) > 0); return proxy; },
       lt(col: string, val: any) { preds.push((r) => Date.parse(r[col]) < Date.parse(val)); return proxy; },
       gte(col: string, val: any) { preds.push((r) => Date.parse(r[col]) >= Date.parse(val)); return proxy; },
       order(col: string, opts?: any) { _order = { col, asc: opts?.ascending !== false }; return proxy; },

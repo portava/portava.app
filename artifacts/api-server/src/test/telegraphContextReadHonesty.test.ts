@@ -375,22 +375,28 @@ describe("GET /threads/:id/messages — an unreadable quote is not an absent quo
     // GREEN: no fixture reached the catch at all, so the branch was defended by
     // nothing. This client throws where the fake resolves.
     const base = makeFakeClient(seed());
-    let messagesReads = 0;
-    const throwing: any = {
+    let linkageAttempted = false;
+    const throwing: FakeClient = {
       ...base,
       from(table: string) {
-        if (table === "messages") {
-          messagesReads += 1;
-          if (messagesReads >= 2) {
-            return new Proxy({}, { get: () => () => { throw new Error("connection reset"); } });
+        const query = base.from(table);
+        if (table !== "messages") return query;
+        // Pagination can read a timestamp boundary before loading replies.
+        const select = query.select.bind(query);
+        query.select = (columns?: string, options?: unknown) => {
+          if (columns === "id, reply_to_id") {
+            linkageAttempted = true;
+            throw new Error("connection reset");
           }
-        }
-        return base.from(table);
+          return select(columns, options);
+        };
+        return query;
       },
     };
     _setTestClient(throwing, true);
 
     const r = await call(messagingHarness.base, "GET", `/threads/${THREAD}/messages`, ALICE);
+    assert.equal(linkageAttempted, true);
     assert.equal(r.status, 200);
     for (const m of r.body.messages) {
       assert.equal(m.replyContext, "unavailable");
