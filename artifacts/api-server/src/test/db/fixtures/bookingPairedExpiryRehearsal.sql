@@ -5,6 +5,23 @@ ALTER TABLE public.trail_mixed_recoveries ADD COLUMN enqueued_at timestamptz,
  ADD COLUMN stopped_for text CHECK (stopped_for IN ('expired','revoked','reconciliation'));
 ALTER TABLE public.trail_mixed_recoveries ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
 
+-- The job can outlive an approval when a lease is idle. Read the native
+-- deadlines again at each write, including after the worker obtained a lease.
+CREATE FUNCTION public.trail_pair_deadline(x public.trail_mixed_recoveries) RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $deadline$
+ SELECT least(x.enqueued_at+interval '15 minutes',a.valid_until,b.rab_starts_at,
+              c.expires_at,d.approved_until,o.request_until)
+ FROM public.rab_owner_operations a
+ JOIN public.rent_buddy_bookings b ON b.id=a.booking_id
+ JOIN public.roam_core_jobs j ON j.operation=x.roam AND j.principal=x.principal
+ JOIN public.roam_trip_links l ON l.id=j.link AND l.stop_id=x.stop AND l.booker=x.organizer
+ JOIN public.roam_occurrences o ON o.id=l.outing_id
+ JOIN public.roam_trip_coordinators c ON c.trip=x.trip AND c.principal=x.principal
+ JOIN public.roam_delegations d ON d.link=j.link AND d.principal=j.principal AND d.review=j.review
+ WHERE a.id=x.rab AND x.enqueued_at IS NOT NULL
+$deadline$;
+REVOKE ALL ON FUNCTION public.trail_pair_deadline(public.trail_mixed_recoveries) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.trail_stop_pair(target uuid,revoked boolean DEFAULT false,reset_approval boolean DEFAULT false) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $stop$
 DECLARE x public.trail_mixed_recoveries; a public.rab_owner_operations; b public.rent_buddy_bookings;
@@ -22,7 +39,7 @@ BEGIN
  IF x.enqueued_at IS NOT NULL AND facts->'assigned'='true' AND facts->'admitted'='true' THEN
    RETURN false;
  END IF;
- expired:=x.enqueued_at IS NULL OR x.enqueued_at+interval '15 minutes'<=clock_timestamp();
+ expired:=coalesce(public.trail_pair_deadline(x)<=clock_timestamp(),true);
  -- Receipt, dispatch or money evidence on either side prevents automatic
  -- release, even if another process has since changed the booking status.
  untouched:=x.status<>'partial' AND x.roam_dispatch_claim IS NULL AND x.roam_dispatch_digest IS NULL
@@ -65,6 +82,7 @@ BEGIN
  END IF;
  RETURN NEW;
 END $clock$;
+REVOKE ALL ON FUNCTION public.trail_pair_clock() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER trail_pair_clock BEFORE UPDATE ON public.trail_mixed_recoveries
  FOR EACH ROW EXECUTE FUNCTION public.trail_pair_clock();
 
@@ -169,7 +187,7 @@ BEGIN
  IF NOT FOUND THEN RETURN NEW; END IF;
  IF x.enqueued_at IS NULL OR x.stopped_for IS NOT NULL OR x.lease IS NULL
     OR x.status<>'pending' OR x.due<=clock_timestamp()
-    OR x.enqueued_at+interval '15 minutes'<=clock_timestamp() THEN
+    OR coalesce(public.trail_pair_deadline(x)<=clock_timestamp(),true) THEN
    RAISE EXCEPTION 'paired_recovery_requires_review';
  END IF;
  RETURN NEW;
