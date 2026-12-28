@@ -89,11 +89,16 @@ export function evidenceFile(name, server) {
   return major === '17' && separate.includes(name) ? 'pg17/' + name : name;
 }
 
-// 3520 aggregates role.column pairs without ORDER BY. Preserve multiplicity.
+// These checks aggregate role.column pairs without ORDER BY. Sort only the
+// recognized messages, retaining the complete list, including duplicates.
+const unorderedGrants = new Map([
+  ['3363_place_copies_client_column_grants.sql:179', 'POSTCONDITION FAILED (3363): a client role lost a column of post_media it must keep: '],
+  ['3520_user_stamps_client_column_grants.sql:333', 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: '],
+  ['3801_posts_release_timing_columns_withheld.sql:294', 'POSTCONDITION FAILED (3801): a client role lost a posts column it must keep: '],
+]);
 export function stableFailure(check, message) {
-  if (check !== '3520_user_stamps_client_column_grants.sql:333') return message;
-  const prefix = 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: ';
-  if (!message?.startsWith(prefix) || !message.endsWith('.')) return message;
+  const prefix = unorderedGrants.get(check);
+  if (!prefix || !message?.startsWith(prefix) || !message.endsWith('.')) return message;
   const pairs = message.slice(prefix.length, -1).split(', ');
   if (!pairs.every(pair => /^(anon|authenticated)\.[a-z_]+$/.test(pair))) return message;
   return prefix + pairs.sort().join(', ') + '.';

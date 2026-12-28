@@ -1,6 +1,6 @@
 # Paired recovery and checkout qualification
 
-These two local candidates use the booking range reserved on December 27. They are outside the shared migration directory. Their forward and reverse SHA-256 values appear in that order in manifest.csv. The December 28 release rehearsal covers the existing 123 files only.
+These two local candidates use the booking range reserved on December 27. They are outside the shared migration directory. Their forward and reverse SHA-256 values appear in that order in manifest.csv. The [combined December 28 rehearsal](../../migration-crosswalk-dec18/dec28-combined.md) covers 129 files and excludes both candidates.
 
 The first candidate, 4435, combines the paired job clock, coordinator approval cycles and Roam activity notices. It installs the notices before it classifies old jobs of unknown age. It checks the original 4429 registration and claim bodies and requires a paused, isolated booking test clone.
 

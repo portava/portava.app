@@ -1,6 +1,6 @@
 order,when,line
-release,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
 release,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+release,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
 release,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
 release,1-release,REVIEW | rows: debug samples that still name a viewer | 1
 release,1-release,"RESULT | REVIEW | 0 stop, 4 review"
@@ -59,7 +59,7 @@ shared-ci-4383,3-merged,"STOP | service_role SELECT on public.discovery_shadow_s
 shared-ci-4383,3-merged,"STOP | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
 shared-ci-4383,3-merged,REVIEW | rows: debug samples that still name a viewer | 1
 shared-ci-4383,3-merged,"RESULT | STOP | 4 stop, 2 review"
-shared-ci,control: 4407,"STOP | function present, but the receipts say it should not be | public.record_verified_booking_commission(jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4407,"STOP | function present, but the receipts say it should not be | public.record_verified_booking_commission(jsonb) (expected from release 4407-4472)"
 shared-ci,control: 4407,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4408,STOP | object missing | view public.discovery_qualified_referral_sources (4408_referral_requires_observed_view.sql)
 shared-ci,control: 4408,"RESULT | STOP | 1 stop, 2 review"
@@ -111,16 +111,16 @@ shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pe
 shared-ci,control: 4413,STOP | object missing | constraint public.safe_return_pending_alerts.safe_return_pending_alerts_attempt_check (4413_safe_return_missed_alerts.sql)
 shared-ci,control: 4413,STOP | object missing | column public.safe_return_pending_alerts.session_id (4413_safe_return_missed_alerts.sql)
 shared-ci,control: 4413,"RESULT | STOP | 16 stop, 2 review"
-shared-ci,control: 4414,STOP | function missing | public.auth_sessions_ended(uuid[]) (expected from release 4407-4462)
+shared-ci,control: 4414,STOP | function missing | public.auth_sessions_ended(uuid[]) (expected from release 4407-4472)
 shared-ci,control: 4414,STOP | object missing | grant-function public.auth_sessions_ended(p_session_ids uuid[]) TO service_role (4414_push_ended_sessions.sql)
 shared-ci,control: 4414,"RESULT | STOP | 2 stop, 2 review"
 shared-ci,control: 4415,STOP | object missing | constraint public.intel_historical_patterns.intel_historical_patterns_min_contributors (4415_intel_pattern_min_contributors.sql)
 shared-ci,control: 4415,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4416,STOP | function missing | public.rab_repair_trip_projection(uuid) (expected from release 4407-4462)
+shared-ci,control: 4416,STOP | function missing | public.rab_repair_trip_projection(uuid) (expected from release 4407-4472)
 shared-ci,control: 4416,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4417,STOP | function missing | public.trip_kernel_execute(jsonb) (expected from release 4407-4462)
+shared-ci,control: 4417,STOP | function missing | public.trip_kernel_execute(jsonb) (expected from release 4407-4472)
 shared-ci,control: 4417,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4418,STOP | function missing | public.event_guard_manager_decision() (expected from release 4407-4462)
+shared-ci,control: 4418,STOP | function missing | public.event_guard_manager_decision() (expected from release 4407-4472)
 shared-ci,control: 4418,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4419,STOP | trigger missing | booking_lost_traveler on public.rent_buddy_bookings (4419_booking_records_without_person.sql)
 shared-ci,control: 4419,"RESULT | STOP | 1 stop, 2 review"
@@ -142,17 +142,17 @@ shared-ci,control: 4423,STOP | object missing | index public.events_not_over_idx
 shared-ci,control: 4423,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4424,STOP | object is not the expected one | column public.trips.show_in_discovery (4424_trip_shown_in_discovery.sql)
 shared-ci,control: 4424,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4425,STOP | function missing | public.can_see_postcard(uuid) (expected from release 4407-4462)
+shared-ci,control: 4425,STOP | function missing | public.can_see_postcard(uuid) (expected from release 4407-4472)
 shared-ci,control: 4425,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4426,STOP | function missing | public.system_promote_admissible_intel_claims(timestamp with time zone) (expected from release 4407-4462)
+shared-ci,control: 4426,STOP | function missing | public.system_promote_admissible_intel_claims(timestamp with time zone) (expected from release 4407-4472)
 shared-ci,control: 4426,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4427,STOP | trigger missing | trip_members_max_members_guard_update on public.trip_members (4427_trip_record_invited_again.sql)
 shared-ci,control: 4427,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4428,"STOP | receipts: release 4407-4462 | 39 of 40 proven, 0 pending"
+shared-ci,control: 4428,"STOP | receipts: release 4407-4472 | 45 of 46 proven, 0 pending"
 shared-ci,control: 4428,"STOP | history | not a recognised state: all,all,all,part"
 shared-ci,control: 4428,STOP | receipt drifted | 4428_roam_retirement_reconciliation.sql
-shared-ci,control: 4428,"RESULT | STOP | 3 stop, 102 review"
-shared-ci,control: 4429,"STOP | function missing | public.trail_mixed_register(uuid, uuid, uuid, jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4428,"RESULT | STOP | 3 stop, 116 review"
+shared-ci,control: 4429,"STOP | function missing | public.trail_mixed_register(uuid, uuid, uuid, jsonb) (expected from release 4407-4472)"
 shared-ci,control: 4429,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4430,STOP | object is not the expected one | index public.roam_approval_restarts_pkey (4430_roam_approval_restart.sql)
 shared-ci,control: 4430,STOP | object missing | constraint public.roam_approval_restarts.roam_approval_restarts_link_fkey (4430_roam_approval_restart.sql)
@@ -164,17 +164,17 @@ shared-ci,control: 4430,STOP | object missing | column public.roam_approval_rest
 shared-ci,control: 4430,STOP | object missing | table public.roam_approval_restarts (4430_roam_approval_restart.sql)
 shared-ci,control: 4430,STOP | object missing | column public.roam_approval_restarts.handed_over (4430_roam_approval_restart.sql)
 shared-ci,control: 4430,"RESULT | STOP | 9 stop, 2 review"
-shared-ci,control: 4431,"STOP | function missing | public.trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb) (expected from release 4407-4462)"
+shared-ci,control: 4431,"STOP | function missing | public.trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb) (expected from release 4407-4472)"
 shared-ci,control: 4431,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4432,"STOP | receipts: release 4407-4462 | 39 of 40 proven, 0 pending"
+shared-ci,control: 4432,"STOP | receipts: release 4407-4472 | 45 of 46 proven, 0 pending"
 shared-ci,control: 4432,"STOP | history | not a recognised state: all,all,all,part"
 shared-ci,control: 4432,STOP | receipt drifted | 4432_roam_fresh_handover.sql
-shared-ci,control: 4432,"RESULT | STOP | 3 stop, 102 review"
+shared-ci,control: 4432,"RESULT | STOP | 3 stop, 116 review"
 shared-ci,control: 4433,STOP | trigger missing | rab_retire_coordinator_holds on public.rab_source_contracts (4433_rab_coordinator_hold_release.sql)
 shared-ci,control: 4433,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4434,STOP | trigger missing | roam_close_expired_review on public.roam_core_jobs (4434_roam_unsent_expiry.sql)
 shared-ci,control: 4434,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4440,"STOP | function missing | public.trip_apply_departure(uuid, uuid, timestamp with time zone) (expected from release 4407-4462)"
+shared-ci,control: 4440,"STOP | function missing | public.trip_apply_departure(uuid, uuid, timestamp with time zone) (expected from release 4407-4472)"
 shared-ci,control: 4440,"STOP | object missing | grant-function public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role (4440_trip_leave.sql)"
 shared-ci,control: 4440,"RESULT | STOP | 2 stop, 2 review"
 shared-ci,control: 4441,STOP | object is not the expected one | index public.trip_departure_notices_pkey (4441_trip_departure_notices.sql)
@@ -206,7 +206,7 @@ shared-ci,control: 4454,STOP | trigger missing | check_telegraph_poll_suggestion
 shared-ci,control: 4454,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4455,STOP | trigger missing | mark_unknown_deletion_counts on public.user_deletion_requests (4455_release_interrupted_account_deletion.sql)
 shared-ci,control: 4455,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: 4460,"STOP | function missing | public.trail_departure_facts(uuid, uuid, uuid, uuid) (expected from release 4407-4462)"
+shared-ci,control: 4460,"STOP | function missing | public.trail_departure_facts(uuid, uuid, uuid, uuid) (expected from release 4407-4472)"
 shared-ci,control: 4460,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: 4461,STOP | object is not the expected one | index public.event_menu_community_assignments_pkey (4461_event_community_assignment.sql)
 shared-ci,control: 4461,STOP | object is not the expected one | index public.event_menu_community_assignments_person (4461_event_community_assignment.sql)
@@ -228,6 +228,20 @@ shared-ci,control: 4461,STOP | object missing | constraint public.event_menu_com
 shared-ci,control: 4461,"RESULT | STOP | 17 stop, 2 review"
 shared-ci,control: 4462,STOP | object missing | column public.notification_devices.layover_return_reminders_capable (4462_layover_server_return_reminders.sql)
 shared-ci,control: 4462,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4467,STOP | object missing | index public.buddy_booking_change_requests_one_open (4467_rab_one_change_decision.sql)
+shared-ci,control: 4467,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4468,STOP | object missing | constraint public.rent_buddy_bookings.rab_local_booking_no_overlap (4468_rab_exact_slots_only.sql)
+shared-ci,control: 4468,STOP | object missing | index public.rab_local_booking_no_overlap (4468_rab_exact_slots_only.sql)
+shared-ci,control: 4468,"RESULT | STOP | 2 stop, 2 review"
+shared-ci,control: 4469,STOP | trigger missing | friend_pair_blocked on public.blocks (4469_friend_request_decisions.sql)
+shared-ci,control: 4469,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4470,STOP | trigger missing | trip_members_open_link_guard on public.trip_members (4470_meetup_confirm_and_invite_link.sql)
+shared-ci,control: 4470,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4471,STOP | function missing | public.trip_kernel_execute(jsonb) (expected from release 4407-4472)
+shared-ci,control: 4471,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: 4472,STOP | function missing | public.rab_set_public_rating(uuid) (expected from release 4407-4472)
+shared-ci,control: 4472,STOP | object missing | grant-function public.rab_set_public_rating(p_user uuid) TO service_role (4472_rab_review_one_release_rule.sql)
+shared-ci,control: 4472,"RESULT | STOP | 2 stop, 2 review"
 shared-ci,control: untouched,"RESULT | REVIEW | 0 stop, 2 review"
 shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending"
 shared-ci,control: a receipt whose checksum differs,"STOP | history | not a recognised state: part,all,all,all"
@@ -239,7 +253,7 @@ shared-ci,control: a receipt from an unknown branch,STOP | receipt for a file in
 shared-ci,control: a receipt from an unknown branch,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: a disabled trigger,STOP | trigger not enabled | mention_notice_consent on public.notifications (4071_mention_notification_consent.sql)
 shared-ci,control: a disabled trigger,"RESULT | STOP | 1 stop, 2 review"
-shared-ci,control: a function body changed outside the ledger,STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4407-4462)
+shared-ci,control: a function body changed outside the ledger,STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4407-4472)
 shared-ci,control: a function body changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"
 shared-ci,control: a grant changed outside the ledger,"STOP | service_role SELECT on public.recommendations | granted; 4059 is proven, 4383 is left out. Decision D1 keeps this limit: see proposal A"
 shared-ci,control: a grant changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"
