@@ -248,6 +248,27 @@ function joinRequest(max: number | null = null) {
 }
 const SEATS = /INSERT INTO public\."event_rsvps"|UPDATE public\."event_rsvps"/, QUEUES = /INSERT INTO public\."event_waitlist"/;
 function events() {
+  it("asking to join says what is stored, and the host hears of a request once", async () => {
+    for (const path of ["requests", "join-request"]) {
+      const t = joinRequest();
+      exec(`UPDATE events SET visibility='invite_only' WHERE id='${t.e}'; DELETE FROM event_join_requests WHERE event_id='${t.e}'; UPDATE profiles SET expo_push_token='ExponentPushToken[${t.host}]' WHERE id='${t.host}'`);
+      const ask = () => call(t.guest, "POST", `/events/${t.e}/${path}`, { message: "please" });
+      const heard = (n: number) => counted(() => pushed.filter((p) => p.includes(t.host) && p.includes("event_join_request")).length, n);
+      const twice = await Promise.all([ask(), ask()]);
+      for (const r of [...twice, await ask()]) assert.deepEqual([r.status, r.body.status], [201, "pending"], got(r));
+      await heard(1);
+      for (const [answer, words] of [["denied", /declined/], ["approved", /approved/]] as const) {
+        exec(`UPDATE event_join_requests SET status='${answer}',reviewed_by='${t.host}',reviewed_at=now() WHERE event_id='${t.e}'`);
+        const again = await ask();
+        assert.deepEqual([again.status, again.body.error], [409, "conflict"], got(again));
+        assert.match(again.body.message, words);
+        assert.equal(t.stored().request, answer, "the answer of the host stands");
+      }
+      await heard(1);
+      const [late] = await during(/SELECT .*FROM public\."event_join_requests"/s, ask, async () => exec(`DELETE FROM event_join_requests WHERE event_id='${t.e}'`));
+      assert.deepEqual([late.status, late.body.error], [409, "conflict"], got(late)); // withdrawn on another phone in between: nothing is said to be waiting
+    }
+  });
   it("an approval does not override a denial that was already sent", async () => {
     const t = joinRequest();
     assert.equal((await t.answer(t.cohost, "deny")).status, 200);
@@ -721,6 +742,19 @@ function buddies() {
     exec(`UPDATE notifications SET created_at=now()-interval '2 days' WHERE user_id='${c.user}'`); // past the time in which the same news is held back anyway
     assert.equal((await c.admin("approve")).status, 200);
     await c.told(1);
+  });
+  it("reactivate does not override a decision that came in between, and twice is one answer", async () => {
+    for (const [quick, state] of [["reject", ["rejected", "rejected"]], ["suspend", ["suspended", "disabled"]]] as const) {
+      const b = buddy("paused", "disabled");
+      const [late, first] = await during(wrote("rent_buddy_profiles"), () => b.admin("reactivate"), () => b.admin(quick, admin2));
+      assert.equal(first.status, 200, got(first));
+      assert.deepEqual(b.stored(), state);
+      assert.deepEqual([late.status, late.body.error], [409, "conflict"], got(late));
+      assert.equal(scalar(`SELECT count(*) FROM rent_buddy_admin_actions WHERE target_id='${b.id}' AND action='reactivated'`), "0");
+    }
+    const c = buddy("suspended", "disabled"), both = await during(wrote("rent_buddy_profiles"), () => c.admin("reactivate"), () => c.admin("reactivate", admin2));
+    for (const r of both) assert.deepEqual([r.status, r.body.ok], [200, true], got(r));
+    assert.deepEqual(c.stored(), ["active", "active"]);
   });
   it("a profile on an administrator's hold is not sent for review again", async () => {
     const b = buddy("paused", "disabled"), r = await b.self("submit");

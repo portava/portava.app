@@ -206,7 +206,7 @@ sweep does it for what came after.
 1. Open nothing new, as in step 1 above. Captures may go on: the preflight and the rollback refuse while one is on
    its way, and step 4 below stops everything first. Keep one new process running: its sweep releases a hold whose
    permission ended. A hold that its payer may still take stays, and does not stop this rollback.
-2. Stop deletion workers. If installed, undo 4411 and then 4403 under their own drain procedures. Verify each rollback before continuing. Keep deletion stopped until 4395, 4403 and 4411 are restored and verified. If 4440 is installed, undo it next (4441 before it, once its notices are drained): it changed `trail_fare_over`, and nobody can leave a trip themselves until it is back after 4395. Run the preflight until it says `ready`. It refuses while a capture is on its way, while a payment
+2. Stop deletion workers. If installed, undo 4411 and then 4403 under their own drain procedures. Verify each rollback before continuing. Keep deletion stopped until 4395, 4403 and 4411 are restored and verified. If 4440 is installed, undo it next (4471 and 4441 before it, the second once its notices are drained): it changed `trail_fare_over`, and nobody can leave a trip themselves until it is back after 4395. Run the preflight until it says `ready`. It refuses while a capture is on its way, while a payment
    whose permission ended has no outcome on record, and while a withdrawn payment's permission still
    stands (the sweep ends that within a minute). An operator can ask to cancel each one (`GET` and
    `POST /admin/trail-payments`). One without a `processor_intent` was never answered by the

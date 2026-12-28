@@ -6563,9 +6563,9 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   if (!admin) return;
   const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
-  const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id,user_id").eq("id", buddyId).maybeSingle();
-  if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
-  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id); if (refused) return sendError(res, "db_error", refused.message); } // nor one whose Buddy leaves at this moment
+  const { data: buddy, error: unread } = await serviceClient.from("rent_buddy_profiles").select("id,user_id,status,admin_status").eq("id", buddyId).maybeSingle();
+  if (unread) return sendError(res, "db_error", unread.message); if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
+  { const { data: stored, error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id).eq("status", (buddy as any).status).eq("admin_status", (buddy as any).admin_status).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerNotReactivated(res, serviceClient, buddyId); } // nor one whose Buddy leaves at this moment
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: null });
   return res.json({ ok: true });
 });
@@ -10104,4 +10104,13 @@ function penaltyOutcome(req: any, flagId: string, done: { ok: boolean; skipReaso
   if (done.skipReason === "flag_off") return "not_applicable";
   req.log?.error?.({ flagId, reason: done.skipReason, err: done.err }, "rent-a-buddy: the penalty for a confirmed flag was not recorded");
   return "failed";
+}
+
+/** The page was changed after this administrator had read it, so it was not activated. Another one who activated it is an answer; a rejection or a suspension stands. */
+async function answerNotReactivated(res: any, serviceClient: any, buddyId: string) {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status").eq("id", buddyId).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return res.status(404).json({ error: "not_found" });
+  if (data.status === "active" && data.admin_status === "active") return res.json({ ok: true });
+  return sendError(res, "conflict", `This Buddy is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at the page again before you decide.`);
 }

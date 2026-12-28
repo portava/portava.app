@@ -28,14 +28,16 @@ const TEXTS = `SELECT jsonb_object_agg(p.oid::regprocedure::text,md5(pg_get_func
 const FOLDS = `SELECT public.trip_snapshot_fold('{"stages":{},"plans":{},"crew_summary":{"u1":{"role":"member"}},"attendance":{}}'::jsonb,
   '{"type":"trip.participant_left","aggregate_version":1,"payload_json":{"payload":{},"result":{"user_id":"u1"}}}'::jsonb)`;
 
-/** The database from before 4440, so without 4441 either. The rollback of 4440 keeps the event in the snapshot fold on purpose, so that text is taken out here. */
+/** The database from before 4440, so without 4441 and 4471 either. Answers the texts as 4440 left them. The rollback of 4440 keeps the event in the snapshot fold on purpose, so that text is taken out here. */
 async function before4440(w: World) {
   await refusedBy(w, UNDO, /Roll back 4441 before 4440/);
   await w.root.all(noticesOff());
+  const texts = await w.root.one<Json>(TEXTS);
   await w.root.all(UNDO);
   const arm = /\$f\$(WHEN t = 'trip\.participant_left' THEN[^]*?)\$f\$\|\|arm/.exec(LAYER)![1]!;
   await w.root.all(`DO $undo$ DECLARE body text:=pg_get_functiondef('public.trip_snapshot_fold(jsonb,jsonb)'::regprocedure); arm text:=$arm$${arm}$arm$;
     BEGIN IF length(body)-length(replace(body,arm,''))<>length(arm) THEN RAISE EXCEPTION 'not the 4440 fold'; END IF; EXECUTE replace(body,arm,''); END $undo$`);
+  return texts;
 }
 
 async function refusedBy(w: World, sql: string, why: RegExp) { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); }
@@ -82,7 +84,7 @@ it("the rollback deletes nobody's row, says which servers may run, and names the
 
 describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
   let w: World, chain: Json;
-  before(async () => { w = await bookingOwnerWorld("trip_leave"); chain = await w.root.one<Json>(TEXTS); await before4440(w); });
+  before(async () => { w = await bookingOwnerWorld("trip_leave"); chain = await before4440(w); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -564,9 +566,9 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     const world = await bookingOwnerWorld("trip_leave_texts");
     try {
       const pick = async () => { const { "trip_snapshot_fold(jsonb,jsonb)": _fold, ...rest } = await world.root.one<Json>(TEXTS); return rest; };
+      await world.root.all(noticesOff());
       const installed = await pick();
       assert.equal(Object.keys(installed).length, 2);
-      await world.root.all(noticesOff());
       await world.root.all(UNDO);
       const before = await pick();
       for (const [name, text] of Object.entries(before)) assert.notEqual(text, installed[name], name);

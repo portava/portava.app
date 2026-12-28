@@ -3692,11 +3692,11 @@ router.post("/events/:id/requests", async (req, res) => {
 
   const message = z.string().max(500).optional().parse(req.body.message);
 
-  const { error } = await sc.from("event_join_requests").upsert(
+  const { data: filed, error } = await sc.from("event_join_requests").upsert(
     { event_id: id, user_id: user.id, status: "pending", message: message ?? null },
     { onConflict: "event_id,user_id", ignoreDuplicates: true },
-  );
-  if (error) { sendError(res, "db_error", error.message); return; }
+  ).select("id");
+  if (error) { sendError(res, "db_error", error.message); return; } if (affectedRows(filed) === 0) { await answerAskedBefore(res, sc, id, user.id); return; } // one request for each person: the host heard of it, and may have answered it
 
   // Notify host (fire-and-forget)
   void (async () => {
@@ -5467,11 +5467,11 @@ router.post("/events/:id/join-request", async (req, res) => {
 
   const message = z.string().max(500).optional().parse(req.body.message);
 
-  const { error } = await sc.from("event_join_requests").upsert(
+  const { data: filed, error } = await sc.from("event_join_requests").upsert(
     { event_id: id, user_id: user.id, status: "pending", message: message ?? null },
     { onConflict: "event_id,user_id", ignoreDuplicates: true },
-  );
-  if (error) { sendError(res, "db_error", error.message); return; }
+  ).select("id");
+  if (error) { sendError(res, "db_error", error.message); return; } if (affectedRows(filed) === 0) { await answerAskedBefore(res, sc, id, user.id); return; } // one request for each person: the host heard of it, and may have answered it
 
   void (async () => {
     try {
@@ -8390,4 +8390,13 @@ async function countShareLinkUse(sc: any, link: { id: string; use_count: number 
     uses = now.use_count ?? 0;
   }
   return "unread";
+}
+
+/** Somebody who has asked before: nothing was stored and the host is not told again. An answer of the host stands, as for a trip; the person who asked cannot open it again alone. */
+async function answerAskedBefore(res: any, sc: any, eventId: string, userId: string): Promise<void> {
+  const { data, error } = await sc.from("event_join_requests").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_join_requests", error);
+  if (data?.status === "pending") { res.status(201).json({ ok: true, status: "pending" }); return; }
+  sendError(res, "conflict", data?.status === "approved" ? "The host has approved your request already. Open the event again to join."
+    : data ? "The host declined your request for this event, so it can't be sent again." : "Your request changed meanwhile. Please send it again.");
 }

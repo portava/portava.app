@@ -38,7 +38,7 @@ const blocks = (text: string) => [...text.matchAll(/```sql\n([\s\S]*?)```/g)].ma
 const sqlWith = (title: string, text: string) => { const found = blocks(section(title)).filter((s) => s.includes(text)); assert.equal(found.length, 1, text); return found[0]!; };
 
 const ORDER = numbers(section("Order").split("\n")[0]!);
-const BACK = numbers(section("Rollback").split("\n").find((line) => line.startsWith("4441"))!);
+const BACK = numbers(section("Rollback").split("\n").find((line) => line.startsWith("4471"))!);
 const RECEIPT = sqlWith("The window", "INSERT INTO public.schema_migration_ledger");
 const PAIRED = sqlWith("The window", "roam_approval_restarts");
 const BY_HAND = sqlWith("Locks", "SET lock_timeout"), SETTINGS = BY_HAND.split("\n").filter((line) => line.startsWith("SET ")).join("\n");
@@ -146,7 +146,7 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
   after(async () => { await w?.close(); });
 
   it("the start: nothing of the window is installed, and old grants, a claimed job and a paired stop are waiting", async () => {
-    assert.deepEqual(await pending(), [...ORDER, 4440, 4441]);
+    assert.deepEqual(await pending(), [...ORDER, 4440, 4441, 4471]);
     // The body that 4334 left, which is the first digest 4343 looks for.
     assert.equal(await w.root.one("SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.roam_coordinate(uuid,uuid,text,jsonb)'::regprocedure"), "401ab5da1d7cd4a25397719bc8c5f7ba3bea56935fa2b21af268e6e3c13159a6");
     for (const n of ORDER) for (const [, kind, name] of migration(n).matchAll(/^CREATE (TABLE|FUNCTION|TRIGGER)(?: IF NOT EXISTS)? (?:public\.)?(\w+)/gm))
@@ -212,7 +212,7 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
       await editor.client.query(row);
       await changed(`${n}`, states);
     }
-    assert.deepEqual(await pending(), [...ORDER.slice(2), 4440, 4441], "the planner takes the rows for a proof, and goes on after 4434 by itself");
+    assert.deepEqual(await pending(), [...ORDER.slice(2), 4440, 4441, 4471], "the planner takes the rows for a proof, and goes on after 4434 by itself");
 
     const after: Record<number, [Record<string, string>, RegExp | null]> = {
       4369: [{}, null],
@@ -227,7 +227,7 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
       4433: [{}, null],
       4434: [{ old: "0 approved, needs_review", revived: "0 approved, needs_review", back: "0 approved, needs_review", gone: "0 approved, needs_review", withdrawn: "0 approved, needs_review", claimed: "0 approved, needs_review",
         over: "2 approved, needs_review", other: "2 approved, needs_review, ended" }, null],
-      4440: [{}, null], 4441: [{}, null],
+      4440: [{}, null], 4441: [{}, null], 4471: [{}, null],
     };
     const files = (await pending()).map(fileOf), sqlOf = (f: string) => DISK.find((m) => m.filename === f)!.sql;
     for (const file of files) {

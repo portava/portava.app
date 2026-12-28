@@ -146,8 +146,8 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     const text = (name: string) => readFileSync(new URL(`../../../../../docs/qualification/roam/${name}.md`, import.meta.url), "utf8");
     const apply = text("apply-4428-4432"), recovery = text("coordinator-recovery");
     const list = (from: string, line: RegExp) => { const found = [...from.matchAll(line)]; assert.equal(found.length, 1, String(line)); return found[0]![1]!.match(/\d{4}/g)!.map(Number); };
-    // Everything newer is installed here, so it is the turn of 4441 alone.
-    const back = list(apply, /^(4441(?:, \d{4})+)\.$/gm).slice(1);
+    // Everything newer is installed here, so it is the turn of 4471 alone.
+    const back = list(apply, /^(4471(?:, \d{4})+)\.$/gm).slice(1);
     const table = [...recovery.matchAll(/^\| \d+ \| \[(\d{4})\]/gm)].map((m) => Number(m[1])).slice(1), older = list(recovery, /^(4332(?:, \d{4})+ and \d{4}) come after 4333, in that order\./gm);
     const runs = new Map<number, boolean>();
     await undone(async () => {
@@ -186,7 +186,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
         ON CONFLICT(flag) DO UPDATE SET enabled=false`);
       // 4333 checks its other successors first, and 4434 is on top of all of these.
-      for (const above of n === 4333 ? [4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334] : [4434]) await w.script(statements(above));
+      for (const above of n === 4333 ? [4471, 4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334] : n === 4440 ? [4441] : [4434]) await w.script(statements(above));
       for (const later of [...laters].reverse()) {
         await w.root.all("SAVEPOINT s");
         await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
@@ -469,10 +469,10 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441, 4471];
 const DEADLINES = [4372, 4373, 4374, 4467];
 const FILING = [4350, 4351, 4390];
-const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471];
 const TIMERS = [4360, 4361];
 const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
 const OPTIONS = [4319, 4335, 4340, 4342];

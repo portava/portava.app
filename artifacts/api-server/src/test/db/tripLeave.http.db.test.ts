@@ -70,6 +70,7 @@ it("a traveler leaves, declines the way back, accepts it later, and never sees w
   const flag = (name: string, on: boolean) => exec(`INSERT INTO feature_flags(flag,enabled) VALUES('${name}',${on}) ON CONFLICT (flag) DO UPDATE SET enabled=excluded.enabled`);
   const receipt = (file: string, sum: string) => exec(`INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${file}','${sum}','ci') ON CONFLICT (filename) DO UPDATE SET checksum=excluded.checksum`);
   for (const [file, sum] of migrationContracts) if (file !== LEAVE) receipt(file, sum);
+  exec(`DELETE FROM schema_migration_ledger WHERE filename='${LEAVE}'`); // a copy of a database that recorded it: the first part is without
   connect();
 
   const app = express();
