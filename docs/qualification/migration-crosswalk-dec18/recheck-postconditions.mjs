@@ -46,8 +46,11 @@ const declarations = new Map(trees.merged.map((f) => [f, supersededPostcondition
 const hasOne = (f) => onDisk.has(f) && postconditionBlocks(sqlOf(f)).length > 0;
 const rerun = (files) => planPostconditionRerun(files, applied, declarations, hasOne);
 
-const steps = psql(`SELECT notes, filename FROM public.schema_migration_ledger WHERE notes LIKE 'disposable crosswalk replay %' ORDER BY filename COLLATE "C";`).split('\n').filter(Boolean).map((l) => l.split('|'));
-const lastStep = steps.map(([notes]) => notes).sort().at(-1);
+// The restore rehearsal preserves the first two stages and records the
+// reapplication under its own note. Otherwise this check selects stage two.
+const restored = 'disposable reapply after restore';
+const steps = psql(`SELECT notes, filename FROM public.schema_migration_ledger WHERE notes LIKE 'disposable crosswalk replay %' OR notes = '${restored}' ORDER BY filename COLLATE "C";`).split('\n').filter(Boolean).map((l) => l.split('|'));
+const lastStep = steps.some(([notes]) => notes === restored) ? restored : steps.map(([notes]) => notes).sort().at(-1);
 const lastApply = steps.filter(([notes, f]) => notes === lastStep && applied.has(f)).map(([, f]) => f);
 if (!lastApply.length) throw new Error('the ledger names no file applied by the last step');
 

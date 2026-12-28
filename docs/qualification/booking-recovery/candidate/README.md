@@ -1,0 +1,47 @@
+# Paired recovery and checkout qualification
+
+These two local candidates use the booking range reserved on December 27. They are outside the shared migration directory. Their forward and reverse SHA-256 values appear in that order in manifest.csv. The [combined December 28 rehearsal](../../migration-crosswalk-dec18/dec28-combined.md) covers 129 files and excludes both candidates.
+
+The first candidate, 4435, combines the paired job clock, coordinator approval cycles and Roam activity notices. It installs the notices before it classifies old jobs of unknown age. It checks the original 4429 registration and claim bodies and requires a paused, isolated booking test clone.
+
+The second candidate, 4436, combines the six existing booking and Finance proposals under one transaction. It retains evidence of a second capture for Finance to resolve. It keeps a separate decision for an authorized price change. The earlier one-capture-per-booking prototype is incompatible with this decision.
+
+## Operator checks
+
+Read the stopped registration and the two native operations. A database operator can call the following function on the isolated clone with the three observed UUIDs.
+
+```sql
+SELECT public.trail_close_unused_pair(:pair_id, :buddy_operation, :roam_operation);
+```
+
+Only a stopped pair with an explicit no-effect Buddy result and unused Roam job can close. A receipt, payment, dependent replacement, open funding or missing proof leaves the pair in place. Neither the worker nor a client role can call this function. A lock conflict means a worker is still changing the record. Read it again after the worker finishes. A false result leaves the decision with the native owners. Never clear a receipt to make a pair eligible.
+
+A successful closure retains the old identities and reason. A repeated call with the same three UUIDs is idempotent. The booker must submit a new handover. The registration needs a new Buddy hold, new delegated Roam operation, valid reviews and the same booking and stop. Existing approvals are checked again against the active coordinator. No automatic dispatch follows a closure.
+
+## Rehearsal limits
+
+Run bookingPairIntegration.db.test.ts with the local database suite. It uses a real PostgreSQL clone and the repository's synthetic Trips review and Buddy data. It exercises the owner functions and workers' database calls. The Trail stop belongs to the approved itinerary. The Roam request points to a separate trip plan item. Registration checks the reviewed stop against the place, party, price and times. Expiry follows the operation to the linked item in that same trip. A lost reply can leave both native receipts in place while the host has yet to admit the party. In that case the matching request in the admission ledger permits reconciliation inside the existing deadline. It cannot grant host approval.
+
+The restart suite defaults to the release schema. To exercise the combined candidate, use a dedicated disposable PostgreSQL server with the restart suite's cluster ID, local gateway and restart permissions configured. Stop all other tests on that server first. From the API directory run
+
+```sh
+BOOKING_PAIR_CANDIDATE=1 node --import tsx/esm --test --test-concurrency=1 src/test/db/roamPairRestart.http.db.test.ts
+```
+
+The suite checks the manifest, pauses Roam on each fresh clone, installs both layers and starts the API. Both replacement orders passed on PostgreSQL 16.15 and 17.11, including real restarts of PostgreSQL, PostgREST and the API. The exercise uses a simulated payment processor that survives each restart. External charges, provider outages and release deployment remain outside the evidence.
+
+Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body. A pending recovery, retained decision, approval evidence or stop notice blocks the recovery rollback. Preserve the database and reconcile the evidence. Never discard a real payment or a user notice to force a rollback.
+
+## Local rehearsal in migration order
+
+The [reconciled 21-file chain](dec28-reconciled-chain.json) supersedes the earlier comparison for digests 4468–4470. The two private clones agreed on all 21 receipts. Both reversed the two recovery candidates and left zero files pending on retry. These results cover isolated qualification only. The release hold and the target and processor conditions remain open.
+
+The [December 28 receipt comparison](dec28-chain.json) covers the same 21 files on PostgreSQL 16.15 and 17.11. A fresh template ended at 4434. On a private clone, the planner applied 4435 and 4436 and found nothing pending on retry. Attempting to reverse 4435 first failed and retained both receipts. Reversing 4436 then 4435 restored the original owner. The planner then applied both candidates followed by all 19 later files through 4472. The client roles could not run the operator closure. The trial commission rule stayed off.
+
+To repeat this test, build a dedicated loopback cluster using the local database harness with `LOCAL_DB_TO=4435`. Set `cron.launch_active_jobs=off` and use `postgres` as the cron database before cloning. Supply the loopback `LOCAL_DB_URL` ending in `/portava_local` and that disposable cluster's `PORTAVA_TEST_CLUSTER_ID`. Run the following from the repository root.
+
+```sh
+node docs/qualification/booking-recovery/candidate/rehearse.mjs
+```
+
+The runner creates and drops its own test database. Only the test clone receives the pause flag or synthetic receipts. The [shared-history plan](../../migration-crosswalk-dec18/dec28-combined.csv) excludes these two locally reserved candidates. Deployment still requires a separate decision and a target inventory.

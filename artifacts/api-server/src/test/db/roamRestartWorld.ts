@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { fork, spawnSync, type ChildProcess } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,7 +52,23 @@ async function restartServer(before: Session) {
 }
 
 export async function roamRestartWorld(label: string) {
-  const w = await bookingOwnerWorld(label);
+  // Opt in only on a disposable server. Keep the release-schema run as the default.
+  const combined = process.env["BOOKING_PAIR_CANDIDATE"] === "1";
+  const w = await bookingOwnerWorld(combined ? "roam_notices" : label);
+  if (combined) {
+    try {
+      const { candidate, manifest } = await import("../../../../../docs/qualification/booking-recovery/candidate/bundle.mjs");
+      const pin = new URL("../../../../../docs/qualification/booking-recovery/candidate/manifest.csv", import.meta.url);
+      assert.equal(manifest, readFileSync(pin, "utf8"));
+      await w.script("INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false) ON CONFLICT(flag) DO UPDATE SET enabled=false");
+      for (const layer of candidate) await w.script(layer.forward);
+      assert.equal(await w.root.one("SELECT to_regclass('public.trail_closed_pairs') IS NOT NULL AND to_regclass('public.rab_supplementary_charges') IS NOT NULL"), true);
+      console.log("Paired restart rehearsal", label, candidate.map(layer => layer.name));
+    } catch (error) {
+      await w.close();
+      throw error;
+    }
+  }
   let db = w.root;
   const who = Object.fromEntries(PEOPLE.map((p) => [p, randomUUID()])) as Record<Person, string>;
   const one = <T = any>(sql: string, args: unknown[] = []) => db.one<T>(sql, args), all = <T = Json>(sql: string, args: unknown[] = []) => db.all<T>(sql, args);

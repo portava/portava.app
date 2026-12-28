@@ -13981,15 +13981,6 @@
     },
     {
       "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 106,
-      "via": null,
-      "kind": "rpc",
-      "method": "rpc",
-      "table": null,
-      "name": "layover_buddy_accept_change"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
       "line": 113,
       "via": null,
       "kind": "filter",

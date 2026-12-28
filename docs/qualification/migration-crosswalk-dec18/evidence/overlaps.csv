@@ -29,11 +29,12 @@ pr827-first,constraint,public.message_threads.chk_thread_context,release change 
 pr827-first,constraint,public.moderation_actions.moderation_actions_terminal_target,changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,function,public.can_see_postcard(pc_id uuid),changed only in the hybrid,,,4425_postcard_follows_post.sql
 pr827-first,function,public.canonical_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
+pr827-first,function,"public.claim_invite_link_slot_for_user(p_link_id uuid, p_user_id uuid)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,function,public.discovery_admin_audit_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,function,public.layover_buddy_booking_guard(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,function,public.system_promote_admissible_intel_claims(p_now timestamp with time zone),changed only in the hybrid,,,4426_intel_promotion_contributor_consent.sql
 pr827-first,function,public.trip_events_refuse_update(),changed only in the hybrid,,,4421_account_table_doors.sql
-pr827-first,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql
+pr827-first,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql 4471_trip_proposal_expiry.sql
 pr827-first,function,public.trip_members_end_thread_membership(),release change altered,4329_trip_chat_departure.sql,,4329_trip_chat_departure.sql 4443_trip_removed_chat_return.sql
 pr827-first,function,public.trip_reservation_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,function,public.trip_reservation_events_no_direct_delete(),changed only in the hybrid,,,4421_account_table_doors.sql
@@ -78,9 +79,12 @@ pr827-first,function,public.rab_intro_request_guard(),release change altered,422
 pr827-first,function,public.rab_market_checkout(),release change altered,4214_rab_marketplace_checkout.sql,,4214_rab_marketplace_checkout.sql 4419_booking_records_without_person.sql
 pr827-first,function,public.rab_protect_studio_package(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 pr827-first,function,"public.rab_record_cash(p_actor uuid, p_booking uuid, p_transfer uuid, p_revision integer, p_amount bigint, p_currency text, p_direction text)",release change altered,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql,,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql 4419_booking_records_without_person.sql
+pr827-first,function,public.rab_refresh_review_release(p_booking uuid),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
+pr827-first,function,public.rab_release_due_reviews(),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
 pr827-first,function,public.rab_repair_trip_projection(p_request uuid),release change altered,4203_rab_trip_projection.sql 4209_rab_service_plans.sql,,4203_rab_trip_projection.sql 4209_rab_service_plans.sql 4416_rab_appointment_overlap.sql
 pr827-first,function,public.rab_save_experience_receipt(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 pr827-first,function,"public.rab_staffing_action(p_actor uuid, p_market text, p_service text, p_month date, p_action text, p_close boolean)",release change altered,4225_rab_marketplace_reads.sql,,4225_rab_marketplace_reads.sql 4419_booking_records_without_person.sql
+pr827-first,function,"public.rab_suggest_booking_changes(p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text)",release change altered,4372_rab_answer_write_deadline.sql,,4372_rab_answer_write_deadline.sql 4467_rab_one_change_decision.sql
 pr827-first,function,public.refuse_buddy_booking_during_deletion(),release change altered,4402_account_deletion_owner_rules.sql,,4402_account_deletion_owner_rules.sql 4419_booking_records_without_person.sql
 pr827-first,function,"public.roam_core_claim(worker_principal uuid, claim uuid)",release change altered,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql,,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql 4434_roam_unsent_expiry.sql
 pr827-first,function,"public.roam_core_enqueue(actor uuid, link_key uuid, terms jsonb)",release change altered,4244_roam_core_jobs.sql,,4244_roam_core_jobs.sql 4434_roam_unsent_expiry.sql
@@ -209,6 +213,7 @@ pr827-first,constraint,public.event_menu_community_assignments.event_menu_commun
 pr827-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_reason_check,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,constraint,public.intel_historical_patterns.intel_historical_patterns_min_contributors,changed only in the hybrid,,,4415_intel_pattern_min_contributors.sql
+pr827-first,constraint,public.rent_buddy_bookings.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
 pr827-first,constraint,public.roam_approval_restarts.roam_approval_restarts_link_fkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 pr827-first,constraint,public.roam_approval_restarts.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 pr827-first,constraint,public.roam_core_jobs.roam_core_jobs_unsent_reason_check,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
@@ -255,7 +260,11 @@ pr827-first,function,public.check_telegraph_plan_suggestion(),changed only in th
 pr827-first,function,public.check_telegraph_poll_suggestion(),changed only in the hybrid,,,4454_telegraph_card_once_in_a_poll.sql
 pr827-first,function,public.circle_chat_lost_owner(),changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+pr827-first,function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+pr827-first,function,public.friend_pair_blocked(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,function,public.mark_unknown_deletion_counts(),changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
 pr827-first,function,public.person_leaves_only_by_deletion(),changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -263,9 +272,14 @@ pr827-first,function,"public.publish_story(p_owner uuid, p_operation uuid, p_upl
 pr827-first,function,public.queue_trip_departure_notice(),changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[])",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 pr827-first,function,public.rab_check_addon_charge(),changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+pr827-first,function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,function,public.rab_expire_standalone_hold(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+pr827-first,function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,function,public.rab_retire_cancelled_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 pr827-first,function,public.rab_retire_coordinator_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+pr827-first,function,public.rab_review_anonymous(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,function,public.rab_review_counts(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,function,public.rab_set_public_rating(p_user uuid),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 pr827-first,function,public.record_story_publication(),changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,function,public.refuse_deletion_while_buddy_unsettled(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,function,public.refuse_deletion_while_number_held(),changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -286,6 +300,7 @@ pr827-first,function,"public.story_request_hash(p_upload text, s public.stories)
 pr827-first,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone)",changed only in the hybrid,,,4440_trip_leave.sql
 pr827-first,function,public.trip_lost_organizer(),changed only in the hybrid,,,4421_account_table_doors.sql
+pr827-first,function,public.trip_members_link_still_open(),changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,function,public.trip_return_unanswered_records(),changed only in the hybrid,,,4427_trip_record_invited_again.sql
 pr827-first,grant-column,public.safe_return_pending_alerts.attempt TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 pr827-first,grant-column,public.safe_return_pending_alerts.retry_at TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -331,8 +346,14 @@ pr827-first,grant-function,public.check_telegraph_poll_suggestion() TO postgres,
 pr827-first,grant-function,public.circle_chat_lost_owner() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+pr827-first,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO postgres",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+pr827-first,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO service_role",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+pr827-first,grant-function,public.friend_pair_blocked() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO postgres",changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO service_role",changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,grant-function,public.mark_unknown_deletion_counts() TO postgres,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -343,9 +364,19 @@ pr827-first,grant-function,public.queue_trip_departure_notice() TO postgres,chan
 pr827-first,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO postgres",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 pr827-first,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO service_role",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 pr827-first,grant-function,public.rab_check_addon_charge() TO postgres,changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+pr827-first,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+pr827-first,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,grant-function,public.rab_expire_standalone_hold() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+pr827-first,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+pr827-first,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,grant-function,public.rab_retire_cancelled_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 pr827-first,grant-function,public.rab_retire_coordinator_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+pr827-first,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,grant-function,public.rab_set_public_rating(p_user uuid) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+pr827-first,grant-function,public.rab_set_public_rating(p_user uuid) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 pr827-first,grant-function,public.record_story_publication() TO postgres,changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,grant-function,public.record_story_publication() TO service_role,changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,grant-function,public.refuse_deletion_while_buddy_unsettled() TO postgres,changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -378,6 +409,8 @@ pr827-first,grant-function,"public.story_upload_key(p_owner uuid, p_media text) 
 pr827-first,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO postgres",changed only in the hybrid,,,4440_trip_leave.sql
 pr827-first,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role",changed only in the hybrid,,,4440_trip_leave.sql
 pr827-first,grant-function,public.trip_lost_organizer() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
+pr827-first,grant-function,public.trip_members_link_still_open() TO postgres,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+pr827-first,grant-function,public.trip_members_link_still_open() TO service_role,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,grant-function,public.trip_return_unanswered_records() TO postgres,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 pr827-first,grant-function,public.trip_return_unanswered_records() TO service_role,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 pr827-first,grant-relation,public.account_table_ruling_now TO postgres,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -408,11 +441,16 @@ pr827-first,index,public.ban_return_signs_code,changed only in the hybrid,,,4422
 pr827-first,index,public.ban_return_signs_keep_until,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,index,public.events_city_trgm_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
 pr827-first,index,public.events_not_over_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
+pr827-first,index,public.friend_requests_one_per_direction,changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,index,public.meetup_time_options_one_confirmed,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+pr827-first,index,public.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
+pr827-first,index,public.rab_reviews_subject,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 pr827-first,index,public.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 pr827-first,index,public.safe_return_pending_alerts_pkey,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 pr827-first,index,public.safe_return_pending_due,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -450,6 +488,7 @@ pr827-first,table,public.safe_return_pending_alerts,changed only in the hybrid,,
 pr827-first,table,public.story_publication_receipts,changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,table,public.trip_departure_notices,changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,trigger,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,trigger,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,trigger,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 pr827-first,trigger,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 pr827-first,trigger,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -478,6 +517,7 @@ pr827-first,trigger,public.stories.stories_record_publication,changed only in th
 pr827-first,trigger,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,trigger,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 pr827-first,trigger,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+pr827-first,trigger,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,trigger,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 pr827-first,trigger,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,trigger,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -485,7 +525,9 @@ pr827-first,trigger,public.user_deletion_requests.refuse_claim_while_operator_ne
 pr827-first,trigger,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,trigger,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 pr827-first,trigger,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+pr827-first,trigger,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,trigger-enabled,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,trigger-enabled,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,trigger-enabled,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 pr827-first,trigger-enabled,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 pr827-first,trigger-enabled,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -514,6 +556,7 @@ pr827-first,trigger-enabled,public.stories.stories_record_publication,changed on
 pr827-first,trigger-enabled,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 pr827-first,trigger-enabled,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 pr827-first,trigger-enabled,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+pr827-first,trigger-enabled,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 pr827-first,trigger-enabled,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 pr827-first,trigger-enabled,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 pr827-first,trigger-enabled,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -521,6 +564,7 @@ pr827-first,trigger-enabled,public.user_deletion_requests.refuse_claim_while_ope
 pr827-first,trigger-enabled,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 pr827-first,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 pr827-first,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+pr827-first,trigger-enabled,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,column,public.admin_access_log.admin_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 shared-ci,column,public.circle_meeting_points.host_user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 shared-ci,column,public.compass_feedback.user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -551,11 +595,12 @@ shared-ci,constraint,public.message_threads.chk_thread_context,release change al
 shared-ci,constraint,public.moderation_actions.moderation_actions_terminal_target,changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,function,public.can_see_postcard(pc_id uuid),changed only in the hybrid,,,4425_postcard_follows_post.sql
 shared-ci,function,public.canonical_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
+shared-ci,function,"public.claim_invite_link_slot_for_user(p_link_id uuid, p_user_id uuid)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,function,public.discovery_admin_audit_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,function,public.layover_buddy_booking_guard(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,function,public.system_promote_admissible_intel_claims(p_now timestamp with time zone),changed only in the hybrid,,,4426_intel_promotion_contributor_consent.sql
 shared-ci,function,public.trip_events_refuse_update(),changed only in the hybrid,,,4421_account_table_doors.sql
-shared-ci,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql
+shared-ci,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql 4471_trip_proposal_expiry.sql
 shared-ci,function,public.trip_members_end_thread_membership(),release change altered,4329_trip_chat_departure.sql,,4329_trip_chat_departure.sql 4443_trip_removed_chat_return.sql
 shared-ci,function,public.trip_reservation_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,function,public.trip_reservation_events_no_direct_delete(),changed only in the hybrid,,,4421_account_table_doors.sql
@@ -600,9 +645,12 @@ shared-ci,function,public.rab_intro_request_guard(),release change altered,4226_
 shared-ci,function,public.rab_market_checkout(),release change altered,4214_rab_marketplace_checkout.sql,,4214_rab_marketplace_checkout.sql 4419_booking_records_without_person.sql
 shared-ci,function,public.rab_protect_studio_package(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 shared-ci,function,"public.rab_record_cash(p_actor uuid, p_booking uuid, p_transfer uuid, p_revision integer, p_amount bigint, p_currency text, p_direction text)",release change altered,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql,,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql 4419_booking_records_without_person.sql
+shared-ci,function,public.rab_refresh_review_release(p_booking uuid),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
+shared-ci,function,public.rab_release_due_reviews(),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
 shared-ci,function,public.rab_repair_trip_projection(p_request uuid),release change altered,4203_rab_trip_projection.sql 4209_rab_service_plans.sql,,4203_rab_trip_projection.sql 4209_rab_service_plans.sql 4416_rab_appointment_overlap.sql
 shared-ci,function,public.rab_save_experience_receipt(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 shared-ci,function,"public.rab_staffing_action(p_actor uuid, p_market text, p_service text, p_month date, p_action text, p_close boolean)",release change altered,4225_rab_marketplace_reads.sql,,4225_rab_marketplace_reads.sql 4419_booking_records_without_person.sql
+shared-ci,function,"public.rab_suggest_booking_changes(p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text)",release change altered,4372_rab_answer_write_deadline.sql,,4372_rab_answer_write_deadline.sql 4467_rab_one_change_decision.sql
 shared-ci,function,public.refuse_buddy_booking_during_deletion(),release change altered,4402_account_deletion_owner_rules.sql,,4402_account_deletion_owner_rules.sql 4419_booking_records_without_person.sql
 shared-ci,function,"public.roam_core_claim(worker_principal uuid, claim uuid)",release change altered,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql,,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql 4434_roam_unsent_expiry.sql
 shared-ci,function,"public.roam_core_enqueue(actor uuid, link_key uuid, terms jsonb)",release change altered,4244_roam_core_jobs.sql,,4244_roam_core_jobs.sql 4434_roam_unsent_expiry.sql
@@ -731,6 +779,7 @@ shared-ci,constraint,public.event_menu_community_assignments.event_menu_communit
 shared-ci,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,constraint,public.event_menu_community_assignments.event_menu_community_assignments_reason_check,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,constraint,public.intel_historical_patterns.intel_historical_patterns_min_contributors,changed only in the hybrid,,,4415_intel_pattern_min_contributors.sql
+shared-ci,constraint,public.rent_buddy_bookings.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
 shared-ci,constraint,public.roam_approval_restarts.roam_approval_restarts_link_fkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 shared-ci,constraint,public.roam_approval_restarts.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 shared-ci,constraint,public.roam_core_jobs.roam_core_jobs_unsent_reason_check,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
@@ -777,7 +826,11 @@ shared-ci,function,public.check_telegraph_plan_suggestion(),changed only in the 
 shared-ci,function,public.check_telegraph_poll_suggestion(),changed only in the hybrid,,,4454_telegraph_card_once_in_a_poll.sql
 shared-ci,function,public.circle_chat_lost_owner(),changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+shared-ci,function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+shared-ci,function,public.friend_pair_blocked(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,function,public.mark_unknown_deletion_counts(),changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
 shared-ci,function,public.person_leaves_only_by_deletion(),changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -785,9 +838,14 @@ shared-ci,function,"public.publish_story(p_owner uuid, p_operation uuid, p_uploa
 shared-ci,function,public.queue_trip_departure_notice(),changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[])",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 shared-ci,function,public.rab_check_addon_charge(),changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+shared-ci,function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,function,public.rab_expire_standalone_hold(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+shared-ci,function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,function,public.rab_retire_cancelled_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 shared-ci,function,public.rab_retire_coordinator_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+shared-ci,function,public.rab_review_anonymous(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,function,public.rab_review_counts(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,function,public.rab_set_public_rating(p_user uuid),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 shared-ci,function,public.record_story_publication(),changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,function,public.refuse_deletion_while_buddy_unsettled(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,function,public.refuse_deletion_while_number_held(),changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -808,6 +866,7 @@ shared-ci,function,"public.story_request_hash(p_upload text, s public.stories)",
 shared-ci,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone)",changed only in the hybrid,,,4440_trip_leave.sql
 shared-ci,function,public.trip_lost_organizer(),changed only in the hybrid,,,4421_account_table_doors.sql
+shared-ci,function,public.trip_members_link_still_open(),changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,function,public.trip_return_unanswered_records(),changed only in the hybrid,,,4427_trip_record_invited_again.sql
 shared-ci,grant-column,public.safe_return_pending_alerts.attempt TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 shared-ci,grant-column,public.safe_return_pending_alerts.retry_at TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -853,8 +912,14 @@ shared-ci,grant-function,public.check_telegraph_poll_suggestion() TO postgres,ch
 shared-ci,grant-function,public.circle_chat_lost_owner() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+shared-ci,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO postgres",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+shared-ci,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO service_role",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+shared-ci,grant-function,public.friend_pair_blocked() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO postgres",changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO service_role",changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,grant-function,public.mark_unknown_deletion_counts() TO postgres,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -865,9 +930,19 @@ shared-ci,grant-function,public.queue_trip_departure_notice() TO postgres,change
 shared-ci,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO postgres",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 shared-ci,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO service_role",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 shared-ci,grant-function,public.rab_check_addon_charge() TO postgres,changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+shared-ci,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+shared-ci,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,grant-function,public.rab_expire_standalone_hold() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+shared-ci,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+shared-ci,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,grant-function,public.rab_retire_cancelled_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 shared-ci,grant-function,public.rab_retire_coordinator_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+shared-ci,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,grant-function,public.rab_set_public_rating(p_user uuid) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+shared-ci,grant-function,public.rab_set_public_rating(p_user uuid) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 shared-ci,grant-function,public.record_story_publication() TO postgres,changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,grant-function,public.record_story_publication() TO service_role,changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,grant-function,public.refuse_deletion_while_buddy_unsettled() TO postgres,changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -900,6 +975,8 @@ shared-ci,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO
 shared-ci,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO postgres",changed only in the hybrid,,,4440_trip_leave.sql
 shared-ci,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role",changed only in the hybrid,,,4440_trip_leave.sql
 shared-ci,grant-function,public.trip_lost_organizer() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
+shared-ci,grant-function,public.trip_members_link_still_open() TO postgres,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+shared-ci,grant-function,public.trip_members_link_still_open() TO service_role,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,grant-function,public.trip_return_unanswered_records() TO postgres,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 shared-ci,grant-function,public.trip_return_unanswered_records() TO service_role,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 shared-ci,grant-relation,public.account_table_ruling_now TO postgres,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -930,11 +1007,16 @@ shared-ci,index,public.ban_return_signs_code,changed only in the hybrid,,,4422_r
 shared-ci,index,public.ban_return_signs_keep_until,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,index,public.events_city_trgm_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
 shared-ci,index,public.events_not_over_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
+shared-ci,index,public.friend_requests_one_per_direction,changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,index,public.meetup_time_options_one_confirmed,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+shared-ci,index,public.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
+shared-ci,index,public.rab_reviews_subject,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 shared-ci,index,public.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 shared-ci,index,public.safe_return_pending_alerts_pkey,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 shared-ci,index,public.safe_return_pending_due,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -972,6 +1054,7 @@ shared-ci,table,public.safe_return_pending_alerts,changed only in the hybrid,,,4
 shared-ci,table,public.story_publication_receipts,changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,table,public.trip_departure_notices,changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,trigger,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,trigger,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,trigger,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 shared-ci,trigger,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 shared-ci,trigger,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1000,6 +1083,7 @@ shared-ci,trigger,public.stories.stories_record_publication,changed only in the 
 shared-ci,trigger,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,trigger,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 shared-ci,trigger,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+shared-ci,trigger,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,trigger,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 shared-ci,trigger,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,trigger,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1007,7 +1091,9 @@ shared-ci,trigger,public.user_deletion_requests.refuse_claim_while_operator_need
 shared-ci,trigger,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,trigger,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 shared-ci,trigger,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+shared-ci,trigger,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,trigger-enabled,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,trigger-enabled,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,trigger-enabled,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 shared-ci,trigger-enabled,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 shared-ci,trigger-enabled,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1036,6 +1122,7 @@ shared-ci,trigger-enabled,public.stories.stories_record_publication,changed only
 shared-ci,trigger-enabled,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 shared-ci,trigger-enabled,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 shared-ci,trigger-enabled,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+shared-ci,trigger-enabled,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 shared-ci,trigger-enabled,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 shared-ci,trigger-enabled,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 shared-ci,trigger-enabled,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1043,6 +1130,7 @@ shared-ci,trigger-enabled,public.user_deletion_requests.refuse_claim_while_opera
 shared-ci,trigger-enabled,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 shared-ci,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 shared-ci,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+shared-ci,trigger-enabled,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,column,public.admin_access_log.admin_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 release-first,column,public.circle_meeting_points.host_user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 release-first,column,public.compass_feedback.user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1073,11 +1161,12 @@ release-first,constraint,public.message_threads.chk_thread_context,release chang
 release-first,constraint,public.moderation_actions.moderation_actions_terminal_target,changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,function,public.can_see_postcard(pc_id uuid),changed only in the hybrid,,,4425_postcard_follows_post.sql
 release-first,function,public.canonical_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
+release-first,function,"public.claim_invite_link_slot_for_user(p_link_id uuid, p_user_id uuid)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,function,public.discovery_admin_audit_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,function,public.layover_buddy_booking_guard(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,function,public.system_promote_admissible_intel_claims(p_now timestamp with time zone),changed only in the hybrid,,,4426_intel_promotion_contributor_consent.sql
 release-first,function,public.trip_events_refuse_update(),changed only in the hybrid,,,4421_account_table_doors.sql
-release-first,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql
+release-first,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql 4471_trip_proposal_expiry.sql
 release-first,function,public.trip_members_end_thread_membership(),release change altered,4329_trip_chat_departure.sql,,4329_trip_chat_departure.sql 4443_trip_removed_chat_return.sql
 release-first,function,public.trip_reservation_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,function,public.trip_reservation_events_no_direct_delete(),changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1122,9 +1211,12 @@ release-first,function,public.rab_intro_request_guard(),release change altered,4
 release-first,function,public.rab_market_checkout(),release change altered,4214_rab_marketplace_checkout.sql,,4214_rab_marketplace_checkout.sql 4419_booking_records_without_person.sql
 release-first,function,public.rab_protect_studio_package(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 release-first,function,"public.rab_record_cash(p_actor uuid, p_booking uuid, p_transfer uuid, p_revision integer, p_amount bigint, p_currency text, p_direction text)",release change altered,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql,,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql 4419_booking_records_without_person.sql
+release-first,function,public.rab_refresh_review_release(p_booking uuid),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
+release-first,function,public.rab_release_due_reviews(),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
 release-first,function,public.rab_repair_trip_projection(p_request uuid),release change altered,4203_rab_trip_projection.sql 4209_rab_service_plans.sql,,4203_rab_trip_projection.sql 4209_rab_service_plans.sql 4416_rab_appointment_overlap.sql
 release-first,function,public.rab_save_experience_receipt(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 release-first,function,"public.rab_staffing_action(p_actor uuid, p_market text, p_service text, p_month date, p_action text, p_close boolean)",release change altered,4225_rab_marketplace_reads.sql,,4225_rab_marketplace_reads.sql 4419_booking_records_without_person.sql
+release-first,function,"public.rab_suggest_booking_changes(p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text)",release change altered,4372_rab_answer_write_deadline.sql,,4372_rab_answer_write_deadline.sql 4467_rab_one_change_decision.sql
 release-first,function,public.refuse_buddy_booking_during_deletion(),release change altered,4402_account_deletion_owner_rules.sql,,4402_account_deletion_owner_rules.sql 4419_booking_records_without_person.sql
 release-first,function,"public.roam_core_claim(worker_principal uuid, claim uuid)",release change altered,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql,,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql 4434_roam_unsent_expiry.sql
 release-first,function,"public.roam_core_enqueue(actor uuid, link_key uuid, terms jsonb)",release change altered,4244_roam_core_jobs.sql,,4244_roam_core_jobs.sql 4434_roam_unsent_expiry.sql
@@ -1250,6 +1342,7 @@ release-first,constraint,public.event_menu_community_assignments.event_menu_comm
 release-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_reason_check,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,constraint,public.intel_historical_patterns.intel_historical_patterns_min_contributors,changed only in the hybrid,,,4415_intel_pattern_min_contributors.sql
+release-first,constraint,public.rent_buddy_bookings.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
 release-first,constraint,public.roam_approval_restarts.roam_approval_restarts_link_fkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 release-first,constraint,public.roam_approval_restarts.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 release-first,constraint,public.roam_core_jobs.roam_core_jobs_unsent_reason_check,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
@@ -1296,7 +1389,11 @@ release-first,function,public.check_telegraph_plan_suggestion(),changed only in 
 release-first,function,public.check_telegraph_poll_suggestion(),changed only in the hybrid,,,4454_telegraph_card_once_in_a_poll.sql
 release-first,function,public.circle_chat_lost_owner(),changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+release-first,function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+release-first,function,public.friend_pair_blocked(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,function,public.mark_unknown_deletion_counts(),changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
 release-first,function,public.person_leaves_only_by_deletion(),changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1304,9 +1401,14 @@ release-first,function,"public.publish_story(p_owner uuid, p_operation uuid, p_u
 release-first,function,public.queue_trip_departure_notice(),changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[])",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 release-first,function,public.rab_check_addon_charge(),changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+release-first,function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,function,public.rab_expire_standalone_hold(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+release-first,function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,function,public.rab_retire_cancelled_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 release-first,function,public.rab_retire_coordinator_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+release-first,function,public.rab_review_anonymous(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,function,public.rab_review_counts(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,function,public.rab_set_public_rating(p_user uuid),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 release-first,function,public.record_story_publication(),changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,function,public.refuse_deletion_while_buddy_unsettled(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,function,public.refuse_deletion_while_number_held(),changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1327,6 +1429,7 @@ release-first,function,"public.story_request_hash(p_upload text, s public.storie
 release-first,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone)",changed only in the hybrid,,,4440_trip_leave.sql
 release-first,function,public.trip_lost_organizer(),changed only in the hybrid,,,4421_account_table_doors.sql
+release-first,function,public.trip_members_link_still_open(),changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,function,public.trip_return_unanswered_records(),changed only in the hybrid,,,4427_trip_record_invited_again.sql
 release-first,grant-column,public.safe_return_pending_alerts.attempt TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 release-first,grant-column,public.safe_return_pending_alerts.retry_at TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -1372,8 +1475,14 @@ release-first,grant-function,public.check_telegraph_poll_suggestion() TO postgre
 release-first,grant-function,public.circle_chat_lost_owner() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+release-first,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO postgres",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+release-first,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO service_role",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+release-first,grant-function,public.friend_pair_blocked() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO postgres",changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO service_role",changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,grant-function,public.mark_unknown_deletion_counts() TO postgres,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1384,9 +1493,19 @@ release-first,grant-function,public.queue_trip_departure_notice() TO postgres,ch
 release-first,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO postgres",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 release-first,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO service_role",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 release-first,grant-function,public.rab_check_addon_charge() TO postgres,changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+release-first,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+release-first,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,grant-function,public.rab_expire_standalone_hold() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+release-first,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+release-first,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,grant-function,public.rab_retire_cancelled_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 release-first,grant-function,public.rab_retire_coordinator_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+release-first,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,grant-function,public.rab_set_public_rating(p_user uuid) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+release-first,grant-function,public.rab_set_public_rating(p_user uuid) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 release-first,grant-function,public.record_story_publication() TO postgres,changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,grant-function,public.record_story_publication() TO service_role,changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,grant-function,public.refuse_deletion_while_buddy_unsettled() TO postgres,changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1419,6 +1538,8 @@ release-first,grant-function,"public.story_upload_key(p_owner uuid, p_media text
 release-first,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO postgres",changed only in the hybrid,,,4440_trip_leave.sql
 release-first,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role",changed only in the hybrid,,,4440_trip_leave.sql
 release-first,grant-function,public.trip_lost_organizer() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
+release-first,grant-function,public.trip_members_link_still_open() TO postgres,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+release-first,grant-function,public.trip_members_link_still_open() TO service_role,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,grant-function,public.trip_return_unanswered_records() TO postgres,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 release-first,grant-function,public.trip_return_unanswered_records() TO service_role,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 release-first,grant-relation,public.account_table_ruling_now TO postgres,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1449,11 +1570,16 @@ release-first,index,public.ban_return_signs_code,changed only in the hybrid,,,44
 release-first,index,public.ban_return_signs_keep_until,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,index,public.events_city_trgm_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
 release-first,index,public.events_not_over_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
+release-first,index,public.friend_requests_one_per_direction,changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,index,public.meetup_time_options_one_confirmed,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+release-first,index,public.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
+release-first,index,public.rab_reviews_subject,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 release-first,index,public.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 release-first,index,public.safe_return_pending_alerts_pkey,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 release-first,index,public.safe_return_pending_due,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -1491,6 +1617,7 @@ release-first,table,public.safe_return_pending_alerts,changed only in the hybrid
 release-first,table,public.story_publication_receipts,changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,table,public.trip_departure_notices,changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,trigger,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,trigger,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,trigger,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 release-first,trigger,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 release-first,trigger,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1519,6 +1646,7 @@ release-first,trigger,public.stories.stories_record_publication,changed only in 
 release-first,trigger,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,trigger,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 release-first,trigger,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+release-first,trigger,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,trigger,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 release-first,trigger,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,trigger,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1526,7 +1654,9 @@ release-first,trigger,public.user_deletion_requests.refuse_claim_while_operator_
 release-first,trigger,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,trigger,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 release-first,trigger,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+release-first,trigger,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,trigger-enabled,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,trigger-enabled,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,trigger-enabled,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 release-first,trigger-enabled,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 release-first,trigger-enabled,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1555,6 +1685,7 @@ release-first,trigger-enabled,public.stories.stories_record_publication,changed 
 release-first,trigger-enabled,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 release-first,trigger-enabled,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 release-first,trigger-enabled,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+release-first,trigger-enabled,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 release-first,trigger-enabled,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 release-first,trigger-enabled,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 release-first,trigger-enabled,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1562,6 +1693,7 @@ release-first,trigger-enabled,public.user_deletion_requests.refuse_claim_while_o
 release-first,trigger-enabled,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 release-first,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 release-first,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+release-first,trigger-enabled,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,column,public.admin_access_log.admin_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 merged,column,public.circle_meeting_points.host_user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
 merged,column,public.compass_feedback.user_id,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1592,11 +1724,12 @@ merged,constraint,public.message_threads.chk_thread_context,release change alter
 merged,constraint,public.moderation_actions.moderation_actions_terminal_target,changed only in the hybrid,,,4421_account_table_doors.sql
 merged,function,public.can_see_postcard(pc_id uuid),changed only in the hybrid,,,4425_postcard_follows_post.sql
 merged,function,public.canonical_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
+merged,function,"public.claim_invite_link_slot_for_user(p_link_id uuid, p_user_id uuid)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,function,public.discovery_admin_audit_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 merged,function,public.layover_buddy_booking_guard(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,function,public.system_promote_admissible_intel_claims(p_now timestamp with time zone),changed only in the hybrid,,,4426_intel_promotion_contributor_consent.sql
 merged,function,public.trip_events_refuse_update(),changed only in the hybrid,,,4421_account_table_doors.sql
-merged,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql
+merged,function,public.trip_kernel_execute(p_command jsonb),release change altered,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql,,4291_trip_organizer_handover.sql 4307_trip_link_and_replacement_lifecycle.sql 4325_trip_invitation_responses.sql 4327_trip_invitation_replay.sql 4328_trip_return_invitations.sql 4417_voted_plan_visible.sql 4421_account_table_doors.sql 4440_trip_leave.sql 4471_trip_proposal_expiry.sql
 merged,function,public.trip_members_end_thread_membership(),release change altered,4329_trip_chat_departure.sql,,4329_trip_chat_departure.sql 4443_trip_removed_chat_return.sql
 merged,function,public.trip_reservation_events_append_only(),changed only in the hybrid,,,4421_account_table_doors.sql
 merged,function,public.trip_reservation_events_no_direct_delete(),changed only in the hybrid,,,4421_account_table_doors.sql
@@ -1641,9 +1774,12 @@ merged,function,public.rab_intro_request_guard(),release change altered,4226_rab
 merged,function,public.rab_market_checkout(),release change altered,4214_rab_marketplace_checkout.sql,,4214_rab_marketplace_checkout.sql 4419_booking_records_without_person.sql
 merged,function,public.rab_protect_studio_package(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 merged,function,"public.rab_record_cash(p_actor uuid, p_booking uuid, p_transfer uuid, p_revision integer, p_amount bigint, p_currency text, p_direction text)",release change altered,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql,,4211_rab_segment_settlement.sql 4219_rab_finance_case_evidence.sql 4419_booking_records_without_person.sql
+merged,function,public.rab_refresh_review_release(p_booking uuid),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
+merged,function,public.rab_release_due_reviews(),release change altered,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql,,4210_rab_review_rights.sql 4310_rab_pilot_review_release.sql 4472_rab_review_one_release_rule.sql
 merged,function,public.rab_repair_trip_projection(p_request uuid),release change altered,4203_rab_trip_projection.sql 4209_rab_service_plans.sql,,4203_rab_trip_projection.sql 4209_rab_service_plans.sql 4416_rab_appointment_overlap.sql
 merged,function,public.rab_save_experience_receipt(),release change altered,4222_rab_experience_studio.sql,,4222_rab_experience_studio.sql 4419_booking_records_without_person.sql
 merged,function,"public.rab_staffing_action(p_actor uuid, p_market text, p_service text, p_month date, p_action text, p_close boolean)",release change altered,4225_rab_marketplace_reads.sql,,4225_rab_marketplace_reads.sql 4419_booking_records_without_person.sql
+merged,function,"public.rab_suggest_booking_changes(p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text)",release change altered,4372_rab_answer_write_deadline.sql,,4372_rab_answer_write_deadline.sql 4467_rab_one_change_decision.sql
 merged,function,public.refuse_buddy_booking_during_deletion(),release change altered,4402_account_deletion_owner_rules.sql,,4402_account_deletion_owner_rules.sql 4419_booking_records_without_person.sql
 merged,function,"public.roam_core_claim(worker_principal uuid, claim uuid)",release change altered,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql,,4244_roam_core_jobs.sql 4283_trail_mixed_recovery.sql 4434_roam_unsent_expiry.sql
 merged,function,"public.roam_core_enqueue(actor uuid, link_key uuid, terms jsonb)",release change altered,4244_roam_core_jobs.sql,,4244_roam_core_jobs.sql 4434_roam_unsent_expiry.sql
@@ -1772,6 +1908,7 @@ merged,constraint,public.event_menu_community_assignments.event_menu_community_a
 merged,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,constraint,public.event_menu_community_assignments.event_menu_community_assignments_reason_check,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,constraint,public.intel_historical_patterns.intel_historical_patterns_min_contributors,changed only in the hybrid,,,4415_intel_pattern_min_contributors.sql
+merged,constraint,public.rent_buddy_bookings.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
 merged,constraint,public.roam_approval_restarts.roam_approval_restarts_link_fkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 merged,constraint,public.roam_approval_restarts.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 merged,constraint,public.roam_core_jobs.roam_core_jobs_unsent_reason_check,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
@@ -1818,7 +1955,11 @@ merged,function,public.check_telegraph_plan_suggestion(),changed only in the hyb
 merged,function,public.check_telegraph_poll_suggestion(),changed only in the hybrid,,,4454_telegraph_card_once_in_a_poll.sql
 merged,function,public.circle_chat_lost_owner(),changed only in the hybrid,,,4421_account_table_doors.sql
 merged,function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+merged,function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone)",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid)",changed only in the hybrid,,,4441_trip_departure_notices.sql
+merged,function,public.friend_pair_blocked(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,function,public.mark_unknown_deletion_counts(),changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
 merged,function,public.person_leaves_only_by_deletion(),changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1826,9 +1967,14 @@ merged,function,"public.publish_story(p_owner uuid, p_operation uuid, p_upload t
 merged,function,public.queue_trip_departure_notice(),changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[])",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 merged,function,public.rab_check_addon_charge(),changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+merged,function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,function,public.rab_expire_standalone_hold(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+merged,function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text)",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,function,public.rab_retire_cancelled_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 merged,function,public.rab_retire_coordinator_holds(),changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+merged,function,public.rab_review_anonymous(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,function,public.rab_review_counts(r public.rent_buddy_reviews),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,function,public.rab_set_public_rating(p_user uuid),changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 merged,function,public.record_story_publication(),changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,function,public.refuse_deletion_while_buddy_unsettled(),changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,function,public.refuse_deletion_while_number_held(),changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1849,6 +1995,7 @@ merged,function,"public.story_request_hash(p_upload text, s public.stories)",cha
 merged,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone)",changed only in the hybrid,,,4440_trip_leave.sql
 merged,function,public.trip_lost_organizer(),changed only in the hybrid,,,4421_account_table_doors.sql
+merged,function,public.trip_members_link_still_open(),changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,function,public.trip_return_unanswered_records(),changed only in the hybrid,,,4427_trip_record_invited_again.sql
 merged,grant-column,public.safe_return_pending_alerts.attempt TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 merged,grant-column,public.safe_return_pending_alerts.retry_at TO service_role,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -1894,8 +2041,14 @@ merged,grant-function,public.check_telegraph_poll_suggestion() TO postgres,chang
 merged,grant-function,public.circle_chat_lost_owner() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
 merged,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,grant-function,"public.claim_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+merged,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO postgres",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+merged,grant-function,"public.confirm_meetup_time(p_meetup_id uuid, p_option_id uuid, p_starts_at timestamp with time zone, p_seen timestamp with time zone) TO service_role",changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO postgres",changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,grant-function,"public.finish_trip_departure_notice(p_trip uuid, p_person uuid, p_membership timestamp with time zone, p_lease uuid) TO service_role",changed only in the hybrid,,,4441_trip_departure_notices.sql
+merged,grant-function,public.friend_pair_blocked() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO postgres",changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,grant-function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions) TO service_role",changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,grant-function,public.mark_unknown_deletion_counts() TO postgres,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -1906,9 +2059,19 @@ merged,grant-function,public.queue_trip_departure_notice() TO postgres,changed o
 merged,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO postgres",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 merged,grant-function,"public.rab_attach_booking_addons(p_booking uuid, p_traveler uuid, p_addons uuid[]) TO service_role",changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
 merged,grant-function,public.rab_check_addon_charge() TO postgres,changed only in the hybrid,,,4412_rab_attach_booking_addons.sql
+merged,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+merged,grant-function,"public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,grant-function,public.rab_expire_standalone_hold() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+merged,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO postgres",changed only in the hybrid,,,4467_rab_one_change_decision.sql
+merged,grant-function,"public.rab_raise_booking_change(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text) TO service_role",changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,grant-function,public.rab_retire_cancelled_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
 merged,grant-function,public.rab_retire_coordinator_holds() TO postgres,changed only in the hybrid,,,4433_rab_coordinator_hold_release.sql
+merged,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,grant-function,public.rab_review_anonymous(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,grant-function,public.rab_review_counts(r public.rent_buddy_reviews) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,grant-function,public.rab_set_public_rating(p_user uuid) TO postgres,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
+merged,grant-function,public.rab_set_public_rating(p_user uuid) TO service_role,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 merged,grant-function,public.record_story_publication() TO postgres,changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,grant-function,public.record_story_publication() TO service_role,changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,grant-function,public.refuse_deletion_while_buddy_unsettled() TO postgres,changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1941,6 +2104,8 @@ merged,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO se
 merged,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO postgres",changed only in the hybrid,,,4440_trip_leave.sql
 merged,grant-function,"public.trip_apply_departure(p_trip uuid, p_person uuid, p_joined timestamp with time zone) TO service_role",changed only in the hybrid,,,4440_trip_leave.sql
 merged,grant-function,public.trip_lost_organizer() TO postgres,changed only in the hybrid,,,4421_account_table_doors.sql
+merged,grant-function,public.trip_members_link_still_open() TO postgres,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+merged,grant-function,public.trip_members_link_still_open() TO service_role,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,grant-function,public.trip_return_unanswered_records() TO postgres,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 merged,grant-function,public.trip_return_unanswered_records() TO service_role,changed only in the hybrid,,,4427_trip_record_invited_again.sql
 merged,grant-relation,public.account_table_ruling_now TO postgres,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1971,11 +2136,16 @@ merged,index,public.ban_return_signs_code,changed only in the hybrid,,,4422_retu
 merged,index,public.ban_return_signs_keep_until,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,index,public.events_city_trgm_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
 merged,index,public.events_not_over_idx,changed only in the hybrid,,,4423_event_lists_lookup.sql
+merged,index,public.friend_requests_one_per_direction,changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,index,public.meetup_time_options_one_confirmed,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
+merged,index,public.rab_local_booking_no_overlap,changed only in the hybrid,,,4468_rab_exact_slots_only.sql
+merged,index,public.rab_reviews_subject,changed only in the hybrid,,,4472_rab_review_one_release_rule.sql
 merged,index,public.roam_approval_restarts_pkey,changed only in the hybrid,,,4430_roam_approval_restart.sql
 merged,index,public.safe_return_pending_alerts_pkey,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 merged,index,public.safe_return_pending_due,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
@@ -2013,6 +2183,7 @@ merged,table,public.safe_return_pending_alerts,changed only in the hybrid,,,4413
 merged,table,public.story_publication_receipts,changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,table,public.trip_departure_notices,changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,trigger,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,trigger,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,trigger,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 merged,trigger,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 merged,trigger,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -2041,6 +2212,7 @@ merged,trigger,public.stories.stories_record_publication,changed only in the hyb
 merged,trigger,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,trigger,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 merged,trigger,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+merged,trigger,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,trigger,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 merged,trigger,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 merged,trigger,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -2048,7 +2220,9 @@ merged,trigger,public.user_deletion_requests.refuse_claim_while_operator_needed,
 merged,trigger,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,trigger,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 merged,trigger,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+merged,trigger,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,trigger-enabled,public.ban_return_signs.ban_return_sign_lost_account,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,trigger-enabled,public.blocks.friend_pair_blocked,changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,trigger-enabled,public.feature_flags.resume_removed_trip_chats_after_protection,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 merged,trigger-enabled,public.feature_flags.resume_trip_chats_after_protection,changed only in the hybrid,,,4442_trip_return_chat_recovery.sql
 merged,trigger-enabled,public.message_threads.account_table_ruling_person_left,changed only in the hybrid,,,4421_account_table_doors.sql
@@ -2077,6 +2251,7 @@ merged,trigger-enabled,public.stories.stories_record_publication,changed only in
 merged,trigger-enabled,public.trip_members.queue_trip_departure_notice,changed only in the hybrid,,,4441_trip_departure_notices.sql
 merged,trigger-enabled,public.trip_members.resume_trip_chat_after_removal,changed only in the hybrid,,,4443_trip_removed_chat_return.sql
 merged,trigger-enabled,public.trip_members.trip_members_max_members_guard_update,changed only in the hybrid,,,4427_trip_record_invited_again.sql
+merged,trigger-enabled,public.trip_members.trip_members_open_link_guard,changed only in the hybrid,,,4470_meetup_confirm_and_invite_link.sql
 merged,trigger-enabled,public.trip_plan_items.check_telegraph_plan_suggestion,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 merged,trigger-enabled,public.trips.trip_lost_organizer,changed only in the hybrid,,,4421_account_table_doors.sql
 merged,trigger-enabled,public.user_deletion_requests.mark_unknown_deletion_counts,changed only in the hybrid,,,4455_release_interrupted_account_deletion.sql
@@ -2084,3 +2259,4 @@ merged,trigger-enabled,public.user_deletion_requests.refuse_claim_while_operator
 merged,trigger-enabled,public.user_deletion_requests.refuse_claim_while_unsettled,changed only in the hybrid,,,4419_booking_records_without_person.sql
 merged,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_number_held,changed only in the hybrid,,,4420_account_table_rulings.sql
 merged,trigger-enabled,public.user_deletion_requests.refuse_identity_deletion_while_operator_needed,changed only in the hybrid,,,4411_trail_payment_operator_hold.sql
+merged,trigger-enabled,public.user_friendships.friend_pair_parted,changed only in the hybrid,,,4469_friend_request_decisions.sql

@@ -1,5 +1,21 @@
 # Evidence provenance
 
+## Local comparison on December 28 through 4472
+
+The [combined plan](../dec28-combined.md) adds six migrations. The two clean histories have the same inputs as the comparison at `414209b085`. The five mixed histories were replayed locally on PostgreSQL 17.11. The shared order also ran on PostgreSQL 16.15. A local order named `shared-ci` describes the sequence of files and supplies no hosted CI result.
+
+| PostgreSQL 17 order | Last batch passed | Failures across the ledger with the release list | Failures across the ledger with both lists |
+| --- | ---: | ---: | ---: |
+| PR 827 first | 99/99 | 1 | 1 |
+| Shared CI order | 99/99 | 1 | 1 |
+| Release first | 58/58 | 6 | 5 |
+| Merged | 98/98 | 1 | 1 |
+| Control with 4383 | 99/99 | 3 | 3 |
+
+The existing 3675 check still finds an extra synthetic memory edge. In release-first order, 4047 restores media access after 4399. The isolated 4383 control changes four privileges and breaks the two retention checks. Keep 4383 out of mixed histories. The [comparison](final-checks.csv) retains failed checks. For 3363, 3520 and 3801 it sorts the reported role and column pairs because their aggregation order varies. The comparison retains duplicates, changed permissions and different error messages.
+
+[Overlaps](overlaps.csv) grew from 2,085 to 2,261. All 176 additions come from 4467–4472, with one existing trip function also updated in each of four orders. [Verifier results](verifier.csv) include all 46 follow-up controls. Both PostgreSQL versions passed all 99 last-batch checks after backup restoration and reapplication. Run the verifier against the intended deployment database before drawing conclusions about that database.
+
 ## December 21 combined replay through 4406
 
 [Run 50736556022](https://github.com/portava/portava.app/actions/runs/50736556022) at `f607dfe6c` applied 201 release files and 53 PR 827 files on PostgreSQL 16 and 17. The mixed histories, including the planner command, reached 254. The control that also applies 4383 reached 255. The trial commission flag stayed off. The payout probes passed with 4394 on all mixed orders.

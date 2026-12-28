@@ -84,14 +84,21 @@ test('only the three version-dependent records use the PostgreSQL 17 evidence', 
   for (const v of [undefined, '', '18.0', '17x']) assert.throws(() => evidenceFile('rollback.csv', v));
 });
 
-test('3520 compares every role and column including duplicates, independent of aggregation order', () => {
-  const name = '3520_user_stamps_client_column_grants.sql:333';
-  const prefix = 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: ';
-  const msg = prefix + 'authenticated.id, anon.id.';
-  const expected = prefix + 'anon.id, authenticated.id.';
-  assert.equal(stableFailure(name, msg), expected);
-  assert.equal(stableFailure('different', msg), msg);
-  for (const list of ['anon.id.', 'anon.id, anon.id, authenticated.id.', 'authenticated.id, anon.city.']) {
-    assert.notEqual(stableFailure(name, prefix + list), expected);
-  }
-});
+for (const [name, prefix] of [
+  ['3363_place_copies_client_column_grants.sql:179', 'POSTCONDITION FAILED (3363): a client role lost a column of post_media it must keep: '],
+  ['3520_user_stamps_client_column_grants.sql:333', 'POSTCONDITION FAILED (3520): a client role lost a column it must keep: '],
+  ['3801_posts_release_timing_columns_withheld.sql:294', 'POSTCONDITION FAILED (3801): a client role lost a posts column it must keep: '],
+]) {
+  test(name + ' compares all grants including duplicates regardless of order', () => {
+    const msg = prefix + 'authenticated.id, anon.id.';
+    const expected = prefix + 'anon.id, authenticated.id.';
+    assert.equal(stableFailure(name, msg), expected);
+    assert.equal(stableFailure('different', msg), msg);
+    for (const other of ['Unexpected ' + msg, msg.slice(0, -1), prefix + 'staff.id, anon.id.']) {
+      assert.equal(stableFailure(name, other), other);
+    }
+    for (const list of ['anon.id.', 'anon.id, anon.id, authenticated.id.', 'authenticated.id, anon.city.']) {
+      assert.notEqual(stableFailure(name, prefix + list), expected);
+    }
+  });
+}

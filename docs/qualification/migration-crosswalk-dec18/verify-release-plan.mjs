@@ -9,10 +9,17 @@ const header = 'position,migration,sha256,shape,missing_claims,rollback_file,rep
 const here = import.meta.url;
 export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8');
 
-export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
+// This pins disposable qualification only. A live run still requires its own inventory and approval.
+export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
+export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
+export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
+const pin = '65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2';
+
+export function verifyReleasePlan(run, rollback, plan = qualificationPlan) {
+  assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   const [columns, ...rows] = plan.trimEnd().split(/\r?\n/);
   assert.equal(columns, header);
-  assert.equal(rows.length, 83);
+  assert.equal(rows.length, 129);
   assert.equal(run.arm, 'shared-ci');
   assert.equal(run.completed, true);
   const major = Number(run.server.split('.')[0]);
@@ -30,7 +37,8 @@ export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
     // This frozen CSV contains no quoted fields. Reject any new format.
     const fields = line.split(',');
     assert.equal(fields.length, 11);
-    const [pos, file, digest, shape, , script, outcome, kept, pg16, pg17, drops] = fields;
+    const [pos, file, digest, shape, claims, script, outcome, kept, pg16, pg17, drops] = fields;
+    assert.equal(claims, 'not read', 'No live inventory in disposable qualification');
     assert.equal(pos, String(i + 1));
     assert.equal(file, stage.pending[i], 'Release order at position ' + pos);
     assert.match(file, /^\d{4}_[a-zA-Z0-9_]+\.sql$/);

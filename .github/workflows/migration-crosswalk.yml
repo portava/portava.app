@@ -70,6 +70,7 @@ jobs:
             docs/qualification/rab-finance-reconciliation
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
+            docs/qualification/roam
             docs/qualification/trip-invitations
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
           sparse-checkout-cone-mode: false
