@@ -47,6 +47,7 @@ import {
   getSessionById,
   listHistory,
 } from "../services/safeReturn/SafeReturnService";
+import { awardSafeReturnStart } from "../services/safeReturn/SafeReturnStartAward.js";
 import {
   shouldSuggest,
   getSuggestionReason,
@@ -521,32 +522,9 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
   const session = started.session;
   if (started.replayed || session.status !== "active" || !session.timerStartAt ||
       session.userId !== user.id || session.id !== req.params.id) return;
-  void (async () => {
-    try {
-      const sc = getServiceClient();
-      if (!sc) return;
-      const result = await awardStamp(sc, {
-        userId:        user.id,
-        definitionSlug: "safe_return_ready",
-        sourceType:    "safe_return",
-        sourceId:      session.id,
-      });
-      if (result.awarded) {
-        const { NotificationService } = await import("../services/notifications/NotificationService.js");
-        const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
-        const notifSvc    = new NotificationService(sc);
-        const notifRouter = new NotificationRouter(sc);
-        const row = await notifSvc.create({
-          userId:     user.id,
-          eventType:  "passport.stamp_earned",
-          sourceType: "safe_return",
-          sourceId:   session.id,
-          params:     { location: "Safe Return" },
-        });
-        if (row) await notifRouter.route(row);
-      }
-    } catch {}
-  })();
+  // If this stops halfway, the scheduler finishes it (finishSafeReturnStartAwards).
+  const sc = getServiceClient();
+  if (sc) void awardSafeReturnStart(sc, { userId: user.id, sessionId: session.id });
 });
 
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────
@@ -656,8 +634,9 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
   }
   const session = confirmed.session;
 
-  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag
-  void (async () => {
+  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag.
+  // A timer that was only saved never ran: confirming it closes it and earns nothing.
+  if (session.timerStartAt) void (async () => {
     try {
       const sc = getServiceClient();
       if (!sc) return;
@@ -729,7 +708,9 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
         });
         if (row) await notifRouter.route(row);
       }
-    } catch {}
+    } catch (err) {
+      req.log.error({ err, sessionId: session.id }, "safe-return confirm: the completion award was not finished");
+    }
   })();
 
   // Evict Compass profile cache — session confirmed/closed, safeReturnActive changes.

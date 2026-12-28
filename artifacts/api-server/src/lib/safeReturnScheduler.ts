@@ -16,6 +16,7 @@ import {
 } from "../services/safeReturn/SafeReturnService";
 import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
 import { deliverMissedAlerts, resumeMissedAlerts, severalAtOnce } from "../services/safeReturn/MissedAlertRecovery.js";
+import { finishSafeReturnStartAwards } from "../services/safeReturn/SafeReturnStartAward.js";
 import { expireShareSettled } from "../services/safeReturn/SafeReturnLiveShareService";
 
 const logger = rootLogger.child({ job: "SafeReturnScheduler" });
@@ -271,6 +272,15 @@ export async function publishSafeReturnStarts(client?: ReturnType<typeof getServ
   });
 }
 
+// A start answers first and awards "Safety First" afterwards. Finish the awards of
+// starts whose process stopped, or whose write failed, in between.
+export async function finishSafeReturnAwards(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-award", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    return db ? finishSafeReturnStartAwards(db) : null;
+  });
+}
+
 // ── Ticker ────────────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
@@ -278,6 +288,7 @@ async function tick(): Promise<void> {
     processExpiredSessions(),
     processExpiredLiveShares(),
     publishSafeReturnStarts(),
+    finishSafeReturnAwards(),
   ]);
 }
 
