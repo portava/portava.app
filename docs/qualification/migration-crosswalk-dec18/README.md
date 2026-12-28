@@ -337,6 +337,13 @@ So the two ledgers work together as long as one server writes PR 827's allocatio
 
 The two column orders are the only difference left between the mixed orders. [between-orders.csv](evidence/between-orders.csv) lists them.
 
+**Where a target took its files in another order**, compare the receipts one by one, and rehearse on a copy that has the target's own function texts, rules and switches, not only the same file names. Four things came up in such a rehearsal on December 28:
+
+- Where 4399 ran before 4047, 4047 gives signed-in clients the direct rights on `caption` and `alt_text` of `post_media` back, against D7. Run the text of 4399 once more directly after 4047. It takes these four rights away and changes no other right or policy. The check above stops until that is done.
+- 4428, 4430, 4431, 4432 and 4434 refuse while `shared_moments_enabled` is on. Pause Roam first, as [the Roam steps](../roam/apply-4428-4432.md) say. Otherwise the run ends in the middle of the list.
+- The check compares function bodies as text. A body that differs only in spaces or comments is a STOP too, and then `memory_item_source_ready()` and `postcard_canonical_lifecycle_ready()` hold other fingerprints. Such a STOP is explained when both functions answer true and the text without comments and spaces is the same.
+- About half of the files set no `lock_timeout`. Set one in the session, over a direct connection: a transaction pooler does not keep it.
+
 ## Operations that cannot be undone by SQL
 
 | File | Effect |

@@ -356,7 +356,7 @@ is from reading the code. This holds for the migrations up to 4387.
 
 **It works, on throwaway databases with invented payments.** The draft comes off with its own rollback, the present 4395 goes on,
 and the result is the same as in a database that never had the draft: the whole schema as `pg_dump` writes it, every receipt, and every
-value of every row. Nobody did this on a hosted database, and the release hold above stays.
+value of every row. Two times are left out of the comparison, because they are the moment of the installation: when a receipt was written, and `asked_at` of a refund that is older than the file. Nobody did this on a hosted database, and the release hold above stays.
 
 `artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts` carries it out, on a schema that ends with 4394 (this folder's workflow)
 and in the database job of every pull request. It keeps both files of that commit and checks them byte for byte:
@@ -390,8 +390,8 @@ Others moved while the draft was there: a charge whose answer was lost, a charge
 **The draft allowed what the present file does not.** It let one person withdraw their share after the other one was charged. Its own rollback says nothing about that. The present 4395 finds it once it is installed:
 the charge is on the operators' list and stays there until the money went back. So read that list (`GET /admin/trail-payments`) before new payments are allowed.
 
-Not shown: a process of that commit itself (a process of this tree that does not ask for receipts stood for it), a real processor, and a real copy of production. That the target has this draft is known from names only.
-The same list does not have `rab_enable_payouts` of 4394 either, so the target can start from fewer files than the rehearsal did.
+Not shown: a process of that commit itself (a process of this tree that does not ask for receipts stood for it), a real processor, and a real copy of production. On December 28 the target's own receipt was read, and it is this draft.
+4394 is not installed there, so the target starts from fewer files than this rehearsal did. A second rehearsal without them, and without any payment, went through too.
 
 ## Rehearsal only, 23 December
 
