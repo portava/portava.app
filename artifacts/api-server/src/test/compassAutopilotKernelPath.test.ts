@@ -134,6 +134,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
       select: () => api,
       eq: (col: string, v: unknown) => { filters.push((r) => r[col] === v); return api; },
       neq: (col: string, v: unknown) => { filters.push((r) => r[col] !== v); return api; },
+      in: (col: string, v: unknown[]) => { filters.push((r) => v.includes(r[col])); return api; },
       is: (col: string, v: unknown) => { filters.push((r) => (r[col] ?? null) === v); return api; },
       like: (col: string, pattern: string) => {
         const re = new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*")}$`);
@@ -173,6 +174,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
       const cmd = args?.p_command ?? {};
       const patch = (cmd.payload?.patch ?? {}) as Row;
       for (const r of tbl("trip_plan_items")) if (r.id === cmd.payload?.item_id) Object.assign(r, patch);
+      if (!tbl("trip_command_receipts").some((r) => r.idempotency_key === cmd.idempotency_key)) tbl("trip_command_receipts").push({ trip_id: cmd.trip_id, idempotency_key: cmd.idempotency_key });
       return {
         data: { ok: true, duplicate: false, version: 2, event_id: "evt-1", sequence: 1, result: null, contract_version: 2 },
         error: null,
@@ -474,8 +476,8 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
 
     sc.rpc = answer; const sent = commands(sc).length;
     const next = await confirm();
-    assert.deepEqual([next.status, next.json.status, next.json.applied, row.status, commands(sc).length], [200, "expired", 0, "expired", sent]);
-    assert.doesNotMatch(JSON.stringify(next.json), /nothing was changed/);
+    assert.deepEqual([next.status, next.json.status, next.json.applied, row.status, commands(sc).length], [200, "confirmed", 1, "confirmed", sent]);
+    assert.doesNotMatch(JSON.stringify([lost.json, next.json]), /nothing was changed/);
   });
 
   it("a refusal that no later try changes still resolves the proposal", async () => {

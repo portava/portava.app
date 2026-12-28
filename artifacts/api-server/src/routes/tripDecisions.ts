@@ -191,12 +191,11 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
     .select("id, starts_at, ends_at, day_date, source_type, source_id, category, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null && !isLayoverRow(p))), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) urgencyInputsUnread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists. TR425: a layover depends on nothing that the crew decides, so it counts for nobody
   const propRows = await readAll("trip_proposals", sc.from("trip_proposals")
     .select("id, proposal_type, payload_json, status, expires_at, decision_rule, proposed_by").eq("trip_id", tripId));
-  // Evaluate ballot expiry and the recommendations at the same instant.
   const now = new Date();
-  for (const p of propRows) {
-    if (p.status === "pending" && p.expires_at && Date.parse(p.expires_at) <= now.getTime()) {
-      p.status = "expired"; // 4471 also rejects late votes under the proposal lock.
-    }
+  // Whether a ballot is over is the database's to say, whose clock 4471 refuses a late vote by: 'now' is read there as the time of this question.
+  if (propRows.some((p) => p.status === "pending" && p.expires_at)) {
+    const over = new Set((await readAll("trip_proposals", sc.from("trip_proposals").select("id").eq("trip_id", tripId).lte("expires_at", "now"))).map((p) => p.id));
+    for (const p of propRows) if (p.status === "pending" && over.has(p.id)) p.status = "expired";
   }
 
   // The caller's OWN ballots, and nobody else's. See the header on why this is

@@ -21,6 +21,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import express from "express";
 import pg from "pg";
+import { applyProposal } from "../../compass/CompassAutopilotEngine.js";
 import { invalidateFlagsCache } from "../../compass/flags.js";
 import { _setTestFetch } from "../../lib/push.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
@@ -119,7 +120,7 @@ async function open(copy: string, withMigrations: boolean): Promise<void> {
   invalidateFlagsCache();
   const app = express();
   app.use(express.json(), (req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error() {} }; next(); });
-  for (const name of ["meetups", "events", "trips-expansion", "tripDecisions", "tripReservations", "compassAutopilot", "phoneVerification", "rentABuddySpec", "adminFeatured", "reviews", "memories"]) {
+  for (const name of ["meetups", "events", "trips-expansion", "tripDecisions", "tripReservations", "compassAutopilot", "phoneVerification", "rentABuddySpec", "adminFeatured", "reviews", "memories", "trips", "requests"]) {
     app.use("/api", (await import(`../../routes/${name}.js`)).default);
   }
   app.use("/api", (await import("../../server/trips/commandRoute.js")).default);
@@ -144,9 +145,9 @@ async function close(copy: string): Promise<void> {
 }
 
 const person = (label: string) => { const id = seedUser(label); signedIn[id] = id; exec(`UPDATE profiles SET date_of_birth='1990-01-01' WHERE id='${id}'`); return id; };
-async function call(who: string, method: string, path: string, body?: unknown): Promise<Answer> {
+async function call(who: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> {
   const res = await realFetch(origin + path, {
-    method, headers: { authorization: `Bearer ${who}`, "content-type": "application/json", "idempotency-key": randomUUID() },
+    method, headers: { authorization: `Bearer ${who}`, "content-type": "application/json", "idempotency-key": randomUUID(), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
@@ -246,8 +247,10 @@ function joinRequest(max: number | null = null) {
     token: () => exec(`UPDATE profiles SET expo_push_token='ExponentPushToken[${guest}]' WHERE id='${guest}'`),
     told: (n: number) => counted(() => pushed.filter((p) => p.includes(guest) && p.includes("event_request_decision")).length, n) };
 }
-const SEATS = /INSERT INTO public\."event_rsvps"|UPDATE public\."event_rsvps"/, QUEUES = /INSERT INTO public\."event_waitlist"/;
-function events() {
+const SEATS = /INSERT INTO public\."event_rsvps"|UPDATE public\."event_rsvps"|public\."seat_approved_guest"/, QUEUES = /INSERT INTO public\."event_waitlist"|public\."queue_approved_guest"/;
+/** The last step of giving up a place: its record, or both at once. */
+const LEAVES = /INSERT INTO public\."event_activity_log"|public\."leave_event"/;
+function events(withMigrations: boolean) {
   it("asking to join says what is stored, and the host hears of a request once", async () => {
     for (const path of ["requests", "join-request"]) {
       const t = joinRequest();
@@ -335,6 +338,10 @@ function events() {
     queue.fill();
     const [late, first] = await during(QUEUES, () => queue.answer(queue.host, "approve"), () => queue.answer(queue.cohost, "approve"));
     assert.deepEqual([first.body.status, late.status, late.body.status, queue.queued()], ["waitlisted", 200, "waitlisted", 1], got(late));
+    const halfway = joinRequest(); // the second approval looks at what happened just as the first one is finished: that is no guest who left
+    assert.equal((await refusing(SEATS, 1, () => halfway.answer(halfway.host, "approve"))).status, 500);
+    const [looks, ends] = await during(/FROM public\."event_activity_log".*targetUserId/s, () => halfway.answer(halfway.cohost, "approve"), () => halfway.answer(halfway.host, "approve"));
+    assert.deepEqual([ends.status, looks.status, halfway.stored().seat], [200, 200, "going"], got(looks));
     for (let i = 0; i < 10; i += 1) {
       const free = joinRequest(), both = await Promise.all([free.answer(free.host, "approve"), free.answer(free.cohost, "approve")]);
       assert.deepEqual([...both.map((a) => a.status), free.stored().seat], [200, 200, "going"], both.map(got).join(" "));
@@ -363,9 +370,10 @@ function events() {
     const removed = joinRequest();
     assert.equal((await removed.answer(removed.host, "approve")).status, 200);
     assert.equal((await call(removed.host, "DELETE", `/events/${removed.e}/attendees/${removed.guest}`)).status, 200);
-    // The record of the approval itself could not be stored: the record of the leaving is enough.
-    const unrecorded = joinRequest();
-    assert.equal((await refusing(/INSERT INTO public\."event_activity_log"/, 2, () => unrecorded.answer(unrecorded.host, "approve"))).status, 200);
+    // The record of the approval itself could not be stored (since 4470 it comes with the seat, so here it is taken away): the record of the leaving is enough.
+    const unrecorded = joinRequest(), approve = () => unrecorded.answer(unrecorded.host, "approve");
+    assert.equal((withMigrations ? await approve() : await refusing(/INSERT INTO public\."event_activity_log"/, 2, approve)).status, 200);
+    exec(`DELETE FROM event_activity_log WHERE event_id='${unrecorded.e}'`);
     assert.equal((await call(unrecorded.guest, "POST", `/events/${unrecorded.e}/leave`)).status, 200);
     for (const [t, seat] of [[queue, null], [answered, "cant_go"], [removed, null], [unrecorded, null]] as const) {
       const late = await t.answer(t.cohost, "approve");
@@ -377,6 +385,119 @@ function events() {
     assert.equal((await unrecorded.answer(unrecorded.host, "approve")).status, 200);
     assert.equal(unrecorded.stored().seat, "going");
   });
+  const byRequest = async (t: ReturnType<typeof joinRequest>, who: string) => call(who, "POST", `/events/${t.e}/join-requests/${scalar(`SELECT id FROM event_join_requests WHERE event_id='${t.e}'`)}/approve`);
+  const approvals = [["PATCH /requests/:userId", (t: ReturnType<typeof joinRequest>, who: string) => t.answer(who, "approve")], ["POST /join-requests/:id/approve", byRequest]] as const;
+  for (const [door, approve] of approvals) {
+    it(`an approval under way does not turn a guest's newer "can't go" into a seat, and an older "maybe" becomes one (${door})`, async () => {
+      const t = joinRequest();
+      t.token();
+      const [late, said] = await during(SEATS, () => approve(t, t.host), () => call(t.guest, "POST", `/events/${t.e}/rsvp`, { status: "cant_go" }));
+      assert.equal(said.status, 200, got(said));
+      assert.deepEqual(t.stored(), { request: "approved", seat: "cant_go" });
+      assert.deepEqual([late.status, late.body.error], [409, "invalid_state_transition"], got(late));
+      await t.told(0);
+      const maybe = joinRequest();
+      exec(`INSERT INTO event_rsvps(event_id,user_id,status,updated_at) VALUES('${maybe.e}','${maybe.guest}','maybe',now()-interval '1 day')`);
+      assert.equal((await approve(maybe, maybe.host)).status, 200);
+      assert.deepEqual(maybe.stored(), { request: "approved", seat: "going" });
+    });
+  }
+  it("an approval that stopped halfway is finished by the same request number too, and the guest is told once", async () => {
+    const t = joinRequest();
+    t.token();
+    assert.equal((await refusing(SEATS, 1, () => byRequest(t, t.host))).status, 500);
+    assert.deepEqual(t.stored(), { request: "approved", seat: null });
+    for (const who of [t.host, t.cohost]) {
+      const again = await byRequest(t, who);
+      assert.deepEqual([again.status, again.body.status, t.stored().seat], [200, "approved", "going"], got(again));
+      await t.told(1);
+    }
+    const queue = joinRequest(1);
+    queue.fill();
+    assert.equal((await refusing(QUEUES, 1, () => byRequest(queue, queue.host))).status, 503);
+    for (let i = 0; i < 2; i += 1) {
+      const queued = await byRequest(queue, queue.host);
+      assert.deepEqual([queued.status, queued.body.status, queue.queued()], [200, "waitlisted", 1], got(queued));
+    }
+    assert.equal(scalar(`SELECT waitlist_count FROM events WHERE id='${queue.e}'`), "1");
+    const denied = joinRequest();
+    await denied.answer(denied.host, "deny");
+    assert.equal((await byRequest(denied, denied.host)).status, 400);
+    assert.deepEqual(denied.stored(), { request: "denied", seat: null });
+    const both = joinRequest();
+    both.token();
+    const [late, first] = await during(wrote("event_join_requests"), () => byRequest(both, both.host), () => byRequest(both, both.cohost));
+    assert.deepEqual([first.status, late.status, both.stored().seat], [200, 200, "going"], got(late));
+    await both.told(1);
+  });
+  /** The guest joins the queue of the full event and gives the place up again. */
+  const inAndOut = async (t: ReturnType<typeof joinRequest>) => {
+    exec(`UPDATE events SET state='full' WHERE id='${t.e}'`);
+    const joined = await call(t.guest, "POST", `/events/${t.e}/waitlist`), waited = t.queued();
+    assert.deepEqual([joined.status < 300, waited, (await call(t.guest, "DELETE", `/events/${t.e}/waitlist`)).status, t.queued()], [true, 1, 200, 0], got(joined));
+  };
+  it("whoever joined the queue alone and left it is not put back into it by an approval afterwards", async () => {
+    for (const [, approve] of approvals) {
+      const t = joinRequest(1);
+      t.fill();
+      assert.equal((await refusing(QUEUES, 1, () => approve(t, t.host))).status, 503);
+      await inAndOut(t);
+      const late = await approve(t, t.cohost);
+      assert.deepEqual([late.status, late.body.error, t.queued()], [409, "invalid_state_transition", 0], got(late));
+    }
+  });
+  if (withMigrations) {
+    for (const [door, method, path] of [["POST /leave", "POST", "leave"], ["DELETE /rsvp", "DELETE", "rsvp"]] as const) {
+      it(`leaving is one step: an approval that runs beside it does not bring the guest back (${door})`, async () => {
+        const t = joinRequest();
+        t.token();
+        assert.equal((await refusing(SEATS, 1, () => t.answer(t.host, "approve"))).status, 500);
+        assert.equal((await call(t.guest, "POST", `/events/${t.e}/rsvp`, { status: "going" })).status, 200);
+        const [left] = await during(LEAVES, () => call(t.guest, method, `/events/${t.e}/${path}`), () => t.answer(t.cohost, "approve"));
+        assert.equal(left.status, 200, got(left));
+        assert.deepEqual(t.stored(), { request: "approved", seat: null });
+        assert.equal(scalar(`SELECT count(*) FROM event_activity_log WHERE event_id='${t.e}' AND action='left' AND actor_id='${t.guest}'`), "1");
+        assert.equal((await t.answer(t.host, "approve")).status, 409);
+        await t.told(0);
+      });
+    }
+    for (const [door, approve] of approvals) {
+      it(`a guest who left the queue while the approval was under way stays out of it (${door})`, async () => {
+        const t = joinRequest(1);
+        t.fill();
+        const [late] = await during(QUEUES, () => approve(t, t.host), () => inAndOut(t));
+        assert.equal(t.queued(), 0);
+        assert.deepEqual([late.status, late.body.error], [409, "invalid_state_transition"], got(late));
+      });
+    }
+    it("a guest who got the seat by one approval and left is not put back by another one that was under way", async () => {
+      const t = joinRequest();
+      t.token();
+      assert.equal((await refusing(SEATS, 1, () => t.answer(t.host, "approve"))).status, 500);
+      const [late, left] = await during(SEATS, () => t.answer(t.cohost, "approve"), async () => {
+        assert.equal((await t.answer(t.host, "approve")).status, 200);
+        assert.equal(t.stored().seat, "going");
+        return call(t.guest, "POST", `/events/${t.e}/leave`);
+      });
+      assert.equal(left.status, 200, got(left));
+      assert.deepEqual(t.stored(), { request: "approved", seat: null });
+      assert.deepEqual([late.status, late.body.error], [409, "invalid_state_transition"], got(late));
+      await t.told(1);
+    });
+    for (const [door, approve] of approvals) {
+      it(`a guest who joined and left while the approval was under way stays away (${door})`, async () => {
+        const t = joinRequest();
+        t.token();
+        const [late] = await during(SEATS, () => approve(t, t.host), async () => {
+          assert.equal((await call(t.guest, "POST", `/events/${t.e}/rsvp`, { status: "going" })).status, 200);
+          assert.equal((await call(t.guest, "POST", `/events/${t.e}/leave`)).status, 200);
+        });
+        assert.deepEqual(t.stored(), { request: "approved", seat: null });
+        assert.equal(late.status, 409, got(late));
+        await t.told(0);
+      });
+    }
+  }
   it("a share link for one use is used once, and uses at once are both counted", async () => {
     const t = joinRequest(), viewer = person("lateviewer"), other = person("lateviewer");
     const link = (max: number | null) => { const token = randomUUID(); exec(`INSERT INTO event_share_links(event_id,creator_id,token,max_uses) VALUES('${t.e}','${t.host}','${token}',${max})`); return token; };
@@ -428,6 +549,22 @@ function trips() {
       assert.equal(Number(scalar(`SELECT count(*) FROM trip_activity_log WHERE trip_id='${a.t}' AND event_type='trip_${state}'`)), 1, word);
     }
   });
+  it("the same answer to an invitation again, because its reply was lost or both are under way, is confirmed, with the kernel and without it", async () => {
+    try {
+      for (const on of [false, true]) for (const word of ["accept", "decline"]) for (const atOnce of [false, true]) {
+        kernel(on);
+        const way = `kernel ${on}, ${word}, ${atOnce ? "at once" : "later"}`, a = trip(), guest = person("lateguest");
+        const invited = await call(a.owner, "POST", `/trips/${a.t}/invite`, { userId: guest });
+        assert.equal(invited.status, 201, `${way}: ${got(invited)}`);
+        const { items } = (await call(guest, "GET", "/me/requests")).body, seen = items.find((i: Row) => i.type === "trip_invite" && i.id === a.t);
+        // As the app sends it: the same key for the same answer to the same invitation.
+        const answer = () => call(guest, "POST", `/trips/${a.t}/${word}-invite`, {}, { "x-trip-invitation-revision": seen.invitationRevision, "idempotency-key": `invitation-${word}-${seen.invitationRevision}` });
+        const [one, two] = atOnce ? await during(/trip_invitation_response_once/, answer, answer) : [await answer(), await answer()];
+        assert.deepEqual([one.status, two.status], [200, 200], `${way}: ${got(one)} / ${got(two)}`);
+        assert.equal(scalar(`SELECT count(*) FROM trip_members WHERE trip_id='${a.t}' AND user_id='${guest}' AND status='accepted'`), word === "accept" ? "1" : "0", way);
+      }
+    } finally { kernel(false); }
+  });
 }
 
 function links(withMigrations: boolean) {
@@ -443,6 +580,29 @@ function links(withMigrations: boolean) {
     assert.equal((await a.join()).status, 201);
     assert.deepEqual([a.stored().member, a.stored().uses], ["accepted", 1]);
   });
+  for (const on of [false, true]) {
+    const word = `(Trip Kernel ${on ? "on" : "off"})`, row = on ? /trip_kernel_execute/ : /INSERT INTO public\."trip_members"/;
+    const twice = async (at: RegExp, limits: string) => {
+      const a = invite();
+      exec(limits.replace(/LINK/g, `'${a.id}'`).replace(/TRIP/g, `'${a.t}'`));
+      kernel(on);
+      try {
+        const [late, first] = await during(at, a.join, a.join);
+        assert.deepEqual([first.status, first.body.status, late.status, late.body.status], [201, "joined", 200, "already_member"], `${got(first)} ${got(late)}`);
+        assert.deepEqual(a.stored(), { uses: 1, member: "accepted", claims: 0 });
+        const other = await call(person("latejoiner"), "POST", `/trips/invite-link/${scalar(`SELECT token FROM trip_invite_links WHERE id='${a.id}'`)}/accept`);
+        return other;
+      } finally { kernel(false); }
+    };
+    it(`a double tap on a link for one person uses it once, and nobody else gets in ${word}`, async () => {
+      const other = await twice(row, "UPDATE trip_invite_links SET max_uses=1 WHERE id=LINK");
+      assert.deepEqual([other.status, other.body.error], [410, "gone"], got(other));
+    });
+    it(`the second tap is one use as well when it claims a place of its own, or takes the last place on the trip ${word}`, async () => {
+      assert.equal((await twice(/claim_invite_link_slot_for_user/, "UPDATE trip_invite_links SET max_uses=2 WHERE id=LINK")).status, 201);
+      assert.equal((await twice(row, "UPDATE trips SET max_members=2 WHERE id=TRIP")).status, 410);
+    });
+  }
   if (!withMigrations) return;
   for (const on of [false, true]) {
     it(`nobody joins by a link that was revoked, or ran out, while they were joining (Trip Kernel ${on ? "on" : "off"})`, async () => {
@@ -483,6 +643,17 @@ function proposals(withMigrations: boolean) {
     assert.equal(seen.body.proposals[0].status, "expired");
     const b = await proposal("NULL");
     assert.equal((await call(b.owner, "GET", `/trips/${b.t}/decisions`)).body.proposals[0].status, "pending");
+  });
+  it("the list says what a vote would say, also when the server's clock is wrong", async () => {
+    const open = await proposal("now()+interval '2 minutes'"), over = await proposal("now()-interval '2 minutes'"), RealDate = Date;
+    const shown = async (a: typeof open) => (await call(a.owner, "GET", `/trips/${a.t}/decisions`)).body.proposals[0].status;
+    for (const wrong of [300_000, -300_000]) {
+      globalThis.Date = class extends RealDate {
+        constructor(...given: any[]) { if (given.length > 0) super(...(given as [any])); else super(RealDate.now() + wrong); }
+        static override now() { return RealDate.now() + wrong; }
+      } as DateConstructor;
+      try { assert.deepEqual([await shown(open), await shown(over)], ["pending", "expired"], `${wrong} ms`); } finally { globalThis.Date = RealDate; }
+    }
   });
   it("a proposal that is still open takes a vote and is accepted", async () => {
     for (const ends of ["NULL", "now()+interval '1 hour'"]) {
@@ -554,7 +725,7 @@ function autopilot() {
       INSERT INTO trip_autopilot_settings(trip_id,user_id,enabled,allow_move_flexible,allow_move_optional) VALUES('${a.t}','${a.owner}',true,true,true);
       INSERT INTO trip_autopilot_proposals(id,trip_id,user_id,issue_type,reason,changes,dedupe_key) VALUES('${id}','${a.t}','${a.owner}','manual','Later is better',
         '${JSON.stringify([{ itemId: item, title: "Museum", before: { startsAt: at(10), endsAt: at(11) }, after: { startsAt: at(14), endsAt: at(15) } }])}','late:${id}')`);
-    return { ...a, id, answer: (word: string) => call(a.owner, "POST", `/autopilot/proposals/${id}/${word}`),
+    return { ...a, id, item, answer: (word: string) => call(a.owner, "POST", `/autopilot/proposals/${id}/${word}`),
       listed: async () => (await call(a.owner, "GET", `/trips/${a.t}/autopilot/proposals`)).body.proposals[0],
       /** Time goes by for a confirmation that was cut off. */
       later: () => exec(`UPDATE trip_autopilot_proposals SET resolved_at=resolved_at-interval '2 minutes' WHERE id='${id}'`),
@@ -630,6 +801,43 @@ function autopilot() {
     assert.deepEqual(a.stored(), { status: "confirmed", starts: "14" });
     const b = await moved(), again = await b.answer("confirm");
     assert.deepEqual([again.status, again.body.status, b.stored()], [200, "confirmed", { status: "confirmed", starts: "14" }], got(again));
+  });
+  it("a confirmation that lasts longer than it has the suggestion to itself: the record says what happened to the plan", async () => {
+    for (const word of ["decline", "confirm"]) {
+      const a = suggestion();
+      const [slow, quick] = await during(/trip_kernel_execute/, () => a.answer("confirm"), () => { a.later(); return a.answer(word); });
+      assert.deepEqual([slow.status, slow.body.status, quick.status, a.stored()], [200, "confirmed", 200, { status: "confirmed", starts: "14" }], `${word}: ${got(slow)} / ${got(quick)}`);
+    }
+    // The other one has it when the plan moves, and then finds that its reason is gone.
+    const c = suggestion(), other = randomUUID();
+    exec(`INSERT INTO trip_plan_items(id,trip_id,creator_id,title,category,status,source_type,day_date,starts_at,ends_at) VALUES('${other}','${c.t}','${c.owner}','Lunch','activity','confirmed','manual','2027-03-01','2027-03-01T10:30:00+00','2027-03-01T11:30:00+00');
+      UPDATE trip_autopilot_proposals SET issue_type='timing_conflict',dedupe_key='fix:timing:${c.item}:${other}' WHERE id='${c.id}'`);
+    const proposal = one<any>(`SELECT * FROM trip_autopilot_proposals WHERE id='${c.id}'`);
+    const [second, first] = await during(/FROM public\."trip_autopilot_settings"/, () => c.answer("confirm"), () => applyProposal(bridge.client, proposal));
+    assert.deepEqual([first.applied, second.status, second.body.status, c.stored()], [1, 200, "confirmed", { status: "confirmed", starts: "14" }], got(second));
+    // The other one moves the plan between the last look and the storing: "its reason is gone" would say that nothing was changed.
+    const e = suggestion(), dinner = randomUUID(), dinnerAt = (h: number) => exec(`UPDATE trip_plan_items SET starts_at='2027-03-01T${h}:30:00+00',ends_at='2027-03-01T${h + 1}:30:00+00' WHERE id='${dinner}'`);
+    exec(`INSERT INTO trip_plan_items(id,trip_id,creator_id,title,category,status,source_type,day_date) VALUES('${dinner}','${e.t}','${e.owner}','Dinner','activity','confirmed','manual','2027-03-01');
+      UPDATE trip_autopilot_proposals SET issue_type='timing_conflict',dedupe_key='fix:timing:${e.item}:${dinner}' WHERE id='${e.id}'`);
+    dinnerAt(17);
+    const [behind, ahead] = await during(/UPDATE public\."trip_autopilot_proposals".*expired/s, () => e.answer("confirm"), () => { dinnerAt(10); e.later(); return e.answer("confirm"); });
+    assert.deepEqual([ahead.status, behind.status, behind.body.status, behind.body.applied, e.stored()], [200, 200, "confirmed", 1, { status: "confirmed", starts: "14" }], got(behind));
+    // Nothing was moved, so the decline stands, and whoever confirmed is told so.
+    const d = suggestion();
+    const [late, declined] = await during(/FROM public\."trip_autopilot_settings"/, () => d.answer("confirm"), () => { d.later(); exec(`UPDATE trip_autopilot_settings SET allow_move_flexible=false WHERE trip_id='${d.t}'`); return d.answer("decline"); });
+    assert.deepEqual([declined.status, d.stored()], [200, { status: "declined", starts: "10" }], got(declined));
+    assert.deepEqual([late.status, late.body.error, late.body.status], [409, "already_resolved", "declined"], got(late));
+  });
+  it("a suggestion of which a part was carried out is not said to be declined", async () => {
+    const a = suggestion(), lunch = randomUUID(), at = (h: number) => `2027-03-01T${h}:00:00+00:00`;
+    exec(`INSERT INTO trip_plan_items(id,trip_id,creator_id,title,category,status,source_type,day_date,starts_at,ends_at,lock_type) VALUES('${lunch}','${a.t}','${a.owner}','Lunch','activity','confirmed','manual','2027-03-01','${at(12)}','${at(13)}','flexible');
+      UPDATE trip_autopilot_proposals SET changes=changes||'${JSON.stringify([{ itemId: lunch, title: "Lunch", before: { startsAt: at(12), endsAt: at(13) }, after: { startsAt: at(16), endsAt: at(17) } }])}'::jsonb WHERE id='${a.id}'`);
+    let first = true;
+    const secondOne = { test: (sql: string) => { if (!/trip_kernel_execute/.test(sql)) return false; const before = !first; first = false; return before; } } as RegExp;
+    const part = await refusing(secondOne, 9, () => a.answer("confirm"));
+    assert.deepEqual([part.status, part.body.status, part.body.applied, a.stored()], [503, "pending", 1, { status: "pending", starts: "14" }], got(part));
+    const late = await a.answer("decline");
+    assert.deepEqual([late.status, late.body.error, late.body.status, a.stored().status], [409, "already_resolved", "confirmed", "confirmed"], got(late));
   });
   it("a refusal once of what is stored about it changes nothing for the person, and an error in between leaves it open", async () => {
     const a = suggestion();
@@ -936,7 +1144,7 @@ for (const withMigrations of [false, true]) {
     after(() => close(copy));
     beforeEach(() => _resetRateLimit());
     describe("meetups", meetups);
-    describe("events", events);
+    describe("events", () => events(withMigrations));
     describe("trips", trips);
     describe("invite links", () => links(withMigrations));
     describe("proposals", () => proposals(withMigrations));

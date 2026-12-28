@@ -1495,6 +1495,8 @@ describe("Event reports", () => {
   it("cannot report yourself", async () => {
     const { status } = await req(port, "POST", `/api/events/${ID.ev1}/report-user/${ID.user1}`, { reason: "Not me!" }, ID.user1);
     assert.equal(status, 400);
+    const me = "abcdef00-0000-0000-0002-000000000001"; // an id in capitals is the same person
+    assert.equal((await req(port, "POST", `/api/events/${ID.ev1}/report-user/${me.toUpperCase()}`, { reason: "Not me!" }, me)).status, 400);
   });
 
   it("duplicate report returns 409", async () => {

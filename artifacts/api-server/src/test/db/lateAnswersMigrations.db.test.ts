@@ -1,5 +1,5 @@
 /**
- * Migrations 4470 (one confirmed time for a meetup, no way in by an ended invite link, every use of a share link counted) and 4471 (a trip proposal ends
+ * Migrations 4470 (one confirmed time for a meetup, no way in by an ended invite link, every use of a share link counted, no place for a guest who has left) and 4471 (a trip proposal ends
  * at expires_at) on a copy of the database this suite is given, with rows in every state, also those that break the new
  * rules. First the faults on the earlier structure, then the change, a second run, unknown texts, what the earlier
  * server still writes, sessions that wait for each other, and the way back. Synthetic people; the copy is dropped.
@@ -25,10 +25,10 @@ type Row = Record<string, any>;
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
 const refused = (sql: string, words: RegExp) => { const r = psql(sql); assert.notEqual(r.status, 0, "it was expected to refuse"); assert.match(r.stderr, words); };
 const has = (name: string) => scalar(`SELECT to_regprocedure('${name}') IS NOT NULL`) === "t";
-const CONFIRM = "public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)", CLAIM = "public.claim_invite_link_slot_for_user(uuid,uuid)", COUNT = "public.count_event_share_link_use(uuid)", KERNEL = "public.trip_kernel_execute(jsonb)";
+const CONFIRM = "public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)", CLAIM = "public.claim_invite_link_slot_for_user(uuid,uuid)", COUNT = "public.count_event_share_link_use(uuid)", KERNEL = "public.trip_kernel_execute(jsonb)", SEAT = "public.seat_approved_guest(uuid,uuid,timestamptz,uuid)", QUEUE = "public.queue_approved_guest(uuid,uuid,timestamptz,uuid)", LEAVE = "public.leave_event(uuid,uuid,boolean)", ENDED = "public.approved_place_ended(uuid,uuid,timestamptz)";
 const text = (name: string) => rows<Row>(`SELECT pg_get_functiondef('${name}'::regprocedure) AS body`)[0]!.body as string;
 /** Everything of the catalog that the two migrations touch. */
-const structure = () => JSON.stringify(rows(`SELECT 'f' AS kind,p.oid::regprocedure::text AS name,md5(pg_get_functiondef(p.oid)) AS body,coalesce(p.proacl::text,'') AS acl FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','claim_invite_link_slot_for_user','confirm_meetup_time','trip_members_link_still_open','count_event_share_link_use')
+const structure = () => JSON.stringify(rows(`SELECT 'f' AS kind,p.oid::regprocedure::text AS name,md5(pg_get_functiondef(p.oid)) AS body,coalesce(p.proacl::text,'') AS acl FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','claim_invite_link_slot_for_user','confirm_meetup_time','trip_members_link_still_open','count_event_share_link_use','seat_approved_guest','queue_approved_guest','leave_event','approved_place_ended')
   UNION ALL SELECT 'i',indexname,indexdef,'' FROM pg_indexes WHERE tablename IN ('meetup_time_options','trip_members','trip_invite_links') UNION ALL SELECT 't',tgname::text,pg_get_triggerdef(oid),'' FROM pg_trigger WHERE tgrelid='public.trip_members'::regclass AND NOT tgisinternal ORDER BY 1,2`));
 
 let organizer = "", trip = "";
@@ -133,10 +133,10 @@ describe("migrations 4470 and 4471", { skip }, () => {
     assert.equal(kept(), keptBefore);
   });
   it("only the server may run the functions", () => {
-    for (const f of [CONFIRM, CLAIM, COUNT, KERNEL, "public.trip_members_link_still_open()"]) for (const role of ["anon", "authenticated"]) {
+    for (const f of [CONFIRM, CLAIM, COUNT, SEAT, QUEUE, LEAVE, ENDED, KERNEL, "public.trip_members_link_still_open()"]) for (const role of ["anon", "authenticated"]) {
       assert.equal(scalar(`SELECT has_function_privilege('${role}','${f}','EXECUTE')`), "f", `${role} ${f}`);
     }
-    for (const f of [CONFIRM, CLAIM, COUNT, KERNEL]) assert.equal(scalar(`SELECT has_function_privilege('service_role','${f}','EXECUTE')`), "t", f);
+    for (const f of [CONFIRM, CLAIM, COUNT, SEAT, QUEUE, LEAVE, ENDED, KERNEL]) assert.equal(scalar(`SELECT has_function_privilege('service_role','${f}','EXECUTE')`), "t", f);
   });
 
   it("confirm_meetup_time answers in a word for every state and writes only when it confirms", () => {
@@ -206,6 +206,93 @@ describe("migrations 4470 and 4471", { skip }, () => {
     assert.deepEqual([await waiting(count(last), count(last)), uses(last)], ["used_up", "1"]);
   });
 
+  const approved = () => {
+    const [guest, event] = [seedUser("migrationguest"), randomUUID()], since = "2026-12-28T10:00:00.123Z";
+    exec(`INSERT INTO events(id,host_id,title,state,visibility,starts_at,max_attendees) VALUES('${event}','${organizer}','Walk','open','invite_only',now()+interval '1 day',2)`);
+    const log = (action: string, actor: string, metadata: Row, at: string) => exec(`INSERT INTO event_activity_log(event_id,actor_id,action,metadata,created_at) VALUES('${event}','${actor}','${action}','${JSON.stringify(metadata)}','${at}')`);
+    const seat = (at = since) => `SELECT public.seat_approved_guest('${event}','${guest}','${at}','${organizer}')`;
+    const asServer = (sql: string) => exec(`SET LOCAL ROLE service_role; ${sql}`, { single: true }).at(-1);
+    const queue = (at = since) => `SELECT public.queue_approved_guest('${event}','${guest}','${at}','${organizer}')`, leave = (fromQueue = false) => `SELECT public.leave_event('${event}','${guest}',${fromQueue})`;
+    return { guest, event, log, sql: seat, queueSql: queue, leaveSql: leave, queue: (at?: string) => asServer(queue(at)), leave: (fromQueue?: boolean) => asServer(leave(fromQueue)),
+      waits: () => rows<Row>(`SELECT position FROM event_waitlist WHERE event_id='${event}' AND user_id='${guest}'`).map((r) => r.position),
+      entries: () => rows<Row>(`SELECT action,metadata->>'outcome' AS outcome FROM event_activity_log WHERE event_id='${event}' ORDER BY created_at`).map((r) => r.outcome ?? r.action),
+      seat: (at?: string) => exec(`SET LOCAL ROLE service_role; ${seat(at)}`, { single: true }).at(-1),
+      answers: (status: string, at: string) => `INSERT INTO event_rsvps(event_id,user_id,status,updated_at) VALUES('${event}','${guest}','${status}','${at}')`,
+      stored: () => [scalar(`SELECT status FROM event_rsvps WHERE event_id='${event}' AND user_id='${guest}'`) || null, rows(`SELECT metadata->>'outcome' AS outcome,actor_id FROM event_activity_log WHERE event_id='${event}' AND action='join_request_approved'`).length] };
+  };
+  const BEFORE = "2026-12-28T10:00:00.122Z", AFTER = "2026-12-28T10:00:00.123Z";
+  it("an approval seats a guest once and records it, and says so when they have the seat", () => {
+    const a = approved();
+    assert.deepEqual([a.seat(), a.seat(), a.stored()], ["seated", "present", ["going", 1]]);
+    exec(`DELETE FROM event_rsvps WHERE event_id='${a.event}'`); // they left, and that could not be recorded
+    assert.deepEqual([a.seat(), a.stored()], ["ended", [null, 1]]);
+    assert.deepEqual([a.seat("2026-12-29T10:00:00Z"), a.stored()], ["seated", ["going", 2]], "a later approval");
+    const maybe = approved();
+    exec(maybe.answers("maybe", BEFORE));
+    assert.deepEqual([maybe.seat(), maybe.stored()], ["seated", ["going", 1]]);
+    const full = approved();
+    exec(`UPDATE events SET max_attendees=1 WHERE id='${full.event}'; INSERT INTO event_rsvps(event_id,user_id,status) VALUES('${full.event}','${organizer}','going')`);
+    refused(full.sql(), /Seat unavailable/);
+    assert.deepEqual(full.stored(), [null, 0]);
+  });
+  it("whoever left, answered otherwise or was removed after the approval is not seated, and what was before it does not count", () => {
+    for (const [action, own] of [["left", true], ["attendee_removed", false], ["user_blocked", false]] as const) {
+      const a = approved(), b = approved(), other = approved();
+      const enter = (t: typeof a, about: string, at: string) => t.log(action, own ? about : organizer, own ? {} : { targetUserId: about }, at);
+      enter(a, a.guest, AFTER); enter(b, b.guest, BEFORE); enter(other, seedUser("migrationguest"), AFTER);
+      assert.deepEqual([a.seat(), a.stored(), b.seat(), other.seat()], ["ended", [null, 0], "seated", "seated"], action);
+    }
+    const no = approved();
+    exec(no.answers("cant_go", AFTER));
+    assert.deepEqual([no.seat(), no.stored()], ["ended", ["cant_go", 0]]);
+    const waiting = approved(), gone = approved(), full = approved();
+    for (const t of [waiting, gone]) t.log("join_request_approved", organizer, { targetUserId: t.guest, outcome: "waitlisted", approvedAt: AFTER }, BEFORE);
+    exec(`INSERT INTO event_waitlist(event_id,user_id,position) VALUES('${waiting.event}','${waiting.guest}',1)`);
+    full.log("join_request_approved", organizer, { targetUserId: full.guest, outcome: "pending_capacity" }, AFTER);
+    assert.deepEqual([waiting.seat(), gone.seat(), full.seat()], ["seated", "ended", "seated"]);
+  });
+  it("an answer that is not finished yet is waited for, and two approvals at once seat once", async () => {
+    const a = approved(), b = approved(), c = approved();
+    assert.deepEqual([await waiting(a.answers("cant_go", AFTER), a.sql()), a.stored()], ["ended", ["cant_go", 0]]);
+    assert.deepEqual([await waiting(b.sql(), b.sql()), b.stored()], ["present", ["going", 1]]);
+    c.seat();
+    assert.deepEqual([await waiting(`DELETE FROM event_rsvps WHERE event_id='${c.event}'`, c.sql()), c.stored()], ["ended", [null, 1]]);
+  });
+
+  it("an approval puts a guest into the queue once and behind the others, and not when they have a seat or gave the place up", () => {
+    const a = approved();
+    exec(`INSERT INTO event_waitlist(event_id,user_id,position) VALUES('${a.event}','${organizer}',4)`);
+    assert.deepEqual([a.queue(), a.queue(), a.waits(), a.entries()], ["queued", "waiting", [5], ["waitlisted"]]);
+    assert.deepEqual([a.leave(true), a.queue(), a.seat(), a.waits(), a.entries()], ["waiting", "ended", "ended", [], ["waitlisted", "left_waitlist"]]);
+    assert.deepEqual([a.queue("2100-01-01T00:00:00Z"), a.waits()], ["queued", [5]], "a later approval");
+    const seated = approved(), no = approved(), alone = approved();
+    seated.seat();
+    exec(no.answers("cant_go", AFTER));
+    exec(`INSERT INTO event_waitlist(event_id,user_id,position) VALUES('${alone.event}','${alone.guest}',1)`); // by themselves, and the approval is recorded all the same
+    assert.deepEqual([seated.queue(), seated.waits(), no.queue(), no.waits(), alone.queue(), alone.entries()], ["present", [], "ended", [], "waiting", ["waitlisted"]]);
+  });
+  it("leaving takes the place and records it at once, and says what was given up", () => {
+    const a = approved();
+    assert.deepEqual([a.leave(), a.leave(true), a.entries()], ["nothing", "nothing", []]);
+    exec(a.answers("maybe", BEFORE));
+    assert.deepEqual([a.leave(true), a.leave(), a.leave(), a.entries(), a.stored()], ["nothing", "maybe", "nothing", ["left"], [null, 0]]);
+    const b = approved();
+    b.seat();
+    exec(`CREATE FUNCTION public.no_entry() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''no entry''; END'; CREATE TRIGGER no_entry BEFORE INSERT ON event_activity_log FOR EACH ROW EXECUTE FUNCTION public.no_entry()`);
+    try { refused(b.leaveSql(), /no entry/); } finally { exec("DROP TRIGGER no_entry ON event_activity_log; DROP FUNCTION public.no_entry()"); }
+    assert.deepEqual(b.stored(), ["going", 1], "no entry, no leaving");
+  });
+  it("leaving and an approval at the same moment wait for each other, whichever comes first", async () => {
+    const [a, b, c, d] = [approved(), approved(), approved(), approved()];
+    for (const t of [a, b]) exec(t.answers("maybe", BEFORE));
+    assert.deepEqual([await waiting(a.leaveSql(), a.sql()), a.stored()], ["ended", [null, 0]]);
+    assert.deepEqual([await waiting(b.sql(), b.leaveSql()), b.stored(), b.seat()], ["going", [null, 1], "ended"]);
+    exec(`INSERT INTO event_waitlist(event_id,user_id,position) VALUES('${c.event}','${c.guest}',1)`);
+    assert.deepEqual([await waiting(c.leaveSql(true), c.queueSql()), c.waits()], ["ended", []]);
+    assert.deepEqual([await waiting(d.queueSql(), d.queueSql()), d.waits(), d.entries()], ["waiting", [1], ["waitlisted"]]);
+    assert.deepEqual([await waiting(d.queueSql(), d.leaveSql(true)), d.waits(), d.queue()], ["waiting", [], "ended"]);
+  });
+
   it("an ended proposal takes no vote and no acceptance, can be put away, and one accepted earlier stays accepted", () => {
     const refusedAs = { ok: false, reason: "TRIP_PROPOSAL_NOT_PENDING", status: "expired", detail: "expired", contract_version: 2 };
     assert.deepEqual(kernel(say("VOTE_ON_PROPOSAL", made.open!, { vote: "yes" })), refusedAs);
@@ -241,6 +328,14 @@ describe("migrations 4470 and 4471", { skip }, () => {
       refused(forward, /PRECONDITION FAILED/); refused(back, /undo what changed it later first/);
       assert.equal(structure(), other);
       exec(body);
+    }
+    for (const name of [SEAT, QUEUE, LEAVE, ENDED]) {
+      const own = text(name);
+      exec(own.replace(/\n(BEGIN|  SELECT EXISTS)/, "\n-- another change\n$1"));
+      const other = structure();
+      refused(M4470, /PRECONDITION FAILED/); refused(BACK4470, /undo what changed it later first/);
+      assert.equal(structure(), other, name);
+      exec(own);
     }
     run(BACK4470);
     exec(`CREATE FUNCTION public.confirm_meetup_time(p_meetup_id uuid,p_option_id uuid,p_starts_at timestamptz,p_seen timestamptz) RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb'`);

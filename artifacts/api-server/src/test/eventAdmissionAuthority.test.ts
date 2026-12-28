@@ -120,7 +120,7 @@ function install(seed: Seed, o: { overrides?: Record<string, Override>; rpc?: (f
   };
   const client = {
     from,
-    rpc: (fn: string, args: unknown) => { statements.push({ table: `rpc:${fn}`, calls: [["rpc", [args]]] }); return Promise.resolve(o.rpc?.(fn, args) ?? { data: null, error: { message: "no rpc in this double" } }); },
+    rpc: (fn: string, args: unknown) => { statements.push({ table: `rpc:${fn}`, calls: [["rpc", [args]]] }); return Promise.resolve(o.rpc?.(fn, args) ?? { data: null, error: fn === "leave_event" ? { code: "PGRST202", message: "this double models the store before 4470" } : { message: "no rpc in this double" } }); },
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
   _setTestClient(client, true);

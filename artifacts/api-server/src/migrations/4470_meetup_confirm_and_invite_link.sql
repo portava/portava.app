@@ -18,6 +18,13 @@
 --    counted as one and a link for one use worked more often. count_event_share_link_use counts in one statement and
 --    answers counted, used_up or not_found. Whether the link has run out is asked by the server before.
 --
+-- 4  Approvals of an event. The server looked whether an approved guest had left since, and stored the seat afterwards.
+--    Somebody who left in between was put back. seat_approved_guest looks and stores in one step and records what the
+--    approval gave. It answers seated, present (they have the seat already) or ended (they left, answered otherwise or
+--    were removed after the approval, and nothing was written). queue_approved_guest does the same for the queue of a full
+--    event: queued, waiting (they are in it already), present or ended. The leaving itself was two steps as well, first the
+--    place and then its record, and an approval in between saw neither. leave_event does both at once under the same lock.
+--
 -- Rows: a meetup with several confirmed times keeps the one it starts at, and without such a one the newest. The others
 -- stay as proposed times, with their votes. No other row changes: people who joined by a link stay on the trip.
 -- The earlier server works on with it: it confirms and joins as before, and one of two confirmations at once now fails.
@@ -32,6 +39,10 @@ BEGIN
       ('public.claim_invite_link_slot_for_user(uuid,uuid)',true,ARRAY['f3c519e06bdce483985c4335527c4aa4','d0fd8f01b1f51df3fc69d6b22601b5ec']),
       ('public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)',false,ARRAY['e2fd1476a16ad62e57022e7834536074']),
       ('public.count_event_share_link_use(uuid)',false,ARRAY['f3c2a0ca95104c3f215969c2e2872fc8']),
+      ('public.approved_place_ended(uuid,uuid,timestamptz)',false,ARRAY['d51375de7360f7435a3991f6e81c5dd3']),
+      ('public.leave_event(uuid,uuid,boolean)',false,ARRAY['485dd5fc19d538eb5ff94e2f11bcec4a']),
+      ('public.queue_approved_guest(uuid,uuid,timestamptz,uuid)',false,ARRAY['22257c876e49055e00e7460c4812d931']),
+      ('public.seat_approved_guest(uuid,uuid,timestamptz,uuid)',false,ARRAY['12cc7ce5dd2aa6ce8eda1ebb525c8c45']),
       ('public.trip_members_link_still_open()',false,ARRAY['645467639b53991a2cd1506816fe778c'])) v(name,required,texts) LOOP
     SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
     IF installed IS NULL AND NOT known.required THEN CONTINUE; END IF;
@@ -199,12 +210,106 @@ $$;
 REVOKE ALL ON FUNCTION public.count_event_share_link_use(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) TO service_role;
 
+-- ── 4. An approval gives a guest a place once, and not after they have left ──
+-- p_approved_at is event_join_requests.reviewed_at. The event is locked first, as event_guard_seat does it. An answer
+-- that is stored meanwhile without that lock ("can't go") is newer than the approval and stays.
+
+-- Whether the place that this approval gave, or any place since, is over. Both are in the activity log.
+CREATE OR REPLACE FUNCTION public.approved_place_ended(p_event_id uuid,p_user_id uuid,p_approved_at timestamptz)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+  SELECT EXISTS (SELECT FROM public.event_activity_log l WHERE l.event_id=p_event_id AND CASE
+    WHEN l.action IN ('left','left_waitlist') THEN l.actor_id=p_user_id AND l.created_at>=p_approved_at
+    WHEN l.action IN ('attendee_removed','user_blocked') THEN l.metadata->>'targetUserId'=p_user_id::text AND l.created_at>=p_approved_at
+    WHEN l.action='join_request_approved' THEN l.metadata->>'targetUserId'=p_user_id::text AND l.metadata->>'outcome' IS DISTINCT FROM 'pending_capacity'
+      AND (l.created_at>=p_approved_at OR (l.metadata->>'approvedAt')::timestamptz=p_approved_at)
+    ELSE false END)
+$$;
+REVOKE ALL ON FUNCTION public.approved_place_ended(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.approved_place_ended(uuid,uuid,timestamptz) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.seat_approved_guest(p_event_id uuid,p_user_id uuid,p_approved_at timestamptz,p_actor_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE seat public.event_rsvps; outcome text := 'seated';
+BEGIN
+  PERFORM 1 FROM public.events WHERE id=p_event_id FOR NO KEY UPDATE;
+  SELECT * INTO seat FROM public.event_rsvps WHERE event_id=p_event_id AND user_id=p_user_id FOR UPDATE;
+  IF seat.status='going' THEN outcome := 'present';
+  ELSE
+    -- Whoever still waits in the queue has lost nothing.
+    IF NOT EXISTS (SELECT FROM public.event_waitlist WHERE event_id=p_event_id AND user_id=p_user_id)
+       AND public.approved_place_ended(p_event_id,p_user_id,p_approved_at) THEN
+      RETURN 'ended';
+    END IF;
+    INSERT INTO public.event_rsvps AS r(event_id,user_id,status,updated_at) VALUES(p_event_id,p_user_id,'going',clock_timestamp())
+      ON CONFLICT (event_id,user_id) DO UPDATE SET status='going',updated_at=EXCLUDED.updated_at WHERE r.updated_at<p_approved_at;
+    IF NOT FOUND THEN RETURN 'ended'; END IF;
+  END IF;
+  IF NOT EXISTS (SELECT FROM public.event_activity_log l WHERE l.event_id=p_event_id AND CASE WHEN l.action='join_request_approved'
+       THEN l.metadata->>'targetUserId'=p_user_id::text AND l.metadata->>'outcome'='going' AND (l.metadata->>'approvedAt')::timestamptz=p_approved_at ELSE false END) THEN
+    INSERT INTO public.event_activity_log(event_id,actor_id,action,metadata)
+      VALUES(p_event_id,p_actor_id,'join_request_approved',jsonb_build_object('targetUserId',p_user_id,'outcome','going','approvedAt',p_approved_at));
+  END IF;
+  RETURN outcome;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.seat_approved_guest(uuid,uuid,timestamptz,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.seat_approved_guest(uuid,uuid,timestamptz,uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.queue_approved_guest(p_event_id uuid,p_user_id uuid,p_approved_at timestamptz,p_actor_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE seat public.event_rsvps; outcome text := 'waiting';
+BEGIN
+  PERFORM 1 FROM public.events WHERE id=p_event_id FOR NO KEY UPDATE;
+  SELECT * INTO seat FROM public.event_rsvps WHERE event_id=p_event_id AND user_id=p_user_id FOR UPDATE;
+  IF seat.status='going' THEN RETURN 'present'; END IF;
+  WHILE NOT EXISTS (SELECT FROM public.event_waitlist WHERE event_id=p_event_id AND user_id=p_user_id) LOOP
+    IF seat.updated_at>=p_approved_at OR public.approved_place_ended(p_event_id,p_user_id,p_approved_at) THEN RETURN 'ended'; END IF;
+    -- Whoever joins the queue alone does not lock the event. When they take this position meanwhile, look again.
+    INSERT INTO public.event_waitlist(event_id,user_id,position)
+      SELECT p_event_id,p_user_id,coalesce(max(w.position),0)+1 FROM public.event_waitlist w WHERE w.event_id=p_event_id
+      ON CONFLICT DO NOTHING;
+    IF FOUND THEN outcome := 'queued'; END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT FROM public.event_activity_log l WHERE l.event_id=p_event_id AND CASE WHEN l.action='join_request_approved'
+       THEN l.metadata->>'targetUserId'=p_user_id::text AND l.metadata->>'outcome'='waitlisted' AND (l.metadata->>'approvedAt')::timestamptz=p_approved_at ELSE false END) THEN
+    INSERT INTO public.event_activity_log(event_id,actor_id,action,metadata)
+      VALUES(p_event_id,p_actor_id,'join_request_approved',jsonb_build_object('targetUserId',p_user_id,'outcome','waitlisted','approvedAt',p_approved_at));
+  END IF;
+  RETURN outcome;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.queue_approved_guest(uuid,uuid,timestamptz,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.queue_approved_guest(uuid,uuid,timestamptz,uuid) TO service_role;
+
+-- Somebody gives up their place, or with p_queue their place in the queue, and that is recorded. Answers what they had:
+-- the status of the RSVP, waiting, or nothing. The queue has its own word in the log: an appeal reads "left" as a place given up.
+CREATE OR REPLACE FUNCTION public.leave_event(p_event_id uuid,p_user_id uuid,p_queue boolean)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE had text;
+BEGIN
+  PERFORM 1 FROM public.events WHERE id=p_event_id FOR NO KEY UPDATE;
+  IF p_queue THEN DELETE FROM public.event_waitlist WHERE event_id=p_event_id AND user_id=p_user_id RETURNING 'waiting' INTO had;
+  ELSE DELETE FROM public.event_rsvps WHERE event_id=p_event_id AND user_id=p_user_id RETURNING status::text INTO had; END IF;
+  IF had IS NULL THEN RETURN 'nothing'; END IF;
+  -- The time of now, not of the start: this may have waited for an approval.
+  INSERT INTO public.event_activity_log(event_id,actor_id,action,created_at)
+    VALUES(p_event_id,p_user_id,CASE WHEN p_queue THEN 'left_waitlist' ELSE 'left' END,clock_timestamp());
+  RETURN had;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.leave_event(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.leave_event(uuid,uuid,boolean) TO service_role;
+
 DO $post$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.claim_invite_link_slot_for_user(uuid,uuid)'::regprocedure)<>'d0fd8f01b1f51df3fc69d6b22601b5ec'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)'::regprocedure)<>'e2fd1476a16ad62e57022e7834536074'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_members_link_still_open()'::regprocedure)<>'645467639b53991a2cd1506816fe778c'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.count_event_share_link_use(uuid)'::regprocedure)<>'f3c2a0ca95104c3f215969c2e2872fc8' THEN
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.count_event_share_link_use(uuid)'::regprocedure)<>'f3c2a0ca95104c3f215969c2e2872fc8'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.seat_approved_guest(uuid,uuid,timestamptz,uuid)'::regprocedure)<>'12cc7ce5dd2aa6ce8eda1ebb525c8c45'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.queue_approved_guest(uuid,uuid,timestamptz,uuid)'::regprocedure)<>'22257c876e49055e00e7460c4812d931'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.leave_event(uuid,uuid,boolean)'::regprocedure)<>'485dd5fc19d538eb5ff94e2f11bcec4a'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.approved_place_ended(uuid,uuid,timestamptz)'::regprocedure)<>'d51375de7360f7435a3991f6e81c5dd3' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): a function was not written as expected';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.meetup_time_options_one_confirmed') AND indisunique AND indisvalid
@@ -215,7 +320,7 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): the guard on trip_members is not there';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('confirm_meetup_time','claim_invite_link_slot_for_user','trip_members_link_still_open','count_event_share_link_use')
+       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('confirm_meetup_time','claim_invite_link_slot_for_user','trip_members_link_still_open','count_event_share_link_use','seat_approved_guest','queue_approved_guest','leave_event','approved_place_ended')
          AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid)) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): only the server may run these functions';
   END IF;

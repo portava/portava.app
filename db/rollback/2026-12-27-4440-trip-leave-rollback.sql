@@ -1,4 +1,5 @@
--- Undoes 4440_trip_leave.sql. Run it after the rollback of 4441 and before those of 4395, 4343, 4329 and 4328.
+-- Undoes 4440_trip_leave.sql. Run it after the rollbacks of 4471 and 4441 and before those of 4395, 4343, 4329
+-- and 4328.
 -- People who left stay 'left': 4328 and 4329 understand those rows, and the organizer can still invite them again.
 -- This undoes the database only. While a 'left' row exists, no server may run that is older than the one that filters on
 -- the accepted status (commits 0baec10df and 1d72c0f8c, or a merge that holds them): an older one asks only for the role

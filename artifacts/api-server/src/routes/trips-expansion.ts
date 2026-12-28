@@ -1784,12 +1784,14 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     .insert({ trip_id: tripId, user_id: user.id, role: "member", status: "accepted", joined_at: new Date().toISOString(), invite_link_id: lk.id });
 
   if (memErr) {
+    // Two taps at once share one claim, and the other tap may have joined with it: then its place is used and does not go back.
+    const claimLeftOver = !isRetryAttempt && await isClaimLeftOver(sc, tripId, user.id, lk.id, req.log);
     // Unique-constraint violation (23505): a concurrent first attempt already
     // committed this member row.  Release the slot only if we freshly claimed
-    // one (not when reusing a prior dangling slot), then clean up the attempt
-    // row and return idempotent success.
+    // one that is left over, and clean up the attempt row with it. Then return
+    // idempotent success. The attempt of another tap is that tap's to clean up.
     if ((memErr as { code?: string }).code === "23505") {
-      if (!isRetryAttempt) {
+      if (claimLeftOver) {
         const { error: releaseErr } = await sc.rpc("release_invite_link_slot", { link_id: lk.id });
         if (releaseErr) {
           req.log.error(
@@ -1798,7 +1800,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
           );
         }
       }
-      await clearAttempt(); if (await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
+      if (claimLeftOver) await clearAttempt(); if (await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
       res.json({ status: "already_member", tripId, idempotent: true });
       return;
     }
@@ -1814,7 +1816,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     // INSERT commits — the trigger serialises the concurrent inserts and the
     // second one reaches this error path. 'invite_link_closed' (4470) is the same for a link that was revoked, or ran out, after the claim.
     if ((memErr as { code?: string }).code === "P0001" && ["trip_full", "invite_link_closed"].includes(memErr.message)) {
-      if (!isRetryAttempt) {
+      if (claimLeftOver) {
         const { error: releaseErr } = await sc.rpc("release_invite_link_slot", { link_id: lk.id });
         if (releaseErr) {
           req.log.error(
@@ -1823,6 +1825,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
           );
         }
       }
+      if (await requireTripMember(sc, tripId, user.id, { status: "any" })) { res.json({ status: "already_member", tripId, idempotent: true }); return; } // the other tap took the last place, or used the claim
       await clearAttempt(); if (memErr.message === "invite_link_closed") { if (await answerIfLinkEnded(res, sc, lk.id)) return; if (kernelJoinOutcome.rejection) { sendKernelRejection(res, kernelJoinOutcome.rejection, req.log); return; } res.status(410).json({ error: "gone", message: "This invite link no longer works" }); return; }
       res.status(410).json({ error: "gone", reason: "trip_full", message: "This trip is already full" });
       return;
@@ -1831,7 +1834,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
     // retrying a partial failure (isRetryAttempt=true), intentionally leave the
     // attempt row so subsequent retries can still skip the slot claim; the
     // client's 5xx retry loop will try again.
-    if (!isRetryAttempt) {
+    if (claimLeftOver) {
       const { error: releaseErr } = await sc.rpc("release_invite_link_slot", { link_id: lk.id });
       if (releaseErr) {
         req.log.error(
@@ -3459,6 +3462,20 @@ async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, 
   const left = (data as { status?: string }).status === "left";
   res.status(409).json({ error: "membership_inactive", message: left ? "You left this trip. Ask the organizer to invite you again." : "Ask the organizer to invite you again." });
   return true;
+}
+
+/**
+ * After a member row that was refused: whether the claim that this request made is still unused, so that its place goes back
+ * to the link. The row that stands may have used it. Both times are the database's: a claim made after that row is one that
+ * it cannot have used. Whoever deletes such a claim gives its place back, so that happens once. When it cannot be read, the
+ * place stays taken: one too few is better than one person too many.
+ */
+async function isClaimLeftOver(sc: any, tripId: string, userId: string, linkId: string, log: { warn(...args: unknown[]): void }): Promise<boolean> {
+  const { data: member, error } = await sc.from("trip_members").select("created_at, invite_link_id").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  if (!error && member?.invite_link_id !== linkId) return true;
+  const { data: unused, error: refused } = error ? { data: null, error } : await sc.from("trip_invite_link_attempts").delete().eq("link_id", linkId).eq("user_id", userId).gt("claimed_at", member.created_at).select("link_id");
+  if (refused) log.warn({ err: refused, linkId }, "invite link: it is not known whether this claim was used, so its place stays taken");
+  return Array.isArray(unused) && unused.length > 0;
 }
 
 /** The request as it is stored, after an approval that holds it had a moment to end. An approval is mostly done in one, and then its answer is the one to tell. Null when there is no such row. */
