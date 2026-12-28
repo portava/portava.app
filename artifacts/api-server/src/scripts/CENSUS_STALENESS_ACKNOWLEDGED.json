@@ -6488,7 +6488,7 @@
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "e4976630109d613e67d9d3eba1cc4ba8c470c2ba",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "823cf885d7bb52ca2ef2ae890a4f34e1280cadad",
         "artifacts/api-server/src/domain/trips/policies/inviteLinkAuthority.ts": "33101a28ecec6dc95aca2c6d0f0b1992727c8bdf",
-        "artifacts/api-server/src/test/db/tripInviteAccess.db.test.ts": "a0c516affba75caa655454ec3df5a711f53f52f9",
+        "artifacts/api-server/src/test/db/tripInviteAccess.db.test.ts": "ef3d1be9ae48cade4b395f711548da31d3b5aa12",
         "artifacts/api-server/src/test/db/tripInviteAccess.http.db.test.ts": "b28c80a50348ce3ac8fafece5e9128e1e56f6f80",
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "9bd803800220fc362a1f9de605a3ad192d29206e",
@@ -7170,7 +7170,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 109 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261228CombinedLocal": "a9486f8982. Reservations and trip transitions compare the observed state. Buddy changes are serialized by 4467 and reviews check the booking. Test fixtures cover session cleanup, account table variants, rollback order, notifications, media and checkout. No new trip authority is inferred from those fixtures. The ballot reports expiry separately and a refused dismissal restores the visible reservation. The server retains authority over both decisions. Seven new test files cover Friends, late answers, the historical post media triggers and Buddy changes, time slots and reviews. These run on disposable copies and add no production routes or permissions.",
       "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
-      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged."
+      "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged.",
+      "review20261228Invite": "The plain join also waits for cancellation under 4470. The test requires the specific invite_link_closed refusal and retains the earlier assertion on older schemas."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

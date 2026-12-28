@@ -306,7 +306,13 @@ describe("4396: trip invite links and trip ownership", { skip: !HAVE_DB }, () =>
         cleanup: `SELECT count(*) FROM cleanup_stale_invite_link_attempts();` };
       const results = await Promise.all(Object.entries(arrivals).map(async ([who, sql]) => [who, await run(sql)] as const));
       fine("4396", await first);
-      for (const [who, r] of results) fine(who, r);
+      for (const [who, r] of results) {
+        // Since 4470 the row of a new member waits for the link as well: one that is cancelled by then admits nobody here either.
+        if (who === "plain join" && scalar("SELECT to_regprocedure('public.trip_members_link_still_open()') IS NOT NULL") === "t") {
+          assert.notEqual(r.status, 0);
+          assert.match(r.stderr, /invite_link_closed/);
+        } else fine(who, r);
+      }
       assert.equal(results.find(([who]) => who === "join")![1].stdout, "false\n", "a cancelled link admits nobody");
       exec(`DROP FUNCTION wait_for_the_others() CASCADE; DELETE FROM trip_members WHERE user_id='${guests[3]}';`);
 
