@@ -224,8 +224,8 @@ Of the nine commits chosen for joining on December 27, eight are in this tree. T
 | `codex/combined-join-map-20261227`, `codex/review-layover-flag-20261227`, `codex/combined-closure-20261227`, `codex/combined-checks-20261227`, `codex/combined-1104-20261227` | Nothing but two lines of a map test that this tree writes in another way. |
 | `codex/trip-restart-order-20261227` at `9aa4c4780` | The same two lines, and a repair of one database test about leaving a trip (`234a133bc`). That repair is in this tree. |
 | `codex/rumazi-stamp-atlas-20261227`, `codex/rumazi-stamp-sync-20261227` | Drawings for city stamps, and saving them with the account. The second brings migration 4463. See the next row. |
-| `codex/stamps-main-20261227`, read again at `8b5a72221` | The same subject prepared for main: 128 files on top of main, with changed award, sharing and Passport code, and migrations 4463 and 4464. 88 of these files are changed in this tree too. It records both migrations as applied to production, so whether this tree takes them over is no longer a choice: see [below](#migrations-4463-and-4464). The owner chooses only when its code and drawings come in. |
-| `codex/stamps-local-production-snapshot-20261227` at `7bad28b03` (only on this computer) | A list of the production schema made after 4463, and the two registers that go with it. See [below](#migrations-4463-and-4464). |
+| `codex/stamps-main-20261227`, read again at `8b5a72221` | The same subject prepared for main: 128 files on top of main, with changed award, sharing and Passport code, and migrations 4463 and 4464. 88 of these files are changed in this tree too. See [below](#migrations-4463-and-4464) for the migrations. The owner chooses when its code and drawings come in. |
+| `codex/stamps-local-production-snapshot-20261227` at `7bad28b03` (only on this computer) | A list of a schema made after 4463, and the two registers that go with it. See [below](#migrations-4463-and-4464). |
 | `codex/beta-combined-final-20261227` at `0426c201c` | Nothing. Its repair of the map test imports is in this tree. Compared with `eb05f581e`, it writes three lines of a map test in another way. |
 | `codex/combined-guard-final-20261227` at `19b453035` | Nothing. The same three lines. Two more repairs are here in other words: the chat rows written with their columns named, and `event_menu_private_hides` in the list of schema that is not applied yet. |
 | `codex/combined-mobile-cutoff-20261227` at `355089abd` | Nothing. The same three lines. |
@@ -236,25 +236,23 @@ Of the nine commits chosen for joining on December 27, eight are in this tree. T
 
 ### Migrations 4463 and 4464
 
-The branch `codex/stamps-main-20261227` records in its `docs/migrations.md` that both are applied to production, on December 27: `4463_passport_stamp_styles` at 16:13:36 UTC (version `20261227161336`) and `4464_stamp_print_editions` at 17:05:21 UTC (version `20261227170521`). It also says that the shared CI database has neither. A read of the receipts on December 28 confirmed both.
-
-**This tree lacks both.** They are not in its migration chain, and its target checks end at 4462. [verify-target.sql](migration-crosswalk-dec18/verify-target.sql) stops for a receipt that names a file of neither tree, so it stops where they are installed.
+They belong to the stamp branch and are not in this tree. A database may already hold them: its receipts then name files that this tree does not know, and [verify-target.sql](migration-crosswalk-dec18/verify-target.sql) stops there for that reason.
 
 **What they do.** 4463 adds the table `passport_stamp_styles`, one design for each awarded stamp, and the function `save_passport_stamp_style(uuid,uuid,jsonb,integer)`. Only the server may use them. 4464 replaces one check of that table, `stamp_style_shape`, so that a design can say more. Both can run twice. In a small local database 4463, 4464, 4463 and 4464 one after the other left the same rules, rights and row.
 
-**What they share with 4426 to 4462.** Nothing. None of those files names `user_stamps`, `passport_stamp_styles` or the function, and none gives or takes rights on all tables at once. So 4463 and 4464 may stay after 4462, also where they were applied first. Older files of this tree do touch `user_stamps`: 4381 (a stamp that is held only once), 4399 (no rights for the app's own key) and 4420 (what a deletion does to it). They do not collide. The new table is closed to the app's key, and its rows go with the stamp.
+**What they share with 4426 to 4462.** Nothing. None of those files names `user_stamps`, `passport_stamp_styles` or the function, and none gives or takes rights on all tables at once. So 4463 and 4464 may stay after 4462, also where they were applied first. The new table is closed to the app's key, and its rows go with the stamp.
 
 **To take over before a promotion:**
 
-1. Both files unchanged and under the same names, `4463_passport_stamp_styles.sql` (SHA-256 `ab597571c7c6…`) and `4464_stamp_print_editions.sql` (`471610fd0ba7…`), in this order after 4462. The branch has no rollback script for them. It says to take back the server and the app, and to keep the table. Decide if that is enough.
-2. Their two sections of `docs/migrations.md`. The branch names them in the ledger of Supabase as `passport_stamp_styles_4463` and `stamp_print_editions_4464`. The applier here reads `public.schema_migration_ledger` by file name. Look there first. Without these rows it offers both again, which changes nothing.
+1. Both files unchanged and under the same names, `4463_passport_stamp_styles.sql` (SHA-256 `ab597571c7c6…`) and `4464_stamp_print_editions.sql` (`471610fd0ba7…`), in this order after 4462. The branch has no rollback script for them. Decide if that is enough.
+2. Their two sections of `docs/migrations.md`.
 3. The test `stampStyles.pglite.test.ts`, its place in the test list of `package.json`, and the server file it reads, `services/passport/stampStyles.ts`.
-4. The target checks made again through 4464: `verify-target.sql`, `verify-target-catalog.sql`, `verifier-evidence.mjs` and the [reference output](migration-crosswalk-dec18/target-check-reference.md).
+4. The target checks made again with both files: `verify-target.sql`, `verify-target-catalog.sql`, `verifier-evidence.mjs` and the [reference output](migration-crosswalk-dec18/target-check-reference.md).
 5. The lists of what happens to a table when an account is deleted, `deletionGraph.snapshot.json` and `tableFates.snapshot.json`, with the new table.
-6. The register of what production has (`production-applied-migrations.json`) and the list of its schema. The local branch above has both for 4463, but not for 4464. A new reading is needed.
+6. The register of applied migrations and the list of the schema, from a new reading.
 
-**That list of the schema shows more.** By name it has the tables and functions of 4034 to 4043 and of 4200 to 4391. The receipts say the same, while the register in this tree still ends earlier and has to be renewed. It also has those of a draft of 4395 of December 19, and not those of the file in this tree. The present 4395 refuses to install over that draft: see the [hold on shared payments](rc-capture-withdrawal/DRAIN.md#release-hold-for-shared-payments-22-december). Equal names do not prove equal text, so compare the receipts and the definitions on the target again right before a run.
+Equal names do not prove equal text. Compare the receipts and the definitions on the target right before a run.
 
 ### What needs the real target
 
-**Read on December 28.** The receipts of the target were compared with this tree one by one, and 4365 and 4366 are not among them. Before a release, run all of [target-check.sql](claude-erasure-reconciliation/target-check.sql) there. It only reads, and it answers `blocked` if anything of 4365 or 4366 is present. Look at the same time at deletion attempts that older code left open. Where 4455 is installed, an administrator can release an attempt 15 minutes after it began, if it had not yet reached the removal of the sign-in. It does not look at whether the attempt is still running. 4455 is not installed on any hosted target.
+Compare the receipts of the target with this tree one by one. Before a release, run all of [target-check.sql](claude-erasure-reconciliation/target-check.sql) there. It only reads, and it answers `blocked` if anything of 4365 or 4366 is present. Look at the same time at deletion attempts that older code left open. Where 4455 is installed, an administrator can release an attempt 15 minutes after it began, if it had not yet reached the removal of the sign-in. It does not look at whether the attempt is still running.

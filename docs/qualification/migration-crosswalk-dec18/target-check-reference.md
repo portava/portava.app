@@ -1,11 +1,11 @@
 # What the two target checks print on a complete local database
 
-Use this to compare a target after a rollout. It is a local result of December 27, 2026, with synthetic data only. **No hosted database was read, and nothing here says that a target was checked.**
+Use this to compare a target after a rollout. It is a local result of December 28, 2026, through 4472, with synthetic data only. **No hosted database was read, and nothing here says that a target was checked.**
 
 | Check | Result on the local replay |
 | --- | --- |
 | [verify-target.sql](verify-target.sql) | `RESULT \| REVIEW \| 0 stop, 1 review` |
-| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 1700 facts of 280 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
+| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 2069 facts of 349 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
 | [discovery-community-catalog.sql](../discovery-community-catalog.sql) | [its whole output](../discovery-community-catalog.local-4462.txt) |
 
 The one `REVIEW` is expected on a complete target. 4054 takes the access to `ranking_debug_samples` away, and [decision D1](README.md#decision-d1-the-four-server-permissions) leaves 4383 out.
@@ -13,28 +13,28 @@ The one `REVIEW` is expected on a complete target. 4054 takes the access to `ran
 ## How the database was made
 
 1. `artifacts/api-server/scripts/local-db/up.sh` with `LOCAL_DB_TO=4044` built the baseline and the shared history on a new PostgreSQL 16.15 cluster with pg_cron.
-2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 241 release files through 4462 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `4a54dcdce`.
-3. The three checks then ran with `psql -X -v ON_ERROR_STOP=1 -f <file>`.
+2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 247 release files through 4472 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `1380c39943`.
+3. The first two checks then ran with `psql -X -v ON_ERROR_STOP=1 -f <file>`.
 
-The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4462. The same database gave the same Discovery catalog.
+The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4472. The replay gave the same result, and so did a copy of the schema that `pg_dump` made and `psql` restored, apart from the brackets of `rab_package_retires_offers` that the head of the check names. The Discovery catalog of that second database is still the stored output of December 27, apart from the line with the time.
 
-The list of that check became longer after the replay. It held 399 facts of the 86 objects that the roadmap rows name, and the replay and a copy of the schema on PostgreSQL 17.11 had no difference in them. The other 194 objects are what those use. Neither the replay nor PostgreSQL 17 has been read with the longer list. 4383, which the replay leaves out, changes none of the 280 objects.
+The list of `verify-target-catalog.sql` was compared on PostgreSQL 17.11 as well when it held 2,040 facts of 341 objects ([the record](dec28-reconciled.md)). The four older booking rules and the two release functions of 4472, with what these use, came later and have been read on 16.15 only. 4383, which the replay leaves out, changes none of the 347 objects.
 
-`verify-target.sql` also became longer after the replay: it now checks the bodies of `roam_coordinate` and `roam_trip_action` and who may call them. Their expected values come from the migration files and a local database that has all of them, not from a replay. The next crosswalk run in CI makes the file again from its replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body and a changed grant are reported.
+`verify-target.sql` is what `make-verifier.mjs` prints from this replay and from the `release`, `shared-ci` and `pr827` orders of December 28 before 4467, of which it reads only the stages that end at 4406 or earlier. The next crosswalk run in CI makes the file again from its own replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body, a changed grant and a rule that should be gone are reported.
 
-**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 398 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 295 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
+**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 418 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 301 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
 
 ## The whole output of verify-target.sql
 
 ```text
 INFO | target | crosswalk, PostgreSQL 16.15 (Homebrew), as postgres
 OK | transaction is read only | on
-OK | ledger is fully visible to this role | 1196 receipts
+OK | ledger is fully visible to this role | 1202 receipts
 OK | feature flags are fully visible to this role | 283 flags
-INFO | receipts: release 4075, 4076, 4318-4406 | 83 of 83 proven, 0 pending, 1 left out, applied 2026-12-27 15:20:10.165093+00 to 2026-12-27 15:22:10.669076+00
-INFO | receipts: release 4407-4462 | 40 of 40 proven, 0 pending, applied 2026-12-27 15:22:11.811623+00 to 2026-12-27 15:22:35.839347+00
-INFO | receipts: PR 827 | 53 of 53 proven, 0 pending, applied 2026-12-27 15:19:45.116989+00 to 2026-12-27 15:20:26.611518+00
-INFO | receipts: release 4200-4317 | 118 of 118 proven, 0 pending, applied 2026-12-27 15:20:29.286583+00 to 2026-12-27 15:21:18.114967+00
+INFO | receipts: release 4407-4472 | 46 of 46 proven, 0 pending, applied 2026-12-28 17:57:00.811101+00 to 2026-12-28 17:57:22.805069+00
+INFO | receipts: release 4075, 4076, 4318-4406 | 83 of 83 proven, 0 pending, 1 left out, applied 2026-12-28 17:55:01.015803+00 to 2026-12-28 17:56:59.986807+00
+INFO | receipts: PR 827 | 53 of 53 proven, 0 pending, applied 2026-12-28 17:54:41.581055+00 to 2026-12-28 17:55:18.455471+00
+INFO | receipts: release 4200-4317 | 118 of 118 proven, 0 pending, applied 2026-12-28 17:55:22.117061+00 to 2026-12-28 17:56:20.734923+00
 INFO | history | both complete
 OK | service_role SELECT on public.discovery_admin_audit_events | not granted; 4053 is proven, 4383 is left out
 REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out
@@ -80,10 +80,22 @@ RESULT | REVIEW | 0 stop, 1 review
 
 On a target the database name, the version, the role, the times and the number of receipts and flags differ. The row counts can differ too. Compare the verdict of every line.
 
+## Three lines that are expected beside the earlier design of the reviews
+
+A database can carry an earlier design of the Buddy reviews that no committed file makes. 4472 removes its trigger `rb_set_review_deadline` and keeps one policy, two triggers and the anonymous reviews ([the note on 4472](../../migrations.md)). On such a database `verify-target-catalog.sql` prints exactly these three lines after a correct 4472 and ends with `RESULT | STOP | 3 differences` and exit code 3:
+
+```text
+STOP | unexpected policy rb_anonymous_review_read | public.rent_buddy_reviews (row 147, 393): found restrictive for select to anon,authenticated using (((anonymous_public_id IS NULL) OR (reviewer_id = ( SELECT auth.uid() AS uid)))) check ()
+STOP | unexpected trigger rb_track_review_rating | public.rent_buddy_reviews (row 147, 393): found CREATE TRIGGER rb_track_review_rating BEFORE INSERT OR UPDATE ON public.rent_buddy_reviews FOR EACH ROW EXECUTE FUNCTION public.rb_mark_review_rating_deadline() with function d453e8de717895b33eee51583bf6daec7c405f5da7cf3ae0494902a7903a8cdf, enabled
+STOP | unexpected trigger rb_update_public_rating | public.rent_buddy_reviews (row 147, 393): found CREATE TRIGGER rb_update_public_rating AFTER INSERT OR DELETE OR UPDATE ON public.rent_buddy_reviews FOR EACH ROW EXECUTE FUNCTION public.rb_review_rating_changed() with function 5c74932223b9d1f907c08505fbb53f95bc584062bc6f3ebaecd06ba839ab550b, enabled
+```
+
+Compare the three lines word for word, digests included. They explain that result and no other one: a fourth line, or one of the three with another text, is a fault. `verify-target.sql` prints no `STOP` for them. If `rb_set_review_deadline` is still there after 4472 is recorded, both checks stop. `targetCatalogCheck.db.test.ts` builds that design on a local database and holds this list to what the check prints.
+
 ## The order on a target
 
 1. `verify-target.sql`. Explain every `STOP` first.
-2. `verify-target-catalog.sql`. Expect `RESULT | OK`. Before the last migrations are applied it stops, and names what is still to come.
+2. `verify-target-catalog.sql`. Expect `RESULT | OK`, or [the three lines above](#three-lines-that-are-expected-beside-the-earlier-design-of-the-reviews) where the earlier design of the reviews is. Before the last migrations are applied it stops, and names what is still to come.
 3. `discovery-community-catalog.sql`, compared with the stored output by this command from the top of the repository:
 
    ```bash

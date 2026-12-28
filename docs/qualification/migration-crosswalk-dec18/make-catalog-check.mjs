@@ -19,13 +19,18 @@ const THROUGH = '4472';
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
 //   relation  owner, form, row security, grants, policies, a view's definition and every trigger with its function
 //   trigger   one of those triggers, named here so that its line says which migration set it
-//   index, column  only the one that is named
+//   index, column, constraint  only the one that is named
 // These are the objects that the rows name. walk() below adds what they use, with the rows of the users.
 const SCOPE = [
   ['function', 'public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)', '393', '4467'],
   ['function', 'public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)', '393', '4467'],
   ['function', 'public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)', '393', '4467'],
   ['index', 'public.rab_local_booking_no_overlap', '393', '4468'],
+  // 4468 is only right beside these four, and its guard refuses without them.
+  ['constraint', 'public.rent_buddy_bookings.rab_active_positive_duration', '393', '4200'],
+  ['constraint', 'public.rent_buddy_bookings.rab_active_booking_no_overlap', '393', '4202'],
+  ['constraint', 'public.rent_buddy_bookings.rab_mixed_booking_no_overlap', '393', '4202'],
+  ['constraint', 'public.rent_buddy_bookings.rab_exact_booking_no_overlap', '393', '4202'],
   ['function', 'public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)', '393', '4469'],
   ['index', 'public.friend_requests_one_per_direction', '393', '4469'],
   ['trigger', 'public.user_friendships.friend_pair_joined', '393', '4469'],
@@ -36,6 +41,8 @@ const SCOPE = [
   ['index', 'public.meetup_time_options_one_confirmed', '393', '4470'],
   ['function', 'public.trip_kernel_execute(jsonb)', '393', '4471'],
   ['function', 'public.rab_set_public_rating(uuid)', '393', '4472'],
+  ['function', 'public.rab_refresh_review_release(uuid)', '393', '4472'],
+  ['function', 'public.rab_release_due_reviews()', '393', '4472'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],
@@ -122,6 +129,13 @@ const SCOPE = [
   ['trigger', 'public.discovery_place_saves.discovery_community_bookmark_write', '200', '4355'],
   ['trigger', 'public.blocks.discovery_block_write', '200', '4355'],
   ['trigger', 'public.user_mutes.discovery_mute_write', '200', '4355'],
+];
+
+// Constraints that a migration takes away where a database has them. No committed file ever makes one, so a replay
+// cannot show that it is gone, and this list has to be written by hand. (A retired trigger needs no line: every trigger
+// of a table in the scope is compared.)
+const RETIRED = [
+  ['constraint', 'public.rent_buddy_bookings.rb_accepted_slot_overlap', '393', '4468'],
 ];
 
 // Bodies that earlier migrations left in the same functions, oldest first. When a target still
@@ -222,6 +236,8 @@ const FACTS = String.raw`role(oid, name) AS (
   UNION ALL SELECT s.kind, s.key, 'column', format('%s%s%s', format_type(a.atttypid, a.atttypmod), CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''))
     FROM scope s JOIN pg_attribute a ON a.attrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND a.attname = split_part(s.key, '.', 3) AND a.attnum > 0 AND NOT a.attisdropped
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE s.kind = 'column'
+  UNION ALL SELECT s.kind, s.key, 'constraint', format('%s, %s', regexp_replace(pg_get_constraintdef(k.oid), '\s+', ' ', 'g'), CASE WHEN k.convalidated THEN 'valid' ELSE 'not valid' END)
+    FROM scope s JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND k.conname = split_part(s.key, '.', 3) WHERE s.kind = 'constraint'
 )`;
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
@@ -304,7 +320,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 --
 -- The expected values come from a disposable local PostgreSQL database. The local harness
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
--- through ${THROUGH}. The comparison matched on PostgreSQL 16 and 17.
+-- through ${THROUGH}. The comparison matched on PostgreSQL 16 and 17. The four constraints of
+-- rent_buddy_bookings and the two release functions of 4472 were added later and have run on 16 only.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
@@ -323,7 +340,7 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- Deliberately NOT compared:
 --   what a trigger function in turn calls, reads or writes, unless a row names that function
 --   columns, defaults, constraints, indexes, sequences and types, and functions that only these
---     call, except the columns and indexes that a row names
+--     call, except the columns, constraints and indexes that a row names
 --   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
 --     ones are stand-ins
 --   rights on a schema, default privileges and the attributes of a role
@@ -349,12 +366,17 @@ WITH ${scope}, expected(kind, key, fact, value) AS (VALUES
 ${values(facts)}
 ), earlier(key, left_by, sha256) AS (VALUES
 ${values(EARLIER)}
+), retired(kind, key, rows, note) AS (VALUES
+${values(RETIRED.map(([kind, key, rows, by]) => [kind, key, rows, `${by} retires it`]))}
 ), ${FACTS}, present AS (SELECT DISTINCT kind, key FROM found
 ), report(object, item, detail) AS (
   SELECT '', 'the transaction is not read only', 'nothing was changed, but run this file as it is' WHERE current_setting('transaction_read_only') <> 'on'
   UNION ALL
   SELECT s.key, s.kind || ' missing', format('%s (row %s): %s', s.key, s.rows, s.note)
   FROM scope s WHERE NOT EXISTS (SELECT FROM present p WHERE (p.kind, p.key) = (s.kind, s.key))
+  UNION ALL
+  SELECT r.key, 'retired ' || r.kind || ' still present', format('%s (row %s): %s', r.key, r.rows, r.note)
+  FROM retired r JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(r.key, '\\.[^.]+$', '')) AND k.conname = split_part(r.key, '.', 3) WHERE r.kind = 'constraint'
   UNION ALL
   SELECT p.key, 'unexpected function of the same name', p.key
   FROM present p WHERE NOT EXISTS (SELECT FROM scope s WHERE (s.kind, s.key) = (p.kind, p.key))

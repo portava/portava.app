@@ -107,7 +107,7 @@ cbb78d827d5a01cc47d8a775ce6046938e51eac10502f4d94fbef3cfb9488089  2026-12-27-442
 9475e08ee85525a5c045420906b6b9b472d549b1d764548ce4dcf90f545dd0a1  2026-12-27-4432-roam-fresh-handover-rollback.sql
 99b1525871cd6ebdebad4491538b8210bf699bab2ddbacce5f51dfce1b74e186  2026-12-27-4433-rab-coordinator-hold-release-rollback.sql
 6d5331fc225f062b0809b913cfebfe239c3ece542597041afc23c3981fb3ddcd  2026-12-27-4434-roam-unsent-expiry-rollback.sql
-d2dbedd0919eec5701dc3feb6395925829c0f1e08b098f3e5a1a391a6ad1ef33  2026-12-27-4440-trip-leave-rollback.sql
+c62b73c3aec9324c0ac6a54b1fc57f4711ba2ce445d7f1f399efa2705333b464  2026-12-27-4440-trip-leave-rollback.sql
 f0c29841e3d5ef0e0bb610f94c4fc47169fd2e8a75b81681b85ff13875c7384b  2026-12-27-4441-trip-departure-notices-rollback.sql
 305e9e20210be336b192835bdc1386e1249105610f00c6c9aba69fdf98a274c0  2026-12-27-4442-trip-return-chat-recovery-rollback.sql
 e3545116dd6a184bae5700747a76e59ae59084a5eff9fb9ce0a3f80654883d4b  2026-12-27-4443-trip-removed-chat-return-rollback.sql
@@ -120,9 +120,9 @@ d2ab03c331292b061c1c17d45d7af24e4799a7f7a5558387ceb912aa73c1f624  2026-12-27-445
 3751af2de4ec4e12017bb74a47d75d75c073f8a1ecf1ad766c486e0f9f08a746  2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql
 ccf4bf5c9fe7e41095ccef1dcc0bd24421c6b6bd539cce679cff18c4ddf15883  2026-12-27-4461-event-community-assignment-rollback.sql
 189079a75ba296030160d54bbb3cb8ccd6b96223f5f5438e558dbc73560773af  2026-12-27-4462-layover-server-return-reminders-rollback.sql
-a19352f495735d80b174e44d34ddc6eb0fe04cb3ce6bcf8da73de2868a16686c  2026-12-28-4467-rab-one-change-decision-rollback.sql
+fd47fa4ca7c7aeecfbf531d962eef7b9f07ad4dc81dff3a71f05f2e0da797c72  2026-12-28-4467-rab-one-change-decision-rollback.sql
 e5d680641dab4bb621f1e20e1ed4bf301721f5765934055b5d949e82653f5d87  2026-12-28-4468-rab-exact-slots-only-rollback.sql
-3a845d1f95d110676f2bbcfac200ff4f7e69dcd5a704c072424c59f5a5ab24fb  2026-12-28-4469-friend-request-decisions-rollback.sql
-2a6e5e71c18789456ed6693837aa7d52aba28e38d91b2a909e70668cd7482879  2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql
-803644168336e4a3a05e2e515b8f7d9027a6c33ea699337bb21e003d8218d14a  2026-12-28-4471-trip-proposal-expiry-rollback.sql
-fcadfcc27858d40ac1023ccc8ed019e7717d705c2cbd51560f1895015b9095c5  2026-12-28-4472-rab-review-one-release-rule-rollback.sql
+3de65431e174890c88baf690179707ce3a8589c01077031cc9acb0a931425089  2026-12-28-4469-friend-request-decisions-rollback.sql
+d8fcbef753b048b0fbd8f7ba81c04e2560d0a0c3011fa5b361d3e9744bae0632  2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql
+038c0b17ae17774d60c56c25382681458bedcbf4c7cb17ecf3e90e34f5ad42e2  2026-12-28-4471-trip-proposal-expiry-rollback.sql
+6aec4598c3c34844a2fc2f1278286ab6e8e4b7e9956bc460d76c56b32d45acbe  2026-12-28-4472-rab-review-one-release-rule-rollback.sql

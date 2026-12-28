@@ -6232,15 +6232,15 @@ a comment. No table, column, row, policy, grant on a table or flag.
 
 The code half calls them only after a side-effect-free probe has seen them answer: the function itself, called with a
 nil event id, answers `no_event` and writes nothing
-(`artifacts/api-server/src/routes/events.ts:7435#async function lockedSeatFunctionVerdict`).
-- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7422#function isLockedSeatFunctionAbsent`),
+(`artifacts/api-server/src/routes/events.ts:7430#async function lockedSeatFunctionVerdict`).
+- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7417#function isLockedSeatFunctionAbsent`),
   or an unclear probe: today's statements run unchanged.
-- Present: the claim (`artifacts/api-server/src/routes/events.ts:7465#async function claimWaitlistSeatLocked`) and the
-  accept (`artifacts/api-server/src/routes/events.ts:7485#async function acceptWaitlistSeatLocked`) go through the
+- Present: the claim (`artifacts/api-server/src/routes/events.ts:7460#async function claimWaitlistSeatLocked`) and the
+  accept (`artifacts/api-server/src/routes/events.ts:7480#async function acceptWaitlistSeatLocked`) go through the
   functions. A failed locked call holds the seat or answers 503, and never falls back to the unlocked statements,
   because a lost answer may already have committed.
 - The verdict is memoised per process and per database URL
-  (`artifacts/api-server/src/routes/events.ts:7524#function lockedSeatMemoFor`), with schemaCapability's TTLs
+  (`artifacts/api-server/src/routes/events.ts:7519#function lockedSeatMemoFor`), with schemaCapability's TTLs
   (`artifacts/api-server/src/lib/capability/schemaCapability.ts:64#export const READY_TTL_MS` and
   `artifacts/api-server/src/lib/capability/schemaCapability.ts:65#export const ABSENT_TTL_MS`).
 - **The probe's cost on production.** Until 3906 is applied, each API process sends at most one probe per function every
@@ -7518,7 +7518,7 @@ review, which no API role can read.
 4432 refuses without 4430, and 4434 without 4391 and 4429. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal
 means are in [the run document](qualification/roam/apply-4428-4432.md).
 
-**Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first, after those of 4441 and 4440 and before those of
+**Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first, after those of 4471, 4441 and 4440 and before those of
 4391, 4369, 4363, 4343, 4333 and 4330, which refuse otherwise. The run document has the whole list. What was ended stays ended. 4430 keeps its table on purpose: it is the mark that the
 approvals were ended once.
 
@@ -7536,9 +7536,10 @@ are there, `GET /api/trips/:tripId/leave` answers `canLeave: true` and the app s
 **Needs** 4328, 4329, 4343, 4395 and 4399 (its precondition names what is missing), and a server that asks for the
 accepted status (commit `1d72c0f8c` or later) running before it.
 
-**Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, before those of 4395, 4343, 4329 and 4328, which
-refuse while 4440 is installed. It refuses while somebody who left has an unfinished Trail payment, and takes no person's
-row away. An older server needs `2026-12-27-4440-return-to-previous-server.sql` as well;
+**Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, after those of 4471 and 4441, without which it refuses,
+and before those of 4395, 4343, 4329 and 4328, which refuse while 4440 is installed. It also refuses while somebody who
+left has an unfinished Trail payment, and takes no person's row away. An older server needs
+`2026-12-27-4440-return-to-previous-server.sql` as well;
 `2026-12-27-4440-rows-back-after-previous-server.sql` undoes that step.
 
 **Proofs.** `src/test/db/tripLeave.db.test.ts` takes the file off in a throwaway clone, shows that the kernel refuses to
@@ -7598,7 +7599,7 @@ on without the people the guard refuses: the chat opens for the others, and an o
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard
 of 4329 comes back; seats that are open stay open.
 
-**Order of the rollbacks around returning to a trip:** 4441 and 4440; 4442 and 4443 in either order;
+**Order of the rollbacks around returning to a trip:** 4471, 4441 and 4440; 4442 and 4443 in either order;
 4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed. [Rehearsed with an older server](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
@@ -7743,6 +7744,31 @@ when they register.
 `src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
 rollback on PostgreSQL. No push was sent to a phone.
 
+## Pending: 4467 to 4472 together (December 28)
+
+Each file has its own section below. This holds for all of them.
+
+**Receipt.** None of these files writes its own row in `schema_migration_ledger`. `db:apply-migrations` writes it. Whoever
+runs a file by hand adds the row: the file name, the SHA-256 of the file and `applied_by` `'manual'`. The server compares
+that row. While the row of 4469 is missing or holds another checksum, it refuses every decision about a friend request, and
+for 4467 every raised or answered change, also when the file itself was applied. Nothing asks for the row of 4472 while the
+server runs, and 4468, 4470 and 4471 are not registered: no call waits for them.
+
+**Locks.** Each file gives up after three seconds of waiting for a lock. Nothing of it has changed then, and it can be
+started again. A quiet moment is best:
+
+| File | While it runs |
+|---|---|
+| 4467 | raising and answering a change of a booking waits |
+| 4468 | everything that reads or writes bookings waits |
+| 4469 | blocking somebody, reporting somebody for a serious reason, friend requests, the start or end of a friendship and declining an invitation to a trip or a circle wait |
+| 4470 | changes of proposed meetup times and of trip members wait; a second run also stops reads of `trip_members` |
+| 4471 | locks no table |
+| 4472 | everything that reads or writes Buddy reviews waits |
+
+**Before Rent a Buddy is opened** (`rent_buddy_enabled` on), check by hand that 4467 and 4472 are applied and that no older
+server runs any more. The switch does not check this, and nothing reports that 4472 is missing.
+
 ## Pending: 4472 one release rule for Buddy reviews (December 28)
 
 `4472_rab_review_one_release_rule.sql` is applied nowhere. A database may carry an earlier design of the Buddy reviews
@@ -7756,6 +7782,14 @@ rule, and keeps anonymous reviews private. The worker no longer waits for a revi
 the earlier design is not, only the functions change and one index is added. Two faults of 4310 go everywhere: a review that
 came out could drop from the stars when an earlier decision ended later, and the worker never found an approved review with
 an open objection from before the policy.
+
+Two answers change on every database as well. A verified session that is disputed while it runs has no end on record,
+because the two people may still be together, so neither could review it, also not after the dispute was resolved as
+completed. The service now counts as proven until the dispute was opened, as it does for a booking in a plan (4406), and the
+seven days begin there. The booking itself gets no end: payouts, earnings and the safety features read that. A dispute that
+is resolved for the traveler cancels the booking, and a cancelled booking still has no review. And an administrator who held
+a review a second time, after the first hold was decided, was told that it was held. That is a conflict (409) now. One
+administrator holds a review once; another one can hold it again, or it can be rejected.
 
 **Rows.** A deadline that the trigger had set goes back to the one of the policy, earlier or later. A review that came out
 too early is withheld until it is due. It stays out when the decisions and holds on record show that both reviews were
@@ -7772,7 +7806,10 @@ only partly there. It can run again.
 
 **Rollback.** `db/rollback/2026-12-28-4472-rab-review-one-release-rule-rollback.sql`. On a database with the earlier design
 it refuses while a review policy is on record, because the trigger would publish reviews early again: repair forward there.
-Corrected deadlines and stars stay.
+It locks the policies before it looks, so one that is being stored at that moment counts. It also refuses when a function or
+the view is not the text of 4472 any more. Afterwards a trigger (`rab_policy_waits_for_4472`) refuses to approve a policy
+there until 4472 is applied again. A session that was disputed while it ran cannot be reviewed in between; reviews that were
+written stay. Corrected deadlines and stars stay.
 
 **Proofs.** `src/test/db/rabReviewOneReleaseRule.db.test.ts` runs the real routes and the worker on the database as
 migrated, on one with the earlier design before the file, where each fault has to show, and on that one afterwards.
@@ -7781,28 +7818,41 @@ migrated, on one with the earlier design before the file, where each fault has t
 
 `4467_rab_one_change_decision.sql` is applied nowhere. The server read a pending change request, changed the booking and then
 wrote the answer. Two answers at once were both taken, a failure in between left new terms with an open request, and a
-request past its deadline could still be accepted and stood in the way of a new one. **Needs** 3894 and 4372.
+request past its deadline could still be accepted and stood in the way of a new one. **Needs** 3894, 4222 and 4372.
 
 `rab_decide_booking_change` changes the booking and records the answer in one transaction, or does neither. It locks the
 profile, the booking and the request, checks who answers, the state of the booking, the value the request was raised on,
-blocked days and the certified time of a layover, and reads the clock of the database after its last wait.
-`rab_raise_booking_change` files a request under the same lock, one open request for each booking and field, which a unique
-index holds as well. `rab_suggest_booking_changes` follows both rules: a newer suggestion replaces an open one for the same
-field, whoever made that one.
+blocked days and the certified time of a layover, and looks at the blocked days and the clock of the database again after
+its last wait. The line of the history is written in the same transaction, so a reply that gets lost on its way to the
+server takes nothing with it. The server then reads the request to see how it was answered. `rab_raise_booking_change`
+files a request under the same lock, one open request for each booking and field, which a unique index holds as well. A
+waiting booking that closes while the request waits to be filed takes none. An open request about a value that the booking
+does not have any more, or for one that it cannot have, can only be refused, so a new one closes it.
+`rab_suggest_booking_changes` follows the same rules: a newer suggestion replaces an open one for the same field, whoever
+made that one.
+
+All three refuse new terms that the booking cannot have, by the clock of the database: a day that is over everywhere
+(midnight at UTC-12, as in 4372), 24:00 and what is rounded up to it, a package that this Buddy does not offer, and another
+package than the one that was bought with the booking (4222). Raising and suggesting write their line of the history in the
+same transaction too. When their reply is lost, the server looks for an open request that was not there before, and tells
+the other person once if the change is there.
 
 **Rows.** Open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
 
 **Order.** Apply the file, then release the server: without the file the new server answers 503 to a raised or answered
-change. An older server beside the file works and still has the faults, so keep Rent a Buddy closed until the new one runs.
+change. An older server beside the file works and still has the faults, and writes the line of a suggestion a second time, so
+keep Rent a Buddy closed until no older server runs any more.
 
 **Guard.** It refuses a function that is not the text it was written for. It can run again.
 
-**Rollback.** `db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql`. Answers that were given stay. The rollback
-of 4372 refuses while 4467 is installed.
+**Rollback.** `db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql`. Close Rent a Buddy first
+(`rent_buddy_enabled` off): the new server then refuses to raise or answer a change, and an older one has the faults again.
+Answers that were given stay. It refuses when one of its five functions is not the text of 4467 any more. The rollback of
+4372 refuses while 4467 is installed.
 
 **Proofs.** `src/test/db/rabOneChangeDecision.db.test.ts` runs the real routes on PostgreSQL: answers at the same moment in
-both orders, a cancellation or a failure in the middle, retries, and the time before, at and after the deadline, also while
-an answer waits for a lock.
+both orders, a cancellation or a failure in the middle, retries, a lost reply, and the time before, at and after the
+deadline, also while an answer waits for a lock or the Buddy blocks the day meanwhile.
 
 ## Pending: 4468 a Buddy's exact appointments in a repeated hour (December 28)
 
@@ -7818,9 +7868,12 @@ they are: legacy bookings, a legacy one beside an exact one, days without a star
 
 **Order.** In any order with the server.
 
-**Guard.** It refuses when one of the three rules, or what they rest on, is not there with the definition this file knows,
-when an active quoted booking has a local time that is not that of its instant, and when active bookings already break the
-new rule. It locks the table of bookings while it works and gives up after three seconds. It can run again.
+**Guard.** It refuses when one of the three rules, or what they rest on, is not there with the definition this file knows:
+that includes the triggers `rab_apply_quote_guard` and `rab_lock_active_schedule` and the text of their functions. It also
+refuses when an active quoted booking has a local time that is not that of its instant, and when active bookings already
+break the new rule. The terms of a quote cannot be changed afterwards, so leave the earlier rule until such a booking is
+over or was ended in the app, and run the file again then. It locks the table of bookings while it works and gives up after
+three seconds. It can run again.
 
 **Rollback.** `db/rollback/2026-12-28-4468-rab-exact-slots-only-rollback.sql`. It puts the earlier rule back where there was
 one. It refuses while two active bookings are apart in time and share clock times. Keep 4468 then; no booking is cancelled
@@ -7835,20 +7888,39 @@ and on one with the earlier rule before and after the file.
 `4469_friend_request_decisions.sql` is applied nowhere. The server wrote a request and the friendship in separate steps.
 Two taps stored two requests that nobody could answer, an accept that stopped halfway could not be repeated, a request
 stayed accepted after the friendship had ended, a block that came in between left two people friends across it, and two
-people who asked each other at once waited for each other. **Needs** the tables of requests, friendships, blocks and pauses.
+people who asked each other at once waited for each other. A decline also replaced the 90 days of a report by one day.
+**Needs** the tables of requests, friendships, blocks and pauses.
 
 `friend_request_decide` asks, accepts, declines and withdraws under one lock for the pair, and stores the request and the
 friendship together. Triggers carry a block and the end of a friendship to the other tables, and refuse a friendship while a
-block stands, whoever writes it. A unique index allows one request in each direction.
+block stands, whoever writes it. The end of a friendship also closes an older request of the other person that was refused
+or withdrawn, so that asking again is a new question for both. A unique index allows one request in each direction.
+
+`interaction_pause_kept`, a trigger on `user_interaction_cooldowns`, keeps the later end when a pause that is in force would
+be replaced by a shorter one, whoever writes it and for every kind of pause. To end a pause on purpose, delete its row or set
+an end that is not in the future.
 
 **Rows.** Friendships and requests across a block go. A friendship stored in the wrong order is turned round, and a double
 one merged with the earlier date. Repeated requests are merged. An open request beside a friendship becomes accepted. An
 accepted one without a friendship becomes cancelled, because nobody may be made the friend of somebody who left them; that
-person can ask again. A notice tells the counts. Nobody becomes a friend by this file.
+person can ask again. An older closed request of the other person is over with it. A notice tells the counts. Nobody becomes
+a friend by this file.
 
 **Order.** Apply the file, release the server, and when no older server runs any more **apply the file once more**: until
-then the older one can leave an accepted request without a friendship and a request across a block. After that all four
-numbers must be 0:
+then the older one can leave an accepted request without a friendship and a request across a block.
+
+`db:apply-migrations` cannot do that second run. It skips a file that has its receipt, and refuses it when it is named with
+`--apply-unproven`. Run the file itself, and leave its receipt as it is, because without it the new server refuses every
+decision:
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f artifacts/api-server/src/migrations/4469_friend_request_decisions.sql
+```
+
+People use the app during this run. When it ends with `deadlock detected` or `canceling statement due to lock timeout`, it
+has changed nothing, because the file is one transaction. Run it again, until it ends with `COMMIT`.
+
+After that all four numbers must be 0:
 
 ```sql
 SELECT (SELECT count(*) FROM user_friendships f JOIN blocks b ON (f.user_a,f.user_b) IN ((b.blocker_id,b.blocked_id),(b.blocked_id,b.blocker_id))),
@@ -7866,22 +7938,31 @@ were merged or removed do not return.
 **Proofs.** `src/test/db/friendRequestDecisions.db.test.ts` runs the real routes on PostgreSQL: taps and answers at the same
 moment, blocks in between, rows in every state, an older server beside the file, a second run and the rollback.
 
-## Pending: 4470 meetup times, trip invite links and event share links (December 28)
+## Pending: 4470 meetup times, trip invite links, event share links and approved guests (December 28)
 
 `4470_meetup_confirm_and_invite_link.sql` is applied nowhere. A meetup that was cancelled while its time was being confirmed
 came back, and two confirmations at once marked two times. Somebody could still join a trip by a link that had been revoked
-or had run out a moment before. Uses of an event share link at the same time counted as one. **Needs** the text of
+or had run out a moment before. Uses of an event share link at the same time counted as one. A guest who left an event or its
+queue while an approval was under way was put back. **Needs** the text of
 `claim_invite_link_slot_for_user` that the earlier files leave.
 
 `confirm_meetup_time` does the confirmation in one step after it has locked the meetup, and an index allows one confirmed
 time for each meetup. Claiming a place looks at the end of the link again under its lock, and a trigger on `trip_members`
-refuses a link that ends after the claim. `count_event_share_link_use` counts in one statement.
+refuses a link that ends after the claim. `count_event_share_link_use` counts in one statement. `seat_approved_guest` locks
+the event, looks whether the guest has left, answered otherwise or been removed since the approval, and stores the seat with
+its entry in the activity log. `queue_approved_guest` does the same for the queue of a full event. `leave_event` ends the place
+or the wait in the queue and records it in one step, under the same lock; before, an approval between the two saw neither. The
+two approvals ask `approved_place_ended`, and only the server may run the four. Leaving the queue has its own word in the
+activity log, `left_waitlist`.
 
 **Rows.** A meetup with several confirmed times keeps the one it starts at, otherwise the newest; the others are proposals
 again, with their votes. Nothing else changes.
 
-**Order.** Apply the file, then release the server. The new server works without it, with one gap: while the Trip Kernel is
-off, a link that ends at the last moment of a join still lets that person in. An older server works on beside the file.
+**Order.** Apply the file, then release the server. The new server works without it, with three gaps. While the Trip Kernel is
+off, a link that ends at the last moment of a join still lets that person in. Two confirmations of a meetup at the same moment
+can still mark two times. A guest who joins and leaves, or is seated and leaves, or leaves the queue, while an approval is under
+way can be put back; a stored "can't go" stays. An older server works on beside the file, but of two confirmations at the same moment one is
+answered with a database error (500), and asking again works.
 
 **Rollback.** `db/rollback/2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql`.
 
@@ -7899,6 +7980,9 @@ stored state stays `pending`; the server shows such a proposal as expired. No ro
 
 **Order.** In any order with the server, which knows the refusal already.
 
-**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it.
+**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it. The
+rollback of 4440 refuses while 4471 is installed, so this one comes first; run it before that of 4441 as well. Those of 4417
+and 4421 change other passages of the function and may run before or after it. It refuses when the function has any other
+change. Afterwards install 4417 and 4421 again before 4471.
 
 **Proofs.** The same two suites as 4470.

@@ -7,7 +7,8 @@
 --
 -- The expected values come from a disposable local PostgreSQL database. The local harness
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
--- through 4472. The comparison matched on PostgreSQL 16 and 17.
+-- through 4472. The comparison matched on PostgreSQL 16 and 17. The four constraints of
+-- rent_buddy_bookings and the two release functions of 4472 were added later and have run on 16 only.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
@@ -26,7 +27,7 @@
 -- Deliberately NOT compared:
 --   what a trigger function in turn calls, reads or writes, unless a row names that function
 --   columns, defaults, constraints, indexes, sequences and types, and functions that only these
---     call, except the columns and indexes that a row names
+--     call, except the columns, constraints and indexes that a row names
 --   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
 --     ones are stand-ins
 --   rights on a schema, default privileges and the attributes of a role
@@ -53,6 +54,10 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','393','last set by 4467'),
   ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','393','last set by 4467'),
   ('index','public.rab_local_booking_no_overlap','393','last set by 4468'),
+  ('constraint','public.rent_buddy_bookings.rab_active_positive_duration','393','last set by 4200'),
+  ('constraint','public.rent_buddy_bookings.rab_active_booking_no_overlap','393','last set by 4202'),
+  ('constraint','public.rent_buddy_bookings.rab_mixed_booking_no_overlap','393','last set by 4202'),
+  ('constraint','public.rent_buddy_bookings.rab_exact_booking_no_overlap','393','last set by 4202'),
   ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','393','last set by 4469'),
   ('index','public.friend_requests_one_per_direction','393','last set by 4469'),
   ('trigger','public.user_friendships.friend_pair_joined','393','last set by 4469'),
@@ -63,6 +68,8 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('index','public.meetup_time_options_one_confirmed','393','last set by 4470'),
   ('function','public.trip_kernel_execute(jsonb)','393','last set by 4471'),
   ('function','public.rab_set_public_rating(uuid)','393','last set by 4472'),
+  ('function','public.rab_refresh_review_release(uuid)','393','last set by 4472'),
+  ('function','public.rab_release_due_reviews()','393','last set by 4472'),
   ('function','public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)','98','last set by 4340'),
   ('function','public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)','98','last set by 4342'),
   ('function','public.trail_review_binding_matches(uuid, jsonb, jsonb)','129','last set by 4349'),
@@ -142,7 +149,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('relation','public.rank_events','200','last set by 4399'),
   ('relation','public.rank_event_outcome_receipts','200','last set by 3420'),
   ('relation','public.profiles','200','last set by 4399'),
-  ('relation','public.blocks','200','last set by 4399'),
+  ('relation','public.blocks','200','last set by 4469'),
   ('relation','public.user_mutes','200','last set by 4399'),
   ('trigger','public.rank_events.discovery_community_rank_write','200','last set by 4355'),
   ('trigger','public.rank_events.rank_events_outcome_receipt','200','last set by 3420'),
@@ -151,11 +158,14 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('trigger','public.user_mutes.discovery_mute_write','200','last set by 4355'),
   ('function','public.rab_answer_window_closes_at(timestamp with time zone, timestamp with time zone, date)','393','used by public.rab_decide_booking_change'),
   ('function','public.rab_answer_window_open(timestamp with time zone, timestamp with time zone)','393','used by public.rab_decide_booking_change'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','393','used by public.rab_decide_booking_change'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','393','used by public.rab_decide_booking_change'),
   ('function','public.layover_buddy_accept_change(uuid, uuid, uuid, text, timestamp with time zone, timestamp with time zone, jsonb)','393','used by public.rab_decide_booking_change'),
   ('relation','public.rent_buddy_bookings','98, 166, 169, 393','used by public.rab_decide_booking_change'),
   ('relation','public.buddy_booking_change_requests','393','used by public.rab_decide_booking_change'),
   ('relation','public.rent_buddy_profiles','98, 147, 166, 169, 393','used by public.rab_decide_booking_change'),
   ('relation','public.buddy_availability_exceptions','393','used by public.rab_decide_booking_change'),
+  ('relation','public.buddy_booking_events','169, 393','used by public.rab_decide_booking_change'),
   ('relation','public.friend_requests','393','used by public.friend_request_decide'),
   ('relation','public.user_friendships','98, 129, 166, 169, 393','used by public.friend_request_decide'),
   ('relation','public.user_interaction_cooldowns','393','used by public.friend_request_decide'),
@@ -202,6 +212,9 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('relation','public.trip_notes','393','used by public.trip_kernel_execute'),
   ('function','public.rab_review_counts(public.rent_buddy_reviews)','393','used by public.rab_set_public_rating'),
   ('relation','public.rent_buddy_reviews','147, 393','used by public.rab_set_public_rating'),
+  ('function','public.rab_review_under_hold(uuid, boolean)','147, 393','used by public.rab_refresh_review_release'),
+  ('function','public.rab_review_anonymous(public.rent_buddy_reviews)','393','used by public.rab_refresh_review_release'),
+  ('relation','public.rab_review_policies','147, 393','used by public.rab_refresh_review_release'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint)','98, 166, 169','used by public.reviewed_trail_options'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint, boolean)','98, 166, 169','used by public.reviewed_trail_options'),
   ('function','public.ready_whole_trail(uuid, uuid, uuid, uuid, bigint, boolean, boolean)','98, 166, 169','used by public.reviewed_trail_options'),
@@ -214,8 +227,6 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.trail_itinerary_binding(uuid, uuid, uuid, uuid, uuid[], uuid[], bigint, jsonb, jsonb)','98, 129, 166, 169','used by public.trail_request_current'),
   ('relation','public.event_menu_contexts','98, 129, 166, 169','used by public.open_trail_itinerary'),
   ('relation','public.trail_itinerary_layouts','98, 129, 166, 169','used by public.open_trail_itinerary'),
-  ('function','public.rab_review_under_hold(uuid, boolean)','147, 393','used by public.rab_review_effect_eligible'),
-  ('relation','public.rab_review_policies','147, 393','used by public.rab_review_effect_eligible'),
   ('function','public.roam_can_view(public.roam_occurrences, uuid)','166, 169','used by public.roam_recovery_action'),
   ('function','public.roam_recovery_candidates(uuid, uuid, uuid, uuid, text, timestamp with time zone, jsonb)','166, 169','used by public.roam_recovery_action'),
   ('function','public.roam_party_view(public.roam_parties, public.roam_occurrences, timestamp with time zone)','166, 169','used by public.roam_recovery_action'),
@@ -261,6 +272,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.roam_gem_place_key(public.hidden_gems)','98, 99, 129, 166, 169','used by public.trip_opportunity_place_access'),
   ('relation','public.hidden_gems','98, 99, 129, 166, 169','used by public.trip_opportunity_place_access'),
   ('function','public.discovery_place_is_visible(uuid, uuid, text)','200','used by public.discovery_places'),
+  ('relation','public.rent_buddy_packages','169, 393','used by public.rab_change_refusal'),
   ('relation','public.layover_buddy_booking_links','393','used by public.layover_buddy_accept_change'),
   ('relation','public.events','98, 129, 166, 169, 393','used by public.event_share_links'),
   ('function','authz.caller_in_good_standing()','98, 129, 166, 169, 393','used by public.trips'),
@@ -276,7 +288,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','authz.plan_item_audience_admits(uuid, uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
   ('function','authz.private_anchor_granted(uuid, uuid, uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
   ('function','authz.accepted_trip_role(uuid)','98, 129, 166, 169, 393','used by public.trip_plan_items'),
-  ('function','public.rab_review_anonymous(public.rent_buddy_reviews)','393','used by public.rab_review_counts'),
+  ('relation','public.rab_review_appeals','147, 393','used by public.rab_review_under_hold'),
   ('function','public.trail_person_calendar(public.trail_itinerary_requests, uuid, jsonb)','98, 166, 169','used by public.ready_whole_trail'),
   ('function','public.trip_group_review_members_ok(uuid, uuid, uuid[])','98, 129, 166, 169','used by public.trip_group_review_current'),
   ('function','public.trip_group_review_source(uuid, uuid, bigint)','98','used by public.trip_group_review_current'),
@@ -284,7 +296,6 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.trail_route_binding_material(uuid, uuid, uuid, uuid, uuid[], uuid[], bigint, jsonb, jsonb)','98, 129, 166, 169','used by public.trail_itinerary_binding'),
   ('function','public.trail_stop_is_public(uuid)','98, 129, 166, 169','used by public.trail_itinerary_binding'),
   ('relation','public.event_menu_private_hides','98, 129, 166, 169','used by public.trail_itinerary_binding'),
-  ('relation','public.rab_review_appeals','147, 393','used by public.rab_review_under_hold'),
   ('function','public.roam_moment_access(uuid, uuid, uuid)','166, 169','used by public.roam_can_view'),
   ('function','public.roam_recovery_room(uuid, integer, timestamp with time zone, integer)','166, 169','used by public.roam_recovery_candidates'),
   ('function','public.roam_final_room(public.roam_occurrences, public.roam_assistance_grants, timestamp with time zone, text, uuid)','98, 129, 166, 169','used by public.roam_recovery_candidates'),
@@ -308,6 +319,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('relation','public.posts','98, 129, 166, 169','used by public.roam_public_source'),
   ('relation','public.post_media','98, 129, 166, 169','used by public.roam_public_source'),
   ('relation','public.external_place_references','200','used by public.discovery_place_is_visible'),
+  ('function','authz.caller_is_admin()','169, 393','used by public.rent_buddy_packages'),
   ('function','public.auth_uid_has_event_role(uuid, public.event_role_type[])','98, 129, 166, 169, 393','used by public.events'),
   ('function','public.user_is_event_participant(uuid)','98, 129, 166, 169, 393','used by public.events'),
   ('function','public.trip_proposal_electorate(uuid)','393','used by public.trip_proposal_crew_tally'),
@@ -335,12 +347,10 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_assert_party_fence(uuid, uuid, jsonb)','169','used by public.rab_quote_action'),
   ('function','public.rab_market_offer_terms(uuid, uuid)','169','used by public.rab_quote_action'),
   ('function','public.rab_read_inventory(uuid, text)','169','used by public.rab_quote_action'),
-  ('relation','public.rent_buddy_packages','169','used by public.rab_quote_action'),
   ('relation','public.rab_provider_evidence','169','used by public.rab_quote_action'),
   ('relation','public.rab_inventory_batches','169','used by public.rab_quote_action'),
   ('relation','public.message_thread_members','169','used by public.rab_quote_action'),
   ('relation','public.rab_appointment_notices','169','used by public.rab_quote_action'),
-  ('relation','public.buddy_booking_events','169','used by public.rab_quote_action'),
   ('function','public.can_post_to_trip(uuid)','98, 129, 166, 169','used by public.posts'),
   ('function','public.can_see_post(uuid)','98, 129, 166, 169','used by public.posts'),
   ('relation','public.user_follows','98, 129, 166, 169','used by public.posts'),
@@ -364,7 +374,6 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('relation','public.rab_gap_briefs','169','used by public.rab_market_offer_terms'),
   ('function','public.rab_criteria_approved(jsonb)','169','used by public.rab_read_inventory'),
   ('relation','public.identity_verifications','169','used by public.rab_read_inventory'),
-  ('function','authz.caller_is_admin()','169','used by public.rent_buddy_packages'),
   ('function','authz.is_active_thread_member(uuid)','169','used by public.message_thread_members'),
   ('function','public.is_accepted_trip_member(uuid)','98, 129, 166, 169','used by public.can_post_to_trip'),
   ('relation','public.post_media_moderation_ledger','98, 129, 166, 169','used by public.post_media_path_is_moderated'),
@@ -395,6 +404,10 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('column','public.compass_served_recommendations.revoked_at','column','timestamp with time zone'),
   ('column','public.roam_core_jobs.enqueued_at','column','timestamp with time zone default clock_timestamp()'),
   ('column','public.roam_core_jobs.unsent_reason','column','text'),
+  ('constraint','public.rent_buddy_bookings.rab_active_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, tsrange(((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) + (( CASE WHEN (start_time IS NULL) THEN GREATEST(duration_h, (24)::numeric) ELSE duration_h END)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE (((rab_starts_at IS NULL) AND (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_active_positive_duration','constraint','CHECK (((status <> ALL (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])) OR (duration_h > (0)::numeric))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_exact_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, tsrange(((rab_starts_at AT TIME ZONE ''UTC''::text) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((rab_starts_at AT TIME ZONE ''UTC''::text) + ((duration_h)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE (((rab_starts_at IS NOT NULL) AND (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status])))), valid'),
+  ('constraint','public.rent_buddy_bookings.rab_mixed_booking_no_overlap','constraint','EXCLUDE USING gist (buddy_id WITH =, (((rab_starts_at IS NULL))::integer) WITH <>, tsrange(((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) - ((rab_buffer_before_s)::double precision * ''00:00:01''::interval)), (((booking_date + COALESCE(start_time, ''00:00:00''::time without time zone)) + (( CASE WHEN (start_time IS NULL) THEN GREATEST(duration_h, (24)::numeric) ELSE duration_h END)::double precision * ''01:00:00''::interval)) + ((rab_buffer_after_s)::double precision * ''00:00:01''::interval)), ''[)''::text) WITH &&) WHERE ((status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status, ''confirmed''::public.rent_buddy_booking_status, ''in_progress''::public.rent_buddy_booking_status]))), valid'),
   ('function','authz.accepted_trip_ids(uuid)','body','cf0024e79fb9cf31ce3f1000fae22da010b7bc169000a0f8018522a197ca084f'),
   ('function','authz.accepted_trip_ids(uuid)','form','(u_id uuid) sql stable returns SETOF uuid'),
   ('function','authz.accepted_trip_ids(uuid)','grant to PUBLIC','EXECUTE'),
@@ -642,7 +655,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.friend_pair_joined()','owner','postgres'),
   ('function','public.friend_pair_joined()','search_path','pg_catalog, public'),
   ('function','public.friend_pair_joined()','security','SECURITY DEFINER'),
-  ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','body','48e057b5094c020f8844ed53af7f2303b472033ec8ea58dfc07232a28a847a3e'),
+  ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','body','c4ec1985d0fa9a0c0c840ce47deda3c6a61e0d85d93de2a0931b5bf8b2d40215'),
   ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','form','(p_actor uuid, p_other uuid, p_action text, p_request uuid DEFAULT NULL::uuid, p_seen_status text DEFAULT NULL::text, p_seen_at timestamp with time zone DEFAULT NULL::timestamp with time zone) plpgsql volatile returns jsonb'),
   ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','grant to service_role','EXECUTE'),
   ('function','public.friend_request_decide(uuid, uuid, text, uuid, text, timestamp with time zone)','owner','postgres'),
@@ -705,6 +718,18 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_base_market_offer_terms(uuid, uuid)','owner','postgres'),
   ('function','public.rab_base_market_offer_terms(uuid, uuid)','search_path','pg_catalog, public'),
   ('function','public.rab_base_market_offer_terms(uuid, uuid)','security','SECURITY INVOKER'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','body','3d3bae9fc86bab3cfe453017ad46de00c2d483670c34b1be9dcce73f6f0ed8ca'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','form','(b public.rent_buddy_bookings, p_field text, p_recorded jsonb) plpgsql stable returns boolean'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','grant to service_role','EXECUTE'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','owner','postgres'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','search_path','pg_catalog, public'),
+  ('function','public.rab_change_is_current(public.rent_buddy_bookings, text, jsonb)','security','SECURITY INVOKER'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','body','2ee3157df96ecac132faf6f474ecd4ad45fe57cd2961b4ca31135d8cfc8c146f'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','form','(b public.rent_buddy_bookings, p_field text, p_proposed jsonb, p_at timestamp with time zone) plpgsql stable returns text'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','grant to service_role','EXECUTE'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','owner','postgres'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','search_path','pg_catalog, public'),
+  ('function','public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','security','SECURITY INVOKER'),
   ('function','public.rab_claim_review_effects(uuid)','body','b1b4b836a35958990225a5aff03bde2f69092f58d2e70d6537ad9201c18ead8a'),
   ('function','public.rab_claim_review_effects(uuid)','form','(p_booking uuid DEFAULT NULL::uuid) plpgsql volatile returns jsonb'),
   ('function','public.rab_claim_review_effects(uuid)','grant to service_role','EXECUTE'),
@@ -717,7 +742,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_criteria_approved(jsonb)','owner','postgres'),
   ('function','public.rab_criteria_approved(jsonb)','search_path','pg_catalog, public'),
   ('function','public.rab_criteria_approved(jsonb)','security','SECURITY INVOKER'),
-  ('function','public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','body','200dbed87358b2a6868a6fa888f7ee76fae74f7ecd39be04b0f6a99d979fb091'),
+  ('function','public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','body','2cc16ca70152a4a1ac0d1651c1838b3b33281dd6feb3087c21453e6a93092bfa'),
   ('function','public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','form','(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text DEFAULT NULL::text, p_layover jsonb DEFAULT NULL::jsonb) plpgsql volatile returns jsonb'),
   ('function','public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','grant to service_role','EXECUTE'),
   ('function','public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','owner','postgres'),
@@ -760,7 +785,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_quote_action(uuid, uuid, uuid, integer, integer, text, text, bigint, bigint, bigint, jsonb)','owner','postgres'),
   ('function','public.rab_quote_action(uuid, uuid, uuid, integer, integer, text, text, bigint, bigint, bigint, jsonb)','search_path','pg_catalog, public'),
   ('function','public.rab_quote_action(uuid, uuid, uuid, integer, integer, text, text, bigint, bigint, bigint, jsonb)','security','SECURITY INVOKER'),
-  ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','body','40536db11e789e7ad2cae64cfb53a086fc9aebbbf87a7250912be663bc5a4384'),
+  ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','body','e6a706201571d1a8a6986df7567cf49075d20026de7a6ec592b889e5223a4154'),
   ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','form','(p_actor uuid, p_booking uuid, p_field text, p_proposed jsonb, p_reason text DEFAULT NULL::text) plpgsql volatile returns jsonb'),
   ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','grant to service_role','EXECUTE'),
   ('function','public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)','owner','postgres'),
@@ -778,6 +803,18 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_read_party_fence(uuid, uuid)','owner','postgres'),
   ('function','public.rab_read_party_fence(uuid, uuid)','search_path','pg_catalog, public'),
   ('function','public.rab_read_party_fence(uuid, uuid)','security','SECURITY INVOKER'),
+  ('function','public.rab_refresh_review_release(uuid)','body','b224c786f179364d6dd7615053b1cef22e3795220bbd24e0fdd020ab21aaf9cf'),
+  ('function','public.rab_refresh_review_release(uuid)','form','(p_booking uuid) plpgsql volatile returns void'),
+  ('function','public.rab_refresh_review_release(uuid)','grant to service_role','EXECUTE'),
+  ('function','public.rab_refresh_review_release(uuid)','owner','postgres'),
+  ('function','public.rab_refresh_review_release(uuid)','search_path','pg_catalog, public'),
+  ('function','public.rab_refresh_review_release(uuid)','security','SECURITY INVOKER'),
+  ('function','public.rab_release_due_reviews()','body','c50ca77367d3ca473380f51ef1e2839dbc856c48df7b66dc8934f579324bf190'),
+  ('function','public.rab_release_due_reviews()','form','() plpgsql volatile returns integer'),
+  ('function','public.rab_release_due_reviews()','grant to service_role','EXECUTE'),
+  ('function','public.rab_release_due_reviews()','owner','postgres'),
+  ('function','public.rab_release_due_reviews()','search_path','pg_catalog, public'),
+  ('function','public.rab_release_due_reviews()','security','SECURITY INVOKER'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','body','ae7c6a60eb5cac7f11779311b26e53d76b8263c88257b8ef6881bc1f520b3baf'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','form','(p_actor uuid, p_booking uuid, p_buddy uuid, p_quote integer, p_generation integer, p_action text, p_key text) plpgsql volatile returns jsonb'),
   ('function','public.rab_replay_quote_action(uuid, uuid, uuid, integer, integer, text, text)','grant to service_role','EXECUTE'),
@@ -854,7 +891,7 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.rab_settle_review_effect(uuid, text, text)','owner','postgres'),
   ('function','public.rab_settle_review_effect(uuid, text, text)','search_path','pg_catalog, public'),
   ('function','public.rab_settle_review_effect(uuid, text, text)','security','SECURITY INVOKER'),
-  ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','body','d08783e2cd375b94be02b5d59c82cd1026467cffc894d8da98e0bc6c4aacf505'),
+  ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','body','7d504ed48d79b28049cc6be6923c87b3f79cf5c2c0606515f6293347c0f3047d'),
   ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','form','(p_actor uuid, p_booking uuid, p_buddy uuid, p_traveler uuid, p_quote integer, p_changes jsonb, p_reason text DEFAULT NULL::text) plpgsql volatile returns jsonb'),
   ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','grant to service_role','EXECUTE'),
   ('function','public.rab_suggest_booking_changes(uuid, uuid, uuid, uuid, integer, jsonb, text)','owner','postgres'),
@@ -2496,12 +2533,13 @@ END)) WHERE (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status
   ('relation','public.user_friendships','policy user_friendships_own_read','permissive for select to authenticated using (((user_a = auth.uid()) OR (user_b = auth.uid()))) check ()'),
   ('relation','public.user_friendships','policy user_friendships_service_all','permissive for all to service_role using (true) check (true)'),
   ('relation','public.user_friendships','row security','on'),
-  ('relation','public.user_friendships','trigger friend_pair_parted','CREATE TRIGGER friend_pair_parted AFTER DELETE ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_parted() with function 706c0bf70a74a7cec272c3cf77acd5b265517afaf2df6b3e39d896f0c109a650, enabled'),
+  ('relation','public.user_friendships','trigger friend_pair_parted','CREATE TRIGGER friend_pair_parted AFTER DELETE ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_parted() with function cbc0a5fbc15f119169b1307a95f13be6808047c61631981e4934f7baf53f652f, enabled'),
   ('relation','public.user_interaction_cooldowns','form','table'),
   ('relation','public.user_interaction_cooldowns','grant to service_role','DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('relation','public.user_interaction_cooldowns','owner','postgres'),
   ('relation','public.user_interaction_cooldowns','policy Users can read their own cooldowns','permissive for select to PUBLIC using ((auth.uid() = user_id)) check ()'),
   ('relation','public.user_interaction_cooldowns','row security','on'),
+  ('relation','public.user_interaction_cooldowns','trigger interaction_pause_kept','CREATE TRIGGER interaction_pause_kept BEFORE UPDATE OF expires_at ON public.user_interaction_cooldowns FOR EACH ROW EXECUTE FUNCTION public.interaction_pause_kept() with function 374f2b44560435bdf1ff5cec2350107887541356feaf732b84f65a0a53d284ef, enabled'),
   ('relation','public.user_mutes','form','table'),
   ('relation','public.user_mutes','grant to service_role','DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE'),
   ('relation','public.user_mutes','owner','postgres'),
@@ -2559,6 +2597,8 @@ END)) WHERE (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status
   ('public.roam_host_invites(uuid, uuid, jsonb)','4248','d020f59502dfd3e1a4b406db1495f93c8a3206d1a4005c2815f0d917a320a647'),
   ('public.roam_host_invites(uuid, uuid, jsonb)','4391','8025807065a2b238273d0b5a95aa10eff517e0c37fde6457bc81830270c5e27c'),
   ('public.compass_note_visible(uuid, text, text)','4302','b918b2dc07fbdd7fde8bc597904327336825ddba600ac9b0b793b0d362b20c3d')
+), retired(kind, key, rows, note) AS (VALUES
+  ('constraint','public.rent_buddy_bookings.rb_accepted_slot_overlap','393','4468 retires it')
 ), role(oid, name) AS (
   SELECT 0::oid, 'PUBLIC'::text UNION ALL SELECT oid, rolname::text FROM pg_roles
 ), fn AS (
@@ -2610,12 +2650,17 @@ END)) WHERE (status = ANY (ARRAY[''scheduled''::public.rent_buddy_booking_status
   UNION ALL SELECT s.kind, s.key, 'column', format('%s%s%s', format_type(a.atttypid, a.atttypmod), CASE WHEN a.attnotnull THEN ' not null' ELSE '' END, coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''))
     FROM scope s JOIN pg_attribute a ON a.attrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND a.attname = split_part(s.key, '.', 3) AND a.attnum > 0 AND NOT a.attisdropped
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE s.kind = 'column'
+  UNION ALL SELECT s.kind, s.key, 'constraint', format('%s, %s', regexp_replace(pg_get_constraintdef(k.oid), '\s+', ' ', 'g'), CASE WHEN k.convalidated THEN 'valid' ELSE 'not valid' END)
+    FROM scope s JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(s.key, '\.[^.]+$', '')) AND k.conname = split_part(s.key, '.', 3) WHERE s.kind = 'constraint'
 ), present AS (SELECT DISTINCT kind, key FROM found
 ), report(object, item, detail) AS (
   SELECT '', 'the transaction is not read only', 'nothing was changed, but run this file as it is' WHERE current_setting('transaction_read_only') <> 'on'
   UNION ALL
   SELECT s.key, s.kind || ' missing', format('%s (row %s): %s', s.key, s.rows, s.note)
   FROM scope s WHERE NOT EXISTS (SELECT FROM present p WHERE (p.kind, p.key) = (s.kind, s.key))
+  UNION ALL
+  SELECT r.key, 'retired ' || r.kind || ' still present', format('%s (row %s): %s', r.key, r.rows, r.note)
+  FROM retired r JOIN pg_constraint k ON k.conrelid = to_regclass(regexp_replace(r.key, '\.[^.]+$', '')) AND k.conname = split_part(r.key, '.', 3) WHERE r.kind = 'constraint'
   UNION ALL
   SELECT p.key, 'unexpected function of the same name', p.key
   FROM present p WHERE NOT EXISTS (SELECT FROM scope s WHERE (s.kind, s.key) = (p.kind, p.key))

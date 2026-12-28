@@ -28,8 +28,8 @@ export const readRollback = (script) => readFileSync(join(ROLLBACKS, script), 'u
  * the chat members and adds it again, and PostgreSQL puts a new column last. crosswalk.test.mjs holds the lists to the guides.
  */
 export const WRITTEN_ORDERS = [
-  { name: 'way back of 4395', guide: 'docs/qualification/rc-capture-withdrawal/DRAIN.md', steps: ['4411', '4403', '4441', '4440', '4395'], forward: [], differs: [] },
+  { name: 'way back of 4395', guide: 'docs/qualification/rc-capture-withdrawal/DRAIN.md', steps: ['4411', '4403', '4471', '4441', '4440', '4395'], forward: [], differs: [] },
   { name: 'way back of the trip invitations', guide: 'docs/qualification/trip-invitations/README.md',
-    steps: ['4443', '4442', '4441', '4440', '2026-12-27-4440-return-to-previous-server.sql', '4427', '4329', '4328', '4327', '4326', '4325'],
+    steps: ['4471', '4443', '4442', '4441', '4440', '2026-12-27-4440-return-to-previous-server.sql', '4427', '4329', '4328', '4327', '4326', '4325'],
     forward: ['2026-12-27-4440-rows-back-after-previous-server.sql'], differs: ['column-order\tpublic.message_thread_members'] },
 ];

@@ -122,9 +122,9 @@ position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_res
 121,4460_trail_departure_after_lost_dispute.sql,785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985,unwrapped,not read,2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql,ran,no,0,0,
 122,4461_event_community_assignment.sql,a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414,unwrapped,not read,2026-12-27-4461-event-community-assignment-rollback.sql,ran,no,0,0,table public.event_menu_community_assignments
 123,4462_layover_server_return_reminders.sql,812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c,unwrapped,not read,2026-12-27-4462-layover-server-return-reminders-rollback.sql,ran,no,0,0,column layover_return_reminders_capable
-124,4467_rab_one_change_decision.sql,4fc2b9a63fb84be82337d32bea976b5a7074540d1873d2f05ef88f4aca5f1b73,unwrapped,not read,2026-12-28-4467-rab-one-change-decision-rollback.sql,ran,no,0,0,
-125,4468_rab_exact_slots_only.sql,a0a4ea08bac2b71d62e605a8094f8697c191aa5216e882ca838d55e7829b8b6d,unwrapped,not read,2026-12-28-4468-rab-exact-slots-only-rollback.sql,ran,no,0,0,
-126,4469_friend_request_decisions.sql,9c2baf0cb052e4c0eede9cf6cb46338e6b23dc0e146acebba554368411d95209,unwrapped,not read,2026-12-28-4469-friend-request-decisions-rollback.sql,ran,no,0,0,
-127,4470_meetup_confirm_and_invite_link.sql,d3872f07c9de29add2b9687e4721e334bc308048e210d1d9af8e69b6674d405c,unwrapped,not read,2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql,ran,no,0,0,
+124,4467_rab_one_change_decision.sql,d0488b9d6c4a7c1756c6b2f33d468db603e78d1341e4a2966e367b8b75028d1f,unwrapped,not read,2026-12-28-4467-rab-one-change-decision-rollback.sql,ran,no,0,0,
+125,4468_rab_exact_slots_only.sql,83f5305089a6b5538d07dd522d6f30607cbfe077355998ce5bc79a776fae86dd,unwrapped,not read,2026-12-28-4468-rab-exact-slots-only-rollback.sql,ran,no,0,0,
+126,4469_friend_request_decisions.sql,a1a9c24c849fb3c273bc97b11715f6cc601605f4b4e8897444fb3110f90e1a16,unwrapped,not read,2026-12-28-4469-friend-request-decisions-rollback.sql,ran,no,0,0,
+127,4470_meetup_confirm_and_invite_link.sql,b721f8902ad6b2f10a984b8f0cf9c57b8bfc30565d2f0ffe419bbca66b539b33,unwrapped,not read,2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql,ran,no,0,0,
 128,4471_trip_proposal_expiry.sql,30e83368aa6f42efe3986a5aafb0c6e598a8abb98a1f02231a3f36602fb324c1,unwrapped,not read,2026-12-28-4471-trip-proposal-expiry-rollback.sql,ran,no,0,0,
-129,4472_rab_review_one_release_rule.sql,b0a6b98b421013312c7732b520d9c612573990bc0f8c5133e5e6524034a9b599,unwrapped,not read,2026-12-28-4472-rab-review-one-release-rule-rollback.sql,ran,no,0,0,
+129,4472_rab_review_one_release_rule.sql,757034cff36f203f6cdb8e207063644bb043de72622784314744c0467d945ca2,unwrapped,not read,2026-12-28-4472-rab-review-one-release-rule-rollback.sql,ran,no,0,0,
