@@ -6671,3 +6671,11 @@ The recording stamp certifies the uploaded video and its publication through a s
 Sensing requests use a session-aware bounded transport. The change covers local cancellation and stale results. Physical sensor availability and deployed latency still require separate measurement.
 
 Foreground area location is requested from the Area sensing settings control. Acoustic metering has a separate off-by-default control and still requires microphone permission and applicable capture consent. Session generations fence stale callbacks. Bounded transport ends waits and retries eligible transient failures. See `travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx:71#areaLocationAccess(true)`, `travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx:16#export function AcousticSensingSection` and `travel-buddy-standalone/src/services/sensing/sensingRequest.ts:16#return await Promise.race`. The transport and permission fixtures do not establish real-device measurements.
+
+## Review of the changed files (2026-12-28): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that the repairs of December 28 changed was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or on a hosted database for this review.
+
+- Line 5741. A Compass turn does not carry the device's own coarse zone by itself, even while capture runs. It carries a zone only when the traveler has chosen the area for that one question on the Compass tab, and only if it is still the zone the running capture reports (`travel-buddy-standalone/app/(tabs)/ai.tsx:214#const includeArea = !plan && !promptOverride && selectedArea`); the choice is cleared with each question sent. Both ask paths send a zone that was passed to them and add none (`travel-buddy-standalone/src/services/sensing/sensingZoneHint.ts:32#export function withSensingZone`, `travel-buddy-standalone/src/services/compass.ts:763#...withSensingZone(opts)`, `travel-buddy-standalone/src/services/compass.ts:939#...withSensingZone(opts)`). What the server does with a zone it receives is as described; S39 stays W.

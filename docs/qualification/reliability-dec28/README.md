@@ -2,6 +2,12 @@
 
 These tools keep release qualification on hold. They inspect the [reconciled qualification](../migration-crosswalk-dec18/dec28-reconciled.md) following the combined candidate at `56a13ccd60`. They do not connect to hosted services or modify a release plan.
 
+## Rollback 4440 after the December 28 merge
+
+The joined revision `df59dbd570` includes the [trip leave reversal](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) that refuses while the 4471 proposal change remains installed. Undo 4471 and 4441 before 4440. The rollback manifest now pins that reviewed script. The 129 forward files are unchanged.
+
+Fresh local PostgreSQL 16.15 and 17.11 rehearsals reproduced the [recorded restore results](../migration-crosswalk-dec18/dec28-reconciled-first-rehearsal.jsonl) exactly. Four financial reversals refused and eight receipts remained after reversal. Both rehearsals restored the backup, compared 36 populated tables and 1,072 receipts, then reapplied all 129 files with no differences in 26,307 catalog facts. Keep the backup requirement and the release hold in force.
+
 ## Reproduce the checks locally
 
 Run from the repository root with Python 3 and the existing API Node dependencies.
@@ -13,13 +19,13 @@ python3 -B "$q/test_reliability.py" -v
 node --import ./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs "$q/concurrency.mjs"
 ```
 
-The preflight compares the forward plan, 129 migration hashes, 128 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The pins of six reversals and of five forward files (4467–4470 and 4472) were renewed on December 28, after the recorded PostgreSQL 16 and 17 rehearsals. The changed reversals:
+The preflight compares the forward plan, 129 migration hashes, 128 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The [latest rehearsal](../migration-crosswalk-dec18/dec28-reconciled-rehearsal.jsonl) covers the revised reversals of 4440, 4467, 4469, 4470, 4471 and 4472 on both versions: each run restored the backup and reapplied all 129 files. After it, 4467 got [one more condition](../migration-crosswalk-dec18/dec28-reconciled.md#files-and-receipts), and its pin and that of its reversal were renewed. What the revised reversals do:
 
 - 4440 refuses while 4471 is installed, and its header names 4471.
 - 4467, 4469, 4470 and 4472 refuse when any function they replace was changed since. 4472 also locks the review policies before it looks for one.
 - 4471 accepts the function also where 4417 or 4421 was taken back first. Before that neither 4471 nor 4440 could be taken back then.
 
-The guards change nothing when the files come off newest first. The present texts ran on local PostgreSQL 16.15, on copies of a clean and of an upgraded database: newest first from 4472 to 4440 with every script started twice, in both [written orders](../migration-crosswalk-dec18/README.md#the-two-written-orders-with-4471-december-28), and with 4417 and 4421 before 4471. The migrations put the same catalog back each time, apart from the owner's rights on two tables, which are written out or implied. That comparison does not look at the order of columns. `rollbackOrderGuards` has a test for each guard. PostgreSQL 17 has not run the present texts.
+The guards change nothing when the files come off newest first. The present texts ran on local PostgreSQL 16.15, on copies of a clean and of an upgraded database: newest first from 4472 to 4440 with every script started twice, in both [written orders](../migration-crosswalk-dec18/README.md#the-two-written-orders-with-4471-december-28), and with 4417 and 4421 before 4471. The migrations put the same catalog back each time, apart from the owner's rights on two tables, which are written out or implied. That comparison does not look at the order of columns. `rollbackOrderGuards` has a test for each guard.
 
 The stored rehearsal records eight retained receipts and four refused reversals (4386 and 4392–4394). Keep backup recovery available. Continue withholding 4383.
 

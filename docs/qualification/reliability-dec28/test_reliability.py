@@ -35,6 +35,21 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(len(errors), 1)
                 self.assertIn(str(path), errors[0])
 
+    def test_pre_4471_unprotected_trip_leave_rollback_is_rejected(self):
+        path = pf.UNDO / "2026-12-27-4440-trip-leave-rollback.sql"
+        original = (pf.ROOT / path).read_bytes()
+        # Model removal of the dependency check while the reviewed plan stays fixed.
+        changed = b"".join(
+            line for line in original.splitlines(keepends=True)
+            if b"Roll back 4471 before 4440" not in line
+        )
+        self.assertNotEqual(original, changed)
+
+        def read(p):
+            return changed if p == path else (pf.ROOT / p).read_bytes()
+
+        self.assertEqual(pf.inspect(read=read)["errors"], [f"{path} differs from the reviewed record"])
+
     def test_changed_plan(self):
         for name in (
             "rollback.sha256",

@@ -1,8 +1,8 @@
 /** Buckets and folders as Storage shows them, for every fake storage in these tests.
  *
  * `listFolder` is storage.search of the baseline (20260819_baseline_structure.sql) for the
- * order by name, step by step, with everything about it that surprises: capital letters
- * make no difference, a name comes without its folder, a folder has no id, a page has at
+ * order by name, step by step, with everything about it that surprises: case is folded
+ * before sorting, a name comes without its folder, a folder has no id, a page has at
  * most 1500 names, and two kinds of names are passed over (see below). A case of
  * db/accountDeletionLeftoverFiles.db.test.ts asks both the same questions. */
 import { createHash } from 'node:crypto';
@@ -19,12 +19,13 @@ const byBytes = (left: string, right: string): number => Buffer.compare(Buffer.f
 /** The part of a name up to the next slash behind the prefix, or null if there is none. */
 const folderIn = (name: string, prefix: number): string | null => { const slash = name.indexOf('/', prefix); return slash < 0 ? null : name.slice(0, slash + 1); };
 
-/** What `list` answers for a folder of one bucket. `names`: every key in that bucket. */
-export function listFolder(names: Iterable<string>, folder = '', { limit = 100, offset = 0, search = '', sortBy }: ListOptions = {}, idOf = objectId): ListedName[] {
+/** What `list` answers for a folder of one bucket. `names`: every key in that bucket.
+ * Storage sorts by bytes, but lower(name) uses the database's case rules before sorting. */
+export function listFolder(names: Iterable<string>, folder = '', { limit = 100, offset = 0, search = '', sortBy }: ListOptions = {}, idOf = objectId, fold = (value: string) => value.toLowerCase()): ListedName[] {
   if (sortBy?.column && sortBy.column !== 'name') throw new Error(`storageFolders lists by name only, not by ${sortBy.column}`);
-  const prefix = `${folder}${folder && !folder.endsWith('/') ? '/' : ''}`, level = `${prefix}${search}`.split('/').length, wanted = `${prefix}${search}`.toLowerCase();
+  const prefix = `${folder}${folder && !folder.endsWith('/') ? '/' : ''}`, level = `${prefix}${search}`.split('/').length, wanted = fold(prefix + search);
   const most = Math.min(limit, 1500), batch = Math.min(Math.max(most * 2, 100), 1000), up = sortBy?.order !== 'desc', page: ListedName[] = [];
-  const rows = [...new Set(names)].map(name => ({ name, lower: name.toLowerCase() })).filter(({ lower }) => lower.startsWith(wanted))
+  const rows = [...new Set(names)].map(name => ({ name, lower: fold(name) })).filter(({ lower }) => lower.startsWith(wanted))
     .sort((left, right) => byBytes(left.lower, right.lower) || byBytes(left.name, right.name));
   if (!up) rows.reverse();
   // Where to go on: the first row that is not before (after) this text.
