@@ -2216,12 +2216,13 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       'thread type unreadable — stranger-media shielding will treat this thread as direct');
   }
 
-  let query: any = seqRead?.ok || canonicalSequence
+  const threadRows = (): any => seqRead?.ok || canonicalSequence
     ? sc.from('messages').select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, sequence, client_message_id, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`).eq('thread_id', threadId) // T233: the same columns plus the sequence (2810), only with the capability ON
     : sc
     .from('messages')
     .select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`)
     .eq('thread_id', threadId);
+  let query = threadRows();
   if (resumeAfter !== null) query = query.gt('sequence', resumeAfter).order('sequence', { ascending: true }).limit(RESUME_PAGE_MAX + 1); // T233: forward from the cursor, oldest first; one extra row says whether there is more
   else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(limit);
 
@@ -2239,7 +2240,15 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   // `thread_id`, the cursor and the ordering stay AND-ed outside it.
   query = applyHistoryWindow(query, visibleFrom, user.id);
 
-  const { data, error } = await query;
+  let { data, error } = await query;
+  // `before` is a time, so the next page starts below the oldest time of this one. Messages that share
+  // that time and did not fit would be on neither page: a full page takes them along. Sequences never tie.
+  if (!error && !canonicalSequence && resumeAfter === null && data?.length === limit && data[limit - 1].created_at) {
+    const page = data as any[], shown = new Set(page.map((m) => m.id)), oldest = page[page.length - 1].created_at;
+    const same = await applyHistoryWindow(threadRows().eq('created_at', oldest), visibleFrom, user.id);
+    error = same.error;
+    data = [...page, ...((same.data ?? []) as any[]).filter((m) => !shown.has(m.id))];
+  }
   if (error) {
     req.log.error({ err: error }, 'messages query failed');
     sendError(res, 'db_error', error.message);

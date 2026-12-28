@@ -787,6 +787,24 @@ describe("T233 reconnect resume by sequence (telegraph_sequence_resume_enabled +
     assert.equal(r.body.resume, undefined);
   });
 
+  it("without sequences, messages that share the oldest time of a page are not lost between two pages", async () => {
+    state.flags = {};
+    seedConversation(DM, 7, [OTHER]);
+    const at = ["01", "02", "03", "03", "03", "04", "05"];
+    state.messages.forEach((message: any, i: number) => { message.created_at = `2026-11-05T01:00:${at[i]}Z`; });
+    const seen: string[] = [];
+    let before = "";
+    for (let page = 0; page < 5; page++) {
+      const r = await call("GET", `/threads/${DM}/messages?limit=3${before && `&before=${encodeURIComponent(before)}`}`, ME);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      if (r.body.messages.length === 0) break;
+      seen.push(...r.body.messages.map((m: any) => m.id));
+      before = r.body.messages.at(-1).createdAt;
+    }
+    assert.equal(seen.length, 7, "each message is shown once");
+    assert.deepEqual([...seen].sort(), state.messages.map((m: any) => m.id).sort());
+  });
+
   it("canonical pages use sequence cursors even when timestamps tie", async () => {
     state.flags = { ...ON_ALL, telegraph_sequence_state_enabled: true };
     seedConversation(DM, 3, [OTHER]);
