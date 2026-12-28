@@ -1,13 +1,14 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
+import { qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
-function fixture(server = '17.0') {
-  const pending = recordedPlan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  // The plan of December 21 is held to the rehearsal of its own day. rollback.csv now ends later.
-  const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', 'rollback-through-4406.csv'), import.meta.url);
+function fixture(server = '17.0', plan = qualificationPlan) {
+  const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
+  const filename = plan === recordedPlan ? 'rollback-through-4406.csv' : 'rollback.csv';
+  const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', filename), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
     return { file, rollback, outcome, left: Number(left), receiptKept: retained === 'yes', drops };
@@ -17,13 +18,13 @@ function fixture(server = '17.0') {
 }
 
 for (const major of [16, 17]) {
-  test('approved files match the planner and recorded rollback on PG' + major, () => {
+  test('qualification files match the planner and recorded rollback on PG' + major, () => {
     verifyReleasePlan(...fixture(major + '.0'));
   });
 }
 
 test('refuses a changed migration digest or transaction shape', () => {
-  for (const changed of [recordedPlan.replace(/,[a-f0-9]{64},/, ',bad,'), recordedPlan.replace(',unwrapped,', ',bare,')]) {
+  for (const changed of [qualificationPlan.replace(/,[a-f0-9]{64},/, ',bad,'), qualificationPlan.replace(',unwrapped,', ',bare,')]) {
     assert.throws(() => verifyReleasePlan(...fixture(), changed), /SHA-256|shape/);
   }
 });
@@ -31,7 +32,7 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
-  for (const change of [{ applied: 82 }, { pending: stage.pending.slice(1) },
+  for (const change of [{ applied: 83 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);
   }
@@ -43,5 +44,35 @@ test('detects lost receipt evidence, duplicated results and a suppressed rollbac
   for (const change of [{ receiptKept: false }, { outcome: 'ran' }, { file: report.steps[0].file }]) {
     const steps = report.steps.map(s => s === refusal ? { ...s, ...change } : s);
     assert.throws(() => verifyReleasePlan(run, { steps }), /4394/);
+  }
+});
+
+test('preserves the December 21 order, historical digests and both original rollback records', () => {
+  assert.equal(createHash('sha256').update(recordedPlan).digest('hex'),
+    'eca2f6cc26b1e82815284cef67dbaf1001d658775632b5c4c7174352d5c2df87');
+  const rows = text => text.trimEnd().split('\n').slice(1).map(line => line.split(','));
+  const original = rows(recordedPlan);
+  const current = rows(qualificationPlan);
+  assert.equal(original.length, 83);
+  assert.deepEqual(original.map(r => r[1]), current.slice(0, 83).map(r => r[1]));
+  assert.deepEqual(original.filter((r, i) => r[2] !== current[i][2]).map(r => r[1]),
+    ['4395_trail_payment_cancellation.sql']);
+  for (const major of [16, 17]) {
+    const [, report] = fixture(major + '.0', recordedPlan);
+    const byFile = new Map(report.steps.map(s => [s.file, s]));
+    assert.equal(byFile.size, original.length);
+    for (const [, file, , , , rollback, outcome, receipt, pg16, pg17, drops] of original) {
+      assert.deepEqual(byFile.get(file), { file, rollback, outcome, receiptKept: receipt === 'yes',
+        left: Number(major === 16 ? pg16 : pg17), drops });
+    }
+  }
+});
+
+test('rejects historical batches, unsupported servers, missing runs and invented live counts', () => {
+  assert.throws(() => verifyReleasePlan(...fixture('17.0', recordedPlan)), assert.AssertionError);
+  assert.throws(() => verifyReleasePlan(...fixture(), qualificationPlan.replace('not read', '0')), /SHA-256/);
+  const [run, report] = fixture();
+  for (const change of [{ completed: false }, { arm: 'release' }, { server: '18.0' }]) {
+    assert.throws(() => verifyReleasePlan({ ...run, ...change }, report), assert.AssertionError);
   }
 });

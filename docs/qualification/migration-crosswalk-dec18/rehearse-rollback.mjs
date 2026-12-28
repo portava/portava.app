@@ -106,12 +106,16 @@ if (at > 0) {
 }
 
 // The restore: a second server on the backup, compared with what was there before the files.
-if (process.argv.includes('--one-server')) {
+const oneServer = process.argv.includes('--one-server');
+if (oneServer) {
   const old = psql('SHOW data_directory;').trim();
-  if (spawnSync('pg_ctl', ['-D', old, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' }).status !== 0) fail('the rolled-back server did not stop');
+  if (spawnSync('pg_ctl', ['-D', old, '-m', 'fast', '-w', 'stop'], { stdio: 'ignore' }).status !== 0)
+    throw new Error('the rolled-back server did not stop');
 }
 const backup = join(process.env.RUNNER_TEMP ?? tmpdir(), 'crosswalk-backup');
-const port = '54344';
+// Reuse this rehearsal's dedicated port after shutdown. A restore from another
+// major version may still be running on the ordinary second-server port.
+const port = oneServer ? localDatabase().port : '54344';
 const started = spawnSync('pg_ctl', ['-D', backup, '-l', join(backup, 'restore.log'), '-w', 'start', '-o', `-h 127.0.0.1 -p ${port} -k ${backup} -c shared_preload_libraries=pg_cron -c cron.database_name=crosswalk -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024`], { stdio: 'ignore' });
 let restore = null;
 if (started.status !== 0) fail(`the backup taken before the pending files did not start: ${existsSync(join(backup, 'restore.log')) ? readFileSync(join(backup, 'restore.log'), 'utf8').trim().split('\n').slice(-5).join(' ') : 'no log'}`);
