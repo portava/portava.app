@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  View, Text, Pressable, TextInput, ActivityIndicator,
+  View, Text, Pressable, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { router } from 'expo-router';
@@ -136,7 +136,7 @@ function CardMenu({
               autoFocus
             />
             <View style={mn.noteActions}>
-              <Pressable accessibilityRole="button" style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
+              <DraftDismiss accessibilityRole="button" style={mn.noteBtn} onPress={() => { setNoteText(card.note ?? ''); setNoteMode(false); }}><Text style={mn.noteBtnText}>Cancel</Text></DraftDismiss>
               <Pressable accessibilityRole="button" style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
             </View>
             {card.note && (

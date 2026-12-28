@@ -46,6 +46,7 @@ export function ThreadActionSheets({
   return (
     <>
       <EditMessageSheet
+        key={editing?.id ?? ''} // two messages can say the same; the text typed for one is not for the other
         visible={!!editing && !!threadId}
         initialBody={editing?.body ?? ''}
         onClose={onCloseEdit}

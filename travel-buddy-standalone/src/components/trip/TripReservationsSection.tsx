@@ -19,7 +19,6 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
@@ -194,7 +193,7 @@ function ReviewRow({
       </ScrollView>
 
       {/* Title */}
-      <TextInput
+      <DraftInput
         style={s.reviewInput}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
@@ -205,7 +204,7 @@ function ReviewRow({
       {/* Times, one under the other: beside each other the hour was cut off */}
       <View style={s.timeRow}>
         <Text style={s.timeLabel}>Starts</Text>
-        <TextInput
+        <DraftInput
           accessibilityLabel="Starts"
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
           value={row.startsAt}
@@ -216,7 +215,7 @@ function ReviewRow({
       </View>
       <View style={s.timeRow}>
         <Text style={s.timeLabel}>Ends</Text>
-        <TextInput
+        <DraftInput
           accessibilityLabel="Ends"
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
           value={row.endsAt}

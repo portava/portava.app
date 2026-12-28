@@ -419,7 +419,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 
         {/* New Telegraph option — shown when not actively searching */}
         {!isSearchActive && (
-          <Pressable accessibilityRole="button"
+          <DraftDismiss accessibilityRole="button"
             style={s.newThreadRow}
             onPress={() => {
               // BUG CC/CD fix: defer navigation until after the sheet close animation.
@@ -433,7 +433,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <Text style={s.newThreadLabel}>New Telegraph</Text>
               <Text style={s.newThreadSub}>Start a new conversation</Text>
             </View>
-          </Pressable>
+          </DraftDismiss>
         )}
 
         {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? 'Your chats could not be loaded.' : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}

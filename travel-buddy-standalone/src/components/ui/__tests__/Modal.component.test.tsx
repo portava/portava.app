@@ -110,10 +110,14 @@ describe('a draft after the keyboard has closed', () => {
   it('keeps edits on Back, prevents duplicate prompts, then allows explicit discard', async () => {
     const question = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const back = jest.fn();
-    await render(<Modal visible onRequestClose={back}>
-      <DraftInput testID="draft" value="already here" onChangeText={() => {}} />
-      <DraftDismiss testID="outside" onPress={back} />
-    </Modal>);
+    function Form() {
+      const [text, setText] = React.useState('already here');
+      return <Modal visible onRequestClose={back}>
+        <DraftInput testID="draft" value={text} onChangeText={setText} />
+        <DraftDismiss testID="outside" onPress={back} />
+      </Modal>;
+    }
+    await render(<Form />);
     await fireEvent.changeText(screen.getByTestId('draft'), 'my changes');
     await fireEvent(screen.getByTestId('draft'), 'requestClose', {});
     await fireEvent.press(screen.getByTestId('outside'));

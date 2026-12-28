@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
   ScrollView, TextInput, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal, DraftInput } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';
@@ -925,7 +925,7 @@ function RequestCard({
       {/* Optional note sheet for "Something else" reports */}
       {showReportNote && (
         <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-          <Pressable accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
+          <DraftDismiss accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
             <Text style={rc.reportTitle}>Report this person</Text>
@@ -951,9 +951,9 @@ function RequestCard({
                 ? <ActivityIndicator size="small" color={color.onInk} />
                 : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
             </Pressable>
-            <Pressable accessibilityRole="button" style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
+            <DraftDismiss accessibilityRole="button" style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
               <Text style={rc.reportBackLabel}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
           </View>
         </KeyboardSafeView></Modal>
       )}

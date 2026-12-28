@@ -16,7 +16,8 @@
  * RNTL v14: always await render() and fireEvent.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
 
 import { TripStructureComposer } from '../TripStructureComposer.tsx';
 import { _setTestIssuer } from '../tripStructureEntries.ts';
@@ -152,7 +153,11 @@ it('C2 the proposal is shown with the instant each line was read as — and NOTH
   expect(screen.getByText('Add 3 stops')).toBeTruthy();
   expect(issued).toEqual([]);
 
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await fireEvent.press(screen.getByTestId('itinerary-paste-close'));
+  expect(screen.getByTestId('itinerary-paste-sheet')).toBeTruthy(); // the pasted plan is not saved anywhere: it asks first
+  await act(async () => { asked.mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  asked.mockRestore();
   expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
   expect(issued).toEqual([]);
 });

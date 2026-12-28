@@ -16,7 +16,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
@@ -404,13 +403,13 @@ function PlaceImageReviewSheet({
                         : <Text style={sc.actionBtnText}>Confirm Reject</Text>
                       }
                     </Pressable>
-                    <Pressable accessibilityRole="button"
+                    <DraftDismiss accessibilityRole="button"
                       style={[sc.actionBtn, sc.actionGray]}
                       onPress={() => setShowRejectForm(false)}
                       disabled={!!busy}
                     >
                       <Text style={sc.actionBtnText}>Cancel</Text>
-                    </Pressable>
+                    </DraftDismiss>
                   </View>
                 </View>
               )}
@@ -486,14 +485,14 @@ function PlaceImageReviewSheet({
                   </Pressable>
                 )}
 
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showReplace }}
+                <DraftDismiss accessibilityRole="button" accessibilityState={{ expanded: showReplace }}
                   style={[sc.actionBtn, sc.actionGray]}
-                  onPress={() => setShowReplace((v) => !v)}
+                  onPress={() => { if (showReplace) { setReplaceUrl(''); setReplaceType('official'); } setShowReplace((v) => !v); }}
                   disabled={!!busy}
                 >
                   <RefreshCw size={14} color="#fff" />
                   <Text style={sc.actionBtnText}>Replace</Text>
-                </Pressable>
+                </DraftDismiss>
               </View>
             </>
           )}

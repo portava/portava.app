@@ -16,7 +16,7 @@
  * as it was read before, and what the reader looks at stays where it is.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, TextInput, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal, DraftInput } from '../../../src/components/ui/Modal.tsx';
+import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, ActivityIndicator, StyleSheet} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
@@ -349,7 +349,7 @@ export default function AdminSafetyAlerts() {
                 accessibilityLabel="What was done" testID="alert-note"
               />
               <View style={c.actions}>
-                <Pressable style={[c.btn, { flex: 1 }]} onPress={() => setClosing(null)} accessibilityRole="button"><Text style={c.btnText}>Cancel</Text></Pressable>
+                <DraftDismiss style={[c.btn, { flex: 1 }]} onPress={() => setClosing(null)} accessibilityRole="button"><Text style={c.btnText}>Cancel</Text></DraftDismiss>
                 <Pressable
                   style={[c.btn, c.btnPrimary, { flex: 1 }, !note.trim() && { opacity: 0.5 }]}
                   disabled={!note.trim() || acting !== null}

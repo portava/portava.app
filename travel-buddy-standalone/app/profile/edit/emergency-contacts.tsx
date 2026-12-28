@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
-  TextInput, Alert, ActivityIndicator,
+  Alert, ActivityIndicator,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
@@ -161,7 +161,7 @@ function EditModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} draftFor={editing?.id ?? ''} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
           <DraftDismiss onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
@@ -243,7 +243,13 @@ function EditModal({
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
+/** Contacts, and what is typed about them, belong to one login. */
 export default function EmergencyContactsScreen() {
+  const { userId, sessionRevision } = useSession();
+  return <EmergencyContacts key={JSON.stringify([userId, sessionRevision])} />;
+}
+
+function EmergencyContacts() {
   const { isAuthed, configured } = useSession();
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [loading, setLoading]   = useState(true);
@@ -252,6 +258,7 @@ export default function EmergencyContactsScreen() {
   const [editing, setEditing]   = useState<EmergencyContact | null>(null);
   const [saving, setSaving]     = useState(false);
   const saveLock = useRef(false);
+  const opening = useRef(0); // a save that ends late must not close the form opened after it
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
@@ -269,11 +276,13 @@ export default function EmergencyContactsScreen() {
   }, [configured, isAuthed, load]);
 
   function openAdd() {
+    opening.current += 1;
     setEditing(null);
     setModalOpen(true);
   }
 
   function openEdit(c: EmergencyContact) {
+    opening.current += 1;
     setEditing(c);
     setModalOpen(true);
   }
@@ -303,6 +312,8 @@ export default function EmergencyContactsScreen() {
     if (saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
+    const mine = opening.current;
+    const close = () => { if (mine === opening.current) setModalOpen(false); };
     try {
       if (editing) {
         const res = await updateEmergencyContact(editing.id, {
@@ -314,7 +325,7 @@ export default function EmergencyContactsScreen() {
         });
         if (res.ok && res.contact) {
           setContacts((prev) => prev.map((c) => c.id === editing.id ? res.contact! : c));
-          setModalOpen(false);
+          close();
         } else {
           Alert.alert('Error', 'Could not save contact. Check the details and your connection, then try again.');
         }
@@ -329,7 +340,7 @@ export default function EmergencyContactsScreen() {
         });
         if (res.ok && res.contact) {
           setContacts((prev) => [...prev, res.contact!]);
-          setModalOpen(false);
+          close();
         } else {
           Alert.alert('Error', 'Could not add contact. Check the details and your connection, then try again.');
         }

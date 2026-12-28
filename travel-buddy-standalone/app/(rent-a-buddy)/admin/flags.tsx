@@ -13,9 +13,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, TextInput,
+  View, Text, FlatList, Pressable,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
-} from 'react-native'; import { Modal, DraftInput } from '../../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-native';
@@ -285,7 +285,7 @@ export default function AdminFlagsScreen() {
       )}
 
       {/* Action confirmation modal */}
-      <Modal visible={!!actionTarget} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
+      <Modal visible={!!actionTarget} dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
         <View style={modal.overlay}>
           <View style={modal.sheet}>
             <Text style={modal.title}>{actionTarget ? ACTION_COPY[actionTarget.type].title : ''}</Text>
@@ -302,9 +302,9 @@ export default function AdminFlagsScreen() {
               numberOfLines={3}
             />
             <View style={modal.actions}>
-              <Pressable accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
+              <DraftDismiss accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
                 <Text style={modal.cancelText}>Cancel</Text>
-              </Pressable>
+              </DraftDismiss>
               <Pressable accessibilityRole="button" accessibilityLabel={ACTION_COPY[actionTarget?.type ?? 'confirm'].button} accessibilityState={{ busy: saving }}
                 style={[modal.btn, actionTarget?.type === 'confirm' || actionTarget?.type === 'suspend' ? modal.danger : modal.confirm]}
                 onPress={executeAction}

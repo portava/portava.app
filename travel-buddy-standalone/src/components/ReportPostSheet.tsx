@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  Alert, ActivityIndicator, TextInput,
+  Alert, ActivityIndicator,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X } from 'lucide-react-native';
 import { reportContent, type ReasonCode } from '../services/reports.ts';
@@ -13,7 +13,7 @@ import {
   resetReportSheet,
   REPORT_POST_REASONS,
 } from './ReportPostSheet.state';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { useReportOpening } from '../hooks/useReportOpening.ts';
 
 export { REPORT_POST_REASONS };
 
@@ -33,6 +33,8 @@ export function ReportPostSheet({
   const [submitting, setSubmitting] = useState(INITIAL_REPORT_SHEET_STATE.submitting);
   const [done, setDone]           = useState(INITIAL_REPORT_SHEET_STATE.done);
 
+  const { dismiss, begin } = useReportOpening(visible, postId, reset);
+
   function reset() {
     const s = resetReportSheet();
     setReason(s.reason);
@@ -42,31 +44,35 @@ export function ReportPostSheet({
   }
 
   function handleClose() {
+    dismiss();
     onClose();
-    reset();
   }
 
   async function submit() {
     if (!canSubmitReport({ reason, detail, submitting, done })) return;
+    const opening = begin();
+    if (!opening) return;
     setSubmitting(true);
     const res = await reportContent({
       target_type: 'post',
       target_id: postId,
       reason_code: reason!,
       reason_detail: detail.trim() || undefined,
-    });
+    }).catch(() => ({ ok: false as const, error: undefined }));
+    opening.finish();
+    if (res.ok && opening.same()) onReported?.();
+    if (!opening.active()) return; // closed meanwhile, or about another post by now
     setSubmitting(false);
     if (res.ok) {
       setDone(true);
-      onReported?.();
-      setTimeout(() => handleClose(), 2500);
+      setTimeout(() => { if (opening.active()) handleClose(); }, 2500);
     } else {
       Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
     }
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
+    <Modal visible={visible} dirty={!done && !submitting && detail !== ''} draftFor={postId} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={rps.overlay}>
         <DraftDismiss accessible={false} testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rps.sheet}>

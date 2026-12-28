@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
   View, Text, Pressable, ScrollView, Switch,
-  Alert, StyleSheet, TextInput,
+  Alert, StyleSheet,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import { X, MapPin, Clock, Users, Eye, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
@@ -112,6 +112,7 @@ export function GeofenceSettingsSheet({
   const [err, setErr] = useState('');
 
   if (!featureEnabled || !isOwner) return null;
+  const typed = ([[locationName, existing?.locationName], [city, existing?.city], [neighborhood, existing?.neighborhood], [venueName, existing?.venueName]] as const).some(([now, was]) => now !== (was ?? ''));
 
   const handleSave = async () => {
     if (!chosen && !stored) {
@@ -172,7 +173,7 @@ export function GeofenceSettingsSheet({
   };
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible dirty={typed} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
         <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={s.sheet}>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
-  TextInput, RefreshControl, ScrollView, AppState,
+  RefreshControl, ScrollView, AppState,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
@@ -46,7 +46,7 @@ function DeclineSheet({
   const [custom, setCustom] = useState('');
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} dirty={custom !== ''} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
@@ -69,7 +69,7 @@ function DeclineSheet({
             </Pressable>
           ))}
           {reason === 'Other' && (
-            <DraftInput
+            <DraftInput saved=""
               style={modal.input}
               value={custom}
               onChangeText={setCustom}

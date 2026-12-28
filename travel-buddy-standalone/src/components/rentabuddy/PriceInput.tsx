@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TextInput, type TextInputProps } from 'react-native';
+import type { TextInputProps } from 'react-native'; import { DraftInput } from '../ui/Modal.tsx';
 import { typedNumber } from '../../lib/typedNumber.ts';
 
 const dollars = (text: string) => typedNumber(text) ?? 0;
@@ -11,7 +11,7 @@ const dollars = (text: string) => typedNumber(text) ?? 0;
 export function PriceInput({ usd, onChange, ...field }: { usd: number; onChange: (usd: number) => void } & Omit<TextInputProps, 'value' | 'onChange' | 'onChangeText' | 'keyboardType'>) {
   const [typed, setTyped] = useState('');
   return (
-    <TextInput {...field} keyboardType="decimal-pad" value={typed !== '' && dollars(typed) === usd ? typed : usd > 0 ? String(usd) : ''}
+    <DraftInput {...field} keyboardType="decimal-pad" value={typed !== '' && dollars(typed) === usd ? typed : usd > 0 ? String(usd) : ''}
       onChangeText={(text) => { setTyped(text); onChange(dollars(text)); }} />
   );
 }

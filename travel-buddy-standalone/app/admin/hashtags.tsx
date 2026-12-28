@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, FlatList,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal, DraftInput } from '../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../src/components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
@@ -302,9 +302,9 @@ export default function AdminHashtagsScreen() {
               autoCorrect={false}
             />
             <View style={s.modalActions}>
-              <Pressable accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setRenameTarget(null)}>
+              <DraftDismiss accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setRenameTarget(null)}>
                 <Text style={s.modalCancelText}>Cancel</Text>
-              </Pressable>
+              </DraftDismiss>
               <Pressable accessibilityRole="button" accessibilityLabel="Rename" accessibilityState={{ busy: renameBusy }}
                 style={[s.modalConfirmBtn, (!renameName.trim() || renameBusy) && s.modalBtnDisabled]}
                 onPress={submitRename}
@@ -338,9 +338,9 @@ export default function AdminHashtagsScreen() {
               autoCapitalize="none"
             />
             <View style={s.modalActions}>
-              <Pressable accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setMergeSource(null)}>
+              <DraftDismiss accessibilityRole="button" style={s.modalCancelBtn} onPress={() => setMergeSource(null)}>
                 <Text style={s.modalCancelText}>Cancel</Text>
-              </Pressable>
+              </DraftDismiss>
               <Pressable accessibilityRole="button" accessibilityLabel="Merge" accessibilityState={{ busy: mergeBusy }}
                 style={[s.modalConfirmBtn, s.modalBtnDanger, (!mergeTarget.trim() || mergeBusy) && s.modalBtnDisabled]}
                 onPress={submitMerge}
