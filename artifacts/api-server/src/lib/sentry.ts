@@ -34,8 +34,8 @@ if (dsn) {
       environment: process.env["NODE_ENV"] ?? "development",
       // Attach server-name to every event for multi-instance disambiguation.
       serverName: process.env["HOSTNAME"] ?? "api-server",
-      // Capture 100 % of traces in development; tighten in production via env var.
-      tracesSampleRate: process.env["NODE_ENV"] === "production" ? 0.1 : 1.0,
+      // Keep request timings local, including when a caller sends a sampled trace.
+      tracesSampler: () => process.env["NODE_ENV"] === "development" ? 1 : 0,
       // OTel cannot wrap Express in an esbuild ESM bundle (the ESM loader resolves
       // external CJS imports synchronously before any preload code runs).  Suppress
       // the resulting "express is not instrumented" console warning — errors are

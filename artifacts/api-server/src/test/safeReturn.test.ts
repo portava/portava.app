@@ -401,6 +401,35 @@ describe("Session lifecycle", () => {
     assert.equal(r.body.session.escalationLevel, 0);
   });
 
+  it("only a fresh, active start attempts Safety First, never setup, a refusal or a replay", async () => {
+    const state = enabledState();
+    state.featureFlags!.stamp_system_v2_enabled = true;
+    const db = makeFakeClient(state);
+    const from = db.from;
+    let attempts = 0;
+    db.from = (table: string) => {
+      if (table === "stamp_definitions") attempts++;
+      return from(table);
+    };
+    setClients(db);
+    const create = await req("POST", "/api/me/safe-return/sessions", { timerMinutes: 30 });
+    assert.equal(create.status, 201);
+    assert.equal(attempts, 0);
+    const start = () => req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`, {});
+    assert.equal((await start()).status, 404);
+    assert.equal(attempts, 0);
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "pending", timer_start_at: null as string | null };
+    state.sessions = [row];
+    const started = await start();
+    assert.equal(started.status, 200);
+    assert.equal(started.body.session.status, "active");
+    assert.equal(attempts, 1);
+    row.status = "active";
+    row.timer_start_at = started.body.session.timerStartAt;
+    assert.equal((await start()).body.replayed, true);
+    assert.equal(attempts, 1);
+  });
+
   it("4b. confirm-safe closes the session", async () => {
     const session = {
       id: SESSION_ID, user_id: USER_ID, status: "active", escalation_level: 0,

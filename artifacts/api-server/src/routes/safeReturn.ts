@@ -446,34 +446,6 @@ router.post("/me/safe-return/sessions", async (req, res) => {
         }
       : {}),
   });
-
-  // Fire-and-forget: award safe_return_ready stamp when user activates Safe Return.
-  void (async () => {
-    try {
-      const sc = getServiceClient();
-      if (!sc) return;
-      const result = await awardStamp(sc, {
-        userId:        user.id,
-        definitionSlug: "safe_return_ready",
-        sourceType:    "safe_return",
-        sourceId:      (session as any).id,
-      });
-      if (result.awarded) {
-        const { NotificationService } = await import("../services/notifications/NotificationService.js");
-        const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
-        const notifSvc    = new NotificationService(sc);
-        const notifRouter = new NotificationRouter(sc);
-        const row = await notifSvc.create({
-          userId:     user.id,
-          eventType:  "passport.stamp_earned",
-          sourceType: "safe_return",
-          sourceId:   (session as any).id,
-          params:     { location: "Safe Return" },
-        });
-        if (row) await notifRouter.route(row);
-      }
-    } catch {}
-  })();
 });
 
 // ── POST /api/me/safe-return/sessions/:id/start ───────────────────────────────
@@ -543,6 +515,38 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
 
   // `replayed`: the timer was already running; this is its original receipt.
   res.status(200).json({ ok: true, session: toPublicSession(started.session), ...(started.replayed ? { replayed: true } : {}) });
+
+  // A saved setup is not a running timer. Replaying a lost response must
+  // never produce a second award or notification.
+  const session = started.session;
+  if (started.replayed || session.status !== "active" || !session.timerStartAt ||
+      session.userId !== user.id || session.id !== req.params.id) return;
+  void (async () => {
+    try {
+      const sc = getServiceClient();
+      if (!sc) return;
+      const result = await awardStamp(sc, {
+        userId:        user.id,
+        definitionSlug: "safe_return_ready",
+        sourceType:    "safe_return",
+        sourceId:      session.id,
+      });
+      if (result.awarded) {
+        const { NotificationService } = await import("../services/notifications/NotificationService.js");
+        const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
+        const notifSvc    = new NotificationService(sc);
+        const notifRouter = new NotificationRouter(sc);
+        const row = await notifSvc.create({
+          userId:     user.id,
+          eventType:  "passport.stamp_earned",
+          sourceType: "safe_return",
+          sourceId:   session.id,
+          params:     { location: "Safe Return" },
+        });
+        if (row) await notifRouter.route(row);
+      }
+    } catch {}
+  })();
 });
 
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────
