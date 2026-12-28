@@ -6685,7 +6685,7 @@
         "travel-buddy-standalone/src/lib/privatePlan.ts": "a951c3bbe4b8e4b60e3ceb9b5a3d10c271513427",
         "artifacts/api-server/src/test/db/rabAppointmentOverlap.db.test.ts": "f886c9552bd40149f7f8f36391b9865950dc7036",
         "artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts": "2acc0278682d5ff64d5f9acfa99e5de3b762db71",
-        "artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts": "4c7a1f129c183ada15d22762e71a8fccfc998cee",
+        "artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts": "7f408ad38dc5f2d865c082ca8e21a1bb6c3505a2",
         "artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts": "c7a41266ac37830eefe4279896f5e898b74e019d",
         "artifacts/api-server/src/migrations/4416_rab_appointment_overlap.sql": "351a008bb3ce28929205a682c0b08d3510509ba8",
         "db/rollback/2026-12-24-4416-rab-appointment-overlap-rollback.sql": "f92aa94d0ae22d8811b4366d5c05a64089632a10",
@@ -7190,7 +7190,8 @@
       "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back.",
       "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice.",
       "review20261228PendingSuggestion": "398642207c. The new message asks the person to check a pending suggestion again. It adds no action, retry or trip write. The existing confirmation endpoint and the command that changes the trip still decide the outcome.",
-      "review20261228Joined": "df59dbd570. The 4440 reversal now refuses while 4471 is installed. The test fixtures and rollback coverage account for 4471 before undoing departure logic. The HTTP cases cover duplicate event requests and competing Buddy administrator actions. The new Buddy condition guards reactivation. These changes leave forward trip migration bytes and the approval authority unchanged."
+      "review20261228Joined": "df59dbd570. The 4440 reversal now refuses while 4471 is installed. The test fixtures and rollback coverage account for 4471 before undoing departure logic. The HTTP cases cover duplicate event requests and competing Buddy administrator actions. The new Buddy condition guards reactivation. These changes leave forward trip migration bytes and the approval authority unchanged.",
+      "review20261228StorageCase": "1e423643e9. The synthetic folder test checks how the database converts accented uppercase letters before comparing paginated listings. It still compares all 198 combinations with storage.search. No trip, file access, deletion or migration code changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
