@@ -1,4 +1,5 @@
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+import { TRIP_STAMP_TARGETS } from "../services/passport/tripStampProgress.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -219,8 +220,8 @@ async function awardTripCompletionStamps(
     );
   } else {
     const n = completedCount;
-    if (n >= 5)  awards.push({ userId: ownerId, slug: "road_warrior" });
-    if (n >= 10) awards.push({ userId: ownerId, slug: "frequent_flyer" });
+    if (n >= TRIP_STAMP_TARGETS.road_warrior) awards.push({ userId: ownerId, slug: "road_warrior" });
+    if (n >= TRIP_STAMP_TARGETS.frequent_flyer) awards.push({ userId: ownerId, slug: "frequent_flyer" });
   }
 
   // H4: the calendar completes a trip, it does not prove anyone went. Only a member with occurrence evidence (a check-in on this trip) earns a completion stamp.

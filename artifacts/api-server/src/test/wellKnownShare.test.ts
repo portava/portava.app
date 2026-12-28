@@ -252,7 +252,8 @@ describe("C: GET /u/:username for a public profile", () => {
     assert.match(text, /<meta property="og:description" content="Chasing sunsets\."\/>/);
     assert.match(text, /og:image" content="[^"]*\/api\/users\/wanderer\/og-image\.png"/);
     assert.match(text, /href="travelbuddy:\/\/passport\/@wanderer"/, "deep-link button present");
-    assert.match(text, /App Store or Google Play/, "store-fallback copy present");
+    assert.match(text, /Open this link on a device with/, "install guidance");
+    assert.match(text, /<img [^>]*src="[^"]*\/api\/users\/wanderer\/og-image\.png"/, "public web preview visible");
   });
 
   it("shows @handle (not the real name) when the owner has not opted in", async () => {
@@ -402,14 +403,33 @@ describe("E: entity share landing pages", () => {
     assert.match(r.text, /og:title" content="First night out · Portava"/);
 
     _setTestServiceClient(makeEntitySc({
-      user_stamps: [{ id: EID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
+      user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
       stamp_definitions: [{ id: "def-1", name: "Lisbon Explorer" }],
+      profiles: [publicProfile()],
     }) as any);
     r = await getReq(`/stamp/${EID}`);
     assert.match(r.text, /og:title" content="Lisbon Explorer · Portava Passport"/, "falls back to the catalog name");
+    assert.ok(r.text.includes(`/api/users/wanderer/og-image.png?stamp=${EID}`));
   });
 
   // ── private entities ──────────────────────────────────────────────────────
+
+  it("does not reveal an owner handle or stamp art in a private passport link", async () => {
+    _setTestServiceClient(makeEntitySc({
+      profiles: [publicProfile({ is_private: true, passport_visibility: "private" })],
+      user_stamps: [{ id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" }],
+    }) as any);
+    const { text } = await getReq(`/stamp/${EID}`);
+    assert.doesNotMatch(text, /Withheld stamp|wanderer|og-image\.png\?stamp=/);
+  });
+
+  it("withholds the stamp title when its owner hides their collection", async () => {
+    _setTestServiceClient(makeEntitySc({
+      user_stamps: [{ id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" }],
+      profile_privacy_settings: [{ user_id: USER_ID, show_stamps: false }],
+    }) as any);
+    assert.doesNotMatch((await getReq(`/stamp/${EID}`)).text, /Withheld stamp/);
+  });
 
   it("serves the generic card for a private post, trip, event, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({

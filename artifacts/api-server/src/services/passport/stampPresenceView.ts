@@ -107,6 +107,32 @@ export interface StampPresenceView {
   unreadable: string[];
 }
 
+// Only known issuers can confer verification. Raw service sources and
+// their normalized equivalents both occur in the Passport history.
+const verifiedSources = new Set([
+  "system", "system_observed", "trips", "trip_derived", "events", "event_verified",
+  "posts", "postcards", "contribution_earned", "place", "hidden_gems", "hidden_gem_visit", "follows",
+  "moderation", "admin", "admin_issued", "criteria", "criteria_admin", "backfill", "recalculate",
+  "passport", "gps", "checkin", "crew", "safe_return", "rent_buddy", "buddy", "buddy_derived",
+  "partner", "partner_verified",
+]);
+
+export function achievementSourceVerification(raw: unknown): "verified" | "reported" | "decorative" {
+  const source = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (["self_reported", "self", "profile", "user", "manual", "manual_memory"].includes(source)) return "reported";
+  return verifiedSources.has(source) ? "verified" : "decorative";
+}
+
+/** Verification of the award is separate from permission to show its place.
+ * Use the same decision on the paged list, detail and unified Passport. */
+export function achievementVerification(
+  row: StampPresenceRow & { is_revoked?: unknown },
+  view: StampPresenceView,
+): "verified" | "reported" | "decorative" {
+  if (row.is_revoked || !view.presenceClaimHolds(row)) return "decorative";
+  return achievementSourceVerification(row.source_type);
+}
+
 /** The verdict for rows whose evidence is already known. Pure. */
 export function stampPresenceVerdict(
   row: StampPresenceRow,

@@ -9,7 +9,8 @@
  * user's passport can show a single coherent stamp count/list. It is strictly
  * READ-ONLY and additive:
  *   - No writes. No data migration. Both write paths stay exactly as they are.
- *   - Dedup key: catalog_id when present (reconcile backfills it on BOTH
+ *   - Distinct achievements can share a destination and its artwork.
+ *   - Cross-system key: catalog_id when present (reconcile backfills it on BOTH
  *     tables), else normalized (stamp_type | country | city). When a place
  *     exists in both systems, the richer v2 row wins (it carries rarity + art).
  *   - Defensive: either table missing / column drift → that source contributes
@@ -25,7 +26,7 @@ import {
   type CallerContext,
   type VisibilityTier,
   type StampV2VisibilityTier,
-} from "./PassportPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+} from "./PassportPrivacyGuard.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
 
 export const UNIFIED_FLAG = "stamp_unified_view_enabled";
 
@@ -108,6 +109,7 @@ export function mapStampSource(raw: string | null | undefined): StampSource {
     case "partner_verified": return "partner_verified";
     case "self":
     case "self_reported":
+    case "profile":
     case "manual":
     case "manual_memory":
     case "user":        return "self_reported";
@@ -206,10 +208,8 @@ async function readV2(sc: any, userId: string): Promise<HalfRead> {
 
     return { readFailed: false, withheld: new Set(rows.filter((r) => !view.mayShowPlace(r)).map((r) => String(r.id))), stamps: rows.map((r) => ({
       source: "v2_achievement" as const,
-      // v2 achievements are awarded only by StampAwardEngine via the service
-      // role (never self-inserted), so they are canonical facts → verified (§12).
       stampSource: mapStampSource(r.source_type),
-      verification: "verified" as const,
+      verification: achievementVerification(r, view),
       // v2 tier vocabulary (public|friends_only|private). Absent → null, which
       // every consumer treats as not-public.
       visibility: typeof r.visibility === "string" ? r.visibility : null,
@@ -323,11 +323,22 @@ export async function buildUnifiedStamps(sc: any, userId: string): Promise<Unifi
   const v1 = v1r.stamps;
 
   const byKey = new Map<string, UnifiedStamp>();
-  for (const s of v2) byKey.set(v2r.withheld?.has(String(s.userStampId)) && !s.catalogId ? `v2:${s.userStampId}` : dedupKey(s), s);   // v2 first — wins ties; H4: a withheld place is no place to dedupe on
+  // One trip can award several achievements that use the same artwork.
+  // Use the place key to suppress a duplicate legacy GPS stamp, but keep
+  // distinct definitions on that trip. A withheld place matches no GPS row.
+  const covered = new Set<string>();
+  for (const s of v2) {
+    const key = v2r.withheld?.has(String(s.userStampId)) && !s.catalogId
+      ? `v2:${s.userStampId}` : dedupKey(s);
+    covered.add(key);
+    const achievement = JSON.stringify([key, s.definitionId ?? s.userStampId]);
+    const previous = byKey.get(achievement);
+    if (!previous || (s.earnedAt ?? "") > (previous.earnedAt ?? "")) byKey.set(achievement, s);
+  }
   let dedupedFromV1 = 0;
   for (const s of v1) {
     const k = dedupKey(s);
-    if (byKey.has(k)) { dedupedFromV1++; continue; } // already covered by a v2 stamp
+    if (covered.has(k) || byKey.has(k)) { dedupedFromV1++; continue; }
     byKey.set(k, s);
   }
 

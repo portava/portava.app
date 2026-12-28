@@ -16,7 +16,10 @@
  *     hidden, never leaked. lat/lng are never selected.
  */
 
+import { shareableShowcase } from "../services/passport/publicPrints.js";
+import { resolveProfileVisibility } from "../lib/profileVisibility.js";
 import { Router } from "express";
+import { readableFronts, visibleFront } from "../services/passport/stampStyles.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -30,12 +33,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const router = Router();
 
 const STAMP_FIELDS =
-  "id, user_id, stamp_definition_id, source_type, source_id, earned_at, city, country, title_override, visibility, is_revoked, " +
+  "id, user_id, stamp_definition_id, source_type, source_id, earned_at, city, country, title_override, visibility, display_on_passport, is_revoked, " +
   "stamp_definitions ( slug, name, rarity, stamp_type, category, universal_artwork_url )";
 
 function formatShowcaseStamp(row: any, rank: number) {
   return {
     userStampId: row.id,
+    ...row.front,
     rank,
     earnedAt: row.earned_at,
     city: row.city,
@@ -64,14 +68,20 @@ async function loadShowcaseRows(sc: any, userId: string): Promise<any[]> {
   return data ?? [];
 }
 
-async function loadStamps(sc: any, ids: string[]): Promise<Map<string, any>> {
+async function loadStamps(sc: any, ownerId: string, ids: string[], publicOnly = false): Promise<Map<string, any>> { // only the owner's own: a showcase row written before migration 4399 can name anybody's stamp
   if (ids.length === 0) return new Map();
   const { data, error } = await sc
     .from("user_stamps")
     .select(STAMP_FIELDS)
+    .eq("user_id", ownerId)
     .in("id", ids);
   if (error) throw new Error(error.message);
-  const view = await readStampPresenceView(sc, (data ?? []) as any[]); return new Map(withPresencePlaces(view, (data ?? []) as any[], ["city", "country"]).map((r) => [r.id, { ...r, presenceClaimHolds: view.presenceClaimHolds(r) }])); // H4 (stampPresenceView.ts): a stamp's place is shown only with occurrence evidence
+  const view = await readStampPresenceView(sc, (data ?? []) as any[]);
+  const placed = withPresencePlaces(view, (data ?? []) as any[], ["city", "country"]);
+  const styles = await readableFronts(sc, placed.filter(row => !publicOnly || row.visibility === "public"), publicOnly ? null : ownerId);
+  return new Map(placed.map(r => [r.id, {
+    ...r, presenceClaimHolds: view.presenceClaimHolds(r), front: visibleFront(styles.get(r.id), !publicOnly),
+  }]));
 }
 
 // ── GET /api/stamps/showcase ─────────────────────────────────────────────────
@@ -88,7 +98,14 @@ router.get("/stamps/showcase", asyncHandler(async (req, res) => {
   }
 
   const rows = await loadShowcaseRows(sc, user.id);
-  const stamps = await loadStamps(sc, rows.map((r) => r.user_stamp_id));
+  if (typeof req.query.forShare === "string") {
+    res.set("Cache-Control", "private, no-store");
+    const publicStamps = await loadStamps(sc, user.id, rows.map(r => r.user_stamp_id), true);
+    const prints = await shareableShowcase(sc, user.id, req.query.forShare, rows, publicStamps);
+    res.json({ prints });
+    return;
+  }
+  const stamps = await loadStamps(sc, user.id, rows.map((r) => r.user_stamp_id));
   const items = rows
     .map((r, i) => {
       const s = stamps.get(r.user_stamp_id);
@@ -183,22 +200,39 @@ router.get("/users/:username/stamp-showcase", asyncHandler(async (req, res) => {
 
   const { data: profile, error: pErr } = await sc
     .from("profiles")
-    .select("id, username")
+    .select("id, username, passport_visibility, is_private, account_status")
     .eq("username", username)
     .maybeSingle();
   if (pErr) { sendError(res, "db_error", pErr.message); return; }
   if (!profile) { sendError(res, "not_found", "User not found"); return; }
 
+  const audience = await resolveProfileVisibility(sc, auth.user.id, profile.id, profile);
+  if (audience.privacySettingsUnavailable || audience.privacySettings?.show_stamps === false ||
+      !["full","followers_only"].includes(audience.visibility)) {
+    res.json({ items: [], enabled: true });
+    return;
+  }
   const rows = await loadShowcaseRows(sc, (profile as any).id);
-  const stamps = await loadStamps(sc, rows.map((r) => r.user_stamp_id));
+  const stamps = await loadStamps(sc, (profile as any).id, rows.map((r) => r.user_stamp_id), true);
 
   // Public filter: visibility must be public AND not revoked. Order preserved.
   const items = rows
     .map((r) => stamps.get(r.user_stamp_id))
-    .filter((s): s is any => Boolean(s) && s.visibility === "public" && !s.is_revoked && s.presenceClaimHolds !== false) // H4: an unevidenced presence claim is not shown to someone else
+    .filter((s): s is any => Boolean(s) && s.display_on_passport !== false && s.visibility === "public" && !s.is_revoked && s.presenceClaimHolds !== false) // H4: an unevidenced presence claim is not shown to someone else
     .map((s, i) => formatShowcaseStamp(s, i));
 
   res.json({ items, enabled: true });
 }));
+
+// Anonymous web cards use the same reduced projection as the mobile export.
+export async function publicPassportSheet(sc: any, ownerId: string, username: string) {
+  try {
+    if (!(await isFlagEnabled(sc, FLAG))) return [];
+    const rows = await loadShowcaseRows(sc, ownerId);
+    if (!rows.length) return [];
+    const stamps = await loadStamps(sc, ownerId, rows.map(r => r.user_stamp_id), true);
+    return await shareableShowcase(sc, ownerId, username, rows, stamps);
+  } catch { return []; }
+}
 
 export default router;

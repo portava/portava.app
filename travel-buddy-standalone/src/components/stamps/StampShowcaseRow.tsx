@@ -10,6 +10,7 @@ import {
   View, ScrollView, Text, Pressable, StyleSheet, Animated,
   AccessibilityInfo,
 } from 'react-native';
+import { frontFields } from '../../services/passportStampMappers.ts';
 import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
@@ -40,11 +41,13 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   ) as PassportStamp['kind'];
   return {
     id: item.userStampId,
+    ...(item.city ? frontFields(item) : {}),
     kind,
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,
     universalArtworkUrl: item.definition?.artworkUrl ?? undefined,
-    city: item.city,
+    city: item.city ?? null,
+    country: item.country ?? null,
     rarity: normalizeRarity(item.definition?.rarity),
   };
 }
@@ -70,6 +73,7 @@ function ShowcaseCard({ item, onPress, anim }: {
       >
         <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
           <UniversalStampArtwork
+            isOwner
             activeArtworkUrl={item.definition?.artworkUrl ?? null}
             stamp={legacy}
             size={CARD_SIZE}
@@ -81,6 +85,7 @@ function ShowcaseCard({ item, onPress, anim }: {
             accessibilityLabel={`${rarity} rarity`}
           />
         </View>
+        <Text style={styles.cardLabel} numberOfLines={2}>{label}</Text>
       </Pressable>
     </Animated.View>
   );
@@ -226,7 +231,7 @@ const styles = StyleSheet.create({
   },
   rarityDot: {
     position: 'absolute',
-    bottom: 4,
+    top: 4,
     right: 4,
     width: dot.s8,
     height: dot.s8,

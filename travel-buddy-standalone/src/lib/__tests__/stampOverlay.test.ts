@@ -239,3 +239,18 @@ test('completePayloadFromDraft clamps values and never leaks artwork fields', ()
   assert.equal('artworkUrl' in payload, false);
   assert.equal('label' in payload, false);
 });
+
+test('a linked print pins an award revision and only a same-service preview path', () => {
+  const printId = '11111111-1111-4000-8000-000000000001';
+  const artworkUrl = '/api/users/ava/stamps/' + printId + '/print.png?v=3';
+  const draft = draftFromOption({ ...OPTION, artworkUrl, printId, printRevision: 3 });
+  const payload = completePayloadFromDraft(draft);
+  assert.equal(payload.printId, printId);
+  assert.equal(payload.printRevision, 3);
+  assert.equal(payload.style, 'original');
+  assert.equal('artworkUrl' in payload, false);
+  assert.equal('name' in payload, false);
+  assert.equal(parseStampOverlay({...validRaw(), artworkUrl})?.artworkUrl, artworkUrl);
+  assert.equal(parseStampOverlay({...validRaw(), artworkUrl: '//elsewhere' + artworkUrl}), null);
+  assert.equal(parseStampOverlay({...validRaw(), artworkUrl: artworkUrl + '&redirect=/'}), null);
+});

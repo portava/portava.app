@@ -41,9 +41,9 @@
  *
  * WHAT IT ASSERTS
  * ===============
- *   1. GRANTS. service_role holds INSERT and SELECT and NOTHING else — in
- *      particular not UPDATE, not DELETE, and not TRUNCATE. TRUNCATE matters on
- *      its own: it would empty the table without firing either UPDATE trigger.
+ *   1. GRANTS. Only INSERT plus legacy SELECT. With the retention migration,
+ *      the service must read through the restricted projections and cannot
+ *      read the base table. Never grant UPDATE, DELETE or TRUNCATE.
  *   2. NO CLIENT SURFACE. anon and authenticated hold no privilege at all.
  *   3. RLS is enabled.
  *   4. All THREE append-only triggers exist and are enabled: the row-level
@@ -76,12 +76,12 @@
 // See src/lib/ciProdReadOnlyAuditGuard.mjs and docs/ci/BOOTSTRAP.md.
 import "../lib/ciProdReadOnlyAuditGuard.mjs";
 
-export {};
+import { usesShadowRetention, type ShadowPolicy } from "./lib/ciGrantHistory.js";
 
 const TABLE = "discovery_shadow_serves";
 
 /** Exactly what service_role may do. Anything else is a finding. */
-const ALLOWED_SERVICE_ROLE = new Set(["INSERT", "SELECT"]);
+const LEGACY_SERVICE_ROLE = ["INSERT", "SELECT"];
 /** Roles that must hold nothing at all. */
 const MUST_HOLD_NOTHING = ["anon", "authenticated"];
 /**
@@ -179,14 +179,35 @@ async function main(): Promise<void> {
     console.log(`    ${role.padEnd(16)} ${[...privs].sort().join(", ")}`);
   }
 
+  // Preserve 2093 on a clean main database. For a verified 4075, also
+  // check both read-only projections and the additional event trigger.
+  const [policy] = await liveQuery<ShadowPolicy>(`
+    SELECT (SELECT checksum FROM public.schema_migration_ledger
+              WHERE filename = '4075_discovery_shadow_event_retention.sql') AS receipt,
+      to_regprocedure('public.discovery_shadow_event_cutoff()') IS NOT NULL AS helper,
+      to_regclass('public.discovery_shadow_serves_visible') IS NOT NULL AS view,
+      to_regclass('public.discovery_shadow_retention_policy') IS NOT NULL AS control_view,
+      has_any_column_privilege('service_role','public.discovery_shadow_serves','SELECT') AS raw_read,
+      CASE WHEN to_regclass('public.discovery_shadow_serves_visible') IS NULL OR to_regclass('public.discovery_shadow_retention_policy') IS NULL THEN false ELSE
+        has_table_privilege('service_role','public.discovery_shadow_serves_visible','SELECT')
+        AND has_table_privilege('service_role','public.discovery_shadow_retention_policy','SELECT')
+        AND NOT has_table_privilege('service_role','public.discovery_shadow_serves_visible','INSERT,UPDATE,DELETE')
+        AND NOT has_any_column_privilege('anon','public.discovery_shadow_serves_visible','SELECT')
+        AND NOT has_any_column_privilege('authenticated','public.discovery_shadow_serves_visible','SELECT')
+        AND NOT has_any_column_privilege('anon','public.discovery_shadow_retention_policy','SELECT')
+        AND NOT has_any_column_privilege('authenticated','public.discovery_shadow_retention_policy','SELECT')
+        AND NOT has_table_privilege('service_role','public.discovery_shadow_retention_policy','INSERT,UPDATE,DELETE')
+      END AS safe_view;`);
+  const scoped = usesShadowRetention(policy);
+  const allowed = new Set(scoped ? ["INSERT"] : LEGACY_SERVICE_ROLE);
+  const triggersToCheck = scoped ? [...REQUIRED_TRIGGERS, "discovery_shadow_guard_event"] : REQUIRED_TRIGGERS;
   const svc = byRole.get("service_role") ?? new Set<string>();
-  const extra = [...svc].filter((p) => !ALLOWED_SERVICE_ROLE.has(p)).sort();
-  const missing = [...ALLOWED_SERVICE_ROLE].filter((p) => !svc.has(p)).sort();
+  const extra = [...svc].filter((p) => !allowed.has(p)).sort();
+  const missing = [...allowed].filter((p) => !svc.has(p)).sort();
 
   if (extra.length > 0) {
     fail(
-      `service_role holds ${extra.join(", ")} on ${TABLE}. 2092's header claims INSERT and SELECT ` +
-      `"and nothing else", and D7=A's ground is that this table cannot be mutated.` +
+      `service_role holds ${extra.join(", ")} on ${TABLE}. The active schema allows ${[...allowed].join(", ")}. ` +
       (extra.includes("TRUNCATE")
         ? " TRUNCATE is the sharpest of these: it empties the table without firing either UPDATE trigger."
         : ""),
@@ -217,7 +238,7 @@ async function main(): Promise<void> {
   const trigByName = new Map(triggers.map((t) => [t.tgname, t.tgenabled]));
 
   console.log("\n  append-only triggers:");
-  for (const name of REQUIRED_TRIGGERS) {
+  for (const name of triggersToCheck) {
     const state = trigByName.get(name);
     if (state === undefined) {
       console.log(`    ${name.padEnd(42)} MISSING`);
@@ -234,8 +255,8 @@ async function main(): Promise<void> {
   if (findings.length === 0) {
     console.log(
       `\n✔ ${TABLE} is append-only as documented.\n` +
-      `  service_role: INSERT, SELECT only. anon/authenticated: nothing. RLS on.\n` +
-      `  All ${REQUIRED_TRIGGERS.length} append-only triggers present and enabled.\n`,
+      `  service_role base grants: ${[...allowed].join(", ")}. anon/authenticated: nothing. RLS on.\n` +
+      `  All ${triggersToCheck.length} append-only triggers present and enabled.\n`,
     );
     return;
   }

@@ -646,7 +646,7 @@ carried forward on trust:
 | **The `pde` flip** | `DISCOVERY_ENGINE_MODE` seeded `enabled=false`, `metadata.mode='legacy'`; no migration after `2091` alters that row | Phase F gate 2 — **not ruled** |
 | **Shadow for any cohort** | Same flag; and the D6 cohort gate fails closed to nobody (`lib/discoveryCohort.ts`, applied at `routes/discovery.ts:1933#shadowCohort`) | Phase F gate 1 — **not ruled** |
 | **Step 7/8 modifiers** | `discovery_ranking_modifiers_enabled` seeded OFF, with a migration postcondition that RAISEs if it is ever seeded on (`2289:70-74`) | The ranker is on owner HOLD |
-| **Migration `2095`** | Still recorded `STAGED, NOT APPLIED` in `../migrations.md:327`. Its presence in the `2254` ledger backfill is **not** evidence of application — that migration says so in its own header: a `backfill` row means only that the filename was on disk | Operator presses it |
+| **Migration `2095`** | Still recorded `STAGED, NOT APPLIED` in `../migrations.md:415`. Its presence in the `2254` ledger backfill is **not** evidence of application — that migration says so in its own header: a `backfill` row means only that the filename was on disk | Operator presses it |
 | **Phase E step 3 — the deferred D5 empirical check** | Unsatisfied, and now with an extra caveat: see below | Deferred to post-launch, explicitly NOT satisfied |
 
 #### The steps the recent campaign landed, against the superseding sequence

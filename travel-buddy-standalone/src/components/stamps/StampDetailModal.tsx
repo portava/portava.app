@@ -12,7 +12,8 @@ import { router } from 'expo-router';
 import { X, Link, Route, Globe } from 'lucide-react-native';
 import { journeysHref, myWorldHref } from '../../features/passport/passportNav.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
-import { StampArtwork } from '../StampArtwork.tsx';
+import { cityDesign } from '../../lib/cityStamps/catalog.ts';
+import { StampPersonalizer } from './StampPersonalizer.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
 import { updateStampVisibility, toggleDisplayOnPassport } from '../../services/stamps.ts';
@@ -27,21 +28,8 @@ import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
 // Both the DECISION (deriveStampVerification, from sourceType + verificationLevel,
 // fail-closed) and the PRESENTATION are imported — this view derives neither, so
 // it cannot disagree with the stamp strip about what a stamp's provenance is.
-import { deriveStampVerification } from '../../services/passportStampMappers.ts';
+import { deriveStampVerification, stampEarnedLabel } from '../../services/passportStampMappers.ts';
 import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts';
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -62,7 +50,7 @@ interface Props {
 export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpdated, username }: Props) {
   const [visUpdating, setVisUpdating] = useState(false);
   const [displayUpdating, setDisplayUpdating] = useState(false);
-  const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
 
   /* Prefetch the AI artwork as soon as the modal opens so the share capture
@@ -141,13 +129,14 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
           </Pressable>
 
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.body}
             bounces={false}
           >
             {/* Artwork */}
             <View style={styles.artworkWrap}>
-              <StampArtwork stamp={legacy} size={120} />
+              <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={cityDesign(legacy) ? 180 : 120} />
             </View>
 
             {/* Name + rarity */}
@@ -183,7 +172,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             <View style={styles.row}>
               <Text style={styles.rowKey}>How earned</Text>
               <Text style={styles.rowVal}>
-                {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+                {stampEarnedLabel(stamp)}
               </Text>
             </View>
 
@@ -221,11 +210,11 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 style={styles.linkBtn}
                 onPress={openJourney}
                 accessibilityRole="button"
-                accessibilityLabel="View in Journeys"
+                accessibilityLabel={stamp.tripId ? 'View in Journeys' : 'Browse journeys'}
                 testID="stamp-open-journey"
               >
                 <Route size={16} color={color.ink} />
-                <Text style={styles.linkText}>View Journey</Text>
+                <Text style={styles.linkText}>{stamp.tripId ? 'View Journey' : 'Browse journeys'}</Text>
               </Pressable>
               {isOwner ? (
                 <Pressable
@@ -334,7 +323,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
       {/* Off-screen StampShareCard — captured by useStampShare for the native share sheet */}
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard key={stamp.id} stamp={legacy} visibility="public" username={username ?? undefined} onArtworkSettled={onArtworkSettled} />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} username={username ?? undefined} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </Modal>
   );
@@ -358,7 +347,7 @@ const styles = StyleSheet.create({
   },
   closeBtn: { position: 'absolute', right: space.md, top: space.md, zIndex: 10, padding: 4 },
   body: { padding: space.xl, paddingTop: space.xl + 8, gap: space.sm, alignItems: 'center' },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

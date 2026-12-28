@@ -38,6 +38,8 @@ import {
   isComparableChecksum,
   listMigrationFiles,
   readDiskFiles,
+  readCiHistory,
+  includeCiHistory,
   requireCredentials,
   sha256OfFile,
   type DiskFile,
@@ -524,5 +526,35 @@ describe("2254_schema_migration_ledger.sql", () => {
       }
     }
     assert.doesNotMatch(sql, /RAISE EXCEPTION 'PROOF/);
+  });
+});
+
+describe("shared CI history is evidence only", () => {
+  const dir = resolve(__dir, "../../history/portava-ci");
+  const history = readCiHistory(dir);
+  const disk = readDiskFiles(MIGRATIONS_DIR);
+  const ledger = [...disk, ...history].map((f) => ({ ...f, applied_by: "manual" }));
+  it("verifies 171 sources and adds zero executable migrations", () => {
+    assert.equal(history.length, 171);
+    assert.deepEqual(listMigrationFiles(dir), []);
+    const files = includeCiHistory(disk, history, ledger);
+    assert.equal(files.length, disk.length + 171);
+    assert.equal(decideExitCode(computeLedgerDrift(files, ledger)), 0);
+  });
+  it("rejects absent, backfilled, changed, repeated or overlapping history", () => {
+    const row = ledger[ledger.length - 1]!;
+    const rest = ledger.slice(0, -1);
+    assert.throws(() => includeCiHistory(disk, history, rest), /receipt/);
+    assert.throws(() => includeCiHistory(disk, history, [...rest, { ...row, applied_by: "backfill" }]), /receipt/);
+    assert.throws(() => includeCiHistory(disk, history, [...rest, { ...row, checksum: "bad" }]), /receipt/);
+    assert.throws(() => includeCiHistory(disk, history, [...ledger, row]), /Duplicate/);
+    assert.throws(() => includeCiHistory([...disk, row], history, ledger), /Duplicate/);
+    assert.throws(() => includeCiHistory(disk, history.slice(1), ledger), /Incomplete/);
+  });
+  it("still reports both directions of drift for migrations outside the archive", () => {
+    const files = includeCiHistory(disk, history, ledger);
+    assert.equal(decideExitCode(computeLedgerDrift(files, ledger.slice(1))), 1);
+    const extra = { filename: "future.sql", checksum: "1".repeat(64), applied_by: "ci" };
+    assert.equal(decideExitCode(computeLedgerDrift(files, [...ledger, extra])), 1);
   });
 });

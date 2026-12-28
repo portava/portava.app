@@ -679,8 +679,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             <Text style={[s.stampAction, { color: color.mute }]}>Remove</Text>
                           </Pressable>
                         </View>
+                        {stampOverlay.printId && <Text style={{fontSize:12,color:color.ink}}>This links to your public design, including its inscription. Editing it or making it private removes this print.</Text>}
                         <View style={s.stampChipRow}>
-                          {STAMP_OVERLAY_STYLES.map((st) => (
+                          {STAMP_OVERLAY_STYLES.filter(st => !stampOverlay.printId || st.key === 'original').map((st) => (
                             <Pressable
                               key={st.key}
                               style={[s.stampChip, stampOverlay.style === st.key && s.stampChipActive]}
@@ -786,7 +787,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           onSelect={(opt) => {
             setStampOverlay((prev) =>
               prev
-                ? { ...draftFromOption(opt), style: prev.style, x: prev.x, y: prev.y, scale: prev.scale }
+                ? { ...draftFromOption(opt), style: opt.printId ? 'original' : prev.style, x: prev.x, y: prev.y, scale: prev.scale }
                 : draftFromOption(opt),
             );
             setStampPickerOpen(false);

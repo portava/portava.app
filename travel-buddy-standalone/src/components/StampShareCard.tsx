@@ -20,6 +20,9 @@ import type { ComponentType } from 'react';
 import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_LABELS, STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
+import { useStampStyle } from '../hooks/useStampStyle.ts';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
+import { CityStampArtwork } from './stamps/CityStampArtwork.tsx';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
 import { dot } from '../theme/tokens.ts';
 
@@ -36,6 +39,7 @@ function resolveIcon(key: string): IconCmp {
 export type StampShareVisibility = 'public' | 'circle_only' | 'trip_crew' | 'private';
 
 interface StampShareCardProps {
+  isOwner?: boolean;
   stamp: PassportStamp;
   /** Controls whether city/country details are shown. */
   visibility?: StampShareVisibility;
@@ -48,19 +52,34 @@ interface StampShareCardProps {
    * artwork at all. Lets capture flows wait before snapshotting the card.
    */
   onArtworkSettled?: () => void;
+  onArtworkPending?: () => void;
 }
 
-export function StampShareCard({
+export function StampShareCard(props: StampShareCardProps) {
+  const { key, status, sharedStamp } = useStampStyle(props.stamp, props.isOwner && (props.visibility ?? 'public') === 'public');
+  const loading = !!key && status === 'loading';
+  // An account save can replace the remote image with a local illustration,
+  // and a reset can put it back. Each change starts a fresh capture gate.
+  const source = loading ? 'loading' : sharedStamp.universalArtworkUrl ?? 'illustration';
+  return <StampShareFace {...props} key={sharedStamp.id + ':' + source} stamp={sharedStamp} loading={loading} />;
+}
+
+function StampShareFace({
   stamp,
+  loading,
   visibility = 'public',
   width = 320,
   username,
   onArtworkSettled,
-}: StampShareCardProps) {
+  onArtworkPending,
+}: StampShareCardProps & { loading: boolean }) {
+  React.useLayoutEffect(() => { onArtworkPending?.(); }, [onArtworkPending]);
   const art = resolveArtwork(stamp);
   const Icon = resolveIcon(art.iconKey);
   const [artFailed, setArtFailed] = useState(false);
-  const hasRemoteArtwork = Boolean(stamp.universalArtworkUrl);
+  const isPublic = visibility === 'public';
+  const city = isPublic ? cityDesign(stamp) : null;
+  const hasRemoteArtwork = !loading && isPublic && !city?.scene && !stamp.personalStyle && Boolean(stamp.universalArtworkUrl);
   const showAiArtwork = hasRemoteArtwork && !artFailed;
 
   const settledRef = React.useRef(false);
@@ -75,9 +94,8 @@ export function StampShareCard({
   // now rendered (this effect runs after that commit, avoiding a capture
   // race against a pre-rerender frame).
   React.useEffect(() => {
-    if (!hasRemoteArtwork || artFailed) settle();
-  }, [hasRemoteArtwork, artFailed, settle]);
-  const isPublic = visibility === 'public';
+    if (!loading && (!hasRemoteArtwork || artFailed)) settle();
+  }, [loading, hasRemoteArtwork, artFailed, settle]);
   const stampSize = Math.round(width * 0.42);
   const iconSize = Math.round(stampSize * 0.28);
   const rarityColor = STAMP_RARITY_COLORS[art.rarity];
@@ -124,6 +142,8 @@ export function StampShareCard({
               accessibilityLabel={`${art.categoryLabel} stamp artwork`}
             />
           </View>
+        ) : city ? (
+          <CityStampArtwork design={city} label={`${city.city} stamp`} personal={stamp.personalStyle ?? undefined} size={stampSize} />
         ) : (
         <View style={{ width: stampSize, height: stampSize, overflow: 'hidden' }}>
           <StampSvgFrame

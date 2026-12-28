@@ -19,7 +19,7 @@
  * names, and the shell is guarded.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 /** Fully-qualified name of the ledger table (2254_schema_migration_ledger.sql). */
@@ -109,6 +109,51 @@ export function readDiskFiles(dir: string): DiskFile[] {
     filename,
     checksum: sha256OfFile(join(dir, filename)),
   }));
+}
+
+/**
+ * Previously applied shared CI history from public Git revision
+ * 1f98dfd5fc4f0a9547b027f3bd2b72dcd5b129e1. No replay tool reads this directory.
+ * Pin ordered filenames and content hashes independently of the live ledger.
+ */
+export function readCiHistory(dir: string): DiskFile[] {
+  if (!lstatSync(dir).isDirectory()) throw new Error("CI history must be a directory");
+  const files = readdirSync(dir).sort();
+  const digest = createHash("sha256");
+  const history = files.map((name) => {
+    const path = join(dir, name);
+    if (!/^\d{4}_[A-Za-z0-9_]+\.sql\.history$/.test(name) || !lstatSync(path).isFile()) {
+      throw new Error("Unexpected or linked file in CI history");
+    }
+    const filename = name.slice(0, -".history".length);
+    const checksum = sha256OfFile(path);
+    digest.update(filename + " " + checksum + "\n");
+    return { filename, checksum };
+  });
+  if (history.length !== 171 ||
+      digest.digest("hex") !== "d1f88436c5f89e8498fd1548711d99def5dcec7dbad457d0f744787fa9c8654b") {
+    throw new Error("Shared CI history differs from the 171 reviewed source files");
+  }
+  return history;
+}
+
+/** Append only after proving each archived receipt. Never suppress a drift finding. */
+export function includeCiHistory(
+  canonical: readonly DiskFile[], history: readonly DiskFile[], ledger: readonly LedgerRow[],
+): DiskFile[] {
+  if (!canonical.length || history.length !== 171) throw new Error("Incomplete migration inventory");
+  const names = new Set(canonical.map((f) => f.filename));
+  const rows = new Map(ledger.map((r) => [r.filename, r]));
+  if (names.size !== canonical.length || rows.size !== ledger.length) throw new Error("Duplicate filename");
+  for (const f of history) {
+    if (names.has(f.filename)) throw new Error("Duplicate CI migration " + f.filename);
+    const receipt = rows.get(f.filename);
+    if (!receipt || !["manual", "ci"].includes(receipt.applied_by) || receipt.checksum !== f.checksum) {
+      throw new Error("Missing, backfilled or changed shared CI receipt for " + f.filename);
+    }
+    names.add(f.filename);
+  }
+  return [...canonical, ...history];
 }
 
 /** True when a ledger checksum can be meaningfully compared with a file hash. */

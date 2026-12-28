@@ -100,7 +100,7 @@ describe('PASS-F09 stamp browse', () => {
   it('collections map earned/total', async () => {
     respond(200, { collections: [{ id: 'c1', slug: 's', name: 'Balkans', description: null, iconUrl: null, total: 2, earned: 1, complete: false }] });
     const r = await getMyStampCollections();
-    expect(r).toEqual({ ok: true, data: [{ id: 'c1', slug: 's', name: 'Balkans', description: null, iconUrl: null, total: 2, earned: 1, complete: false }] });
+    expect(r).toEqual({ ok: true, data: [{ id: 'c1', slug: 's', name: 'Balkans', description: null, iconUrl: null, total: 2, earned: 1, complete: false, items: [] }] });
   });
   it('503 feature_not_available is "disabled", not an outage', async () => {
     respond(503, { error: 'feature_not_available', message: 'Stamp System v2 is not yet enabled.' });

@@ -31,7 +31,7 @@ import http from "node:http";
 import express from "express";
 
 import { makePassportDb } from "./helpers/fakePassportDb.js";
-import { readStampPresenceView, stampPresenceVerdict, withPresencePlaces } from "../services/passport/stampPresenceView.js";
+import { achievementVerification, readStampPresenceView, stampPresenceVerdict, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 import { readOccurrenceEvidence } from "../services/passport/stampOccurrenceEvidence.js";
 import { readTripPresenceEvidenceForPairs, EVIDENCE_CHUNK, EVIDENCE_PAGE_CEILING } from "../services/passport/tripCompletionPresence.js";
 import { buildStats } from "../services/passport/PassportMapService.js";
@@ -161,6 +161,15 @@ describe("stampPresenceView — the one rule", () => {
     assert.equal(stampPresenceVerdict({ ...real, stamp_definitions: { slug: "First_Trip_Completed", evidences_presence: true } }, ev), "not_presence");
     assert.equal(stampPresenceVerdict({ ...real, stamp_definitions: [{ slug: "first_trip_completed", evidences_presence: false }] }, ev), "not_presence");
     assert.equal(stampPresenceVerdict({ ...real, stamp_definitions: [{ slug: "first_trip_completed", evidences_presence: true }] }, ev), "evidenced", "the one-element-array embed is read");
+  });
+
+  it("requires known provenance, a current award and evidence for any claimed visit", async () => {
+    const view = await readStampPresenceView(world() as any, stampRows());
+    assert.equal(achievementVerification({ source_type: "mystery" }, view), "decorative");
+    assert.equal(achievementVerification({ source_type: "manual" }, view), "reported");
+    assert.equal(achievementVerification({ source_type: "system", is_revoked: true }, view), "decorative");
+    assert.equal(achievementVerification(stampRows()[1], view), "decorative");
+    assert.equal(achievementVerification(stampRows()[2], view), "verified");
   });
 
   it("reads nothing when no row is a presence stamp with a re-checkable source", async () => {
@@ -366,6 +375,25 @@ describe("HTTP readers — routes/stamps.ts, the showcase, the public share page
     assert.equal(r.body.stamps.length, 5);
     assert.deepEqual(r.body.stamps.map((s: any) => s.city).filter(Boolean).sort(), PLACES_SHOWN);
     assert.deepEqual(r.body.stamps.map((s: any) => s.country).filter(Boolean).sort(), ["Japan", "Thailand"]);
+  });
+
+  it("the same verification on the owner page and detail, with a private Journey target only for an evidenced trip", async () => {
+    const page = (await get("/api/stamps/me", "owner")).body.stamps;
+    const byId = (id: string) => page.find((s: any) => s.id === id);
+    assert.equal(byId(S.real).verificationLevel, "verified");
+    assert.equal(byId(S.real).tripId, T_REAL);
+    assert.equal(byId(S.gps).verificationLevel, "verified");
+    assert.equal(byId(S.ghost).verificationLevel, "decorative");
+    for (const id of [S.ghost, S.gps, S.plan]) assert.equal(byId(id).tripId, undefined);
+    const own = (await get(`/api/stamps/${S.real}`, "owner")).body.stamp;
+    assert.equal(own.tripId, T_REAL);
+    assert.equal(own.verificationLevel, "verified");
+    for (const other of [(await get(`/api/stamps/${S.real}`, "viewer")).body.stamp,
+      ...(await get("/api/stamps/city/Kyoto", "viewer")).body.stamps]) {
+      assert.equal(other.verificationLevel, "verified");
+      assert.equal(other.tripId, undefined);
+      assert.equal(other.sourceId, undefined);
+    }
   });
 
   it("GET /stamps/me?country=France (the country page): the planning stamp is not a stamp 'in' France", async () => {

@@ -7436,3 +7436,40 @@ The migration also corrects nonterminal `USER_CREATED` Memories with explicit ow
 Nine actual PostgreSQL tests cover upgrade/replay, resulting origin, transaction identity, two independent sessions, current ownership, pre-upgrade refusal, old-link repair, preserved histories and grants.341 existing regressions pass; a negative control fails when persistence is removed. No production schema/data/flag was changed by this work.
 
 Rollback: stop candidate confirmations and drain in-flight commands before restoring the pre-application kernel definition and previous application release. The readiness probe then returns false or may have its service grant revoked. Retain corrected origin metadata, events and receipts; do not erase confirmed history or relabel it to the old wrong default.
+
+## 4463 · Personalized Passport stamps
+
+Production recorded `4463_passport_stamp_styles.sql` as `passport_stamp_styles_4463` at 2026-12-27 16:13:36 UTC, version `20261227161336`. The file checksum matched the migration ledger. The shared CI database has a separate migration history and has not received this change.
+
+The award owns its design. The server checks the owner and the current revision before saving. A reset retains the revision to prevent an older device from restoring the previous design. Public previews follow the award and profile visibility rules.
+
+Production checks confirmed row security, server access, refusal of a save with no owner, and no direct anonymous or signed-in client access. The public API rejected an unauthenticated edit. Automated tests used synthetic records for conflicts, second-device reads, resets and private share previews.
+
+To roll back the feature, revert the API and client changes while preserving the table and its revision history.
+
+## 4464 · Stamp print editions
+
+Production applied `4464_stamp_print_editions.sql` as `stamp_print_editions_4464` at 2026-12-27 17:05:21 UTC, version `20261227170521`. The migration expands the decoration check on `passport_stamp_styles`. The ledger checksum and validated constraint matched. Row security remains enabled and clients still have no direct write grants. Shared CI has a separate migration history.
+
+## 4465 · Passport stamp service permissions
+
+`4465_passport_stamp_styles_service_permissions.sql` removes DELETE, REFERENCES, TRIGGER and TRUNCATE from the service role on `public.passport_stamp_styles`. It also removes MAINTAIN on PostgreSQL 17 and later. These permissions can come from schema defaults when 4463 creates the table. The service retains SELECT, INSERT and UPDATE. Removing the parent award still removes its decoration.
+
+The migration stops if the service retains an unwanted privilege through membership or loses a required permission. It changes no shared defaults, client grants, functions, revisions or existing rows. Check effective rights, including column references, before allowing writers back. A rollback of the feature should leave these restrictions in place.
+
+The change was tested on isolated PostgreSQL 16 and 17 restores. Both original stamp migration files retain their recorded checksums.
+
+## Shared CI history
+
+For portava-ci the ledger comparison also verifies 171 historical files in
+`artifacts/api-server/history/portava-ci/`. These are the exact published bytes
+of migrations 4044–4096 and 4200–4317 from Git revision
+`1f98dfd5fc4f0a9547b027f3bd2b72dcd5b129e1`. Their `.history` suffix keeps them
+outside the executable chain. Each needs a matching, proven receipt. Missing
+files, edits, unproven receipts, and overlaps with the executable chain fail
+certification. The normal bidirectional comparison still checks the full list.
+
+On this project the public runner may read the ledger only. Both the dry run
+and the apply job fail if any migration or skip receipt is pending. Only the
+separately reviewed maintenance procedure can apply a change. Do not move
+archived files into the executable directory or rebuild this shared database.

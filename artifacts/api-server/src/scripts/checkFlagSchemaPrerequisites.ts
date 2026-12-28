@@ -75,7 +75,7 @@ import {
 } from "../lib/capability/prerequisitesCore.js";
 import { CAPABILITIES } from "../lib/capability/registry.js";
 import { PRODUCTION_SNAPSHOT_FILENAME } from "../lib/capability/snapshots/current.js";
-
+import { withCatalogEvidence } from "./lib/catalogEvidence.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_ROOT = resolve(HERE, "..", "..");
 const SRC = join(API_ROOT, "src");
@@ -607,7 +607,8 @@ function main(): void {
     process.exitCode = 1;
     return;
   }
-  const snap = loadProductionSnapshot(SNAPSHOT);
+  const captured = loadProductionSnapshot(SNAPSHOT);
+  const snap = withCatalogEvidence(captured);
   const canon = buildCanonicalSchema(BASELINE, MIGRATION_DIRS);
   const fns = declaredFunctions();
   const declares = {
@@ -631,7 +632,7 @@ function main(): void {
   const fail = (m: string) => failures.push(m);
 
   // ── Vacuity ───────────────────────────────────────────────────────────────
-  if (snap.tables.size < 300) fail(`VACUOUS: snapshot has ${snap.tables.size} tables; production has >400. Wrong file?`);
+  if (captured.tables.size < 300) fail(`VACUOUS: snapshot has ${captured.tables.size} tables; production has >400. Wrong file?`);
   if (snap.flags.size < 100) fail(`VACUOUS: snapshot has ${snap.flags.size} flag rows; production has >150.`);
   if (scan.reads.length < 100) fail(`VACUOUS: only ${scan.reads.length} flag reads found under ${SRC}; the tree has hundreds.`);
   const refsSeen = scan.reads.reduce((n, r) => n + r.refs.length, 0);
@@ -641,7 +642,7 @@ function main(): void {
   console.log(
     `check:flag-schema-prerequisites\n` +
       `  snapshot   ${snap.projectRef} captured ${snap.capturedAt} (${ageDays.toFixed(0)} days ago): ` +
-      `${snap.tables.size} relations, ${snap.functions.size} functions, ${snap.flags.size} flag rows (${[...snap.flags.values()].filter(Boolean).length} on)\n` +
+      `${captured.tables.size} relations, ${captured.functions.size} functions, ${snap.flags.size} flag rows (${[...snap.flags.values()].filter(Boolean).length} on)\n` +
       `  canonical  ${canon.columns.size} tables from baseline + ${canon.sources.migrationFiles} migration files; ${fns.size} declared functions\n` +
       `  scan       ${scan.filesScanned} files, ${scan.reads.length} flag reads over ${findings.length} flags, ${refsSeen} refs; ` +
       `${scan.unresolvedReads.length} reads with an unresolvable flag argument`,

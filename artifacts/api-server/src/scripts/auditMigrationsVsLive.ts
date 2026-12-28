@@ -69,11 +69,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.js";
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
+import { revocationQuery, verifiedRevocations, type RevocationRow } from "./lib/ciGrantHistory.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
 import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
-
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION_DIRS = [resolve(__dir, "../migrations")]; // canonical chain
 
@@ -1075,8 +1075,10 @@ async function main(): Promise<void> {
   );
 
   let live: LiveSchema;
+  let revoked: Map<string, string>;
   try {
     live = await fetchLiveSchema();
+    revoked = verifiedRevocations(await liveQuery<RevocationRow>(revocationQuery), live.tableGrants);
   } catch (err) {
     console.error(
       `ERROR: failed to fetch live schema: ${(err as Error).message}`,
@@ -1123,7 +1125,13 @@ async function main(): Promise<void> {
       }
       // Conditional claims are resolved in lib/conditionalClaims.ts, which is
       // importable and under test; this script only reports what it decides.
-      const part = partitionClaims(file, claims, live, ALLOWLIST);
+      const prior = revoked.get(file);
+      const current = prior ? claims.filter(c => c.key !== prior) : claims;
+      if (prior && current.length < claims.length) {
+        console.log(`  ✓ ${file}: verified later revocation of ${prior}`);
+        revoked.delete(file);
+      }
+      const part = partitionClaims(file, current, live, ALLOWLIST);
       for (const m of part.matched) conditionalMatched.add(m);
       notApplicable.push(...part.notApplicable);
       const missing = part.missing;
@@ -1136,6 +1144,7 @@ async function main(): Promise<void> {
     }
   }
 
+  if (revoked.size) throw new Error(`Stale grant history for ${[...revoked.keys()].join(", ")}`);
   if (authzOnly.length > 0) {
     console.log(
       `\nNOTE: ${authzOnly.length} function claim(s) resolved in \`authz\`, not \`public\`. ` +

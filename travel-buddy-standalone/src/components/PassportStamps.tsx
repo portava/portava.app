@@ -1,3 +1,5 @@
+import { StampArtwork } from './StampArtwork.tsx';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
@@ -32,6 +34,15 @@ export function StampBadge({
   rotate?: number;
   onPress?: () => void;
 }) {
+  const city = cityDesign(stamp);
+  if (city) return (
+    <View style={{ width: size, alignItems: 'center', gap: 4 }}>
+      <StampArtwork stamp={stamp} size={size} rotate={rotate} onPress={onPress} />
+      {stamp.label.trim().toLowerCase() !== city.city.toLowerCase() && (
+        <Text style={[styles.badgeLabel, { color: color.ink, fontSize: 10 }]} numberOfLines={2}>{stamp.label}</Text>
+      )}
+    </View>
+  );
   const motif = motifFor(stamp);
   const Icon = iconFor(motif.iconKey);
   const locked = stamp.locked;

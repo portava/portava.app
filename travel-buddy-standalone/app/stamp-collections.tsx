@@ -14,10 +14,13 @@
  * The server fails closed when my earned stamps cannot be read, so a progress
  * bar here is never "0 of N" by accident.
  */
+import { StampArtwork } from '../src/components/StampArtwork.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { Layers, Tag } from 'lucide-react-native';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
+import { normalizeRarity, RARITY_COLORS, RARITY_LABEL } from '../src/lib/stampRarity.ts';
+import { Layers, Tag, CircleCheck, Circle, Award, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
@@ -36,12 +39,28 @@ function toLoad<T>(r: StampBrowseResult<T>): Load<T> {
   return r.disabled ? { state: 'disabled' } : { state: 'error' };
 }
 
+function AlbumPrint({ item }: { item: {id: string; name: string; city?: string | null; country?: string | null; earned?: boolean} }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[s.print, item.earned === false && s.missing]}>
+      <StampArtwork stamp={{
+        id: item.id, kind: item.city ? 'city' : 'plan', label: item.name,
+        city: item.city, country: item.country, earnedAt: '',
+      }} size={48} />
+    </View>
+  );
+}
+
 function CollectionCard({ c }: { c: StampCollectionProgress }) {
+  const [expanded, setExpanded] = useState(false);
+  const items = c.items ?? [];
+  const next = items.find(item => !item.earned);
   const pct = c.total > 0 ? Math.min(1, c.earned / c.total) : 0;
   return (
     <View style={s.card} testID={`stamp-collection-${c.id}`}>
       <View style={s.cardHead}>
-        <Text style={s.cardTitle} numberOfLines={1}>{c.name}</Text>
+        {c.complete && <Award size={22} color={color.deep} />}
+        <Text style={s.cardTitle}>{c.name}</Text>
         <Text style={[s.count, c.complete && s.countDone]}>
           {c.complete ? 'Complete' : `${c.earned} of ${c.total}`}
         </Text>
@@ -49,11 +68,42 @@ function CollectionCard({ c }: { c: StampCollectionProgress }) {
       {c.description ? <Text style={s.desc} numberOfLines={2}>{c.description}</Text> : null}
       <View
         style={s.track}
+        accessible
         accessibilityRole="progressbar"
+        accessibilityLabel={c.name}
         accessibilityValue={{ min: 0, max: c.total, now: c.earned }}
       >
         <View style={[s.fill, { width: `${Math.round(pct * 100)}%` }]} />
       </View>
+      {items.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={`${expanded ? 'Hide' : 'Show'} stamps in ${c.name}`}
+          onPress={() => setExpanded(open => !open)}
+          style={s.disclosure}
+        >
+          {!expanded && <AlbumPrint item={next ?? items[0]} />}
+          <Text style={s.disclosureText}>{expanded ? 'Hide stamps' : next ? `Next up · ${next.name}` : 'View earned stamps'}</Text>
+          {expanded ? <ChevronUp size={16} color={color.deep} /> : <ChevronDown size={16} color={color.deep} />}
+        </Pressable>
+      )}
+      {expanded && items.map(item => {
+        const rarity = normalizeRarity(item.rarity);
+        return (
+          <View key={item.id} style={s.item}>
+            <AlbumPrint item={item} />
+            {item.earned ? <CircleCheck size={18} color={color.deep} /> : <Circle size={18} color={color.mute} />}
+            <View style={{ flex: 1, gap: space.xs }}>
+              <Text style={s.rowTitle}>{item.name}</Text>
+              <Text style={s.desc}>{item.earned ? 'Earned' : 'To collect'}
+                {item.rarity && <Text style={{ color: RARITY_COLORS[rarity].text }}> · {RARITY_LABEL[rarity]}</Text>}
+              </Text>
+              {!!item.description && <Text style={s.desc}>{item.description}</Text>}
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -62,6 +112,7 @@ function CatalogRow({ d }: { d: StampCatalogEntry }) {
   const where = [d.city, d.country].filter(Boolean).join(', ');
   return (
     <View style={s.row} testID={`stamp-def-${d.id}`}>
+      <AlbumPrint item={d} />
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle} numberOfLines={1}>{d.name}</Text>
         <Text style={s.rowMeta} numberOfLines={1}>
@@ -74,6 +125,10 @@ function CatalogRow({ d }: { d: StampCatalogEntry }) {
 }
 
 export default function StampCollectionsScreen() {
+  return <StampCollections key={usePrivateSurfaceKey()} />;
+}
+
+function StampCollections() {
   const navBarScrollHandler = useNavBarScrollHandler();
   const [view, setView] = useState<View_>('collections');
   const [collections, setCollections] = useState<Load<StampCollectionProgress[]>>({ state: 'loading' });
@@ -170,6 +225,8 @@ export default function StampCollectionsScreen() {
 }
 
 const s = StyleSheet.create({
+  print: { padding: 3, borderWidth: 1, borderColor: 'transparent', borderRadius: 6 },
+  missing: { opacity: 0.45, borderStyle: 'dashed', borderColor: color.mute },
   segRow: { flexDirection: 'row', gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.sm },
   seg: {
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill,
@@ -182,6 +239,9 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     padding: space.md, gap: space.xs,
   },
+  disclosure: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  disclosureText: { ...t.bodyStrong, color: color.deep, flex: 1 },
+  item: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   cardTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14, flex: 1 },
   count: { ...t.small, color: color.mute, fontWeight: '600' },

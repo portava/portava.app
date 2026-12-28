@@ -1426,6 +1426,17 @@ export function parseApplyUnproven(argv: readonly string[]): string[] {
   return raw.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+// This public checkout cannot apply the held shared history. Keep the two
+// normal workflow modes, but only allow the exact ledger read on portava-ci.
+// The separately reviewed guarded planner owns any actual maintenance.
+const SHARED_CI = "hwokxgbmezheskbzskfr";
+const LEDGER_READ = "select filename, checksum, applied_by from public.schema_migration_ledger order by filename";
+export function assertSharedCiReadOnly(ref: string, sql: string): void {
+  if (ref === SHARED_CI && sql !== LEDGER_READ) {
+    throw new Error("RELEASE HOLD: public migration runner cannot write to shared CI.");
+  }
+}
+
 async function main(): Promise<never> {
   const dryRun = process.argv.includes("--dry-run");
   const applyUnproven = parseApplyUnproven(process.argv);
@@ -1485,6 +1496,7 @@ async function main(): Promise<never> {
   const endpoint = `https://api.supabase.com/v1/projects/${projectRef}/database/query`;
 
   async function query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
+    assertSharedCiReadOnly(projectRef, sql);
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -1544,6 +1556,11 @@ async function main(): Promise<never> {
     }
     bootstrapping = true;
     ledger = [];
+  }
+
+  if (bootstrapping && projectRef === SHARED_CI) {
+    console.error("::error::RELEASE HOLD: cannot bootstrap shared CI.");
+    process.exit(1);
   }
 
   if (bootstrapping) {
@@ -1672,6 +1689,12 @@ async function main(): Promise<never> {
   if (orderProblems.length > 0) {
     console.error("::error::apply-migrations: the pending set has no defined order.");
     for (const p of orderProblems) console.error(`  ✖ ${p}`);
+    process.exit(1);
+  }
+
+  if (projectRef === SHARED_CI && (plan.pending.length || plan.supersededUnrecorded.length)) {
+    console.error("::error::RELEASE HOLD: shared CI requires the reviewed planner. Pending: " +
+      plan.pending.join(", ") + ". Unrecorded skips: " + plan.supersededUnrecorded.join(", "));
     process.exit(1);
   }
 

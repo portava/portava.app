@@ -96,6 +96,9 @@ PSQL_REF="$(printf '%s' "$CLEAN_BUILD_DATABASE_URL" | sed -nE 's#.*://postgres\.
 
 printf '\033[32m✔ psql target verified: %s (sanctioned CI, not prod)\033[0m\n' "$PSQL_REF"
 
+# The public rebuild cannot recreate the separately archived shared history.
+[ "$PSQL_REF" != "hwokxgbmezheskbzskfr" ] || refuse "RELEASE HOLD: shared CI cannot be rebuilt"
+
 PSQL=(psql "$CLEAN_BUILD_DATABASE_URL" -v ON_ERROR_STOP=1 -X -q -w)
 
 # Belt-and-suspenders: prove at the wire that we are NOT on the prod ref, by

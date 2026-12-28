@@ -7,7 +7,7 @@
  * Covers:
  *  V. PATCH with past dates → status computed as "completed" → first_trip_completed stamp awarded
  *  W. solo_traveler awarded when the trip has exactly one member
- *  X. international_voyager awarded when destination_country is set
+ *  X. international_voyager awarded for a destination outside the traveler’s home country
  *  Y. Idempotency: second PATCH on an already-completed trip does not double-insert stamps
  *  Z. stamp_system_v2_enabled=false → PATCH succeeds but no stamps are inserted
  *
@@ -88,7 +88,7 @@ function makeDB(overrides: Partial<FakeDB> = {}): FakeDB {
     stamp_progress:       [],
     notifications:        [],
     notification_devices: [],
-    profiles:             [{ id: OWNER_ID, role: "user" }],
+    profiles:             [{ id: OWNER_ID, role: "user", home_country: "US" }],
     blocks:               [],
     plan_editors:         [],
     // H4 (census-highlights-memories): a completion stamp needs occurrence
@@ -321,7 +321,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       assert.equal(stamps.length, 1, `Expected 1 solo_traveler stamp, got ${stamps.length}`);
     });
 
-    it("international_voyager stamp is awarded (destination_country is set)", () => {
+    it("international_voyager stamp is awarded (US home, French destination)", () => {
       const stamps = userStampsWithSlug(db, OWNER_ID, "international_voyager");
       assert.equal(stamps.length, 1, `Expected 1 international_voyager stamp, got ${stamps.length}`);
     });

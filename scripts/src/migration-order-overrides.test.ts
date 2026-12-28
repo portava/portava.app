@@ -27,6 +27,7 @@ import {
   ORDER_OVERRIDES_FILE,
   LEDGER_TABLE,
   applyOrderOverrides,
+  assertSharedCiReadOnly,
   buildSkipRecordStatement,
   checksumOf,
   classifyMigration,
@@ -532,5 +533,23 @@ describe('resolve-order.mjs is the same algorithm', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('public runner guard for portava-ci', () => {
+  it('allows only the exact ledger read on the held project', () => {
+    const ref = 'hwokxgbmezheskbzskfr';
+    const read = 'select filename, checksum, applied_by from public.schema_migration_ledger order by filename';
+    assert.doesNotThrow(() => assertSharedCiReadOnly(ref, read));
+    for (const sql of ['BEGIN', 'SELECT 1', read + '; SELECT 1', 'INSERT INTO example DEFAULT VALUES']) {
+      assert.throws(() => assertSharedCiReadOnly(ref, sql), /RELEASE HOLD/);
+    }
+  });
+  it('guards the request before fetch and refuses the shared rebuild before psql', () => {
+    const source = readFileSync(new URL('./apply-migrations.ts', import.meta.url), 'utf8');
+    assert.match(source, /assertSharedCiReadOnly\(projectRef, sql\);\s+const res = await fetch/);
+    const rebuild = readFileSync(new URL('../../.github/scripts/clean-build-proof.sh', import.meta.url), 'utf8');
+    const refusal = rebuild.indexOf('RELEASE HOLD: shared CI cannot be rebuilt');
+    assert.ok(refusal > 0 && refusal < rebuild.indexOf('PSQL=(psql'));
   });
 });

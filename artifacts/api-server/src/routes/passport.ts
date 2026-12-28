@@ -1,3 +1,6 @@
+import { readStampStyles } from "../services/passport/stampStyles.js";
+import { publicPassportSheet } from "./stampShowcase.js";
+import { renderStampFront } from "../lib/stamps/renderStampFront.mjs";
 import { Router } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -943,6 +946,7 @@ async function fetchImageAsDataUri(url: string): Promise<string | null> {
 }
 
 interface OgCardData {
+  prints?: Awaited<ReturnType<typeof publicPassportSheet>>;
   displayName: string | null;
   username: string | null;
   tripCount: number;
@@ -966,7 +970,7 @@ function buildPassportOgSvg(card: OgCardData | null): string {
     ? `${card.tripCount} ${card.tripCount === 1 ? "trip" : "trips"}  ·  ${card.stampCount} ${card.stampCount === 1 ? "stamp" : "stamps"}`
     : "A traveler's passport of trips, stamps & postcards";
 
-  const initials = (card?.displayName || card?.username || "TB")
+  const initials = (card?.displayName || card?.username || "P")
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -994,10 +998,10 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   <g opacity="0.28" transform="translate(1010,470) rotate(-12)">
     <circle r="86" fill="none" stroke="${cream}" stroke-width="4" stroke-dasharray="6 5"/>
     <circle r="66" fill="none" stroke="${cream}" stroke-width="2"/>
-    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">TB</text>
+    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">P</text>
   </g>
   <!-- header -->
-  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">TRAVEL BUDDY</text>
+  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">PORTAVA</text>
   <text x="96" y="162" font-family="Georgia, serif" font-size="22" letter-spacing="8" fill="${cream}" opacity="0.7">·  PASSPORT  ·</text>
   ${avatar}
   <circle cx="216" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
@@ -1013,7 +1017,21 @@ function buildPassportOgSvg(card: OgCardData | null): string {
 
 async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
   const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildPassportOgSvg(card))).png().toBuffer();
+  const base = Buffer.from(buildPassportOgSvg(card));
+  const prints = card?.prints ?? [];
+  if (prints.length) {
+    try {
+      const strip = await Promise.all(prints.map(async (item, i) => {
+        const svg = renderStampFront(item.city, item.country, item.personalStyle ??
+          { light: 'original', activity: 'none', district: '' });
+        if (!svg) throw new Error('Missing illustration');
+        const input = await sharp(Buffer.from(svg)).resize(124,124).png().toBuffer();
+        return { input, left: 1160 - 132 * (prints.length - i), top: 456 };
+      }));
+      return await sharp(base).composite(strip).png().toBuffer();
+    } catch { /* The public identity card is still usable without the artwork. */ }
+  }
+  return sharp(base).png().toBuffer();
 }
 
 /* ===========================================================================
@@ -1029,7 +1047,9 @@ async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
 const STAMP_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface StampPreviewData {
+  personalizedPng: string | null;
   label: string;
+  printRevision?: number;
   artworkUrl: string | null;
   city: string | null;
   country: string | null;
@@ -1075,7 +1095,7 @@ async function fetchPublicStampPreview(
 ): Promise<StampPreviewData | null> {
   if (!STAMP_UUID_RE.test(stampId)) return null;
   try {
-    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, is_revoked, catalog_id, user_id, source_type, source_id";
+    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, display_on_passport, is_revoked, catalog_id, user_id, source_type, source_id";
     let { data, error } = await sc
       .from("user_stamps")
       .select(`${BASE_COLS}, stamp_definitions(slug, name, stamp_type, universal_artwork_url)`)
@@ -1094,9 +1114,9 @@ async function fetchPublicStampPreview(
     }
 
     if (error || !data) return null;
-    if (data.is_revoked) return null;
+    if (data.is_revoked || data.display_on_passport === false) return null;
     // Crawlers are anonymous: only public stamps may be previewed.
-    if (data.visibility && data.visibility !== "public") return null;
+    if (data.visibility !== "public") return null;
     { const view = await readStampPresenceView(sc, [data]); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
     const def = data.stamp_definitions ?? null;
     const label =
@@ -1106,9 +1126,21 @@ async function fetchPublicStampPreview(
       data.country ??
       (def?.stamp_type ? String(def.stamp_type).replace(/_/g, " ").toUpperCase() : "Travel Stamp");
 
-    // Prefer the premium composited stamp; fall back to legacy flat art.
-    const composited = await fetchCompositedArtworkUrl(sc, data.catalog_id ?? null);
-    const artworkUrl = composited ?? def?.universal_artwork_url ?? null;
+    // Never resolve district data until the anonymous audience and evidence
+    // checks have succeeded. Rasterize trusted paths, never remote SVG.
+    const receipt = (await readStampStyles(sc, [data])).get(stampId);
+    const front = receipt?.personalStyle;
+    let personalizedPng: string | null = null;
+    if (data.city) {
+      const svg = renderStampFront(data.city, data.country ?? null, front ?? { light: "original", activity: "none", district: "" });
+      if (svg) {
+        const sharp = (await import("sharp")).default;
+        const png = await sharp(Buffer.from(svg)).png().toBuffer();
+        personalizedPng = "data:image/png;base64," + png.toString("base64");
+      }
+    }
+    const artworkUrl = personalizedPng ?? await fetchCompositedArtworkUrl(sc, data.catalog_id ?? null)
+      ?? def?.universal_artwork_url ?? null;
 
     // Resolve palette for card theming (best-effort; null → neutral card).
     let palette: StampPalette | null = null;
@@ -1126,7 +1158,9 @@ async function fetchPublicStampPreview(
 
     return {
       label: String(label),
+      printRevision: receipt?.styleVersion,
       artworkUrl,
+      personalizedPng,
       city: data.city ?? null,
       country: data.country ?? null,
       earnedAt: data.earned_at ?? null,
@@ -1234,12 +1268,14 @@ async function renderStampOgPng(card: StampOgCardData): Promise<Buffer> {
  * og-image endpoint; returns 404 whenever the stamp cannot be shown so the
  * caller falls back to the passport preview without leaking anything.
  */
-router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
+router.get(["/users/:username/stamps/:stampId/preview", "/users/:username/stamps/:stampId/print.png"], async (req, res) => {
+  const print = req.path.endsWith("/print.png");
+  if (print) res.set("Cache-Control","private, no-store");
   const sc = getServiceClient();
   if (!sc) { res.status(404).json({ error: "not_found" }); return; }
 
-  const username = req.params.username.replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
-  const stampId = req.params.stampId ?? null;
+  const username = String(req.params.username).replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
+  const stampId = typeof req.params.stampId === "string" ? req.params.stampId : "";
   if (!username || !STAMP_UUID_RE.test(stampId ?? "")) {
     res.status(404).json({ error: "not_found" });
     return;
@@ -1248,25 +1284,33 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
   try {
     const { data: profile } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, passport_visibility, is_private")
+      .select("id, username, display_name, name, passport_visibility, is_private, account_status")
       .eq("handle", username)
       .maybeSingle();
     if (!profile) { res.status(404).json({ error: "not_found" }); return; }
 
     // Share pages are rendered for anonymous crawlers — no viewer.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
     if (visibility !== "full" && visibility !== "followers_only") {
       res.status(404).json({ error: "not_found" });
       return;
     }
 
-      const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
+    const stamp = visibility !== "full" || privacySettingsUnavailable || privacySettings?.show_stamps === false ? null : await fetchPublicStampPreview(sc, profile.id, stampId as string);
     if (!stamp) { res.status(404).json({ error: "not_found" }); return; }
 
+    if (print) {
+      const prefix = 'data:image/png;base64,';
+      if (!stamp.city || !stamp.artworkUrl?.startsWith(prefix) || String(stamp.printRevision) !== req.query.v || stamp.printRevision === undefined) {
+        res.status(404).json({error:'not_found'}); return;
+      }
+      res.type('png').send(Buffer.from(stamp.artworkUrl.slice(prefix.length),'base64'));
+      return;
+    }
     // Universal display-name rule: share pages are anonymous — owner's real
     // name appears only if they opted in; otherwise clients show @username.
     const ownerAllowName = await nameVisibleFor(sc, profile.id);
-    res.status(200).json({
+    res.status(200).set("Cache-Control", "private, no-store").json({
       label: stamp.label,
       artworkUrl: stamp.artworkUrl,
       city: stamp.city,
@@ -1320,7 +1364,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
   try {
     const { data: profile, error: profileErr } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, show_profile_picture_publicly")
+      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, account_status, show_profile_picture_publicly")
       .eq("handle", username)
       .maybeSingle();
 
@@ -1330,7 +1374,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
     }
 
     // OG image requests come from crawlers — always unauthenticated viewers.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
     if (visibility !== "full" && visibility !== "followers_only") {
       await sendPng(null);
       return;
@@ -1338,11 +1382,11 @@ router.get("/users/:username/og-image.png", async (req, res) => {
 
     // ── Stamp variant (?stamp=<id>) — falls back to the passport card ────────
     const stampId = typeof req.query.stamp === "string" ? req.query.stamp : null;
-    if (stampId) {
+    if (stampId && visibility === "full" && !privacySettingsUnavailable && privacySettings?.show_stamps !== false) {
       const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
       if (stamp) {
         try {
-          const artworkDataUri = stamp.artworkUrl ? await fetchImageAsDataUri(stamp.artworkUrl) : null;
+          const artworkDataUri = stamp.personalizedPng ?? (stamp.artworkUrl ? await fetchImageAsDataUri(stamp.artworkUrl) : null);
           const stampOwnerAllowName = await nameVisibleFor(sc, profile.id);
           const png = await renderStampOgPng({
             stampLabel: stamp.label,
@@ -1367,9 +1411,11 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       // Stamp missing/locked/private → fall through to the passport card.
     }
 
-    const [tripResult, stampResult] = await Promise.all([
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
+    const [prints, tripResult, stampResult] = await Promise.all([
+      showStamps && visibility === "full" ? publicPassportSheet(sc, profile.id, username) : [],
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
 
     // OG image requests are always unauthenticated crawlers (no viewer to be
@@ -1388,7 +1434,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       username: profile.username ?? username,
       tripCount: tripResult.count ?? 0,
       stampCount: (stampResult as any).error?.code === "PGRST205" ? 0 : (stampResult.count ?? 0),
-      avatarDataUri,
+      avatarDataUri, prints,
     });
   } catch (e: any) {
     req.log.warn({ err: e }, "og-image: lookup failed, serving generic image");

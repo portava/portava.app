@@ -53,6 +53,7 @@ import {
   type SchemaRefScan, type Mismatch,
 } from "./helpers/schemaColumnScan.js";
 import { scanSelectEmbeds } from "./helpers/selectEmbedScan.js";
+import { observedObjects } from "../scripts/lib/catalogEvidence.js";
 
 // ── Ledgers ──────────────────────────────────────────────────────────────────
 
@@ -282,8 +283,24 @@ describe("dated catalog observations: names production HAS that the capture pred
     assert.ok(prod.tables.get("stories")?.has("deleted_at"), "stories.deleted_at");
     assert.ok(prod.tables.get("job_health")?.has("last_success_at"), "job_health.last_success_at");
     assert.ok(prod.tables.get("story_purge_queue")?.has("next_attempt_at"), "story_purge_queue, with 2998's columns");
-    assert.deepEqual([...prod.observedAfterCapture].sort(), [], "2026-10-24: the capture records these itself, so nothing is observed on top of it");
+    assert.deepEqual([...prod.observedAfterCapture].sort(), [
+      "column passport_stamp_styles.revision", "column passport_stamp_styles.style",
+      "column passport_stamp_styles.user_stamp_id", "function save_passport_stamp_style", "table passport_stamp_styles",
+    ], "only the five names queried on December 28 may supplement this capture");
     assert.deepEqual(prod.observedButCaptured, [], "the capture current.ts names now records these: delete the observation (shrink-only)");
+  });
+
+  it("refuses stale, unrelated or unverified evidence and does not infer unobserved columns", () => {
+    const row = catalogObservations()[0]!;
+    const date = "2026-11-14";
+    assert.throws(() => observedObjects(row.observedOn, [row]), /stale/);
+    assert.throws(() => observedObjects(date, [{ ...row, ledgerRow: { ...row.ledgerRow, checksum: "bad" } }]), /checksum/);
+    for (const other of ["table posts", "function upsert_city_stamp", "column passport_stamp_styles.owner"]) {
+      assert.throws(() => observedObjects(date, [{ ...row, present: [...row.present, other] }]), /Undeclared/);
+    }
+    const one = observedObjects(date, [{ ...row, present: ["table passport_stamp_styles"] }]);
+    assert.deepEqual(one.tables.get("passport_stamp_styles"), new Set());
+    assert.equal(one.functions.size, 0);
   });
 
   it("none of them is graded missing anywhere in the codebase (they were three UNGATED and three other ledger entries)", () => {
