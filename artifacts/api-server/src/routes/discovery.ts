@@ -1780,6 +1780,13 @@ router.get("/discovery", async (req, res) => {
     if (sortBy === "nearest") {
       list = [...list].sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
     }
+    if (category === "food" && !sortBy && !req.query.intentMode && !openNow) {
+      // Order before pagination, keeping server order within each group.
+      list = list.map(p => {
+        const hours = !p.openingHours && catalogHours(p.id, p.name);
+        return hours ? {...p, openingHours: hours} : p;
+      }).sort((a,b) => Number(!!b.openingHours) - Number(!!a.openingHours));
+    }
     return list;
   }
 
@@ -4714,12 +4721,13 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }
 
-import { photonPlaces, photonAttribution } from '../lib/discoveryPhoton.js';
+import { photonAttribution } from '../lib/discoveryPhoton.js';
+import { regionalPlaces, catalogHours } from '../lib/discoveryCatalog.js';
 
 async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string) {
   const primary = await queryOverpass(lat, lng, radiusM, category);
   if (!overpassReadFailed(primary) || process.env.PORTAVA_DEPLOYMENT_ENV !== 'beta') return primary;
-  const alternate = await photonPlaces(lat, lng, radiusM, category);
+  const alternate = await regionalPlaces(lat, lng, radiusM, category);
   if (!alternate.length) return primary;
   return alternate.map(el => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution: photonAttribution(el) }))
     .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));

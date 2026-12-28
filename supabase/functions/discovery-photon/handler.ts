@@ -1,4 +1,4 @@
-import { indexedPlaces } from './lookup.ts';
+import { indexedPlaces, regionalTile } from './lookup.ts';
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -64,48 +64,59 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
   const args: Parameters<typeof indexedPlaces> = [Number(lat), Number(lon), radius, tags];
   const local = indexedPlaces(...args);
   const headers = new Headers({'Cache-Control':'no-store'});
-  if (local.features.length || !heigitKey) return Response.json(local, {headers});
 
   // Share a budget between providers. A quick quota response leaves more
   // time for a cold archive read within the API's 6.5 second deadline.
   const deadline = AbortSignal.timeout(5400);
-  if (!skip) {
-    const url = new URL('https://api.heigit.org/photon/v1/reverse');
-    url.search = query.toString();
-    try {
-      const response = await fetch(url, {
-        headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
-        redirect: 'error', signal: AbortSignal.timeout(2300),
-      });
-      const exhausted = response.headers.get('x-ratelimit-remaining') === '0';
-      if (response.ok) {
-        // The last successful response still belongs to the caller.
-        if (exhausted) headers.set('x-rumazi-hosted-retry', String(delaySeconds(response.headers, true)));
-        headers.set('Content-Type','application/json');
-        headers.set('x-rumazi-provider','heigit');
-        return new Response(response.body, {headers});
-      }
-      const denied = response.status === 403;
-      const detail = denied ? await response.text() : '';
-      if (!denied) await response.body?.cancel();
-      const daily = exhausted || (denied && /quota exceeded|daily limit/i.test(detail));
-      const pause = delaySeconds(response.headers, daily);
-      headers.set('x-rumazi-hosted-retry', String(pause));
-      console.warn('Hosted Photon unavailable', response.status, daily ? 'quota' : 'request');
-    } catch {
-      headers.set('x-rumazi-hosted-retry', '30');
-    }
-  }
-  // Only authenticated queries reach the fixed, credential-free backup.
-  // An empty result preserves the original failed-source signal in discovery.
-  if (backup) {
+  // Portugal and catalog requests read the daily spatial index first.
+  // The bootstrap extract only wins over missing, failed or older data.
+  const regional = local.features.length > 0 || regionalTile(args[0], args[1]);
+  async function dailyPlaces() {
+    if (!backup) return;
     try {
       const results = await backup(...args, deadline);
+      if (!results.features.length || (local.features.length && results.dataDate < local.dataDate)) return;
       headers.set('x-rumazi-provider','protomaps');
       return Response.json(results, {headers});
     } catch {
       console.warn('Place archive unavailable');
     }
+  }
+  if (regional || skip) {
+    const updated = await dailyPlaces();
+    if (updated) return updated;
+  }
+  if (local.features.length || skip || !heigitKey) return Response.json(local, {headers});
+
+  const url = new URL('https://api.heigit.org/photon/v1/reverse');
+  url.search = query.toString();
+  try {
+    const response = await fetch(url, {
+      headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
+      redirect: 'error', signal: AbortSignal.any([deadline,AbortSignal.timeout(2300)]),
+    });
+    const exhausted = response.headers.get('x-ratelimit-remaining') === '0';
+    if (response.ok) {
+      // The last successful response still belongs to the caller.
+      if (exhausted) headers.set('x-rumazi-hosted-retry', String(delaySeconds(response.headers, true)));
+      headers.set('Content-Type','application/json');
+      headers.set('x-rumazi-provider','heigit');
+      return new Response(response.body, {headers});
+    }
+    const denied = response.status === 403;
+    const detail = denied ? await response.text() : '';
+    if (!denied) await response.body?.cancel();
+    const daily = exhausted || (denied && /quota exceeded|daily limit/i.test(detail));
+    const pause = delaySeconds(response.headers, daily);
+    headers.set('x-rumazi-hosted-retry', String(pause));
+    console.warn('Hosted Photon unavailable', response.status, daily ? 'quota' : 'request');
+  } catch {
+    headers.set('x-rumazi-hosted-retry', '30');
+  }
+  // A failed regional request already tried the archive within this budget.
+  if (!regional) {
+    const alternate = await dailyPlaces();
+    if (alternate) return alternate;
   }
   return Response.json(local, {headers});
 }

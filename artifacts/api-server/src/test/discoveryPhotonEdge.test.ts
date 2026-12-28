@@ -127,7 +127,7 @@ test('daily limit falls back on the same search, preserves the index, and resume
   const local = await photonPlaces(41.15,-8.61,2000,'places');
   assert.ok(local.length>0 && local.every(r=>r.photonDate));
   assert.equal(hosted,1);
-  assert.equal(backup.mock.callCount(),2);
+  assert.equal(backup.mock.callCount(),3); // Two Berlin requests and one Porto freshness check.
   clock+=101_000;
   assert.match(photonAttribution((await query())[0]!),/by HeiGIT$/);
   assert.equal(hosted,2);
@@ -186,4 +186,22 @@ test('a gateway throttle prevents immediate retries', async t => {
   clock+=91_000;
   await photonPlaces(1,2,2000,'places');
   assert.equal(upstream.mock.callCount(),2);
+});
+
+test('Portugal prefers a later OSM release, retaining the regional extract on errors or older data',async t=>{
+  const hosted = t.mock.method(globalThis,'fetch',async()=>Response.json({features:[]}));
+  const query = () => signed(valid);
+  const base = await handlePhoton(query(),[secret],'configured');
+  const before = await base.json() as {source:string;dataDate:string;features:unknown[]};
+  assert.equal(before.source,'photon-index');
+  assert.ok(before.features.length);
+  const newer = async () => ({...await archive(),dataDate:'2030-01-01'});
+  const refresh = await handlePhoton(query(),[secret],'configured',newer);
+  assert.equal(refresh.headers.get('x-rumazi-provider'),'protomaps');
+  assert.deepEqual(await refresh.json(),await newer());
+  for (const fallback of [archive, async()=>({...await newer(),features:[]}),async()=>{throw Error('timeout')}]) {
+    const retained = await handlePhoton(query(),[secret],'configured',fallback);
+    assert.deepEqual(await retained.json(),before);
+  }
+  assert.equal(hosted.mock.callCount(),0);
 });
