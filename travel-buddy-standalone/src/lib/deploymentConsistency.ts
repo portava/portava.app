@@ -42,7 +42,7 @@ export interface KnownDeployment {
 }
 
 export const KNOWN_DEPLOYMENTS: readonly KnownDeployment[] = [
-  { name: 'production', supabaseRef: 'ajrurzioarfkagpuxfnb', apiHosts: ['portava.replit.app', 'rumazi.com'], publishableKey: 'sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS' },
+  { name: 'production', supabaseRef: 'ajrurzioarfkagpuxfnb', apiHosts: ['portava.replit.app', 'rumazi.com', 'rumazi-production-api.onrender.com'], publishableKey: 'sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS' },
   { name: 'beta', supabaseRef: 'emfpckykpzfturllshly', apiHosts: ['portava-beta.replit.app', 'rumazi-staging.onrender.com'], publishableKey: 'sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC' },
 ];
 

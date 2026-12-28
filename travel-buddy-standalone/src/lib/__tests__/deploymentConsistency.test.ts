@@ -202,3 +202,17 @@ describe('app/_layout.tsx wires the gate around the whole app', () => {
     assert.equal((layout.match(/export default function/g) ?? []).length, 1);
   });
 });
+
+it('ships both API and share links on the matching Render service, never the marketing site', () => {
+  const builds = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8')).build;
+  for (const profile of ['preview', 'production', 'beta', 'beta-store']) {
+    const { env } = builds[profile];
+    const beta = profile.startsWith('beta');
+    const base = beta ? 'https://rumazi-staging.onrender.com' : 'https://rumazi-production-api.onrender.com';
+    assert.equal(env.EXPO_PUBLIC_API_BASE_URL, base);
+    assert.equal(env.EXPO_PUBLIC_WEB_ORIGIN, base);
+    const addresses = { supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: base, webOrigin: base, deploymentEnv: beta ? 'beta' : 'production' };
+    assert.equal(problem(addresses), null);
+    assert.ok(problem({...addresses, supabaseUrl: beta ? PROD_DB : BETA_DB}));
+  }
+});
