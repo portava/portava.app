@@ -155,6 +155,39 @@ it.each(changes)('%s without an answer: sent once, called neither done nor faile
   expect(reads).toBe(before + 1);
 });
 
+/** Somebody else decided first. The sentences are those of the server. */
+const decided = 'This one is rejected by now, so nothing was changed. Look at it again before you decide.';
+const conflicts: Array<[string, React.ComponentType, string, unknown, unknown, RegExp, () => Promise<void>]> = [
+  ['an application', Applications, '/admin/applications?', { applications: [application], total: 1 }, { applications: [], total: 0 }, /^Review notes/, async () => { await press(screen.getAllByText('Review').at(-1)!); await press(screen.getByText('Confirm')); }],
+  ['a flag', Flags, '/admin/safety/flags', { flags: [flag], total: 1 }, { flags: [], total: 0 }, /^Admin notes/, async () => { await press(screen.getByText('Confirm')); await press(screen.getAllByText(/Confirm/).at(-1)!); }],
+  ['a Buddy', Buddies, '/admin/buddies?', { buddies: [buddy], total: 1 }, { buddies: [], total: 0 }, /^Suspend$/, async () => { await press(screen.getAllByText('Carlos')[0]!); await press(screen.getByText('Suspend')); }],
+];
+it.each(conflicts)('%s that somebody else decided first: the sentence of the server, and the list as it is now', async (_, Screen, path, body, after, notes, decide) => {
+  let rows = body, reads = 0;
+  reply = (url, method) => (method !== 'GET' ? { status: 409, body: { error: 'conflict', message: decided } } : url.includes(path) ? (reads += 1, ok(rows)) : ok(FLAG_ON));
+  await render(<Screen />); await waitFor(() => expect(reads).toBeGreaterThan(0)); await settle();
+  const before = reads;
+  rows = after;
+  await decide();
+  expect(alerts().at(-1)).toBe(`Error: ${decided}`);
+  expect(sent).toHaveLength(1);
+  expect(reads).toBe(before + 1);
+  expect(screen.queryByPlaceholderText(notes) ?? screen.queryByText(notes)).toBeNull();
+});
+it('a confirmation whose effect on the trust score is missing keeps the form open, so that it can be sent again', async () => {
+  const said = 'The report is confirmed, but its effect on the trust score could not be saved. Please confirm it again.';
+  let answer: Reply = { status: 503, body: { error: 'degraded_unavailable', message: said, retryable: true, penalty: 'failed' } };
+  reply = (url, method) => (method !== 'GET' ? answer : url.includes('/admin/safety/flags') ? ok({ flags: [flag], total: 1 }) : ok(FLAG_ON));
+  await render(<Flags />); await settle();
+  await press(screen.getByText('Confirm')); await press(screen.getAllByText(/Confirm/).at(-1)!);
+  expect(alerts().at(-1)).toBe(`Error: ${said}`);
+  expect(screen.getByPlaceholderText('Admin notes (optional)')).toBeTruthy();
+  answer = ok({ ok: true });
+  await press(screen.getAllByText(/Confirm/).at(-1)!);
+  expect(sent).toHaveLength(2);
+  expect(screen.queryByPlaceholderText('Admin notes (optional)')).toBeNull();
+});
+
 /** A form that closes so that the list can be seen: how it is opened for a row, its text, and its button. */
 const forms: Array<[string, React.ComponentType, string, unknown, (n: number) => Promise<void>, () => any, () => Promise<void>]> = [
   ['an application', Applications, '/admin/applications?', { applications: [application, { ...application, id: 'ap2', displayName: 'Ana' }], total: 2 },

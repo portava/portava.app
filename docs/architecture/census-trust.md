@@ -4885,19 +4885,26 @@ reviewer reads and block filters. So no row moves.
 
 **What changed, with no migration.** Eligibility is now two reads. The first reads the completed booking's
 `traveler_id` and `buddy_id`
-(`artifacts/api-server/src/routes/reviews.ts:135#await sc.from("rent_buddy_bookings").select("id, status, traveler_id, buddy_id")`).
-For a caller who is not the traveller, the second reads the buddy profile's `user_id`
-(`artifacts/api-server/src/routes/reviews.ts:140#await sc.from("rent_buddy_profiles").select("user_id")`). A read that
+(its `id`, `status`, `traveler_id` and `buddy_id`).
+For a caller who is not the traveller, the second reads the buddy profile's `user_id`. A read that
 fails means not eligible, as it does for every entity type in the check. The edit is line-neutral, so no citation into
 the route moves.
 
 **How it was found.** `artifacts/api-server/src/test/schemaColumnProductionScan.test.ts` (class A: declared by no SQL;
 an `.or()` column).
 
-**Tests.** `artifacts/api-server/src/test/reviewsRentBuddyBookingEligibility.test.ts:109#it("the buddy — the user who owns the booking's buddy profile — may review it (201)"`
+**Tests.** `artifacts/api-server/src/test/reviewsRentBuddyBookingEligibility.test.ts`, as it was then
 (6 cases on schemaStrictSupabase). Red first: 5 of 6 are red on the pre-fix route; the stranger control passes. Four
 mutants were killed, each restored and checked by sha256: the old column put back in the select, the buddy compared
 by profile id, the completed filter dropped, and the traveller refused.
+
+**Superseded on 2026-12-28.** Both reads are gone, because the path itself was a way around the rules: it published at
+once and gave a trust credit without a verified service, without moderation and with Rent a Buddy switched off.
+`POST /api/reviews` now refuses every `rent_buddy_booking` with `409 review_on_booking` and writes nothing
+(`artifacts/api-server/src/routes/reviews.ts:198#const BUDDY_REVIEW_ELSEWHERE`,
+`artifacts/api-server/src/test/reviewsRentBuddyBookingEligibility.test.ts:98#is refused for both people, with a code of its own that points to the booking, and writes nothing`).
+A Buddy booking is reviewed on the booking, where the database decides who may. Reviews stored here before stay readable,
+and their writer can still change or withdraw them.
 
 - NOT-GRADED: artifacts/api-server/src/test/reviewsRentBuddyBookingEligibility.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/test/schemaColumnProductionScan.test.ts — the repository-wide scan that found the defect; no Trust row rests on it.

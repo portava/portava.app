@@ -167,6 +167,54 @@ describe('BookingLifecyclePanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it.each([
+    ['change_request_decided', /answered already/], ['change_request_expired', /time for it is over/], ['change_request_stale', /changed in the meantime/],
+  ])('L4 an answer that came second or too late (%s) is told in words, and what is on the server is read again', async (error, words) => {
+    const change = (status: string) => ({ ok: true, data: { bookingStatus: 'scheduled', changeRequests: [{
+      id: 'cr-9', changeField: 'start_time', currentValue: { start_time: '10:00' }, proposedValue: { start_time: '14:00' },
+      reason: null, status, requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockGetChanges.mockResolvedValueOnce(change('pending')).mockResolvedValue(change('expired'));
+    mockRespond.mockResolvedValue({ ok: false, error, httpStatus: 409 });
+    const onChanged = jest.fn();
+    const { findByTestId, queryByTestId } = await render(<BookingLifecyclePanel booking={booking('scheduled')} party="traveler" onChanged={onChanged} />);
+    await fireEvent.press(await findByTestId('change-accept-cr-9'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("That didn't go through", expect.stringMatching(words)));
+    await waitFor(() => expect(queryByTestId('change-accept-cr-9')).toBeNull());
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['change_request_unusable', /Decline it/], ['schedule_conflict', /Another booking takes that time/]])('L4 a change that cannot be put on the booking (%s) stays there to be declined', async (error, words) => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'scheduled', changeRequests: [{
+      id: 'cr-8', changeField: 'duration_h', currentValue: { duration_h: 2 }, proposedValue: { duration_h: 0 },
+      reason: null, status: 'pending', requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockRespond.mockResolvedValue({ ok: false, error, httpStatus: 409 });
+    const { findByTestId, getByTestId } = await render(<BookingLifecyclePanel booking={booking('scheduled')} party="traveler" onChanged={jest.fn()} />);
+    await fireEvent.press(await findByTestId('change-accept-cr-8'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("That didn't go through", expect.stringMatching(words)));
+    expect(getByTestId('change-decline-cr-8')).toBeTruthy();
+  });
+
+  it.each([
+    ['accept', 'request_expired', 422, /time to answer this booking request is over/, 2], ['decline', 'invalid_transition', 409, /can't be changed any more/, 2],
+    ['accept', 'buddy_unavailable', 409, /doesn't take bookings on that day/, 1], ['accept', 'precondition_unavailable', 503, /try again in a few minutes/, 1],
+  ] as const)('L4 an answer (%s) that is refused with %s is told in words, and read again where the booking is over', async (decision, error, httpStatus, words, reads) => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'requested', changeRequests: [{
+      id: 'cr-6', changeField: 'date', currentValue: { date: '2026-10-10' }, proposedValue: { date: '2026-10-11' },
+      reason: null, status: 'pending', requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockRespond.mockResolvedValue({ ok: false, error, httpStatus });
+    const onChanged = jest.fn();
+    const { findByTestId } = await render(<BookingLifecyclePanel booking={booking('requested')} party="traveler" onChanged={onChanged} />);
+    await fireEvent.press(await findByTestId(`change-${decision}-cr-6`));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("That didn't go through", expect.stringMatching(words)));
+    await waitFor(() => expect(mockGetChanges).toHaveBeenCalledTimes(reads));
+    expect(onChanged).toHaveBeenCalledTimes(reads - 1);
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+  });
+
   it('L4 the side that suggested only waits', async () => {
     mockGetChanges.mockResolvedValue({
       ok: true,

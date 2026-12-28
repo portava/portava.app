@@ -34,7 +34,7 @@ import {
   type BookingChangeRequest,
   type CheckInStatus,
 } from '../../services/rentABuddy.ts';
-import { changeNotice, noReply } from '../../services/rentABuddyBookingErrors.ts';
+import { changeIsOver, changeNotice, changeRefusedCopy, noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddyGates.ts';
 import { bookingTimeCame, lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
@@ -197,8 +197,9 @@ export function BookingLifecyclePanel({
       }
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
-      Alert.alert(...changeNotice(res, "That didn't go through", fallback));
-      if (noReply(res)) { if (key === 'suggest') setUnsure(true); onChanged(); void loadChanges(); } // read what the server holds; never sent again by itself
+      const aboutChange = /^(accept|decline)-|^suggest$/.test(key);
+      Alert.alert(...changeNotice(res, "That didn't go through", aboutChange ? changeRefusedCopy(res.error, fallback) : fallback));
+      if (noReply(res) || (aboutChange && changeIsOver(res.error))) { if (key === 'suggest' && noReply(res)) setUnsure(true); onChanged(); void loadChanges(); } // read what the server holds; never sent again by itself
     } finally {
       lock.current = false;
       setBusy(null);

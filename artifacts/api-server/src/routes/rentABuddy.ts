@@ -4703,18 +4703,19 @@ router.post("/rent-a-buddy/admin/segment-settlements/:id",async(req,res)=>{
   return planReply(res,await decide());
 });
 
+/** Whether this person may review this booking: the rule of the database trigger that stores a review. Null: it could not be read. */
+async function hasReviewRight(db: any, actor: string, booking: string): Promise<boolean | null> {
+  const right = await db.rpc("rab_review_right", { p_actor: actor, p_booking: booking }); return right.error ? null : !!right.data?.length;
+} const aboutReviews = (log: RouteLog): RouteLog => ({ error: (about) => log?.error?.(about, "review: the switch of Rent a Buddy could not be read") });
 router.get("/rent-a-buddy/bookings/:bookingId/review-right", async (req,res) => {
-  const auth=await requireUser(req,res);
-  if(!auth) return;
-  const db=sc(auth.client);
-  const id=String(req.params.bookingId);
+  const auth=await requireUser(req,res); if(!auth) return;
+  const db=sc(auth.client), id=String(req.params.bookingId);
   if(!UUID_RE.test(id)) return res.status(400).json({error:"invalid_booking"});
-  const right=await db.rpc("rab_review_right",{p_actor:auth.user.id,p_booking:id});
-  if(right.error) return sendPreconditionUnavailable(res,"Review eligibility could not be checked.");
-  res.set("Cache-Control","private, no-store");
-  const receipts = await db.rpc("rab_review_receipts", {p_actor:auth.user.id,p_booking:id});
-  if (receipts.error) return sendPreconditionUnavailable(res,"Review receipts could not be read.");
-  return res.json({eligible:!!right.data?.length && !receipts.data?.some((r:{authored:boolean})=>r.authored), reviews:receipts.data??[]});
+  const [right,open,receipts]=await Promise.all([hasReviewRight(db,auth.user.id,id),checkRentBuddyEnabled(db),db.rpc("rab_review_receipts",{p_actor:auth.user.id,p_booking:id})]);
+  // While the switch is off a review would be refused, so none is offered. A switch that cannot be read says neither.
+  if(right===null || right && !open && !await wasReadAsOff(db,aboutReviews(req.log))) return sendPreconditionUnavailable(res,"Review eligibility could not be checked.");
+  res.set("Cache-Control","private, no-store"); if (receipts.error) return sendPreconditionUnavailable(res,"Review receipts could not be read.");
+  return res.json({eligible:right && open && !receipts.data?.some((r:{authored:boolean})=>r.authored), reviews:receipts.data??[]});
 });
 
 router.post("/rent-a-buddy/reviews/:reviewId/appeal", async(req,res)=>{
@@ -4723,7 +4724,7 @@ router.post("/rent-a-buddy/reviews/:reviewId/appeal", async(req,res)=>{
   const {reason}=req.body??{};
   if(!UUID_RE.test(String(req.params.reviewId))||typeof reason!=="string"||!reason.trim()||reason.length>2000)
     return res.status(400).json({error:"invalid_appeal"});
-  const out=await sc(auth.client).rpc("rab_appeal_review",{p_actor:auth.user.id,p_review:req.params.reviewId,p_reason:reason.trim()});
+  const out=await againAfterDeadlock(()=>sc(auth.client).rpc("rab_appeal_review",{p_actor:auth.user.id,p_review:req.params.reviewId,p_reason:reason.trim()}));
   if(out.error) return planReply(res,out);
   return res.json({id:out.data});
 });
@@ -4742,9 +4743,9 @@ router.post("/rent-a-buddy/admin/reviews/:id/eligibility-hold", async (req, res)
     return res.status(400).json({ error: "invalid_decision" });
   }
   if (await refusedOwnRow(req, res, admin.sc, admin.userId, "rent_buddy_reviews", req.params.id)) return;
-  return planReply(res, await admin.sc.rpc("rab_hold_review", {
+  return planReply(res, await againAfterDeadlock(() => admin.sc.rpc("rab_hold_review", {
     p_actor: admin.userId, p_review: req.params.id, p_basis: basis, p_reason: reason.trim(),
-  }));
+  })));
 });
 
 router.post("/rent-a-buddy/admin/review-appeals/:id",async(req,res)=>{
@@ -4755,44 +4756,44 @@ router.post("/rent-a-buddy/admin/review-appeals/:id",async(req,res)=>{
   const appeal=await admin.sc.from("rab_review_appeals").select("review_id").eq("id",req.params.id).maybeSingle();
   if(appeal.error) return sendPreconditionUnavailable(res,"Whose review this is could not be read. Nothing was changed.");
   if(appeal.data&&await refusedOwnRow(req,res,admin.sc,admin.userId,"rent_buddy_reviews",appeal.data.review_id)) return;
-  return planReply(res,await admin.sc.rpc("rab_decide_review_appeal",{p_actor:admin.userId,p_appeal:req.params.id,p_keep:uphold,p_reason:reason.trim()}));
+  return planReply(res,await againAfterDeadlock(()=>admin.sc.rpc("rab_decide_review_appeal",{p_actor:admin.userId,p_appeal:req.params.id,p_keep:uphold,p_reason:reason.trim()})));
 });
 
 router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  const unread = () => sendPreconditionUnavailable(res, "We could not check whether this booking can be reviewed. Please try again shortly.");
+  const open = await checkRentBuddyEnabled(serviceClient); // "not available" is only said of a switch that was read
+  if (!open && !await wasReadAsOff(serviceClient, aboutReviews(req.log))) return unread();
+  if (!open && !await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const { bookingId } = req.params;
   const { rating, body: reviewBody, safetyScore, communicationScore, punctualityScore, photos = [], categoryRatings, privateNote } = req.body ?? {};
-  if (typeof rating !== "number" || !Number.isFinite(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "invalid_payload", message: "Choose a rating from one to five." });
+  if (typeof rating !== "number" || !Number.isFinite(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "invalid_payload", message: "Choose a rating from one to five." }); if (req.body.isPublic === false) return res.status(409).json({ error: "review_not_anonymous", message: "Reviews are not anonymous: the other person on the booking can see whose review it is. Nothing was saved. Choose Public to send it." }); // older apps still offer the choice
 
-  const { data: booking } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("*")
-    .eq("id", bookingId)
-    .maybeSingle();
+  const { data: booking, error: bookingErr } = await serviceClient.from("rent_buddy_bookings").select("*").eq("id", bookingId).maybeSingle();
+  if (bookingErr && bookingErr.code !== "22P02") { // 22P02: no id at all, so there is no such booking
+    req.log?.error({ err: bookingErr, bookingId }, "review: the booking could not be read");
+    return unread();
+  }
   if (!booking) return res.status(404).json({ error: "not_found" });
 
-  const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
-  if (!["completed","completed_pending_traveler_confirmation","disputed"].includes(booking.status)) return res.status(400).json({error:"invalid_payload",message:"A verified served segment is required."});
-
+  // Not requireBookingParty: it answers "not yours" for a profile that could not be read.
   const b = booking as any;
-  const { isTraveler, buddyUserId } = party;
-
+  const { data: buddy, error: buddyErr } = await serviceClient.from("rent_buddy_profiles").select("user_id").eq("id", b.buddy_id).maybeSingle();
+  if (buddyErr) {
+    req.log?.error({ err: buddyErr, bookingId }, "review: the Buddy of the booking could not be read");
+    return unread();
+  }
+  const isTraveler = b.traveler_id === auth.user.id, buddyUserId: string = buddy?.user_id ?? "";
+  if (!isTraveler && buddyUserId !== auth.user.id) return res.status(403).json({ error: "forbidden" });
   const role = isTraveler ? "traveler" : "buddy";
   // reviewee must be a profiles.id (user ID), NOT a rent_buddy_profiles.id
   const revieweeId: string = isTraveler ? buddyUserId : b.traveler_id;
 
-  // One-review-per-booking enforcement at API level (DB also has a unique constraint).
-  // An unreadable rent_buddy_reviews resolves as `{ data: null }` — the same
-  // shape as "not yet reviewed" — so ignoring `error` lets a second review be
-  // attempted for the same booking. It is also the row COUNT on this booking
-  // that lifts the double-blind (`count >= 2` below), so a duplicate would
-  // unblind a booking where only one side has actually reviewed, exposing the
-  // reviewer's rating to the counterparty before their own is committed.
+  // One review of each person for a booking (the database also has a unique constraint). A list that
+  // could not be read looks like "not yet reviewed", so its error is an answer of its own.
   const { data: existingReview, error: existingReviewErr } = await serviceClient
     .from("rent_buddy_reviews")
     .select("id")
@@ -4803,10 +4804,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
     req.log?.error({ err: existingReviewErr, bookingId }, "review: duplicate-review check unavailable");
     return sendPreconditionUnavailable(res, "We could not check whether you have already reviewed this booking. Please try again shortly.");
   }
-  if (existingReview) {
-    return res.status(409).json({ error: "already_reviewed", message: "You have already submitted a review for this booking." });
-  }
-
+  if (existingReview) return res.status(409).json({ error: "already_reviewed", message: "You have already submitted a review for this booking." });
+  const right = await hasReviewRight(serviceClient, auth.user.id, bookingId); if (right === null) return unread();
+  if (!right) return res.status(409).json({ error: "verified_segment_required", message: "A review needs a meeting that was confirmed and a service that took place." });
   const { data: review, error } = await serviceClient
     .from("rent_buddy_reviews")
     .insert({
@@ -4829,7 +4829,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
     .select()
     .maybeSingle();
 
-  if(error?.message==="verified_segment_required") return res.status(409).json({error:"verified_segment_required"});
+  if(error?.message==="verified_segment_required") return res.status(409).json({error:"verified_segment_required"}); // it changed since it was asked
   if(error?.code==="23505") return res.status(409).json({error:"already_reviewed"});
   if (error) return sendError(res, "db_error", error.message);
 
@@ -6452,14 +6452,14 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
   }
 
   let newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
-  const { error: decisionError } = await serviceClient.from("rent_buddy_applications").update({
+  const { data: decided, error: decisionError } = await serviceClient.from("rent_buddy_applications").update({
     status,
     review_notes: reviewNotes ?? null,
     reviewed_by: userId,
     reviewed_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  }).eq("id", appId);
-  if (decisionError) return sendError(res, "db_error", decisionError.message); // nobody is told of a decision that was not saved
+  }).eq("id", appId).eq("status", (app as any).status).select("id"); // only what this administrator has seen
+  if (decisionError) return sendError(res, "db_error", decisionError.message); if (affectedRows(decided) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_applications", appId, status); // nobody is told of a decision that was not saved
   // The dashboard reads the profile, not the application. Somebody who is a Buddy already stays one.
   if (status !== "approved") {
     const [shown, now] = status === "rejected" ? ["pending", "rejected"] : ["rejected", "pending"];
@@ -6563,9 +6563,9 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   if (!admin) return;
   const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
-  const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id,user_id").eq("id", buddyId).maybeSingle();
-  if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
-  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id); if (refused) return sendError(res, "db_error", refused.message); } // nor one whose Buddy leaves at this moment
+  const { data: buddy, error: unread } = await serviceClient.from("rent_buddy_profiles").select("id,user_id,status,admin_status").eq("id", buddyId).maybeSingle();
+  if (unread) return sendError(res, "db_error", unread.message); if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
+  { const { data: stored, error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id).eq("status", (buddy as any).status).eq("admin_status", (buddy as any).admin_status).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerNotReactivated(res, serviceClient, buddyId); } // nor one whose Buddy leaves at this moment
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: null });
   return res.json({ ok: true });
 });
@@ -6790,7 +6790,10 @@ export async function applyReleasedBuddyReviews(
 }
 
 // ── Admin — review moderation ─────────────────────────────────────────────────
-
+/** A decision can meet the release or the decision about the other review: PostgreSQL then undoes one of them whole (40P01), and that one is made again, twice at most. */
+async function againAfterDeadlock(write: () => PromiseLike<{ data: any; error: any }>): Promise<{ data: any; error: any }> {
+  for (let left = 2; ; left--) { const answer = await write(); if (answer.error?.code !== "40P01" || left === 0) return answer; }
+}
 router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -6798,22 +6801,19 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
   const { reviewId } = req.params;
   if (await refusedOwnRow(req, res, serviceClient, userId, "rent_buddy_reviews", reviewId)) return;
 
-  const { data: review } = await serviceClient
-    .from("rent_buddy_reviews")
-    .select("*")
-    .eq("id", reviewId)
-    .maybeSingle();
+  const { data: review } = await serviceClient.from("rent_buddy_reviews").select("*").eq("id", reviewId).maybeSingle();
   if (!review) return res.status(404).json({ error: "not_found" });
 
-  const { error: approveErr } = await serviceClient
+  const { error: approveErr } = await againAfterDeadlock(() => serviceClient
     .from("rent_buddy_reviews")
     .update({ moderation_status: "approved", updated_at: new Date().toISOString() })
-    .eq("id", reviewId);
+    .eq("id", reviewId));
   if (approveErr) return sendError(res, "db_error", approveErr.message);
-  await serviceClient.from("rent_buddy_admin_actions").insert({
+  const { error: unrecorded } = await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_approved", notes: null,
   });
+  if (unrecorded) req.log?.error?.({ err: unrecorded, reviewId, adminId: userId }, "a Buddy review was approved, but the record of the decision could not be written");
 
   // Approval may release both reviews, or neither. Only the database's
   // post-trigger disclosure decision can authorize visible reputation. What is
@@ -6839,16 +6839,16 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/reject", async (req, res) => 
     .maybeSingle();
   if (!review) return res.status(404).json({ error: "not_found" });
 
-  const { error: rejectErr } = await serviceClient
+  const { error: rejectErr } = await againAfterDeadlock(() => serviceClient
     .from("rent_buddy_reviews")
     .update({ is_public: false, moderation_status: "rejected", updated_at: new Date().toISOString() })
-    .eq("id", reviewId);
+    .eq("id", reviewId));
   if (rejectErr) return sendError(res, "db_error", rejectErr.message);
-  await serviceClient.from("rent_buddy_admin_actions").insert({
+  const { error: unrecorded } = await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_rejected", notes: reason ?? null,
   });
-
+  if (unrecorded) req.log?.error?.({ err: unrecorded, reviewId, adminId: userId }, "a Buddy review was rejected, but the record of the decision could not be written");
   return res.json({ ok: true });
 });
 
@@ -6988,16 +6988,12 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id, booking_id, flagged_user_id, reporter_user_id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id, status")
     .eq("id", flagId)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
   const gone = flag.flagged_user_id === null, notes = gone ? null : req.body?.notes ?? null; // whoever it was about deleted the account: the quoted words and a note would be kept against nobody
-  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
-    status: "dismissed",
-    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
-    resolved_at: new Date().toISOString(),
-  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "dismissed", notes); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "dismissed");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,
@@ -7031,19 +7027,15 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
   // "not_applicable"    the flag is not critical, so no hold is called for
   let riskHold: "applied" | "no_buddy_profile" | "failed" | "not_applicable" = "not_applicable";
 
-  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
-    status: "resolved",
-    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
-    resolved_at: new Date().toISOString(),
-  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, f, "resolved", notes); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0 && !await decidedAs(serviceClient, "rent_buddy_policy_flags", flagId, "resolved")) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "resolved");
 
-  // Trust Score penalty emitted HERE (admin confirms), not at scan time
-  if (f.flagged_user_id) {
+  // Trust Score penalty emitted HERE (admin confirms), not at scan time, and once for a flag, however often and however late it is confirmed, so that one that was lost can be made good. The hold below is set again by each confirmation: the first one may have failed.
+  let penalty: "recorded" | "failed" | "not_applicable" = "not_applicable"; if (f.flagged_user_id) {
     const severityDelta: Record<string, number> = { critical: -30, high: -15, medium: -8, low: -3 };
     const trustSeverity: Record<string, "severe" | "serious" | "moderate" | "minor"> = {
       critical: "severe", high: "serious", medium: "moderate", low: "minor",
     };
-    void recordTrustEvent(serviceClient, {
+    penalty = penaltyOutcome(req, flagId, await recordTrustEvent(serviceClient, { eventId: flagPenaltyId(flagId), dedupWindowHours: 24 * 365 * 100, // always, not only for a day
       userId: f.flagged_user_id,
       eventType: "rent_buddy_policy_flag_confirmed",
       category: "respect_safety",
@@ -7051,7 +7043,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
       severity: trustSeverity[f.severity] ?? "minor",
       sourceType: "admin",
       sourceId: flagId,
-    });
+    }).catch((err: unknown) => ({ ok: false, err })));
 
     // Risk hold for critical flags.
     //
@@ -7118,8 +7110,8 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
 
   // riskHold is reported to the admin who confirmed the flag. `ok` still
   // describes the confirmation (which did happen); it never again stands in
-  // for a critical hold that did not.
-  return res.json({ ok: true, riskHold });
+  // for a critical hold that did not. A penalty that is missing is an error: the form stays open, and the same confirmation again records it.
+  return penalty === "failed" ? res.status(503).json({ error: "degraded_unavailable", message: "The report is confirmed, but its effect on the trust score could not be saved. Please confirm it again.", retryable: true, riskHold, penalty }) : res.json({ ok: true, riskHold, penalty });
 });
 
 router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res) => {
@@ -7130,16 +7122,12 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
   const { flagId } = req.params;
   const { data: flag } = await serviceClient
     .from("rent_buddy_policy_flags")
-    .select("id, booking_id, flagged_user_id, reporter_user_id")
+    .select("id, booking_id, flagged_user_id, reporter_user_id, status")
     .eq("id", flagId)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
-  const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
-    status: "escalated",
-    admin_notes: req.body?.notes ? `[ESCALATED] ${req.body.notes}` : "[ESCALATED TO SUPPORT]",
-    updated_at: new Date().toISOString(),
-  }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "escalated", req.body?.notes ? `[ESCALATED] ${req.body.notes}` : "[ESCALATED TO SUPPORT]"); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "escalated");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,
@@ -7762,7 +7750,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
   // A consent decision must never be overwritten by a failed read.
   const { data: existing, error: existingErr } = await serviceClient
     .from("rent_buddy_tag_consents")
-    .select("id, consent_status")
+    .select("id, consent_status, decline_reason")
     .eq("booking_id", bookingId)
     .eq("requester_id", user.id)
     .eq("target_id", targetUserId)
@@ -7773,7 +7761,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
     return sendPreconditionUnavailable(res, "We could not check the existing tagging consent for this booking. Please try again shortly.");
   }
 
-  if (existing) {
+  if (existing) { const { data: again, error: refused } = await askAgain(serviceClient, existing, postId ?? null); if (refused) return sendError(res, "db_error", refused.message); if (again) return res.status(201).json({ consent: again, ok: true });
     return res.json({ consentId: (existing as any).id, status: (existing as any).consent_status, alreadyExists: true });
   }
 
@@ -7802,9 +7790,7 @@ router.post("/rent-a-buddy/tag-consents/:consentId/approve", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
   if (await refuseTagAfterSafetyExit(serviceClient, (consent as any).booking_id, user.id, res)) return;
-  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
-    consent_status: "approved", resolved_at: new Date().toISOString(),
-  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
+  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, "approved"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "approved"); }
 
   return res.json({ ok: true });
 });
@@ -7823,11 +7809,7 @@ router.post("/rent-a-buddy/tag-consents/:consentId/decline", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
-    consent_status: "declined",
-    decline_reason: req.body?.reason ?? null,
-    resolved_at: new Date().toISOString(),
-  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
+  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, "declined", req.body?.reason ?? null); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "declined"); }
 
   return res.json({ ok: true });
 });
@@ -7847,9 +7829,7 @@ router.delete("/rent-a-buddy/tag-consents/:consentId", async (req, res) => {
   const c = consent as any;
   if (c.requester_id !== user.id && c.target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
-    consent_status: "removed", resolved_at: new Date().toISOString(),
-  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
+  { const { error: refused } = await withdrawConsent(serviceClient, c, user.id); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -9153,52 +9133,52 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
     if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
   }
 
-  // "Respond to the open one before raising another" is enforced only here.
-  // An unreadable buddy_booking_change_requests resolves as `{ data: null }`,
-  // the same shape as "none open", so ignoring `error` raises a SECOND pending
-  // change request on the same field — two live, conflicting proposals for the
-  // same booking date or price, either of which the counterparty can accept.
-  const { data: existingOpen, error: existingOpenErr } = await serviceClient
-    .from("buddy_booking_change_requests")
-    .select("id")
-    .eq("booking_id", bookingId)
-    .eq("change_field", changeField)
-    .eq("status", "pending")
-    .maybeSingle();
-  if (existingOpenErr) {
-    req.log?.error({ err: existingOpenErr, bookingId, changeField }, "change-request: open-request check unavailable");
-    return sendPreconditionUnavailable(res, "We could not check for an existing change request on this booking. Please try again shortly.");
-  }
-  if (existingOpen) {
-    return res.status(409).json({
-      error: "conflict",
-      message: `A pending change request for '${changeField}' already exists. Respond to it before raising another.`,
-    });
+  // The database files it (migration 4467), in one transaction under the lock
+  // of the booking:
+  //
+  //   - it looks at the people, the status and the deadline of the booking
+  //     again, because what was read above may have changed since;
+  //   - "respond to the open one before raising another" holds for two requests
+  //     at the same moment too. A read before the insert let both of them in:
+  //     two live, conflicting proposals for the same booking date or price,
+  //     either of which the counterparty could accept;
+  //   - a request past its own deadline is closed there, and does not stand in
+  //     the way of a new one;
+  //   - the present value is taken from the locked row. An acceptance compares
+  //     the booking with it, and is refused when the booking has another value
+  //     by then.
+  //
+  // The checks above stay in front of it: the layover certification and the
+  // blocked dates have answers of their own.
+  //
+  // Whatever could not be read or written there has filed nothing, so the
+  // answer is a 503 that may be tried again, also where the function is not
+  // installed yet. There is no second way to file a request.
+  const raised = await raiseBookingChange(serviceClient, {
+    actor: auth.user.id,
+    bookingId,
+    field: changeField,
+    proposed: proposedValue,
+    reason,
+  });
+  if (!raised.ok) {
+    if (raised.failure) {
+      req.log?.error(
+        { err: raised.failure, bookingId, changeField },
+        "change-request: not filed",
+      );
+    }
+    return res
+      .status(raised.refusal.status)
+      .json(raised.refusal.body);
   }
 
-  // Capture the current value for audit trail
-  const currentValueMap: Record<string, unknown> = {
-    date: { date: (booking as any).booking_date },
-    start_time: { start_time: (booking as any).start_time },
-    duration_h: { duration_h: (booking as any).duration_h },
-    service: { service_id: (booking as any).package_id },
-    price_usd: { price_usd: (booking as any).total_usd },
-  };
-  const currentValue = currentValueMap[changeField] ?? {};
-
-  const { data: changeReq, error: crErr } = await serviceClient
-    .from("buddy_booking_change_requests")
-    .insert({
-      booking_id: bookingId,
-      requested_by: auth.user.id,
-      change_field: changeField,
-      current_value: currentValue,
-      proposed_value: proposedValue,
-      reason: reason ?? null,
-    })
-    .select()
-    .maybeSingle();
-  if (crErr) return sendError(res, "db_error", crErr.message);
+  // Nobody is told of a request that was refused.
+  //
+  // The row is answered as the database has it, which is what this route
+  // always returned: the app takes the id of the request from it, and reads
+  // the list for the rest.
+  const changeReq = raised.request;
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: "change_request_raised",
@@ -9246,13 +9226,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
 
-  const { data: changeReq } = await serviceClient
+  // Also one that is answered or expired by now: the decision below says which.
+  const { data: changeReq, error: unread } = await serviceClient
     .from("buddy_booking_change_requests")
     .select("*")
     .eq("id", changeRequestId)
     .eq("booking_id", bookingId)
-    .eq("status", "pending")
     .maybeSingle();
+  if (unread && unread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this change request. Please try again shortly.");
   if (!changeReq) return res.status(404).json({ error: "not_found", message: "No pending change request found." });
 
   // The responder must be the OTHER party — not the one who raised the request
@@ -9260,12 +9241,19 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     return res.status(403).json({ error: "forbidden", message: "You cannot respond to your own change request." });
   }
 
-  const newStatus = decision === "accept" ? "approved" : "declined"; const layoverChange = decision === 'accept' && (booking as any).category === 'layover' && (changeReq as any).change_field !== 'meeting_place'; // the place is not part of the certified time
-  const now = new Date().toISOString(), tooLate = (currentStatus?: string) => res.status(409).json({ error: "invalid_transition", message: "This booking can't be changed any more.", ...(currentStatus ? { currentStatus } : {}) });
-  if (decision === "accept" && !CHANGE_ALLOWED_STATUSES.includes((booking as any).status)) return tooLate((booking as any).status); // a date that moves after the cancellation would also change what is refunded
+  // What an acceptance needs is looked at here first, where the answer can say more. None of it decides.
+  const accepting = decision === "accept" && changeStatusNow(changeReq as any) === "pending";
+  if (accepting && !CHANGE_ALLOWED_STATUSES.includes((booking as any).status)) {
+    // A date that moves after the cancellation would also change what is refunded.
+    return res.status(409).json({
+      error: "invalid_transition",
+      message: "This booking can't be changed any more.",
+      currentStatus: (booking as any).status,
+    });
+  }
   // Re-check blocked dates at accept time — the buddy may have blocked the
   // range after the change request was raised.
-  if (decision === "accept" && (changeReq as any).change_field === "date") {
+  if (accepting && (changeReq as any).change_field === "date") {
     const proposedDate = ((changeReq as any).proposed_value ?? {}).date;
     if (typeof proposedDate === "string") {
       const blocking = await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate);
@@ -9273,38 +9261,30 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     }
   }
 
-  // If accepted, apply the proposed change to the booking, first: it may be over by now
-  if (decision === "accept" && !layoverChange) {
-    const field: string = (changeReq as any).change_field;
-    const proposed: Record<string, unknown> = (changeReq as any).proposed_value ?? {};
+  const layover = accepting && (booking as any).category === 'layover' && (changeReq as any).change_field !== 'meeting_place' // the place is not part of the certified time
+    ? await certifyLayoverBuddyChange(serviceClient, booking, changeReq) : null;
+  if (layover && !layover.ok) return res.status(layover.status).json({ error: layover.reason });
 
-    const bookingPatch: Record<string, unknown> = { updated_at: now };
-    if (field === "date" && proposed.date) bookingPatch.booking_date = proposed.date;
-    if (field === "start_time" && proposed.start_time) bookingPatch.start_time = proposed.start_time;
-    if (field === "duration_h" && proposed.duration_h !== undefined) bookingPatch.duration_h = proposed.duration_h;
-    if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
-    if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd; if (field === "meeting_place" && placeIn(proposed.meeting_place)) Object.assign(bookingPatch, placeChange(booking as any, placeIn(proposed.meeting_place)!));
-
-    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id");
-    if (applied.error) {
-      const refusal = bookingChangeRefusal(applied.error, "terms");
-      if (refusal) return res.status(409).json(refusal); if (applied.error.message === "immutable_appointment_terms") return res.status(409).json({ error: "appointment_review_required", message: "An exact appointment does not change. Agree on a new offer." });
-      return sendError(res, "db_error", applied.error.message);
-    }
-    if (affectedRows(applied.data) === 0) return tooLate();
+  // The database decides, in one transaction (migration 4467): the booking and the request change together, or
+  // neither does. Under their locks, and by its own clock after every wait, it looks again at who answers, the
+  // status, the deadline, the value that the request recorded and the blocked dates. One answer wins. Every
+  // other one is refused and told why, and only the winner goes on to the history and the notice below.
+  const decided = await decideBookingChange(serviceClient, {
+    actor: auth.user.id, bookingId, requestId: changeRequestId, decision, note: responseNote, layover: layover?.change,
+  });
+  if (!decided.ok) {
+    if (decided.failure) req.log?.error({ err: decided.failure, bookingId, changeRequestId, decision }, "respond-change-request: nothing was changed");
+    if (decided.blockedDay) return sendBuddyUnavailable(res, decided.blockedDay);
+    if (decided.refusal) return res.status(decided.refusal.status).json(decided.refusal.body);
+    return sendError(res, "db_error", decided.failure?.message ?? "The answer could not be recorded.");
   }
 
-  if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else { const { error: refused } = await serviceClient
-    .from("buddy_booking_change_requests")
-    .update({ status: newStatus, responded_by: auth.user.id, response_note: responseNote ?? null, responded_at: now })
-    .eq("id", changeRequestId); if (refused) return sendError(res, "db_error", refused.message); }
-
   recordBookingEvent(serviceClient, req.log, {
-    booking_id: bookingId, actor_user_id: auth.user.id, event: `change_request_${newStatus}`,
-    from_status: (booking as any).status, to_status: (booking as any).status,
+    booking_id: bookingId, actor_user_id: auth.user.id, event: `change_request_${decided.status}`,
+    from_status: decided.bookingStatus, to_status: decided.bookingStatus,
     metadata: {
       change_request_id: changeRequestId,
-      change_field: (changeReq as any).change_field,
+      change_field: decided.field,
       decision,
       response_note: responseNote ?? null,
     },
@@ -9522,11 +9502,11 @@ router.get("/rent-a-buddy/bookings/:bookingId/change-requests", async (req, res)
 
   const { data, error } = await serviceClient
     .from("buddy_booking_change_requests")
-    .select("id, booking_id, requested_by, change_field, current_value, proposed_value, reason, status, response_note, responded_at, created_at")
+    .select("id, booking_id, requested_by, change_field, current_value, proposed_value, reason, status, response_note, responded_at, expires_at, created_at")
     .eq("booking_id", bookingId)
     .order("created_at", { ascending: false })
     .limit(50);
-  if (error) return sendError(res, "db_error", error.message); const other = (r: any) => r.change_field === "meeting_place" && r.status === "pending", now = (data ?? []).some(other) ? (await serviceClient.from("rent_buddy_bookings").select("category, notes, rab_meeting_label").eq("id", bookingId).maybeSingle()).data : null; // the place as it is, for the suggestions of another one
+  if (error) return sendError(res, "db_error", error.message); const other = (r: any) => r.change_field === "meeting_place" && changeStatusNow(r) === "pending", now = (data ?? []).some(other) ? (await serviceClient.from("rent_buddy_bookings").select("category, notes, rab_meeting_label").eq("id", bookingId).maybeSingle()).data : null; // the place as it is, for the suggestions of another one
 
   return res.json({
     bookingStatus: (booking as any).status,
@@ -9536,7 +9516,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/change-requests", async (req, res)
       currentValue: other(r) && now ? { meeting_place: placeOf(now as any) ?? null } : r.current_value ?? {},
       proposedValue: r.proposed_value ?? {},
       reason: r.reason ?? null,
-      status: r.status,
+      status: changeStatusNow(r), expiresAt: r.expires_at ?? null, // past its deadline it is not open, also while nobody has written that yet
       requestedByMe: r.requested_by === auth.user.id,
       responseNote: r.response_note ?? null,
       respondedAt: r.responded_at ?? null,
@@ -9590,7 +9570,7 @@ export function toPartySupportReport(r: any) {
   };
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
-import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,acceptLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js';
+import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,certifyLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { changeStatusNow, decideBookingChange, raiseBookingChange } from "../services/rentBuddy/ChangeRequests.js";
 
 // ── Confidential safety reports (owner, 2026-12-18), appended at the foot so every cited line keeps its number ──
 // "Keep safety reports confidential. Only authorized administrators may see the
@@ -10043,4 +10023,94 @@ async function refusedForItsWords(client: any, res: any, bookingId: string, by: 
   if (!matches.some((m) => m.severity === "critical" || m.severity === "high")) return false;
   res.status(400).json({ error: "policy_violation", message: "The meeting place contains content that violates Rent a Buddy policy. Please review our policy and try again." });
   return true;
+}
+
+type DecidedTable = "rent_buddy_applications" | "rent_buddy_policy_flags" | "rent_buddy_tag_consents";
+const NOT_STORED = Promise.resolve({ data: [] as { id: string }[], error: null });
+
+/** Stores a decision about a report that is still open, or the same one again; only over the state that was read. No row: it was decided otherwise. */
+function decideFlag(serviceClient: any, flag: any, decision: "dismissed" | "resolved" | "escalated", notes: string | null): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
+  if (!["open", "reviewing", "escalated", decision].includes(flag.status)) return NOT_STORED;
+  // Keep every payload statically checkable. Clear excerpts only for deleted accounts.
+  const now = new Date().toISOString();
+  const write = decision === "escalated"
+    ? serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: notes, updated_at: now })
+    : flag.flagged_user_id === null
+      ? serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: null, matched_text_excerpt: null, resolved_at: now })
+      : serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: notes, resolved_at: now });
+  return write.eq("id", flag.id).eq("status", flag.status).select("id");
+}
+
+/** The answer of the person who would be tagged, which they may change. One that was withdrawn is not given again: that takes a new request (askAgain). */
+function decideConsent(serviceClient: any, consent: any, answer: "approved" | "declined", reason: string | null = null): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
+  if (!["pending", "approved", "declined"].includes(consent.consent_status)) return NOT_STORED;
+  const now = new Date().toISOString();
+  const write = answer === "approved"
+    ? serviceClient.from("rent_buddy_tag_consents").update({ consent_status: answer, resolved_at: now })
+    : serviceClient.from("rent_buddy_tag_consents").update({ consent_status: answer, decline_reason: reason, resolved_at: now });
+  return write.eq("id", consent.id).eq("consent_status", consent.consent_status).select("id");
+}
+
+async function readDecision(serviceClient: any, table: DecidedTable, id: string): Promise<{ state: string | null; error: { message: string } | null }> {
+  const { data, error } = table === "rent_buddy_applications" ? await serviceClient.from("rent_buddy_applications").select("status").eq("id", id).maybeSingle()
+    : table === "rent_buddy_policy_flags" ? await serviceClient.from("rent_buddy_policy_flags").select("status").eq("id", id).maybeSingle()
+    : await serviceClient.from("rent_buddy_tag_consents").select("consent_status").eq("id", id).maybeSingle();
+  return { state: data?.status ?? data?.consent_status ?? null, error };
+}
+const decidedAs = async (serviceClient: any, table: DecidedTable, id: string, wanted: string) => (await readDecision(serviceClient, table, id)).state === wanted;
+
+/** Nothing was stored: somebody else decided first. The same decision is an answer, any other a refusal in words. */
+async function answerDecidedMeanwhile(res: any, serviceClient: any, table: DecidedTable, id: string, wanted: string) {
+  const { state, error } = await readDecision(serviceClient, table, id);
+  if (error) return sendError(res, "db_error", error.message);
+  if (state === null) return res.status(404).json({ error: "not_found" });
+  if (state === wanted) return res.json({ ok: true });
+  if (table === "rent_buddy_tag_consents") return sendError(res, "conflict", state === "removed" || state === "auto_removed" ? "This tagging request was withdrawn, so nothing was changed." : "This tagging request was answered meanwhile, so nothing was changed. Look at it again before you decide.");
+  const word = state === "resolved" ? "confirmed" : state.replace(/_/g, " ");
+  return sendError(res, "conflict", table === "rent_buddy_applications" ? `This application is ${word} by now, so nothing was changed. Look at it again before you decide.` : `This report is ${word} by now, so nothing was changed.`);
+}
+
+/** In `decline_reason` of a request that the person who asked took back themselves, while nobody had refused it. Only then may they ask again. */
+const WITHDRAWN_BY_REQUESTER = "withdrawn_by_requester";
+
+async function withdrawConsent(serviceClient: any, consent: any, by: string): Promise<{ error: { message: string } | null }> {
+  const now = new Date().toISOString();
+  if (consent.requester_id === by && ["pending", "approved"].includes(consent.consent_status)) {
+    const { data, error } = await serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now, decline_reason: WITHDRAWN_BY_REQUESTER }).eq("id", consent.id).eq("consent_status", consent.consent_status).select("id");
+    if (error || affectedRows(data) > 0) return { error };
+  }
+  // The other person says no with this, so it ends the right to ask again.
+  const write = consent.requester_id !== by && consent.decline_reason === WITHDRAWN_BY_REQUESTER
+    ? serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now, decline_reason: null })
+    : serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now });
+  return write.eq("id", consent.id);
+}
+
+/** Opens a request again that the person who asked had withdrawn. No row: it stands as the other person answered it. */
+async function askAgain(serviceClient: any, existing: any, postId: string | null): Promise<{ data: any; error: { message: string } | null }> {
+  if (existing.consent_status !== "removed" || existing.decline_reason !== WITHDRAWN_BY_REQUESTER) return { data: null, error: null };
+  return serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "pending", decline_reason: null, resolved_at: null, post_id: postId })
+    .eq("id", existing.id).eq("consent_status", "removed").eq("decline_reason", WITHDRAWN_BY_REQUESTER).select().maybeSingle();
+}
+
+/** The id of the penalty for a flag, always the same: two confirmations at once cannot store two. */
+function flagPenaltyId(flagId: string): string {
+  const h = createHash("sha256").update(`rent_buddy_policy_flag_confirmed:${flagId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function penaltyOutcome(req: any, flagId: string, done: { ok: boolean; skipReason?: string; err?: unknown }): "recorded" | "failed" | "not_applicable" {
+  if (done.ok || done.skipReason === "dedup") return "recorded";
+  if (done.skipReason === "flag_off") return "not_applicable";
+  req.log?.error?.({ flagId, reason: done.skipReason, err: done.err }, "rent-a-buddy: the penalty for a confirmed flag was not recorded");
+  return "failed";
+}
+
+/** The page was changed after this administrator had read it, so it was not activated. Another one who activated it is an answer; a rejection or a suspension stands. */
+async function answerNotReactivated(res: any, serviceClient: any, buddyId: string) {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status").eq("id", buddyId).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return res.status(404).json({ error: "not_found" });
+  if (data.status === "active" && data.admin_status === "active") return res.json({ ok: true });
+  return sendError(res, "conflict", `This Buddy is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at the page again before you decide.`);
 }

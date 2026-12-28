@@ -109,13 +109,19 @@ interface FakeState {
    *  error (and no data) for the next insert on that table, then clears it. */
   insertErrorOverrides?: Record<string, any>;
   /** Map of table name → error object. When set the fake client returns this
-   *  error (and no data) for the next update on that table, then clears it. */
+   *  error (and no data) for the next update on that table, then clears it.
+   *  A list of errors is for as many updates, one after the other. */
   updateErrorOverrides?: Record<string, any>;
   /** Map of table name → { matchEq?, error }. When set the fake client returns
    *  this error (and no data) for the next select on that table whose filters
    *  include the given eq match (or unconditionally if matchEq is omitted),
-   *  then clears the override. */
-  selectErrorOverrides?: Record<string, { matchEq?: { col: string; val: any }; error: any }>;
+   *  then clears the override. With `stays` it is not cleared. */
+  selectErrorOverrides?: Record<string, { matchEq?: { col: string; val: any }; error: any; stays?: boolean }>;
+  /** rab_rescue_meetups and rab_served_segments, which rab_review_right reads. */
+  meetups?:            { offer_id: string; generation: number; verified_at: string | null }[];
+  servedSegments?:     { booking_id: string; buddy_id: string; began_at: string; ended_at: string }[];
+  /** Map of function name → error object that it answers with. */
+  rpcErrors?:          Record<string, any>;
 }
 
 let state: FakeState = {};
@@ -151,6 +157,33 @@ function buddyProfiles(): Record<string, any> {
   assert.ok(state.buddyProfiles, "setupState() must have seeded buddyProfiles");
   return state.buddyProfiles;
 }
+
+/**
+ * rab_review_right (4210) over the rows of the fake: a right only for the two people of a booking whose meeting was
+ * confirmed for its present generation, that was served, and that has one of the three statuses after a service.
+ * The function itself is tested in db/rabReviewOneReleaseRule.db.test.ts.
+ */
+function reviewRight(actor: string, bookingId: string): any[] {
+  const b = state.bookings?.[bookingId], buddyUser = b && state.buddyProfiles?.[b.buddy_id]?.user_id;
+  if (!b || !buddyUser || buddyUser === b.traveler_id || ![buddyUser, b.traveler_id].includes(actor)) return [];
+  const met = state.meetups?.find((m) => m.offer_id === b.id && m.generation === b.rab_generation && m.verified_at && m.verified_at === b.started_at);
+  if (!met || !["completed", "completed_pending_traveler_confirmation", "disputed"].includes(b.status)) return [];
+  const segment = state.servedSegments?.find((x) => x.booking_id === b.id && x.buddy_id === b.buddy_id && x.began_at === met.verified_at);
+  const ended = segment?.ended_at ?? b.completed_at;
+  if (!ended || Date.parse(ended) <= Date.parse(met.verified_at!)) return [];
+  const traveler = actor === b.traveler_id;
+  return [{ subject_id: traveler ? buddyUser : b.traveler_id, direction: traveler ? "traveler" : "buddy", began_at: met.verified_at, ended_at: ended }];
+}
+/** rab_review_receipts (4310): one's own reviews of the booking, and those about oneself that are released. The fake has no objections. */
+function reviewReceipts(actor: string, bookingId: string): any[] {
+  const out = (r: any) => r.is_public && r.blind_until && Date.parse(r.blind_until) <= Date.now() && ["approved", "auto_approved"].includes(r.moderation_status);
+  return (state.reviews ?? []).filter((r) => r.booking_id === bookingId && (r.reviewer_id === actor || (r.reviewee_id === actor && out(r))))
+    .map((r) => ({ id: r.id, authored: r.reviewer_id === actor, rating: r.rating, body: r.body ?? null, appeal_state: null }));
+}
+const MET_AT = new Date(Date.now() - 26 * 3_600_000).toISOString(), ENDED_AT = new Date(Date.now() - 24 * 3_600_000).toISOString();
+/** What a booking has after a confirmed meeting and a service, and the row of that meeting. */
+const SERVED = { rab_generation: 0, started_at: MET_AT, completed_at: ENDED_AT };
+const meeting = (bookingId: string) => ({ offer_id: bookingId, generation: 0, verified_at: MET_AT });
 
 function makeClient(userId: string, role = "user") {
   const inserted: any[] = [];
@@ -353,10 +386,15 @@ function makeClient(userId: string, role = "user") {
         // Handle updates / deletes
         if (this._updateData !== null) {
           // If a per-table error override is armed for updates, return the error and disarm it.
+          observedUpdates.push(t);
           if (state.updateErrorOverrides?.[t]) {
-            const err = state.updateErrorOverrides[t];
-            delete state.updateErrorOverrides[t];
+            const armed = state.updateErrorOverrides[t];
+            const err = Array.isArray(armed) ? armed.shift() : armed;
+            if (!Array.isArray(armed) || armed.length === 0) delete state.updateErrorOverrides[t];
             return { data: null, error: err };
+          }
+          if (t === "rent_buddy_reviews" && this._updateData !== "__delete__") {
+            for (const r of state.reviews ?? []) if (this._filters.every(([op, col, val]) => op !== "eq" || r[col] === val)) Object.assign(r, this._updateData);
           }
           if (t === "buddy_availability_exceptions" && this._updateData === "__delete__") {
             let rows = (state as any).availabilityExceptions ?? [];
@@ -452,7 +490,7 @@ function makeClient(userId: string, role = "user") {
               ([op, col, val]) => op === "eq" && col === override.matchEq!.col && val === override.matchEq!.val,
             );
           if (matches) {
-            delete state.selectErrorOverrides[t];
+            if (!override.stays) delete state.selectErrorOverrides[t];
             return { data: null, error: override.error };
           }
         }
@@ -764,6 +802,12 @@ function makeClient(userId: string, role = "user") {
 
   return withAnswerOwner({ // RAB-05: Accept/Decline/Suggest write through SQL owners; see helpers/answerOwnerFake.ts
     from: (table: string) => fakeTable(table),
+    rpc: async (name: string, args: any) => {
+      if (state.rpcErrors?.[name]) return { data: null, error: state.rpcErrors[name] };
+      if (name === "rab_review_right") return { data: reviewRight(args.p_actor, args.p_booking), error: null };
+      if (name === "rab_review_receipts") return { data: reviewReceipts(args.p_actor, args.p_booking), error: null };
+      return { data: null, error: { code: "PGRST202", message: `fake: no rpc ${name}` } };
+    },
     auth: {
       getUser: async (token: string) => {
         if (token === FAKE_TOKEN)  return { data: { user: { id: USER_ID } }, error: null };
@@ -783,6 +827,7 @@ before(async () => {
   // Same alias rewrite as production (app.ts) so tests exercise the exact URLs
   // the mobile client calls, e.g. /api/buddy-bookings/:id/rebook.
   app.use(specAliasRewrite);
+  app.use((r, _res, next) => { (r as any).log = { info() {}, warn() {}, debug() {}, error: (...said: unknown[]) => { loggedErrors.push(said); } }; next(); });
   app.use("/api", rentABuddyRouter);
 
   await new Promise<void>((resolve) => {
@@ -799,6 +844,9 @@ after(() => {
 });
 
 const observedInserts: {table:string}[] = [];
+const observedUpdates: string[] = [];
+/** What the routes logged as an error: [what about, the words]. */
+const loggedErrors: unknown[][] = [];
 function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>) {
   observedInserts.length = 0;
   const { featureFlags: extraFlags, ...restExtra } = extra;
@@ -1345,10 +1393,11 @@ describe("safety checkin", () => {
 describe("double-blind reviews", () => {
   it("review is not immediately public after first submission", async () => {
     setupState({
+      meetups: [meeting(BOOKING_ID)],
       bookings: {
         [BOOKING_ID]: {
           id: BOOKING_ID, buddy_id: BUDDY_PROF, traveler_id: USER_ID,
-          status: "completed", payment_mode: "full_in_app",
+          ...SERVED, status: "completed", payment_mode: "full_in_app",
           booking_date: new Date().toISOString().slice(0, 10),
           duration_h: 2, city: "Tokyo", category: "city",
           total_usd: 50, deposit_usd: 50, cash_balance_usd: 0,
@@ -1369,10 +1418,11 @@ describe("double-blind reviews", () => {
 
   it("keeps submissions private until policy and moderation allow release", async () => {
     setupState({
+      meetups: [meeting(BOOKING_ID)],
       bookings: {
         [BOOKING_ID]: {
           id: BOOKING_ID, buddy_id: BUDDY_PROF, traveler_id: USER_ID,
-          status: "completed", payment_mode: "full_in_app",
+          ...SERVED, status: "completed", payment_mode: "full_in_app",
           booking_date: new Date().toISOString().slice(0, 10),
           duration_h: 2, city: "Tokyo", category: "city",
           total_usd: 50, deposit_usd: 50, cash_balance_usd: 0,
@@ -1514,11 +1564,12 @@ describe("application", () => {
 describe("review display (ID domain regression)", () => {
   it("review is stored with buddy user_id as reviewee_id, not profile_id", async () => {
     setupState({
+      meetups: [meeting(BOOKING_ID)],
       bookings: {
         [BOOKING_ID]: {
           id: BOOKING_ID, buddy_id: BUDDY_PROF, traveler_id: USER_ID,
           booking_date: new Date().toISOString().slice(0, 10),
-          status: "completed", payment_mode: "full_in_app",
+          ...SERVED, status: "completed", payment_mode: "full_in_app",
           total_usd: 50, deposit_usd: 50, cash_balance_usd: 0,
           cash_balance_confirmed_by_traveler: null,
           cash_balance_confirmed_by_buddy: null,
@@ -2330,7 +2381,7 @@ describe("Rent a Buddy — booking: category risk levels", () => {
 // ── Review moderation: moderation_status + one-review-per-booking ─────────────
 
 describe("Rent a Buddy — reviews: moderation and duplicate guard", () => {
-  const COMPLETED_BOOKING_ID = "completed-bk-1";
+  const COMPLETED_BOOKING_ID = "c0000000-0000-4000-a000-000000000001";
 
   function setupReviewState(extraReviews: any[] = []) {
     state = {
@@ -2345,13 +2396,14 @@ describe("Rent a Buddy — reviews: moderation and duplicate guard", () => {
       bookings: {
         [COMPLETED_BOOKING_ID]: {
           id: COMPLETED_BOOKING_ID, traveler_id: USER_ID, buddy_id: BUDDY_PROF,
-          status: "completed", city: "Tokyo",
+          ...SERVED, status: "completed", city: "Tokyo",
           booking_date: "2025-06-01",
           payment_mode: "full_in_app", total_usd: 50,
           created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         },
       },
       reviews: extraReviews,
+      meetups: [meeting(COMPLETED_BOOKING_ID)],
     };
     const client = withVerifiedBookingParties(makeClient(USER_ID), "everyone");
     _setTestClient(client as any, true);
@@ -2416,7 +2468,17 @@ describe("Rent a Buddy — reviews: moderation and duplicate guard", () => {
     assert.equal(r.body.error, "already_reviewed");
   });
 
-  it("review on non-completed booking returns 400", async () => {
+  it("a review that asks to be anonymous is refused before anything is stored: the other person would see whose it is", async () => {
+    for (const [isPublic, status] of [[false, 409], [true, 201]] as const) {
+      setupReviewState([]);
+      const r = await req("POST", `/api/rent-a-buddy/bookings/${COMPLETED_BOOKING_ID}/review`, { rating: 2, body: "Between us", isPublic });
+      assert.equal(r.status, status, JSON.stringify(r.body));
+      assert.equal((state.reviews ?? []).length, isPublic ? 1 : 0);
+      if (!isPublic) assert.deepEqual([r.body.error, /not anonymous/.test(r.body.message)], ["review_not_anonymous", true]);
+    }
+  });
+
+  it("review on a booking without a verified service returns 409 verified_segment_required", async () => {
     state = {
       featureFlags: { rent_buddy_enabled: { flag: "rent_buddy_enabled", enabled: true } },
       profiles: { [USER_ID]: { id: USER_ID, trust_score: 80 } },
@@ -2437,8 +2499,96 @@ describe("Rent a Buddy — reviews: moderation and duplicate guard", () => {
     _setTestClient(client as any, true);
     _setTestServiceClient(client as any);
     const r = await req("POST", "/api/rent-a-buddy/bookings/pending-bk/review", { rating: 5 });
-    assert.equal(r.status, 400, JSON.stringify(r.body));
-    assert.equal(r.body.error, "invalid_payload");
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.error, "verified_segment_required");
+    assert.deepEqual(state.reviews ?? [], []);
+  });
+
+  const submit = (token = FAKE_TOKEN) => req("POST", `/api/rent-a-buddy/bookings/${COMPLETED_BOOKING_ID}/review`, { rating: 5, body: "Good day" }, token);
+  const right = (token = FAKE_TOKEN) => req("GET", `/api/rent-a-buddy/bookings/${COMPLETED_BOOKING_ID}/review-right`, undefined, token);
+  const DOWN = { code: "57014", message: "canceling statement due to statement timeout" };
+
+  it("both people may review after a service, also while the traveler has not confirmed it or disputes it; the status alone is not enough", async () => {
+    for (const status of ["completed", "completed_pending_traveler_confirmation", "disputed"]) for (const token of [FAKE_TOKEN, BUDDY_TOKEN]) {
+      setupReviewState();
+      state.bookings![COMPLETED_BOOKING_ID].status = status;
+      const saved = await submit(token);
+      assert.equal(saved.status, 201, `${status}, ${token}: ${JSON.stringify(saved.body)}`);
+      assert.deepEqual(state.reviews!.map((r) => [r.reviewer_id, r.reviewee_id, r.role]), [token === FAKE_TOKEN ? [USER_ID, BUDDY_USER, "traveler"] : [BUDDY_USER, USER_ID, "buddy"]]);
+    }
+    const without: Record<string, () => void> = {
+      "nobody confirmed the meeting": () => { state.meetups = []; },
+      "the meeting was of an earlier Buddy": () => { state.bookings![COMPLETED_BOOKING_ID].rab_generation = 1; },
+      "the service has no end": () => { state.bookings![COMPLETED_BOOKING_ID].completed_at = null; },
+    };
+    for (const [what, change] of Object.entries(without)) {
+      setupReviewState(); change();
+      const refused = await submit();
+      assert.deepEqual([refused.status, refused.body.error, state.reviews], [409, "verified_segment_required", []], what);
+      const asked = await right();
+      assert.deepEqual([asked.status, asked.body.eligible], [200, false], what);
+    }
+    setupReviewState();
+    assert.equal((await submit(ADMIN_TOKEN)).status, 403, "somebody who is not on the booking");
+    assert.deepEqual(state.reviews, []);
+  });
+
+  it("what cannot be read is 503 and stores nothing: never 'not yours', 'not found' or 'not available'", async () => {
+    const down = (table: string) => () => { state.selectErrorOverrides = { [table]: { error: DOWN, stays: true } }; };
+    const unread: Record<string, () => void> = {
+      "the right": () => { state.rpcErrors = { rab_review_right: DOWN }; },
+      "the switch": () => { state.selectErrorOverrides = { feature_flags: { matchEq: { col: "flag", val: "rent_buddy_enabled" }, error: DOWN, stays: true } }; },
+      "the booking": down("rent_buddy_bookings"), "the Buddy profile": down("rent_buddy_profiles"), "the earlier review": down("rent_buddy_reviews"),
+    };
+    for (const [what, change] of Object.entries(unread)) for (const token of [FAKE_TOKEN, BUDDY_TOKEN]) {
+      setupReviewState(); change(); loggedErrors.length = 0;
+      const r = await submit(token);
+      assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "precondition_unavailable", true], `${what}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual(state.reviews, [], what);
+      assert.doesNotMatch(JSON.stringify(loggedErrors), /alert/, `${what}: the log is about a review`);
+    }
+    // A booking that is not there, and an id that is none, are still "not found".
+    setupReviewState(); state.bookings = {};
+    assert.equal((await submit()).status, 404);
+    setupReviewState(); state.selectErrorOverrides = { rent_buddy_bookings: { error: { code: "22P02", message: "invalid input syntax for type uuid" } } };
+    assert.equal((await submit()).status, 404);
+  });
+
+  it("while Rent a Buddy is off a review is refused as such", async () => {
+    setupReviewState(); state.featureFlags = { rent_buddy_enabled: { flag: "rent_buddy_enabled", enabled: false } };
+    const off = await submit();
+    assert.deepEqual([off.status, off.body.error, state.reviews], [403, "feature_disabled", []]);
+    setupReviewState(); state.featureFlags = {};
+    assert.deepEqual([(await submit()).status, state.reviews], [403, []], "a switch that was never set is off");
+  });
+
+  it("review-right offers a review only while the switch is on, and does not guess when it cannot be read", async () => {
+    setupReviewState();
+    assert.deepEqual([(await right()).body.eligible, (await right(BUDDY_TOKEN)).body.eligible, (await right(ADMIN_TOKEN)).body.eligible], [true, true, false]);
+
+    state.featureFlags = { rent_buddy_enabled: { flag: "rent_buddy_enabled", enabled: false } };
+    const off = await right();
+    assert.deepEqual([off.status, off.body.eligible], [200, false]);
+
+    for (const what of ["feature_flags", "rab_review_right", "rab_review_receipts"]) {
+      setupReviewState(); loggedErrors.length = 0;
+      if (what === "feature_flags") state.selectErrorOverrides = { feature_flags: { matchEq: { col: "flag", val: "rent_buddy_enabled" }, error: DOWN, stays: true } };
+      else state.rpcErrors = { [what]: DOWN };
+      const r = await right();
+      assert.deepEqual([r.status, r.body.error, r.body.eligible], [503, "precondition_unavailable", undefined], what);
+      assert.doesNotMatch(JSON.stringify(loggedErrors), /alert/, what);
+    }
+  });
+
+  it("review-right offers no second review, and shows one's own at once and the other's only when it is released", async () => {
+    const theirs = { id: "rv-theirs", booking_id: COMPLETED_BOOKING_ID, reviewer_id: BUDDY_USER, reviewee_id: USER_ID, role: "buddy", rating: 4, is_public: false, moderation_status: "pending_moderation", blind_until: new Date(Date.now() + 86_400_000).toISOString() };
+    setupReviewState([theirs]);
+    assert.deepEqual((await right()).body, { eligible: true, reviews: [] }, "that the other one has written is not told");
+    assert.equal((await submit()).status, 201);
+    const after = (await right()).body;
+    assert.deepEqual([after.eligible, after.reviews.map((r: any) => r.authored)], [false, [true]]);
+    Object.assign(state.reviews![0]!, { is_public: true, moderation_status: "approved", blind_until: new Date(Date.now() - 1000).toISOString() });
+    assert.deepEqual((await right()).body.reviews.map((r: any) => r.authored).sort(), [false, true]);
   });
 });
 
@@ -2608,6 +2758,41 @@ describe("Rent a Buddy — admin: review approve and reject", () => {
     assert.equal(r.body.ok, true);
     const action = state.adminActions?.find((a: any) => a.action === "review_rejected");
     assert.ok(action, "admin action should be logged");
+  });
+
+  const DEADLOCK = { code: "40P01", message: "deadlock detected" };
+  const decisions = [["approve", "approved"], ["reject", "rejected"]] as const;
+  const decide = async (how: string) => {
+    observedUpdates.length = 0; loggedErrors.length = 0;
+    const r = await req("POST", `/api/rent-a-buddy/admin/reviews/${REVIEW_ID}/${how}`, {}, ADMIN_TOKEN);
+    return { status: r.status, tries: observedUpdates.filter((t) => t === "rent_buddy_reviews").length, now: state.reviews![0]!.moderation_status, records: state.adminActions!.map((a) => a.action) };
+  };
+
+  it("a decision that ends in a deadlock is made again, and is recorded once", async () => {
+    for (const [how, word] of decisions) for (const met of [1, 2]) {
+      setupAdminReviewState(); state.updateErrorOverrides = { rent_buddy_reviews: Array(met).fill(DEADLOCK) };
+      assert.deepEqual(await decide(how), { status: 200, tries: met + 1, now: word, records: [`review_${word}`] }, `${how}, ${met}`);
+    }
+  });
+
+  it("it is not made again without end, and not after any other error; what was not stored is not recorded", async () => {
+    for (const [how] of decisions) {
+      setupAdminReviewState(); state.updateErrorOverrides = { rent_buddy_reviews: Array(9).fill(DEADLOCK) };
+      assert.deepEqual(await decide(how), { status: 500, tries: 3, now: "pending_moderation", records: [] }, how);
+      setupAdminReviewState(); state.updateErrorOverrides = { rent_buddy_reviews: { code: "55P03", message: "lock not available" } };
+      assert.deepEqual(await decide(how), { status: 500, tries: 1, now: "pending_moderation", records: [] }, how);
+    }
+  });
+
+  it("a decision whose record could not be written stands, and is an error in the log", async () => {
+    for (const [how, word] of decisions) {
+      setupAdminReviewState(); state.insertErrorOverrides = { rent_buddy_admin_actions: { code: "57014", message: "statement timeout" } };
+      assert.deepEqual(await decide(how), { status: 200, tries: 1, now: word, records: [] }, how);
+      const said = loggedErrors.filter(([, words]) => /record of the decision could not be written/.test(String(words)));
+      assert.deepEqual(said.map(([about]) => [(about as any).reviewId, (about as any).adminId]), [[REVIEW_ID, ADMIN_USER]], how);
+      setupAdminReviewState(); await decide(how);
+      assert.deepEqual(loggedErrors.filter(([, words]) => /record of the decision/.test(String(words))), [], "a stored record is no error");
+    }
   });
 
   it("non-admin cannot approve a review", async () => {

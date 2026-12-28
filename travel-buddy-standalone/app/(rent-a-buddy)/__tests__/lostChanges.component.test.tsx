@@ -178,6 +178,7 @@ describe('booking page and live session', () => {
   it('a session whose end got no answer is not ended a second time when the server already did', async () => {
     on('getBooking').mockResolvedValueOnce(booking()).mockResolvedValue(booking({ status: 'completed' }));
     on('completeBooking').mockResolvedValue(unanswered);
+    on('getReviewRight').mockResolvedValue(ok({ eligible: true, reviews: [] }));
     await render(<Active />); await settle();
     await press(screen.getByText('End session'));
     await press(screen.getAllByText('End session').at(-1)!);
@@ -593,6 +594,30 @@ describe('what the server takes once', () => {
     await press(screen.getByText(/^Submit/));
     expect(screen.getByText('Thank you for your review!')).toBeTruthy();
     expect(alerts()).toHaveLength(1);
+  });
+
+  it('offers no anonymous review and sends no such wish: the other person sees whose it is', async () => {
+    on('submitReview').mockResolvedValue(ok({ review: null }));
+    await rate();
+    expect(screen.queryByText(/anonym/i)).toBeNull();
+    expect(screen.queryByText('Public')).toBeNull();
+    expect(screen.getByText(/The other person on the booking can see that it is from you\./)).toBeTruthy();
+    await press(screen.getByText(/^Submit/));
+    const [id, sent] = on('submitReview').mock.calls[0]!;
+    expect([id, Object.keys(sent).filter((key) => /public|anonym/i.test(key)), sent.rating > 0]).toEqual(['bk-1', [], true]);
+  });
+
+  it.each([
+    ['verified_segment_required', /meeting that was confirmed in the app and a service that took place/],
+    ['already_reviewed', /already reviewed this booking/],
+    ['precondition_unavailable', /nothing was changed\. Please try again in a moment/],
+  ])('a review refused with %s says why', async (error, words) => {
+    on('submitReview').mockResolvedValue({ ok: false, error });
+    await rate();
+    await press(screen.getByText(/^Submit/));
+    expect(alerts()).toEqual([expect.stringMatching(words)]);
+    expect(alerts()[0]).not.toMatch(/on our side/);
+    expect(screen.queryByText('Thank you for your review!')).toBeNull();
   });
 
   it.each([[true, 'the first one arrived'], [false, 'CONTROL: there was one before']])('"already reviewed" after a press without an answer: %s, %s', async (after) => {

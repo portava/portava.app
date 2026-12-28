@@ -138,7 +138,7 @@ export function bookingErrorCopy(
     const actionable = code === 'identity_verification_required' ? 'Rent a Buddy bookings require a current identity check. Open verification to check your status and continue.' : BOOKING_ACTIONABLE_COPY[code];
     if (actionable) return actionable; const ineligible = BOOKING_INELIGIBLE_COPY[code]; if (ineligible) return ineligible; const knownFailure = BOOKING_FAILURE_COPY[code]; if (knownFailure) return knownFailure; // census-trust §31: one line, so cited lines keep their numbers
   }
-  return errorCopy(code, fallback ?? GENERIC_BOOKING_ERROR);
+  return errorCopy(code, fallback ?? (code === 'precondition_unavailable' ? NOT_CHECKED : GENERIC_BOOKING_ERROR));
 }
 
 // ── The three-way decision, in ONE place ─────────────────────────────────────
@@ -245,10 +245,24 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
   appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',
   booking_changed: 'This booking changed while you were looking at it. Check it, then try again.',
+  // An answer to a suggested change that came second or too late. The panel reads the booking and its changes again.
+  change_request_decided: 'This change was answered already, so nothing was changed now. Check the booking to see what applies.',
+  change_request_expired: 'This change can no longer be answered, because the time for it is over. The booking stays as it was. You can suggest the change again.',
+  change_request_stale: 'The booking or this suggestion changed in the meantime, so the change was not made. Check the booking, then suggest it again.',
+  change_request_unusable: "This change can't be put on the booking, so nothing was changed. Decline it and suggest another one.",
+  schedule_conflict: 'Another booking takes that time, so nothing was changed. Suggest another time.',
+  // About the person's own Buddy page: sending it for review, pausing it, opening it again.
+  admin_hold: 'Our team has put your Buddy page on hold, so nothing was changed. If you think this is wrong, contact support.',
+  invalid_state: "This can't be done as your Buddy page stands now, so nothing was changed. Open the page again to see where it stands.",
   // Another Buddy is booked while an earlier payment of the same request may still go through, or was taken. Nobody is told here
   // that they were not charged.
   prior_payment_reconciliation_required: "We're still checking the payment for your earlier booking, so this can't go ahead yet. Please try again in a few minutes. If this keeps happening, contact support.",
+  verified_segment_required: "This booking can't be reviewed. A review needs a meeting that was confirmed in the app and a service that took place.",
+  review_not_anonymous: 'The other person on this booking can see who wrote the review. Nothing was saved. Choose Public only if you want to share it.',
+  already_reviewed: 'You have already reviewed this booking. A booking takes one review from you.',
 };
+/** The server could not read something it has to know first, so it did nothing. A caller that can say what it was says so itself. */
+const NOT_CHECKED = "We couldn't check something we need to know first, so nothing was changed. Please try again in a moment.";
 
 // census-trust §31 (TV-5b): 403 `age_verification_required` (in
 // BOOKING_ACTIONABLE_COPY above) — the location checks age and no date of
@@ -272,6 +286,21 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
  layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
 };
+
+/** Refusals of a suggested change or of the answer to one. Elsewhere the same codes are about something else, and the caller has its own words. */
+const CHANGE_REFUSED_COPY: Record<string, string> = {
+  request_expired: "The time to answer this booking request is over, so it can't be changed any more.",
+  invalid_transition: "This booking can't be changed any more, so nothing was changed. Check the booking to see where it stands.",
+  buddy_unavailable: "The Buddy doesn't take bookings on that day, so nothing was changed. Suggest another day.",
+  precondition_unavailable: "This isn't possible at the moment, so nothing was changed. Please try again in a few minutes.",
+};
+export const changeRefusedCopy = (code: string | null | undefined, fallback: string): string => (code && CHANGE_REFUSED_COPY[code]) || fallback;
+
+/** The change on the screen is not open any more: answered, over or replaced, or the booking itself is. What the server holds has to be read again. */
+export function changeIsOver(code: string | null | undefined): boolean {
+  return code === 'change_request_decided' || code === 'change_request_expired' || code === 'change_request_stale'
+    || code === 'request_expired' || code === 'invalid_transition';
+}
 
 /** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
 export function noReply(res: { ok: boolean; error?: string; transportFailed?: boolean; httpStatus?: number; uncertain?: boolean }): boolean {

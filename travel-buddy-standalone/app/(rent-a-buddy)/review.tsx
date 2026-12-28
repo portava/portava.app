@@ -44,7 +44,6 @@ export default function RentABuddyReview() {
   const [categoryRatings, setCategoryRatings] = useState<Record<string, number>>({});
   const [publicBody, setPublicBody] = useState('');
   const [privateNote, setPrivateNote] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
   const unanswered = useRef(false); // an earlier press got no reply
@@ -70,7 +69,6 @@ export default function RentABuddyReview() {
       const res = await submitReview(bookingId, {
         rating: overallRating,
         body: publicBody || undefined,
-        isPublic,
         categoryRatings: Object.keys(ratedCategories).length ? ratedCategories : undefined,
         privateNote: privateNote.trim() || undefined,
         safetyScore: categoryRatings.safety || undefined,
@@ -168,7 +166,7 @@ export default function RentABuddyReview() {
         {/* Public review */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Public review</Text>
-          <Text style={styles.sectionSub}>Share your experience — visible to other travelers once both reviews are published.</Text>
+          <Text style={styles.sectionSub}>Share your experience — other travelers can see it once it has been checked and both reviews are approved, or the waiting time is over. The other person on the booking can see that it is from you.</Text>
           <TextInput
             style={styles.textArea}
             value={publicBody}
@@ -178,20 +176,6 @@ export default function RentABuddyReview() {
             multiline
             numberOfLines={4}
           />
-          <View style={styles.visibilityRow}>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: isPublic }}
-              style={[styles.visPill, isPublic && styles.visPillActive]}
-              onPress={() => setIsPublic(true)}
-            >
-              <Text style={[styles.visPillText, isPublic && styles.visPillTextActive]}>Public</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: !isPublic }}
-              style={[styles.visPill, !isPublic && styles.visPillActive]}
-              onPress={() => setIsPublic(false)}
-            >
-              <Text style={[styles.visPillText, !isPublic && styles.visPillTextActive]}>Anonymous</Text>
-            </Pressable>
-          </View>
         </View>
 
         {/* Private note */}
@@ -273,11 +257,6 @@ const styles = StyleSheet.create({
     padding: space.md, ...t.body, color: color.ink,
     height: 100, textAlignVertical: 'top',
   },
-  visibilityRow: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  visPill: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  visPillActive: { backgroundColor: color.ink, borderColor: color.ink },
-  visPillText: { ...t.small, fontWeight: '600', color: color.ink },
-  visPillTextActive: { color: color.onInk },
   privateHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   stickyBottom: {
     position: 'absolute', bottom: 0, left: 0, right: 0,

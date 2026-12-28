@@ -9,7 +9,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
-import { getBooking, addExtraTime, reportBooking, setSafeReturnCheckIn, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { getBooking, addExtraTime, reportBooking, setSafeReturnCheckIn, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, getReviewRight, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
 import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState'; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
@@ -318,7 +318,14 @@ export default function RentABuddyActive() {
   // "End session" COMPLETES the booking on the server (the traveller's completion
   // is final; the buddy's opens the traveller's confirmation window). It used to
   // only navigate to the review screen, so the booking stayed in_progress forever
-  // and the review route — which requires `completed` — refused the review.
+  // and the review was refused.
+  /** The review form only for a booking that the server says can be reviewed. The booking page offers the review as well, with a retry: so also when that could not be read. */
+  const leaveEnded = async (id: string, account: ReturnType<typeof currentAccountKey>) => {
+    setEnding(true); const right = await getReviewRight(id);
+    setEnding(false); if (loginEnded(account)) return;
+    if (right.ok && right.data.eligible) router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: id } });
+    else router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } });
+  };
   const handleEnd = async () => {
     setEndVisible(false);
     if (!booking || ending) return;
@@ -328,14 +335,14 @@ export default function RentABuddyActive() {
     if (res.ok) {
       // A Buddy's "end" waits for the traveller's confirmation, and a review is open only after it: the booking says so.
       if (forBuddy) router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } });
-      else router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
+      else await leaveEnded(booking.id, account);
       return;
     }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
     if (noReply(res)) {
       const now = await load(); if (loginEnded(account)) return;
-      if (now?.status === 'completed') { router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } }); return; }
+      if (now?.status === 'completed') { await leaveEnded(booking.id, account); return; }
       if (now?.status === 'completed_pending_traveler_confirmation') { router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } }); return; }
       Alert.alert('No reply yet', now ? 'Rumazi did not answer, and the session is still open. You can end it again.' : 'Rumazi did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
       return;

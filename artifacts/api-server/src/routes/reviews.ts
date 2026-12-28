@@ -11,7 +11,7 @@
  *   POST /api/events/:id/reviews  — write
  *   GET  /api/events/:id/reviews  — read
  *   DELETE /api/events/:id/reviews — delete (own)
- * This router covers trips and rent_buddy_bookings only.
+ * This router covers trips and places. A Buddy booking is reviewed on the booking: see BUDDY_REVIEW_ELSEWHERE.
  */
 
 import { Router, type Response } from "express";
@@ -68,7 +68,7 @@ async function maybeInvalidateDiscoveryVoteCacheForPlace(
 /**
  * Checks whether the caller is eligible to review the given entity:
  *  - entity_type=trip:              active completed trip member (trip_members)
- *  - entity_type=rent_buddy_booking: party to a completed booking
+ *  - entity_type=rent_buddy_booking: nobody, it is reviewed on the booking
  *  - entity_type=place:             any authenticated user (open rating)
  *
  * Note: event eligibility is handled by POST /api/events/:id/reviews in events.ts.
@@ -130,16 +130,6 @@ async function checkEligibility(
       if (memberErr || tripErr || !tripRow) return null; // not "you were not there"
       return tripStatusAtRead(tripRow as any) === "completed"; // over, as the app is told: stored 'completed', or past the last day in the trip's zone; never cancelled or archived
     }
-    case "rent_buddy_booking": {
-      // buddy_id references rent_buddy_profiles(id), not a user — there is no buddy_user_id (wave 5, 2026-10-17) — so the buddy side is two reads.
-      const { data: booking, error: bookingErr } = await sc.from("rent_buddy_bookings").select("id, status, traveler_id, buddy_id")
-        .eq("id", entityId).eq("status", "completed").maybeSingle();
-      if (bookingErr || !booking) return false; // unreadable is not eligible (fail closed), as for every entity type here
-      if ((booking as any).traveler_id === userId) return true;
-      if (!(booking as any).buddy_id) return false;
-      const { data: buddy, error: buddyErr } = await sc.from("rent_buddy_profiles").select("user_id").eq("id", (booking as any).buddy_id).maybeSingle();
-      return !buddyErr && (buddy as any)?.user_id === userId;
-    }
     default:
       return false;
   }
@@ -196,6 +186,16 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
 
 // ── POST /api/reviews ─────────────────────────────────────────────────────────
 
+/**
+ * A Buddy booking is reviewed with POST /rent-a-buddy/bookings/:bookingId/review. There the service must have taken place
+ * and been verified, a moderator decides, and stars, trust, stamp and notice wait for the release of the review.
+ *
+ * A review stored here had none of that. It asked only for the status "completed", was published at once and credited its
+ * writer, also while Rent a Buddy was switched off. So none is made here any more, whoever asks.
+ *
+ * Those that exist stay as they are: they can be read, changed by their writer, reported, moderated and removed.
+ */
+const BUDDY_REVIEW_ELSEWHERE = "A Buddy booking is reviewed on its own page. Open the booking to leave your review.";
 const CreateReviewSchema = z.object({
   entityType:  z.enum(["trip", "rent_buddy_booking", "place"]),
   entityId:    z.string().uuid(),
@@ -216,7 +216,7 @@ router.post("/reviews", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data; if (photos.some((photo) => namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
+  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data; if (entityType === "rent_buddy_booking") { sendError(res, "review_on_booking", BUDDY_REVIEW_ELSEWHERE); return; } if (photos.some((photo) => namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res)) return;
@@ -691,12 +691,12 @@ router.delete("/reviews/:id", asyncHandler(async (req, res) => {
   // Owner, 2026-12-22: no decision of an administrator about a booking of their own. Withdrawing one's own review is none.
   if (!isAuthor && await refusedOwnGeneralReview(req, res, sc, auth.user.id, id)) return;
 
-  const newState = callerIsAdmin ? "removed" : "hidden";
+  let newState = callerIsAdmin ? "removed" : "hidden"; // an author does not lift the removal by an administrator
 
-  const { error } = await sc
-    .from("reviews")
-    .update({ state: newState, updated_at: new Date().toISOString() })
-    .eq("id", id);
+  let removing = sc.from("reviews")
+    .update({ state: newState, updated_at: new Date().toISOString() }).eq("id", id);
+  if (!callerIsAdmin) removing = removing.neq("state", "removed");
+  const { data: changed, error } = await removing.select("id"); if (!error && !changed?.length) newState = "removed";
 
   if (error) { req.log.error({ err: error }, "delete review"); sendError(res, "db_error", error.message); return; }
 

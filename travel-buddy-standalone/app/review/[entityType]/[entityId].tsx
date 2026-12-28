@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../../../src/components/ui/AppHeader.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { Redirect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import {
   createReview,
   createEventReview,
@@ -125,7 +125,7 @@ export default function ReviewComposerScreen() {
   // entity (edit mode) and, if not, load any saved offline draft.
   useEffect(() => {
     if (!isAuthed || !entityId || entityType === 'event') return;
-    const validType = ['trip', 'rent_buddy_booking', 'place'].includes(entityType ?? '');
+    const validType = ['trip', 'place'].includes(entityType ?? '');
     if (!validType) return;
 
     setLoading(true);
@@ -204,7 +204,7 @@ export default function ReviewComposerScreen() {
       return;
     }
 
-    const validType = ['event', 'trip', 'rent_buddy_booking', 'place'].includes(entityType ?? '');
+    const validType = ['event', 'trip', 'place'].includes(entityType ?? '');
     if (!validType || !entityId) {
       Alert.alert('Error', 'Invalid review target. Please go back and try again.');
       return;
@@ -286,7 +286,7 @@ export default function ReviewComposerScreen() {
         ]);
       } else {
         await createReview({
-          entityType: entityType as ReviewEntityType,
+          entityType: entityType as 'trip' | 'place',
           entityId,
           rating,
           body:      body.trim() || undefined,
@@ -323,6 +323,9 @@ export default function ReviewComposerScreen() {
       setSaving(false);
     }
   };
+
+  // A Buddy booking is reviewed on its own page, which knows whether it can be reviewed. The server takes no such review here.
+  if (entityType === 'rent_buddy_booking') return <Redirect href={{ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: entityId } }} />;
 
   const displayName = entityName ?? 'this experience';
   const entityLabel =

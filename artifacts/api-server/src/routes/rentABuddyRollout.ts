@@ -863,7 +863,7 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   // Scope reviews, flags, disputes, and checkins to city's own bookings only
   const [reviewsRes, flagsRes, disputesRes, checkinsRes] = cityBookingIds.length > 0
     ? await Promise.all([
-        admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds),
+        admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds).eq("is_public", true), // only released ones: the others are waiting, held or rejected
         withoutOwnOffAppCases(req, admin.sc, admin.userId, admin.sc.from("rent_buddy_policy_flags").select("id, status, category").in("booking_id", othersHere)),
         admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", othersHere),
         onlyByItsPeople(admin.sc.from("rent_buddy_safety_checkins").select(CHECKIN_WITH_PARTIES).in("booking_id", othersHere)),
@@ -878,7 +878,7 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   const cancelledReal = realBookings.filter((b: any) => CANCELLED_BOOKING_STATUSES.has(b.status));
   const revenueTotal  = completedReal.reduce((s: number, b: any) => s + Number(b.total_usd ?? 0), 0);
 
-  const avgRating = reviews.length
+  const avgRating = reviews.length // of the released public reviews; null while there is none
     ? (reviews.reduce((s: number, r: any) => s + Number(r.rating ?? 0), 0) / reviews.length)
     : null;
 

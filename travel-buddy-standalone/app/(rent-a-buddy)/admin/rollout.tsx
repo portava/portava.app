@@ -326,7 +326,7 @@ function CityBoard() {
 
                   <Text style={mtrStyles.section}>Quality</Text>
                   <Text style={mtrStyles.stat}>
-                    Avg rating: {cityMetrics[city.id].qualityMetrics?.avgRating != null
+                    Avg rating of released reviews: {cityMetrics[city.id].qualityMetrics?.avgRating != null
                       ? Number(cityMetrics[city.id].qualityMetrics.avgRating).toFixed(1)
                       : 'N/A'}{'  '}
                     Repeat rate: {Math.round((cityMetrics[city.id].qualityMetrics?.repeatRate ?? 0) * 100)}%

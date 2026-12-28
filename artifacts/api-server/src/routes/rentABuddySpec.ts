@@ -1133,19 +1133,18 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
     }
   }
 
-  const { data, error } = await serviceClient
-    .from("rent_buddy_profiles")
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const { data, error } = await serviceClient.from("rent_buddy_profiles")
     .update({
       admin_status: "active",
       status: "active",
       training_completed: true,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", buddyId)
-    .select()
-    .single();
+    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
+    .select().maybeSingle();
 
-  if (error) return sendError(res, "db_error", error.message);
+  if (error) return sendError(res, "db_error", error.message); if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["active", "active"], "admin");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: auth.user.id,
@@ -1153,9 +1152,9 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
     target_id: buddyId,
     action: "approved",
     notes: note ?? null,
-  });
-  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_approved", buddyId);
-  void notifyWaitlistedTravelers(serviceClient, data as any);
+  }); const news = before.status !== "active" || before.admin_status !== "active"; // told once, not each time it is saved again
+  if (news) void tellBuddyPerson(serviceClient, (data as any).user_id, "application_approved", buddyId);
+  if (news) void notifyWaitlistedTravelers(serviceClient, data as any);
 
   return res.json({ buddy: data });
 }));
@@ -1181,14 +1180,14 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
   // set, so rejecting an already-active profile left status:"active" — and the
   // status-only helper requireBuddyProfile treats that as bookable, meaning a
   // rejected buddy stayed live to any surface that checks status alone.
-  const { data, error } = await serviceClient
-    .from("rent_buddy_profiles")
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const { data, error } = await serviceClient.from("rent_buddy_profiles")
     .update({ admin_status: "rejected", status: "rejected", updated_at: new Date().toISOString() })
-    .eq("id", buddyId)
-    .select()
-    .single();
+    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
+    .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["rejected", "rejected"], "admin");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: auth.user.id,
@@ -1197,7 +1196,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
     action: "rejected",
     notes: reason ?? null,
   });
-  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_rejected", buddyId);
+  if (before.status !== "rejected") void tellBuddyPerson(serviceClient, (data as any).user_id, "application_rejected", buddyId); // told once
 
   return res.json({ buddy: data });
 }));
@@ -1220,14 +1219,14 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
 
-  const { data, error } = await serviceClient
-    .from("rent_buddy_profiles")
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const { data, error } = await serviceClient.from("rent_buddy_profiles")
     .update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() })
-    .eq("id", buddyId)
-    .select()
-    .single();
+    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
+    .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["active", "active"], "admin");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: auth.user.id,
@@ -1508,6 +1507,7 @@ router.post("/rent-a-buddy/me/profile/submit", asyncHandler(async (req, res) => 
     return res.status(409).json({ error: "invalid_state", message: `Profile in '${p.status}' state cannot be submitted for review.` });
   }
 
+  if (p.admin_status === "disabled") return res.status(403).json({ error: "admin_hold", message: "An administrator has put your profile on hold, so it cannot be sent for review now." });
   // Accept acknowledgments passed in the submit body
   const { acceptSafety, acceptBoundaries } = req.body ?? {};
   const now = new Date().toISOString();
@@ -1598,11 +1598,11 @@ router.post("/rent-a-buddy/me/profile/submit", asyncHandler(async (req, res) => 
   const { data, error } = await serviceClient
     .from("rent_buddy_profiles")
     .update(patch)
-    .eq("id", p.id)
-    .select()
-    .single();
+    .eq("id", p.id).eq("status", p.status).eq("admin_status", p.admin_status)
+    .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerBuddyMeanwhile(res, serviceClient, p.id, ["pending", "pending_review"]);
   return res.json({ profile: toOwnBuddyProfileRow(data) });
 }));
 
@@ -1630,11 +1630,11 @@ router.post("/rent-a-buddy/me/profile/pause", asyncHandler(async (req, res) => {
   const { data, error } = await serviceClient
     .from("rent_buddy_profiles")
     .update({ status: "paused", updated_at: new Date().toISOString() })
-    .eq("id", p.id)
-    .select()
-    .single();
+    .eq("id", p.id).eq("status", "active")
+    .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerBuddyMeanwhile(res, serviceClient, p.id, ["paused"]);
   return res.json({ profile: toOwnBuddyProfileRow(data) });
 }));
 
@@ -1665,11 +1665,11 @@ router.post("/rent-a-buddy/me/profile/resume", asyncHandler(async (req, res) => 
   const { data, error } = await serviceClient
     .from("rent_buddy_profiles")
     .update({ status: "active", updated_at: new Date().toISOString() })
-    .eq("id", p.id)
-    .select()
-    .single();
+    .eq("id", p.id).eq("status", "paused").eq("admin_status", "active")
+    .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerBuddyMeanwhile(res, serviceClient, p.id, ["active"]);
   return res.json({ profile: toOwnBuddyProfileRow(data) });
 }));
 
@@ -2589,3 +2589,24 @@ function toOwnBuddyProfileRow(row: any) {
  * not even the last person to complain may read it.
  */
 const ADMIN_ONLY_SAFETY_EVENT = "venue_scam_complaint";
+
+/** The two states an administrator decides on, or null once it is answered that there is no such page. */
+async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string } | null> {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status").eq("id", buddyId).maybeSingle();
+  if (error) sendError(res, "db_error", error.message);
+  else if (!data) res.status(404).json({ error: "not_found" });
+  return error ? null : data;
+}
+
+/** Nothing was written: somebody else changed the page after this request had read it. The state that was asked for is an answer, any other a refusal. */
+async function answerBuddyMeanwhile(res: any, serviceClient: any, id: string, wanted: string[], to: "buddy" | "admin" = "buddy") {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("*").eq("id", id).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return res.status(404).json({ error: to === "admin" ? "not_found" : "profile_not_found" });
+  if (data.status === wanted[0] && (wanted[1] === undefined || data.admin_status === wanted[1])) {
+    return res.json(to === "admin" ? { buddy: data } : { profile: toOwnBuddyProfileRow(data) });
+  }
+  return res.status(409).json({ error: "invalid_state", message: to === "admin"
+    ? `This Buddy is ${data.status} by now, so nothing was changed. Look at the page again before you decide.`
+    : "Your Buddy profile was changed meanwhile, so nothing was saved. Look at it again before you decide." });
+}

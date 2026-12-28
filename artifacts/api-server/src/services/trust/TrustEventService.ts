@@ -61,7 +61,7 @@ export interface TrustEventInput {
   counterpartyUserId?: string;
   /** Dedup window in hours — default 24 */
   dedupWindowHours?: number;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown>; /** For an event that may exist only once: its own id, always the same, so that the primary key refuses a second insert at the same time. */ eventId?: string;
 }
 
 export interface RecordEventResult {
@@ -328,7 +328,7 @@ export async function recordTrustEvent(
 
   const { data, error } = await db
     .from("trust_events")
-    .insert({
+    .insert({ ...(input.eventId ? { id: input.eventId } : {}),
       user_id:     userId,
       event_type:  eventType,
       category,

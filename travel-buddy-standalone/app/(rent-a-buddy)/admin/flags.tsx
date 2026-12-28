@@ -213,8 +213,8 @@ export default function AdminFlagsScreen() {
     setSaving(false);
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed', ENTRY_KEPT));
-      if (!noReply(res)) { unanswered.current.delete(actionTarget.type + actionTarget.id); return; }
-      unanswered.current.set(actionTarget.type + actionTarget.id, notes);
+      if (!noReply(res)) { unanswered.current.delete(actionTarget.type + actionTarget.id); if (!res.conflict) return; }
+      else unanswered.current.set(actionTarget.type + actionTarget.id, notes);
     } else for (const type of actionTarget.type === 'suspend' ? ['suspend'] : ['confirm', 'escalate', 'dismiss']) unanswered.current.delete(type + actionTarget.id); // these three write the same notes
     setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);

@@ -562,7 +562,7 @@ export async function cancelBooking(
 export async function submitReview(
   bookingId: string,
   payload: {
-    rating: number; body?: string; photos?: string[]; isPublic?: boolean;
+    rating: number; body?: string; photos?: string[];
     /** Per-category star ratings keyed by category id. */
     categoryRatings?: Record<string, number>;
     /** Admin-only safety note — never shown publicly. */
@@ -2159,7 +2159,10 @@ export interface BookingChangeRequest {
   currentValue: Record<string, unknown>;
   proposedValue: Record<string, unknown>;
   reason: string | null;
+  /** `pending` only while it can be answered: past `expiresAt` the server says `expired`. */
   status: string;
+  /** Not sent by an older server. */
+  expiresAt?: string | null;
   /** True when the viewer raised it — they wait; the other party answers. */
   requestedByMe: boolean;
   responseNote: string | null;

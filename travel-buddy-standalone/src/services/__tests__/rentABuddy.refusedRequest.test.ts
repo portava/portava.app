@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { bookingErrorCopy, classifyBookingRefusal } from '../rentABuddyBookingErrors.ts';
+import { bookingErrorCopy, changeNotice, classifyBookingRefusal } from '../rentABuddyBookingErrors.ts';
 
 const server = (file: string) => readFileSync(fileURLToPath(new URL(`../../../../artifacts/api-server/src/routes/${file}`, import.meta.url).href), 'utf8');
 const between = (text: string, from: string, to: string) => {
@@ -59,4 +59,13 @@ describe('a refused request for a booking', () => {
     assert.equal(bookingErrorCopy('policy_violation', 'Could not save the offer.'), 'Could not save the offer.');
     assert.equal(classifyBookingRefusal('db_error').body, generic);
   });
+});
+
+it("a Buddy page that can't be sent for review is not answered with “try again”", () => {
+  for (const code of ['admin_hold', 'invalid_state']) {
+    const [title, text] = changeNotice({ ok: false, error: code }, 'Could not submit', 'Please try again.');
+    assert.equal(title, 'Could not submit');
+    assert.match(text, /Buddy page.*nothing was changed/, code);
+    assert.doesNotMatch(text, /try again/i, code);
+  }
 });

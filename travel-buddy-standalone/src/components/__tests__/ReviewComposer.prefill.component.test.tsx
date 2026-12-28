@@ -42,7 +42,9 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({
   router:               { back: jest.fn() },
   useLocalSearchParams: jest.fn(),
+  Redirect: (props: any) => mockRedirect(props),
 }));
+const mockRedirect = jest.fn();
 
 // ── Session context mock ──────────────────────────────────────────────────────
 
@@ -96,6 +98,17 @@ async function mountComposer() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetMyReview.mockResolvedValue({ exists: false });
+});
+
+describe('ReviewComposerScreen — a Buddy booking', () => {
+  it('is reviewed on its own page: this screen opens it, reads nothing and offers no form', async () => {
+    mockRedirect.mockReturnValue(null);
+    setupParams('rent_buddy_booking', 'bk-1', 'Day in Lisbon');
+    const { queryByText } = await mountComposer();
+    expect(mockRedirect.mock.calls.map(([props]) => props)).toContainEqual({ href: { pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } } });
+    expect(queryByText('Submit Review')).toBeNull();
+    expect(mockGetMyReview).not.toHaveBeenCalled();
+  });
 });
 
 describe('ReviewComposerScreen — new review mode', () => {

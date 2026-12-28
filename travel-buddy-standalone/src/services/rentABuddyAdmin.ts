@@ -10,10 +10,10 @@ import {
   adminPatch as sharedAdminPatch,
   type AdminApiResult,
 } from './adminApi.ts'; import { PROVIDER_ANSWER_MS } from '../lib/answerWithin.ts';
-type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean };
+type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean; /** Somebody else was first: the list has to be read again. */ conflict?: true };
 // Rent a Buddy admin endpoints signal missing admin role with HTTP 403, which
 // callers detect via the 'forbidden' sentinel error.
-const FORBIDDEN = { treat403AsForbidden: true } as const, saved = (r: AdminApiResult<unknown>): Saved => (r.ok ? { ok: true } : { ok: false, error: r.error, ...(r.uncertain && { uncertain: true }) });
+const FORBIDDEN = { treat403AsForbidden: true } as const, saved = (r: AdminApiResult<unknown>): Saved => (r.ok ? { ok: true } : { ok: false, error: r.error, ...(r.uncertain && { uncertain: true }), ...(r.conflict && { conflict: true }) });
 
 function adminGet<T>(path: string): Promise<AdminApiResult<T>> {
   return sharedAdminGet<T>(path, FORBIDDEN);

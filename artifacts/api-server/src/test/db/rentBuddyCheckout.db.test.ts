@@ -520,7 +520,8 @@ describe("another meeting place that the Buddy suggests", { skip }, () => {
     await suggest(id, { proposedLocation: OTHER });
     const gone = { status: 400, body: { code: "PGRST204", message: "Could not find the 'rab_meeting_label' column of 'rent_buddy_bookings' in the schema cache" } };
     let refused = 0;
-    bridge.faults.push(({ method, target, params }) => (target === "rent_buddy_bookings" && (method === "PATCH" || /rab_meeting_label/.test(params.get("select") ?? "")) ? (refused++, gone) : null));
+    bridge.faults.push(({ method, target, params }) => (target === "rpc/rab_decide_booking_change" // the acceptance writes the place there (4467)
+      || target === "rent_buddy_bookings" && (method === "PATCH" || /rab_meeting_label/.test(params.get("select") ?? "")) ? (refused++, gone) : null));
     const [seen] = await read(id);
     assert.deepEqual([refused, seen!.currentValue, seen!.proposedValue], [1, {}, { meeting_place: OTHER }]);
     const accepted = await answer(id, seen!.id, "accept");

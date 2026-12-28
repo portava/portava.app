@@ -69,7 +69,7 @@ const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 const api = (path: string) => `${apiBase}/api/${path}`;
 
 export async function createReview(params: {
-  entityType: ReviewEntityType;
+  entityType: 'trip' | 'place'; // an event has a review of its own kind, a Buddy booking is reviewed on the booking
   entityId: string;
   rating: number;
   body?: string;
