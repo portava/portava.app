@@ -224,8 +224,17 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     if (!result.ok) throw Error("Unreadable migration ledger");
     const rows: unknown = await result.json();
     if (!Array.isArray(rows)) throw Error("Invalid migration ledger");
-    const applied = new Set<string>(rows.filter(row => typeof row?.checksum === "string" &&
-      expected.get(row.filename) === row.checksum).map(row => row.filename));
+    // The ledger has one primary key per filename. Never use a matching
+    // checksum to overrule a conflicting row in a malformed response.
+    const applied = new Set<string>();
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const file = row?.filename;
+      if (typeof file !== "string" || !expected.has(file)) continue;
+      if (seen.has(file)) applied.delete(file);
+      else if (row.checksum === expected.get(file)) applied.add(file);
+      seen.add(file);
+    }
     // Only a confirmed absence allows the old bookmark writes. A conflicting
     // receipt or a malformed response must never look like an older project.
     const bookmark = "4086_sync_discovery_osm_bookmark.sql";
@@ -379,6 +388,10 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_criteria_catalog.active",
     "rab_criteria_catalog.key",
     "rab_criteria_catalog.label",
+    "rab_decide_booking_change()",
+    "rab_raise_booking_change()",
+    "rab_review_receipts()",
+    "rab_review_right()",
     "rab_decide_segment()",
     "rab_due_slot_watches()",
     "rab_experience_editions",
