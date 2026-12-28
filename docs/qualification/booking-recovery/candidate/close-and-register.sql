@@ -36,7 +36,8 @@ BEGIN
  IF (a.state='no_effect' AND a.receipt IS NULL AND a.payer=x.organizer AND a.issuer=x.principal
     AND b.trip_id=x.trip AND b.traveler_id=x.organizer AND b.status='requested' AND b.payment_status::text='not_required'
     AND j.state IN ('needs_review','fenced') AND j.lease IS NULL AND j.receipt IS NULL AND j.principal=x.principal
-    AND l.stop_id=x.stop AND l.booker=x.organizer AND l.receipt IS NULL AND l.retired_by_request IS NULL
+    AND EXISTS(SELECT FROM public.trip_plan_items i WHERE i.id=l.stop_id AND i.trip_id=x.trip)
+    AND l.booker=x.organizer AND l.receipt IS NULL AND l.retired_by_request IS NULL
     AND NOT EXISTS(SELECT FROM public.trail_mixed_recoveries WHERE previous=x.id)
     AND NOT EXISTS(SELECT FROM public.roam_parties WHERE request_id=l.id)
     AND NOT EXISTS(SELECT FROM public.roam_delegations WHERE link=l.id)
@@ -78,6 +79,7 @@ BEGIN
  JOIN public.roam_core_jobs j ON j.operation=NEW.roam
  JOIN public.roam_delegations d ON d.link=j.link AND d.principal=j.principal AND d.review=j.review
  JOIN public.roam_trip_links l ON l.id=j.link
+ JOIN public.trip_plan_items i ON i.id=l.stop_id AND i.trip_id=NEW.trip
  JOIN public.roam_trip_coordinators c ON c.trip=NEW.trip AND c.principal=j.principal
  JOIN public.rab_source_contracts sc ON sc.kind='coordinator' AND sc.subject=NEW.organizer AND sc.principal=NEW.principal
  WHERE a.id=NEW.rab AND a.booking_id=old_pair.booking AND a.state='held' AND a.receipt IS NULL
@@ -87,12 +89,12 @@ BEGIN
    AND j.link=old_pair.link AND j.principal=NEW.principal AND j.state='queued' AND j.lease IS NULL AND j.receipt IS NULL
    AND j.enqueued_at>old_pair.closed_at AND j.enqueued_at+interval '15 minutes'>clock_timestamp()
    AND a.valid_until>clock_timestamp() AND c.expires_at>clock_timestamp() AND d.approved_until>clock_timestamp()
-   AND l.booker=NEW.organizer AND l.stop_id=NEW.stop AND l.receipt IS NULL AND l.retired_by_request IS NULL
+   AND l.booker=NEW.organizer AND l.receipt IS NULL AND l.retired_by_request IS NULL
    AND l.people<@l.consented
    AND NOT EXISTS(SELECT FROM public.roam_parties WHERE request_id=l.id)
    AND NOT EXISTS(SELECT FROM public.roam_coord_operations WHERE operation=NEW.roam OR (link=l.id AND (state<>'fenced' OR receipt IS NOT NULL)))
    AND NOT EXISTS(SELECT FROM public.rent_buddy_booking_payments WHERE booking_id=b.id)
- FOR UPDATE OF a,b,j,d,l,c,sc NOWAIT;
+ FOR UPDATE OF a,b,j,d,l,i,c,sc NOWAIT;
  IF NOT FOUND THEN RETURN NULL; END IF;
  RETURN NEW;
 END $fresh$;

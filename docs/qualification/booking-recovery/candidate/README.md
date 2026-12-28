@@ -20,6 +20,14 @@ A successful closure retains the old identities and reason. A repeated call with
 
 ## Rehearsal limits
 
-Run bookingPairIntegration.db.test.ts with the local database suite. It uses a real PostgreSQL clone and the repository's synthetic Trips review and Buddy data. It exercises the owner functions and workers' database calls. The separate restart suite exercises API, PostgREST and database restarts on the release schema. External charges, a provider restart against this candidate, and release deployment remain outside the evidence.
+Run bookingPairIntegration.db.test.ts with the local database suite. It uses a real PostgreSQL clone and the repository's synthetic Trips review and Buddy data. It exercises the owner functions and workers' database calls. The Trail stop belongs to the approved itinerary. The Roam request points to a separate trip plan item. Registration checks the reviewed stop against the place, party, price and times. Expiry follows the operation to the linked item in that same trip. A lost reply can leave both native receipts in place while the host has yet to admit the party. In that case the matching request in the admission ledger permits reconciliation inside the existing deadline. It cannot grant host approval.
+
+The restart suite defaults to the release schema. To exercise the combined candidate, use a dedicated disposable PostgreSQL server with the restart suite's cluster ID, local gateway and restart permissions configured. Stop all other tests on that server first. From the API directory run
+
+```sh
+BOOKING_PAIR_CANDIDATE=1 node --import tsx/esm --test --test-concurrency=1 src/test/db/roamPairRestart.http.db.test.ts
+```
+
+The suite checks the manifest, pauses Roam on each fresh clone, installs both layers and starts the API. Both replacement orders passed on PostgreSQL 16.15 and 17.11, including real restarts of PostgreSQL, PostgREST and the API. The exercise uses a simulated payment processor that survives each restart. External charges, provider outages and release deployment remain outside the evidence.
 
 Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body. A pending recovery, retained decision, approval evidence or stop notice blocks the recovery rollback. Preserve the database and reconcile the evidence. Never discard a real payment or a user notice to force a rollback.

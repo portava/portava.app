@@ -14,7 +14,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $deadl
  FROM public.rab_owner_operations a
  JOIN public.rent_buddy_bookings b ON b.id=a.booking_id
  JOIN public.roam_core_jobs j ON j.operation=x.roam AND j.principal=x.principal
- JOIN public.roam_trip_links l ON l.id=j.link AND l.stop_id=x.stop AND l.booker=x.organizer
+ -- The Trail stop belongs to the reviewed itinerary. Roam points to a
+ -- trip plan item with its own ID. Follow the same link as trail_mixed_native.
+ JOIN public.roam_trip_links l ON l.id=j.link AND l.booker=x.organizer
+ JOIN public.trip_plan_items i ON i.id=l.stop_id AND i.trip_id=x.trip
  JOIN public.roam_occurrences o ON o.id=l.outing_id
  JOIN public.roam_trip_coordinators c ON c.trip=x.trip AND c.principal=x.principal
  JOIN public.roam_delegations d ON d.link=j.link AND d.principal=j.principal AND d.review=j.review
@@ -40,6 +43,18 @@ BEGIN
    RETURN false;
  END IF;
  expired:=coalesce(public.trail_pair_deadline(x)<=clock_timestamp(),true);
+ -- A lost response after the outing accepted the request can precede the
+ -- host's approval. Both owners already committed. Only the recorded request
+ -- on this link permits recovery while waiting for the host. The ordinary
+ -- claim still checks the trip, review and generation before reconciling.
+ IF NOT expired AND NOT revoked AND facts->'assigned'='true'
+    AND facts->>'roamState'='submitted'
+    AND public.roam_request_recorded(l.id,facts->'roamReceipt')
+    AND facts->'roamReceipt' @> jsonb_build_object('requestId',l.id,'party',cardinality(l.people))
+    AND ((j.state='queued' AND j.receipt IS NULL)
+         OR (j.state='submitted' AND j.receipt=facts->'roamReceipt')) THEN
+   RETURN false;
+ END IF;
  -- Receipt, dispatch or money evidence on either side prevents automatic
  -- release, even if another process has since changed the booking status.
  untouched:=x.status<>'partial' AND x.roam_dispatch_claim IS NULL AND x.roam_dispatch_digest IS NULL
@@ -48,7 +63,8 @@ BEGIN
    AND b.payment_status::text='not_required' AND j.state='queued' AND j.receipt IS NULL
    AND j.principal=x.principal AND j.lease IS NULL
    AND NOT EXISTS(SELECT FROM public.roam_coord_operations WHERE operation=x.roam)
-   AND l.id IS NOT NULL AND l.receipt IS NULL AND l.booker=x.organizer AND l.stop_id=x.stop
+   AND l.id IS NOT NULL AND l.receipt IS NULL AND l.booker=x.organizer
+   AND EXISTS(SELECT FROM public.trip_plan_items i WHERE i.id=l.stop_id AND i.trip_id=x.trip)
    AND facts IS NOT NULL AND a.quote=b.rab_quote_version AND a.generation=b.rab_generation
    AND a.buddy=b.buddy_id AND a.amount_minor=b.reviewed_total_minor
    AND NOT EXISTS(SELECT FROM public.roam_parties WHERE request_id=l.id)

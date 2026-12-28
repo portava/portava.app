@@ -152,9 +152,14 @@ describe("paired recovery, notices and payment changes on the same isolated copy
   });
 
   it("closes only unused operations, tells the booker once and permits one fresh registration", async () => {
-    const p = await unused();
+    // The published Trail stop and the Roam trip plan item have different IDs.
+    // Keep the same reviewed place and time, as in the HTTP restart journey.
+    const original = await unused();
+    const p = { ...original, item: randomUUID() };
+    await w.root.all("UPDATE public.test_trail_review SET reviewed=jsonb_set(reviewed,'{binding,stops,0,stop}',to_jsonb($1::uuid)) WHERE for_version=$2", [p.item, p.version]);
     const first = await x.enqueue(p);
     assert.equal(first.registered, true);
+    assert.equal(await w.root.one("SELECT public.trail_pair_deadline(m)>clock_timestamp() FROM public.trail_mixed_recoveries m WHERE id=$1", [p.id]), true);
     assert.deepEqual(await expired(p), { waiting: true });
     assert.equal(await w.root.one("SELECT stopped_for FROM public.trail_mixed_recoveries WHERE id=$1", [p.id]), "expired");
     assert.equal(await w.root.one("SELECT count(*)::int FROM public.roam_activity_deliveries WHERE outing=$1 AND recipient=$2 AND topic='request_expired'", [p.outing, p.s.booker]), 1);
