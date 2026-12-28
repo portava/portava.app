@@ -107,7 +107,10 @@ export function smokeBaseRefusal(base: string | null): string | null {
 }
 
 async function getJson(fetchImpl: SmokeFetch, url: string, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown; raw: string }> {
-  const res = await fetchImpl(url, { method: "GET", headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(15_000) });
+  // Only the first health probe can wake a sleeping free Render instance.
+  // Normal API and external Auth/REST checks retain their short deadline.
+  const waking = url === "https://rumazi-staging.onrender.com/api/healthz";
+  const res = await fetchImpl(url, { method: "GET", headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(waking ? 105_000 : 15_000) });
   const raw = await res.text();
   let body: unknown = raw;
   try { body = JSON.parse(raw); } catch { /* keep raw text; the check reports it */ }
