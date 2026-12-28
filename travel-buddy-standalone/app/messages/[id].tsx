@@ -1198,14 +1198,24 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
     row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, unavailable);
   useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
-  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
-  const openDrawerMessage = (messageId: string) => jump.open(messageId);
   // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
   const openedResult = useRef<string | null>(null);
   const shownFromCopy = useRef<string | null>(null);
   const [looking, setLooking] = useState(false);
   const [lookAgain, setLookAgain] = useState(0);
-  const target = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
+  const linked = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
+  // Chosen in this conversation (the drawer, Ask): it counts until another link or conversation is opened.
+  const [chosen, setChosen] = useState<{ messageId: string; thread: string | undefined; linked: string | null } | null>(null);
+  const target = chosen && chosen.thread === id && chosen.linked === linked ? chosen.messageId : linked;
+  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
+  const openDrawerMessage = (messageId: string) => {
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
+    openedResult.current = shown ? messageId : null;
+    shownFromCopy.current = null;
+    setChosen({ messageId, thread: id, linked });
+    setLookAgain(n => n + 1); // ends a search that is still running
+    if (shown) jump.open(messageId);
+  };
   useFocusEffect(useCallback(() => {
     if (!target || !id || loading || error || openedResult.current === target) return;
     const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);

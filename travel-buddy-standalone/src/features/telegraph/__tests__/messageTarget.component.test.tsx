@@ -52,6 +52,11 @@ jest.mock('../conversation/conversationProjection.ts', () => ({
 jest.mock('../sharedContext/api.ts', () => ({ ...jest.requireActual('../sharedContext/api.ts'), fetchConversationHeader: jest.fn() }));
 jest.mock('../safety/safetyModeApi.ts', () => ({ ...jest.requireActual('../safety/safetyModeApi.ts'), fetchSafetyMode: jest.fn() }));
 
+// NOTE: intentional stubs — the drawer and Ask read the server and have their own suites; here each hands back what was tapped in it.
+const mockTapped: Record<'drawer' | 'ask', (id: string) => void> = { drawer: () => {}, ask: () => {} };
+jest.mock('../drawer/ContentDrawerSheet.tsx', () => ({ ContentDrawerSheet: (p: { onOpenMessage: (id: string) => void }) => { mockTapped.drawer = p.onOpenMessage; return null; } }));
+jest.mock('../ask/AskConversationSheet.tsx', () => ({ AskConversationSheet: (p: { onOpenMessage: (hit: object) => void }) => { mockTapped.ask = (messageId) => p.onOpenMessage({ messageId }); return null; } }));
+
 /** Message n of a conversation, 1 the oldest. */
 type Row = messaging.Message;
 const TALL = [44, 210, 68, 44, 320, 92, 44, 132];
@@ -341,4 +346,50 @@ it('a link that is not a message id looks for nothing', async () => {
   await open('../../admin?x=1');
   expect(pages).toHaveBeenCalledTimes(1);
   expect(alert).not.toHaveBeenCalled();
+});
+
+describe.each(['drawer', 'ask'] as const)('a result tapped in the conversation: %s', (from) => {
+  const tap = async (id: string, ms = 3000) => { await act(async () => { mockTapped[from](id); }); await device.run(ms); };
+
+  it('goes to one that is shown without asking the server for more', async () => {
+    await open();
+    const read = pages.mock.calls.filter(([before]) => before !== undefined).length;
+    await tap('m160');
+    expect(device.offCentre('m160')).toBeLessThan(2);
+    expect(pages.mock.calls.filter(([before]) => before !== undefined)).toHaveLength(read);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('reads back to an older one, and then to another', async () => {
+    await open();
+    await tap('m90');
+    expect(alert).not.toHaveBeenCalled();
+    expect(device.offCentre('m90')).toBeLessThan(2);
+    await tap('m12');
+    expect(device.offCentre('m12')).toBeLessThan(2);
+    await tap('m90');
+    expect(device.offCentre('m90')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('takes the place of the link the conversation was opened with', async () => {
+    await open('m120');
+    await tap('m30');
+    expect(device.offCentre('m30')).toBeLessThan(2);
+    const y = device.offset;
+    await device.run(5000);
+    expect(device.offset).toBe(y);
+  });
+
+  it('says so when it is gone, and looks again when it is tapped again', async () => {
+    const all = history;
+    history = history.filter((m) => m.id !== 'm90');
+    await open();
+    await tap('m90');
+    expect(alert.mock.calls.map(([title]) => title)).toEqual(['Message unavailable']);
+    history = all;
+    await tap('m90', 4000);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(device.offCentre('m90')).toBeLessThan(2);
+  });
 });
