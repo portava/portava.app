@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, findNodeHandle, Keyboard, KeyboardAvoidingView, Modal, Platform,
+  ActivityIndicator, findNodeHandle, Keyboard, Modal, Platform,
   Pressable, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
@@ -16,6 +16,7 @@ import { browserDisplayHost, classifyBrowserLink, isBrowserDownloadUrl } from '.
 import { navigateFromBrowser, openBrowserExternally } from '../../lib/inAppBrowser.ts';
 import { withLink } from '../../lib/shareLink.ts';
 import { radius, space, typography } from '../../theme/tokens.ts';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { BrowserFrame } from './BrowserFrame.tsx';
 import { BrowserPage } from './BrowserPage';
 import type { BrowserNavigation, BrowserPageHandle } from './BrowserPage.types.ts';
@@ -237,7 +238,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
       onAccessibilityEscape={back}
     >
       <StatusBar style="light" />
-      <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardSafeScrollView style={s.fill}>
         <BrowserFrame
           source={request.source}
           url={navigation.url}
@@ -331,7 +332,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
             )}
           </View>
         </BrowserFrame>
-      </KeyboardAvoidingView>
+      </KeyboardSafeScrollView>
     </View>
   );
 

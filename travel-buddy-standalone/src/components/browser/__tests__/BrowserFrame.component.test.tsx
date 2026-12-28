@@ -39,7 +39,6 @@ function props(changes: Partial<BrowserFrameProps> = {}): BrowserFrameProps {
 beforeEach(() => {
   jest.mocked(useWindowDimensions).mockReset().mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-  jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: jest.fn() });
 });
 afterEach(async () => { await cleanup(); jest.restoreAllMocks(); });
 

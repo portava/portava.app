@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Keyboard, Linking, Platform, Share, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, DeviceEventEmitter, Keyboard, Linking, Platform, Share, Text, View, useWindowDimensions, type KeyboardEvent } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { router, usePathname } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -198,6 +198,36 @@ it('keeps the edited native page and initial source through expansion, menus and
   await fireEvent.press(screen.getByRole('button', { name: 'Open in browser' }));
   expect(Linking.openURL).toHaveBeenCalledWith(CURRENT_URL);
   expect(screen.getByTestId('test-website-form').props.value).toBe('Window table, please');
+});
+
+it.each(['ios', 'android'] as const)('keeps the edited page and source mounted while the keyboard opens and closes on %s', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
+  await openHost();
+  const session = browserSessionStore.getSnapshot();
+  await fireEvent.changeText(screen.getByTestId('test-website-form'), 'Keep my reservation note');
+  expect(screen.getByTestId('browser-expansion-handle').props.accessibilityState.expanded).toBe(false);
+
+  const keyboard: KeyboardEvent = {
+    duration: 0, easing: 'keyboard',
+    endCoordinates: { screenX: 0, screenY: 510, width: 390, height: 334 },
+  };
+  await act(() => { DeviceEventEmitter.emit(os === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', keyboard); });
+  expect(screen.getByTestId('browser-expansion-handle').props.accessibilityState.expanded).toBe(true);
+  expect(screen.getByTestId('test-website-form').props.value).toBe('Keep my reservation note');
+
+  await act(() => {
+    DeviceEventEmitter.emit(os === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', {
+      ...keyboard, endCoordinates: { screenX: 0, screenY: 844, width: 390, height: 0 },
+    });
+  });
+  expect(screen.getByTestId('test-website-form').props.value).toBe('Keep my reservation note');
+  expect(screen.getByTestId('originating-route', { includeHiddenElements: true })).toBeTruthy();
+  expect(browserSessionStore.getSnapshot()).toBe(session);
+  expect(page().url).toBe(INITIAL_URL);
+  expect(mockPageMounted).toHaveBeenCalledTimes(1);
+  expect(mockPageRemoved).not.toHaveBeenCalled();
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 it.each(['ios', 'android'] as const)('shares the current page once on %s while keeping the website mounted until sharing completes', async os => {
