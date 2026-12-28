@@ -123,7 +123,9 @@ describe("a group that goes on after a block", () => {
       make(null); assert.equal(await status("invites", { userId: CARL }), 201, "control");
       make(null); w.block(from, to); assert.deepEqual([await status("invites", { userId: CARL }), mine(CARL)], [403, undefined]);
       make("requested"); assert.equal(await status(`requests/${CARL}/respond`, { response: "accept" }), 200, "control");
-      make("requested"); w.block(from, to); assert.deepEqual([await status(`requests/${CARL}/respond`, { response: "accept" }), mine(CARL)], [404, "requested"]);
+      const queue = async () => (await get(`/api/shared-moments/${MOMENT}/requests`)).body.requests.map((r: any) => r.userId);
+      make("requested"); assert.deepEqual(await queue(), [CARL], "control");
+      make("requested"); w.block(from, to); assert.deepEqual([await queue(), await status(`requests/${CARL}/respond`, { response: "accept" }), mine(CARL)], [[], 404, "requested"], "and the queue does not show whom the answer denies");
       assert.deepEqual([await status(`requests/${CARL}/respond`, { response: "decline" }), mine(CARL)], [200, "declined"], "an answer of no is always possible");
     }
   });
@@ -145,6 +147,23 @@ describe("a group that goes on after a block", () => {
   it("nor find it in an old notice", () => neverAcross(notice, told(invited), OPEN, ["A Shared Moment", null, null, null, false], ANNA));
   it("which still leads whoever joined it to the place where one can leave", () => neverAcross(notice, told(moment), OPEN, ["A Shared Moment", `/shared-moments/${MOMENT}`, null, null, true], ANNA));
   it("and says nothing when the block list could not be read", async () => { unread(); told(() => {})(); assert.deepEqual(await notice(), ["A Shared Moment", null, null, null, false]); });
+
+  it("of one that was taken down it leads nowhere, as nobody is in it", async () => { world(); told(moment)(); w.tables.shared_moments![0]!.status = "removed"; assert.deepEqual(await notice(), ["A Shared Moment", null, null, null, false]); });
+  it("and it is on the list of those that one can only leave", () => neverAcross(async () => (await get("/api/me/closed-shared-moments")).body.closed, moment, [], [{ id: MOMENT }], ANNA));
+  it("a list that holds no other, and is never empty because it could not be read", async () => {
+    const closed = async () => { const r = await get("/api/me/closed-shared-moments"); return r.status === 200 ? r.body.closed : r.status; };
+    world(); moment(); w.block(CARL, BEN); assert.deepEqual(await closed(), [], "a block with another member");
+    world(); invited(); w.block(ANNA, BEN); assert.deepEqual(await closed(), [], "only invited");
+    world(); moment(); w.block(ANNA, BEN); w.tables.shared_moments![0]!.status = "removed"; assert.deepEqual(await closed(), [], "taken down");
+    unread(); assert.equal(await closed(), 503);
+  });
+  it("whoever leaves takes back what they added, when they ask for it", async () => {
+    for (const blocked of [false, true]) for (const [body, taken, mine, theirs] of [[{}, undefined, "approved", "approved"], [{ takeBack: true }, true, "removed", "approved"]] as const) {
+      world(); added("member", BEN)(); w.add("shared_moment_contributions", { id: idOf("f", 4), moment_id: MOMENT, contributor_id: CARL, caption: "Mine", post_id: null, status: "approved" }); if (blocked) w.block(ANNA, BEN);
+      const r = await routes.call("ben", `/api/shared-moments/${MOMENT}/leave`, "POST", body);
+      assert.deepEqual([r.status, r.body.takenBack, ...w.tables.shared_moment_contributions!.map((c) => c.status)], [200, taken, mine, theirs]);
+    }
+  });
 
   it("nor learn from the pictures of people who is in it", () => neverAcross(async () => [...(await loadPeopleAffinities(w.client as any, BEN)).sharedMomentIds].sort(), moment, [ANNA, CARL], [], ANNA));
   it("nor from the same question answered by the database", () => neverAcross(async () => [...(await loadPeopleAffinities(w.client as any, BEN)).sharedMomentIds].sort(), () => {

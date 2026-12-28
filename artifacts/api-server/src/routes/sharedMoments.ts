@@ -6,7 +6,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isLivePlacesCapabilityEnabled } from "../lib/featureFlags.js";
-import { appendMomentAudit, areSharedMomentsEnabled, momentRole, openMomentIds, openMomentRole, previewMomentFor, readMoment } from "../lib/places/sharedMoments.js";
+import { appendMomentAudit, areSharedMomentsEnabled, isRemovedMoment, momentRole, openMomentIds, openMomentRole, previewMomentFor, readMoment } from "../lib/places/sharedMoments.js";
 import { recordMediaAttachment } from "../lib/mediaAssets.js"; import { recordMediaInviteIfAttributable } from "../lib/mediaAnalytics.js";
 
 const router = Router();
@@ -105,7 +105,7 @@ router.get("/shared-moments/:id", asyncHandler(async (req, res) => {
   const { row, error } = await getMoment(ctx.sc, params.data.id);
   if (error) { sendError(res, "db_error", error.message); return; }
   if (!row) { sendError(res, "not_found"); return; }
-  const role = await momentRole(ctx.sc, row.id, ctx.userId); const blocked = await fetchBlockedSet(ctx.sc, ctx.userId); if (blocked === null) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
+  const role = await momentRole(ctx.sc, row.id, ctx.userId); const blocked = await fetchBlockedSet(ctx.sc, ctx.userId); if (blocked === null) { sendError(res, "degraded_unavailable", "This Moment could not be checked right now. Please try again."); return; }
   if (blocked.has(row.owner_id)) { if (role) res.status(404).json({ error: "not_found", message: "This Moment is closed to you.", canLeave: true }); else sendError(res, "not_found"); return; } if (!role) { sendError(res, "not_member", "Join this Moment to view it"); return; } // closed by a block; whoever is still in it hears that they can leave
   const chatAvailable = await isLivePlacesCapabilityEnabled(ctx.sc, "shared_moments_chat_enabled");
   const { data: members, error: membersError } = await ctx.sc.from("shared_moment_memberships").select("user_id, role, status").eq("moment_id", row.id).eq("status", "accepted"); if (membersError) { sendError(res, "degraded_unavailable", "We could not load who is in this Moment. Please try again."); return; }
@@ -201,14 +201,14 @@ router.post("/shared-moments/:id/requests/:userId/respond", asyncHandler(async (
 router.post("/shared-moments/:id/leave", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
-  const role = await momentRole(ctx.sc, params.data.id, ctx.userId);
+  const role = await momentRole(ctx.sc, params.data.id, ctx.userId); const takeBack = req.body?.takeBack === true; // what they added goes with them, if they ask for it
   if (!role) { sendError(res, "not_member"); return; }
-  if (role === "owner") { sendError(res, "invalid_payload", "Archive the Moment or transfer ownership before leaving"); return; }
+  if (role === "owner") { sendError(res, "invalid_payload", "Archive the Moment or transfer ownership before leaving"); return; } if (takeBack) { const { error: kept } = await ctx.sc.from("shared_moment_contributions").update({ status: "removed", removed_at: new Date().toISOString() }).eq("moment_id", params.data.id).eq("contributor_id", ctx.userId).in("status", ["pending", "approved"]); if (kept) { sendError(res, "db_error", kept.message); return; } } // first: whoever has left finds no way back to it
   const { error } = await ctx.sc.from("shared_moment_memberships").update({ status: "left", removed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("moment_id", params.data.id).eq("user_id", ctx.userId);
   if (error) { sendError(res, "db_error", error.message); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "left");
-  res.json({ ok: true });
+  res.json({ ok: true, ...(takeBack ? { takenBack: true } : {}) });
 }));
 
 router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
@@ -470,13 +470,13 @@ router.get("/me/shared-moment-invites", asyncHandler(async (req, res) => {
 router.get("/shared-moments/:id/requests", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
-  if (!(await ownerOrManager(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "forbidden"); return; }
+  const role = await ownerOrManager(ctx.sc, params.data.id, ctx.userId); if (!role) { sendError(res, "forbidden"); return; }
   const { data, error } = await ctx.sc.from("shared_moment_memberships")
     .select("user_id, updated_at").eq("moment_id", params.data.id).eq("status", "requested").order("updated_at", { ascending: true });
   if (error) { sendError(res, "db_error", error.message); return; }
   const blocked = await fetchBlockedSet(ctx.sc, ctx.userId);
-  if (blocked === null) { sendError(res, "degraded_unavailable", "Join requests could not be checked right now. Please try again."); return; }
-  const pending = ((data ?? []) as any[]).filter((r) => !blocked.has(r.user_id));
+  if (blocked === null) { sendError(res, "degraded_unavailable", "Join requests could not be checked right now. Please try again."); return; } const makers = role === "owner" ? blocked : await ownersBlocks(ctx.sc, params.data.id); if (makers === null) { sendError(res, "degraded_unavailable", "Join requests could not be checked right now. Please try again."); return; }
+  const pending = ((data ?? []) as any[]).filter((r) => !blocked.has(r.user_id) && !makers.has(r.user_id)); // nor one whom a manager could not let in: a block with the owner
   const ids = pending.map((r) => r.user_id as string);
   const profiles = new Map<string, any>();
   if (ids.length > 0) {
@@ -601,3 +601,23 @@ async function blockedFromMoment(ctx: { sc: any; userId: string }, role: string,
   const { row, error } = await readMoment(ctx.sc, momentId);
   return error || !row ? null : blocked.has(row.owner_id);
 }
+
+/** The block list of whoever made this moment. Empty when they are gone; `null` when it could not be read. */
+async function ownersBlocks(sc: any, momentId: string): Promise<Set<string> | null> {
+  const { row, error } = await readMoment(sc, momentId);
+  if (error || !row) return null;
+  return row.owner_id ? fetchBlockedSet(sc, row.owner_id) : new Set();
+}
+
+/**
+ * GET /me/closed-shared-moments: the moments that a block with their owner closed, while the person is still in them. Only
+ * the id, so that they can go there and leave. No list and no page tells more about them.
+ */
+router.get("/me/closed-shared-moments", asyncHandler(async (req, res) => {
+  const ctx = await guard(req, res); if (!ctx) return;
+  const unread = () => sendError(res, "degraded_unavailable", "We could not check your Moments. Please try again.");
+  const { data, error } = await ctx.sc.from("shared_moment_memberships").select("moment_id, shared_moments(status, owner_id)").eq("user_id", ctx.userId).eq("status", "accepted");
+  const blocked = error ? null : await fetchBlockedSet(ctx.sc, ctx.userId);
+  if (blocked === null) { unread(); return; }
+  res.json({ closed: ((data ?? []) as any[]).filter((m) => m.shared_moments && !isRemovedMoment(m.shared_moments) && blocked.has(m.shared_moments.owner_id)).map((m) => ({ id: m.moment_id })) });
+}));

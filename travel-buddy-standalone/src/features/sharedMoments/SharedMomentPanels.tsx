@@ -6,7 +6,7 @@
  * unreadable list is never shown as an empty one (DV-83). Every write reloads
  * the lists it changes, so what is shown is the server's state, not a guess.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ContentMedia } from '../../components/ui/ContentMedia.tsx';
 import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
@@ -79,7 +79,7 @@ export function JoinRequestsPanel({ momentId, onMembersChanged }: { momentId: st
 }
 
 // ── Pending contributions ─────────────────────────────────────────────────────
-export function PendingContributionsPanel({ momentId, canManage, reloadKey, onApproved }: { momentId: string; canManage: boolean; reloadKey: number; onApproved: () => void }) {
+export function PendingContributionsPanel({ momentId, canManage, reloadKey, onApproved, onTakenBack }: { momentId: string; canManage: boolean; reloadKey: number; onApproved: () => void; onTakenBack?: () => void }) {
   const { state, load } = useList<PendingSharedMomentContribution>(() => listPendingSharedMomentContributions(momentId), [momentId, reloadKey]);
   const [busy, setBusy] = useState<string | null>(null);
   const act = async (c: PendingSharedMomentContribution, action: 'approve' | 'remove') => {
@@ -91,7 +91,7 @@ export function PendingContributionsPanel({ momentId, canManage, reloadKey, onAp
     setBusy(null);
     if (!ok) Alert.alert(action === 'approve' ? 'Couldn’t approve' : 'Couldn’t remove', 'It may already have been reviewed. Please try again.');
     void load();
-    if (ok && action === 'approve') onApproved();
+    if (ok) { if (action === 'approve') onApproved(); else onTakenBack?.(); }
   };
   return (
     <View style={s.section}>
@@ -177,20 +177,29 @@ export function ContributePanel({ momentId, onContributed }: { momentId: string;
 }
 
 // ── Approved feed ─────────────────────────────────────────────────────────────
-export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null }: { momentId: string; canManage: boolean; reloadKey: number; ownId?: string | null }) { // what one added oneself (`ownId`) one can take back without managing it
+export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null, onRemoved }: { momentId: string; canManage: boolean; reloadKey: number; ownId?: string | null; onRemoved?: () => void }) { // what one added oneself (`ownId`) one can take back without managing it
+  const [older, setOlder] = useState<{ items: SharedMomentFeedItem[]; next: string | null }>({ items: [], next: null }), busy = useRef(false);
   const { state, load } = useList<SharedMomentFeedItem>(async () => {
     const res = await loadSharedMomentFeed(momentId);
+    setOlder({ items: [], next: res.ok ? res.data.nextCursor : null });
     return res.ok ? { ok: true, data: res.data.items } : res;
   }, [momentId, reloadKey]);
+  /** One press at a time: a second one would be told that it failed. */
+  const once = async (work: () => Promise<void>) => { if (busy.current) return; busy.current = true; await work(); busy.current = false; };
+  const showMore = (cursor: string) => once(async () => {
+    const res = await loadSharedMomentFeed(momentId, cursor);
+    if (!res.ok) { Alert.alert('Couldn’t load more', errorCopy(res.message, 'Please try again.')); return; }
+    setOlder((was) => (was.next === cursor ? { items: [...was.items, ...res.data.items], next: res.data.nextCursor } : was)); // else the list was read again meanwhile
+  });
   const remove = (item: SharedMomentFeedItem) => Alert.alert('Remove this contribution?', 'It will no longer appear in this Moment. The original post is not changed.', [
     { text: 'Cancel', style: 'cancel' },
     {
       text: 'Remove', style: 'destructive',
-      onPress: () => { void (async () => {
+      onPress: () => { void once(async () => {
         const ok = await removeSharedMomentContribution(momentId, item.id);
-        if (!ok) Alert.alert('Couldn’t remove', 'Please try again.');
+        if (!ok) Alert.alert('Couldn’t remove', 'Please try again.'); else onRemoved?.();
         void load();
-      })(); },
+      }); },
     },
   ]);
   return (
@@ -204,7 +213,7 @@ export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null }
       ) : state.kind === 'loading' ? <ActivityIndicator color={color.signal} style={s.pad} />
         : state.items.length === 0 ? (
           <Text style={s.body} testID="moment-feed-empty">Approved contributions will appear here. Source posts remain private unless they are already safe for you to view.</Text>
-        ) : state.items.map((item) => (
+        ) : [...state.items, ...older.items].map((item) => (
           <View key={item.id} style={s.card}>
             <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} style={s.image} alt={item.caption ?? 'Contribution photo'} />
             <Text style={s.body}>{item.caption ?? 'Shared a contribution'}</Text>
@@ -215,6 +224,9 @@ export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null }
             ) : null}
           </View>
         ))}
+      {state.kind === 'ready' && older.next ? (
+        <Pressable testID="moment-feed-more" onPress={() => showMore(older.next!)} accessibilityRole="button" style={s.link}><Text style={s.linkText}>Show more</Text></Pressable>
+      ) : null}
     </View>
   );
 }
@@ -231,12 +243,12 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   card: { backgroundColor: color.paperRaised, borderColor: color.haze, borderWidth: 1, borderRadius: radius.md, overflow: 'hidden', padding: space.md, gap: space.sm },
   image: { width: '100%', height: 200, borderRadius: radius.sm },
-  smallPrimary: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
+  smallPrimary: { minHeight: 44, justifyContent: 'center', backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
   smallPrimaryText: { ...t.bodyStrong, color: color.paper },
-  smallSecondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
+  smallSecondary: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
   smallSecondaryText: { ...t.bodyStrong, color: color.ink },
   secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', marginTop: space.md },
   secondaryText: { ...t.bodyStrong, color: color.deep },
-  link: { paddingVertical: space.xs },
+  link: { minHeight: 44, justifyContent: 'center' },
   linkText: { ...t.bodyStrong, color: color.deep },
 });

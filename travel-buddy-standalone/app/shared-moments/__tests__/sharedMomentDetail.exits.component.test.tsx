@@ -52,14 +52,14 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('../../../src/components/CachedImage.tsx', () => ({ CachedImage: () => null }));
 jest.mock('../../../src/services/sharedMoments.ts', () => ({
   ...jest.requireActual('../../../src/services/sharedMoments.ts'),
-  loadSharedMoment: jest.fn(), getSharedMomentPreview: jest.fn(), leaveSharedMoment: jest.fn(),
+  loadSharedMoment: jest.fn(), getSharedMomentPreview: jest.fn(), leaveSharedMoment: jest.fn(), leaveAndTakeBack: jest.fn(),
   loadSharedMomentFeed: jest.fn(async () => ({ ok: true, data: { items: [], nextCursor: null } })),
   listPendingSharedMomentContributions: jest.fn(async () => ({ ok: true, data: [] })),
   listSharedMomentJoinRequests: jest.fn(async () => ({ ok: true, data: [] })),
   listContributablePosts: jest.fn(async () => ({ ok: true, data: [] })),
 }));
 import { router } from 'expo-router';
-import { getSharedMomentPreview, leaveSharedMoment, loadSharedMoment } from '../../../src/services/sharedMoments.ts';
+import { getSharedMomentPreview, leaveAndTakeBack, leaveSharedMoment, loadSharedMoment } from '../../../src/services/sharedMoments.ts';
 import SharedMomentDetailScreen from '../[id].tsx';
 
 const SM = '55555555-5555-4555-8555-555555555555';
@@ -67,6 +67,7 @@ const HERE = `/shared-moments/${SM}`;
 const load = loadSharedMoment as jest.Mock;
 const preview = getSharedMomentPreview as jest.Mock;
 const leave = leaveSharedMoment as jest.Mock;
+const takeBack = leaveAndTakeBack as jest.Mock;
 const moment = (role: string | null) => ({
   id: SM, title: 'Sunset at the pier', description: null, placeDayId: null, placeId: 'p1', tripId: null,
   joinPolicy: 'approval_required', status: 'active', createdAt: 'x', updatedAt: 'x', role,
@@ -91,7 +92,7 @@ async function setFocused(value: boolean) {
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
-  load.mockReset(); preview.mockReset(); leave.mockReset();
+  load.mockReset(); preview.mockReset(); leave.mockReset(); takeBack.mockReset();
   mockNav.focused = true;
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
@@ -243,8 +244,51 @@ it('Leave asks first, and staying sends nothing', async () => {
   await render(<SharedMomentDetailScreen />);
   await fireEvent.press(await screen.findByText('Leave Moment'));
   const [, , choices] = alertSpy.mock.calls[0];
-  expect(choices.map((c: { text: string }) => c.text)).toEqual(['Stay', 'Leave']);
+  expect(choices.map((c: { text: string }) => c.text)).toEqual(['Stay', 'Leave', 'Leave and take back what I added']);
   expect(choices[0].onPress).toBeUndefined();
   expect(leave).not.toHaveBeenCalled();
+  expect(takeBack).not.toHaveBeenCalled();
   expect(screen.getByTestId('moment-member-view')).toBeTruthy();
+});
+
+describe.each([['a member', member], ['somebody to whom it is closed', CLOSED]] as const)('%s', (_who, answer) => {
+  it.each([
+    ['done', '/place/p1/moments', []],
+    ['left', '/place/p1/moments', ['You left this Moment']], // an older server: they are out, what they added is not
+    ['failed', HERE, ['Couldn’t leave Moment']],
+  ])('leaves and takes back what they added: %s', async (outcome, top, told) => {
+    start('with history');
+    load.mockResolvedValue(answer);
+    takeBack.mockResolvedValue(outcome);
+    await render(<SharedMomentDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Leave Moment' }));
+    const [, , choices] = alertSpy.mock.calls.pop()!;
+    await act(async () => { choices[2].onPress(); });
+    expect(takeBack).toHaveBeenCalledWith(SM);
+    expect(leave).not.toHaveBeenCalled();
+    expect(mockNav.stack.at(-1)).toBe(top);
+    expect(alertSpy.mock.calls.map((c) => c[0])).toEqual(told);
+  });
+
+  it('a second Leave while the first is on its way is not sent, and one after a refusal is', async () => {
+    start('with history');
+    load.mockResolvedValue(answer);
+    let acknowledge!: (ok: boolean) => void;
+    leave.mockReturnValue(new Promise((resolve) => { acknowledge = resolve; }));
+    await render(<SharedMomentDetailScreen />);
+    const press = async () => { await fireEvent.press(await screen.findByRole('button', { name: 'Leave Moment' })); };
+    await press(); await press(); // two questions, before either was answered
+    const [first, second] = alertSpy.mock.calls.splice(0).map((c) => c[2][1].onPress);
+    await act(async () => { first(); second(); });
+    await press();
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled(); // no third question either
+    await act(async () => { acknowledge(false); });
+    expect(alertSpy.mock.calls.splice(0).map((c) => c[0])).toEqual(['Couldn’t leave Moment']);
+    leave.mockResolvedValue(true);
+    await press();
+    await act(async () => { alertSpy.mock.calls.pop()![2][1].onPress(); });
+    expect(leave).toHaveBeenCalledTimes(2);
+    expect(mockNav.stack.at(-1)).toBe('/place/p1/moments');
+  });
 });

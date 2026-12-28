@@ -33,6 +33,8 @@ import {
   listContributablePosts,
   listSharedMomentSuggestions,
   dismissSharedMomentSuggestion,
+  leaveAndTakeBack,
+  listClosedSharedMoments,
 } from '../sharedMoments.ts';
 
 const SM = '55555555-5555-4555-8555-555555555555';
@@ -146,5 +148,24 @@ describe('suggestions (HM-F18)', () => {
     const r = await dismissSharedMomentSuggestion('sg1');
     expect(calls[0]).toEqual({ url: 'http://api.test/api/shared-moments/suggestions/sg1/dismiss', method: 'POST' });
     expect(r.ok).toBe(true);
+  });
+});
+
+describe('leaving a Moment', () => {
+  it.each([
+    [{ status: 200, json: { ok: true, takenBack: true } }, 'done'],
+    [{ status: 200, json: { ok: true } }, 'left'],
+    [{ status: 500, json: { error: 'db_error', message: 'x' } }, 'failed'],
+  ])('leaveAndTakeBack answers %j with %s', async (answer, expected) => {
+    responses.push(answer);
+    expect(await leaveAndTakeBack(SM)).toBe(expected);
+    expect(calls[0]).toMatchObject({ url: `http://api.test/api/shared-moments/${SM}/leave`, method: 'POST' });
+  });
+
+  it('reads the closed ones, and a malformed answer is an error', async () => {
+    responses.push({ status: 200, json: { closed: [{ id: SM }] } }, { status: 200, json: {} });
+    expect(await listClosedSharedMoments()).toEqual({ ok: true, data: [{ id: SM }] });
+    expect(calls[0].url).toBe('http://api.test/api/me/closed-shared-moments');
+    expect((await listClosedSharedMoments()).ok).toBe(false);
   });
 });

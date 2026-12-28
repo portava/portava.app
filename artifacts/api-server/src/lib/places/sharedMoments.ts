@@ -131,8 +131,8 @@ export async function withClosedMoments<T extends MomentNotice>(sc: any, userId:
   const read = await openMomentIds(sc, userId, ids), open = read ?? new Set<string>();
   const closed = ids.filter((id) => !open.has(id));
   if (closed.length === 0) return notices;
-  const { data } = read ? await sc.from("shared_moment_memberships").select("moment_id").eq("user_id", userId).eq("status", "accepted").in("moment_id", closed) : { data: [] }; // not read: not known to be closed either
-  const within = new Set(((data ?? []) as any[]).map((m) => m.moment_id as string));
+  const { data } = read ? await sc.from("shared_moment_memberships").select("moment_id, shared_moments(status)").eq("user_id", userId).eq("status", "accepted").in("moment_id", closed) : { data: [] }; // not read: not known to be closed either
+  const within = new Set(((data ?? []) as any[]).filter((m) => !isRemovedMoment(m.shared_moments)).map((m) => m.moment_id as string)); // nobody is in one that was taken down
   return notices.map((n) => {
     const id = momentOf(n);
     if (!id || open.has(id)) return n;

@@ -14,12 +14,12 @@
  * the old screen told an invitee whose network blinked that they "may need an
  * invitation" — the one thing they had.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft, Flag } from 'lucide-react-native'; import { usePageReport } from '../../src/hooks/usePageReport.tsx'; import { useSession } from '../../src/context/SessionContext.tsx'; // on this line so no cited line moves
 import {
-  archiveSharedMoment, getSharedMomentPreview, leaveSharedMoment, loadSharedMoment,
+  archiveSharedMoment, getSharedMomentPreview, leaveAndTakeBack, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
 } from '../../src/services/sharedMoments.ts';
 import { RoamOutingsPanel } from '../../src/features/sharedMoments/RoamOutingsPanel.tsx';
@@ -41,7 +41,7 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
   const momentId = Array.isArray(id) ? id[0] : id;
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [feedKey, setFeedKey] = useState(0);
-  const [pendingKey, setPendingKey] = useState(0);
+  const [pendingKey, setPendingKey] = useState(0); const [addKey, setAddKey] = useState(0); const takenBack = () => setAddKey((k) => k + 1); // what was taken back can be added again
 
   const load = useCallback(async () => {
     if (!momentId) { setState({ kind: 'unavailable' }); return; }
@@ -60,7 +60,7 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);
-  const exitAfterLeaving = useExitAfterLeaving(); const askLeave = leaving(momentId, exitAfterLeaving);
+  const exitAfterLeaving = useExitAfterLeaving(); const sending = useRef(false);
   if (state.kind === 'loading') {
     return <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><ActivityIndicator style={styles.loader} color={color.signal} /></SafeAreaView>;
   }
@@ -86,7 +86,7 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
       <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center} testID="moment-closed">
         <Text style={styles.title}>This Moment is closed to you</Text>
         <Text style={styles.body}>You are still in it. You can leave it or report it.</Text>
-        <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>
+        <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>
         {momentId ? <ReportMoment onPress={() => onReport(momentId)} /> : null}
       </View></SafeAreaView>
     );
@@ -105,7 +105,7 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
   const active = detail.moment.status === 'active';
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
 
-  // Neither has a way back on this page, so both ask first (for Leave: `leaving`, at the foot).
+  // Neither has a way back on this page, so both ask first (for Leave: `askToLeave`, at the foot).
   const askArchive = () => Alert.alert('Archive this Moment?', 'It leaves the lists, and nobody can add posts or join any more. Outings planned in it can no longer be opened, also by people who have a place.', [
     { text: 'Keep it open', style: 'cancel' }, { text: 'Archive', style: 'destructive', onPress: () => void archive() }]);
 
@@ -119,14 +119,14 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
         <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
         {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
-        {active ? <ContributePanel momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
-        <PendingContributionsPanel momentId={detail.moment.id} canManage={canManage} reloadKey={pendingKey} onApproved={() => setFeedKey((k) => k + 1)} />
-        <MomentFeedPanel momentId={detail.moment.id} canManage={canManage} ownId={userId} reloadKey={feedKey} />
+        {active ? <ContributePanel key={addKey} momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
+        <PendingContributionsPanel momentId={detail.moment.id} canManage={canManage} reloadKey={pendingKey} onApproved={() => setFeedKey((k) => k + 1)} onTakenBack={takenBack} />
+        <MomentFeedPanel momentId={detail.moment.id} canManage={canManage} ownId={userId} onRemoved={takenBack} reloadKey={feedKey} />
         {active ? (
           <View style={styles.actions}>
             {canManage
               ? <Pressable onPress={askArchive} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              : <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
         {detail.moment.role !== 'owner' ? <ReportMoment onPress={() => onReport(detail.moment.id)} /> : null}
@@ -197,9 +197,22 @@ function useExitAfterLeaving() {
   return () => setLeft(true);
 }
 
-/** Leave: asks first, because there is no way back from here, then sends it and leaves the screen. */
-function leaving(momentId: string | undefined, exit: () => void) {
-  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exit(); else Alert.alert('Couldn’t leave Moment'); };
-  return () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
-    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
+/**
+ * Leave: asks first, because there is no way back from here. `sending` keeps a second press, while the first is on its
+ * way, from being answered with a refusal. Called by the press itself and never while drawing.
+ */
+function askToLeave(momentId: string | undefined, sending: { current: boolean }, exit: () => void) {
+  const send = (takeBack: boolean) => { void (async () => {
+    if (!momentId || sending.current) return;
+    sending.current = true;
+    const answer = takeBack ? await leaveAndTakeBack(momentId) : await leaveSharedMoment(momentId) ? 'done' : 'failed';
+    sending.current = false;
+    if (answer === 'failed') { Alert.alert('Couldn’t leave Moment'); return; }
+    if (answer === 'left') Alert.alert('You left this Moment', 'What you added could not be taken back. The organiser can remove it.');
+    exit();
+  })(); };
+  if (sending.current) return;
+  Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation. What you added stays for the others unless you take it back.', [
+    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => send(false) },
+    { text: 'Leave and take back what I added', style: 'destructive', onPress: () => send(true) }]);
 }

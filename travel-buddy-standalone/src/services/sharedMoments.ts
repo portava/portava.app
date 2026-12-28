@@ -64,6 +64,11 @@ export function respondToSharedMomentJoinRequest(id: string, userId: string, res
 export function leaveSharedMoment(id: string): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/leave`, { method: 'POST' }).then((v) => v?.ok === true);
 }
+/** Leaves, and takes back what one added. `left`: an older server that does not know the second half. */
+export async function leaveAndTakeBack(id: string): Promise<'done' | 'left' | 'failed'> {
+  const answer = await request<{ ok: boolean; takenBack?: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/leave`, { method: 'POST', body: JSON.stringify({ takeBack: true }) });
+  return answer?.ok !== true ? 'failed' : answer.takenBack === true ? 'done' : 'left';
+}
 export function archiveSharedMoment(id: string): Promise<boolean> {
   return request<{ moment: SharedMoment }>(`/api/shared-moments/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: 'archived' }) }).then(Boolean);
 }
@@ -153,6 +158,11 @@ export function getSharedMomentPreview(id: string): Promise<MomentRead<SharedMom
 export interface SharedMomentInvite { moment: SharedMomentPreview['moment']; invitedBy: string | null; invitedAt: string | null }
 export function listMySharedMomentInvites(): Promise<MomentRead<SharedMomentInvite[]>> {
   return momentRead('/api/me/shared-moment-invites', (b) => (Array.isArray(b?.invites) ? b.invites : null));
+}
+
+/** Moments that a block with their owner closed while the person is still in them. Only the id: they can go there and leave. */
+export function listClosedSharedMoments(): Promise<MomentRead<Array<{ id: string }>>> {
+  return momentRead('/api/me/closed-shared-moments', (b) => (Array.isArray(b?.closed) ? b.closed : null));
 }
 
 export interface SharedMomentJoinRequest { userId: string; handle: string | null; name: string | null; avatarUrl: string | null; requestedAt: string | null }

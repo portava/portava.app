@@ -36,12 +36,14 @@ jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({
 const mockList = jest.fn();
 const mockInvites = jest.fn();
 const mockSuggestions = jest.fn();
+const mockClosed = jest.fn();
 const mockDismiss = jest.fn();
 jest.mock('../../../src/services/sharedMoments.ts', () => ({
   ...jest.requireActual('../../../src/services/sharedMoments.ts'),
   listSharedMoments: (...a: unknown[]) => mockList(...a),
   listMySharedMomentInvites: (...a: unknown[]) => mockInvites(...a),
   listSharedMomentSuggestions: (...a: unknown[]) => mockSuggestions(...a),
+  listClosedSharedMoments: (...a: unknown[]) => mockClosed(...a),
   dismissSharedMomentSuggestion: (...a: unknown[]) => mockDismiss(...a),
 }));
 jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
@@ -54,10 +56,11 @@ const LABEL = 'Suggestion — no one is joined or added automatically.';
 const pm = (id: string, placeId: string, title: string) => ({ id, title, description: null, placeId, placeDayId: null, tripId: null, joinPolicy: 'invite_only', status: 'active' });
 
 beforeEach(() => {
-  mockPush.mockReset(); mockList.mockReset(); mockInvites.mockReset(); mockSuggestions.mockReset(); mockDismiss.mockReset();
+  mockPush.mockReset(); mockList.mockReset(); mockInvites.mockReset(); mockSuggestions.mockReset(); mockDismiss.mockReset(); mockClosed.mockReset();
   mockList.mockResolvedValue({ moments: [] });
   mockInvites.mockResolvedValue({ ok: true, data: [] });
   mockSuggestions.mockResolvedValue({ ok: true, data: [] });
+  mockClosed.mockResolvedValue({ ok: true, data: [] });
 });
 
 it('shows your invitations to Moments at this place and opens one', async () => {
@@ -70,6 +73,33 @@ it('shows your invitations to Moments at this place and opens one', async () => 
   expect(screen.queryByText('Another city')).toBeNull();
   await act(async () => { fireEvent.press(screen.getByTestId('moment-invite-sm1')); });
   expect(mockPush).toHaveBeenCalledWith('/shared-moments/sm1');
+});
+
+it('shows an invitation whose place the server does not name before one has joined', async () => {
+  mockInvites.mockResolvedValue({ ok: true, data: [{ moment: { ...pm('sm3', '', 'Somewhere'), placeId: null }, invitedBy: 'o', invitedAt: 'x' }] });
+  await render(<PlaceMomentsScreen />);
+  expect(await screen.findByText('Somewhere')).toBeTruthy();
+});
+
+it('leads to a Moment that was closed to somebody still in it, without telling which one', async () => {
+  mockClosed.mockResolvedValue({ ok: true, data: [{ id: 'sm7' }] });
+  await render(<PlaceMomentsScreen />);
+  expect(await screen.findByText('A Moment that is closed to you')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByTestId('moment-closed-sm7')); });
+  expect(mockPush).toHaveBeenCalledWith('/shared-moments/sm7');
+});
+
+it('says when that could not be checked, and is silent with a server that does not have the list yet', async () => {
+  mockClosed.mockResolvedValueOnce({ ok: false, code: 'network', message: 'You appear to be offline.' });
+  const view = await render(<PlaceMomentsScreen />);
+  expect(await screen.findByTestId('moment-closed-error')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getAllByText('Try again')[0]); });
+  expect(screen.queryByTestId('moment-closed-error')).toBeNull();
+  await view.unmount();
+  mockClosed.mockResolvedValue({ ok: false, code: 'not_found', message: 'x' });
+  await render(<PlaceMomentsScreen />);
+  await act(async () => {});
+  expect(screen.queryByTestId('moment-closed-error')).toBeNull();
 });
 
 it('shows a suggestion with its label; open goes to the Moment, dismiss removes the card', async () => {
