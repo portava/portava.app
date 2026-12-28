@@ -6,7 +6,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isLivePlacesCapabilityEnabled } from "../lib/featureFlags.js";
-import { appendMomentAudit, areSharedMomentsEnabled, momentRole, previewMomentFor, readMoment } from "../lib/places/sharedMoments.js";
+import { appendMomentAudit, areSharedMomentsEnabled, momentRole, openMomentRole, previewMomentFor, readMoment } from "../lib/places/sharedMoments.js";
 import { recordMediaAttachment } from "../lib/mediaAssets.js"; import { recordMediaInviteIfAttributable } from "../lib/mediaAnalytics.js";
 
 const router = Router();
@@ -51,7 +51,7 @@ function getMoment(sc: any, id: string) {
   return readMoment(sc, id);
 }
 async function ownerOrManager(sc: any, momentId: string, userId: string) {
-  const role = await momentRole(sc, momentId, userId);
+  const role = await openMomentRole(sc, momentId, userId);
   return role === "owner" || role === "manager" ? role : null;
 }
 
@@ -61,9 +61,9 @@ router.get("/shared-moments", asyncHandler(async (req, res) => {
   if (!parsed.success) { sendError(res, "invalid_payload"); return; }
   const { data, error } = await ctx.sc.from("shared_moment_memberships")
     .select("role, status, shared_moments(*)").eq("user_id", ctx.userId).eq("status", "accepted").order("updated_at", { ascending: false });
-  if (error) { sendError(res, "db_error", error.message); return; }
+  if (error) { sendError(res, "db_error", error.message); return; } const blocked = await fetchBlockedSet(ctx.sc, ctx.userId); if (blocked === null) { sendError(res, "degraded_unavailable", "We could not load your Moments. Please try again."); return; }
   const items = ((data ?? []) as any[]).map((r) => ({ row: r.shared_moments, role: r.role }))
-    .filter(({ row }) => row?.status === "active")
+    .filter(({ row }) => row?.status === "active" && !blocked.has(row.owner_id)) // its page is closed across a block with the owner
     .filter(({ row }) => !parsed.data.placeDayId || row.place_day_id === parsed.data.placeDayId)
     .filter(({ row }) => !parsed.data.placeId || row.place_id === parsed.data.placeId)
     .filter(({ row }) => !parsed.data.tripId || row.trip_id === parsed.data.tripId)
@@ -236,7 +236,7 @@ router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
 router.post("/shared-moments/:id/contributions", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params), parsed = contributionSchema.safeParse(req.body);
-  if (!params.success || !parsed.success || !(await momentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "not_member"); return; }
+  if (!params.success || !parsed.success || !(await openMomentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "not_member"); return; }
   // A Moment only references a source the contributor already owns. It never
   // imports or reassigns a post/media record, preserving its original privacy.
   if (parsed.data.postId) {
@@ -299,9 +299,9 @@ router.get("/shared-moments/:id/feed", asyncHandler(async (req, res) => {
   const params = idParams.safeParse(req.params);
   const query = z.object({ cursor: cursorSchema.optional(), limit: z.coerce.number().int().min(1).max(50).default(20) }).safeParse(req.query);
   if (!params.success || !query.success) { sendError(res, "invalid_payload", "Invalid pagination"); return; }
-  if (!(await momentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "not_member"); return; }
+  if (!(await openMomentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "not_member"); return; }
   const blocked = await fetchBlockedSet(ctx.sc, ctx.userId);
-  if (blocked === null) { res.json({ items: [], nextCursor: null }); return; }
+  if (blocked === null) { sendError(res, "degraded_unavailable", "We could not load this Moment. Please try again."); return; }
   // The source query is intentionally paged separately from visibility filtering.
   // A blocked/private/unpublished row must not consume the only over-read slot,
   // otherwise an underfilled page can incorrectly terminate before older visible
@@ -496,7 +496,7 @@ router.get("/shared-moments/:id/requests", asyncHandler(async (req, res) => {
 router.get("/shared-moments/:id/contributions", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
-  const role = await momentRole(ctx.sc, params.data.id, ctx.userId);
+  const role = await openMomentRole(ctx.sc, params.data.id, ctx.userId);
   if (!role) { sendError(res, "forbidden"); return; }
   const manager = role === "owner" || role === "manager";
   let db = ctx.sc.from("shared_moment_contributions")
@@ -538,7 +538,7 @@ router.get("/shared-moments/:id/contributions", asyncHandler(async (req, res) =>
 router.get("/shared-moments/:id/contributable-posts", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
-  if (!(await momentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "forbidden"); return; }
+  if (!(await openMomentRole(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "forbidden"); return; }
   const { row, error } = await getMoment(ctx.sc, params.data.id);
   if (error || !row) { sendError(res, error ? "db_error" : "not_found", error?.message); return; }
   let db = ctx.sc.from("posts").select("id, content, media_urls, media_thumbnail_url, created_at")

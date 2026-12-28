@@ -460,6 +460,16 @@ export function makeSchemaStrictClient(
         if (key) { if (/[%_*]/.test(String(val))) throw new TypeError("The schema fixture only supports ilike without wildcards on a JSON key"); filters.push((r) => jsonText(r, key)?.toLowerCase() === String(val).toLowerCase()); }
         return b;
       },
+      /** Only `column.eq.value` terms, which is what the block list asks. Any other term is refused, not guessed. */
+      or: (terms: string) => {
+        const pairs = terms.split(",").map((term) => {
+          const m = /^([a-z_]+)\.eq\.([^,()]+)$/.exec(term);
+          if (!m) throw new TypeError(`The schema fixture does not support or("${terms}")`);
+          return [m[1]!, m[2]!] as const;
+        });
+        note(pairs.map(([col]) => col), `or("${terms}")`);
+        filters.push((r) => pairs.some(([col, val]) => String(r[col]) === val)); return b;
+      },
       order: (col: string, o?: { ascending?: boolean }) => {
         note([col.split("->")[0]!], `order("${col}")`);
         orderKeys.push({ key: col, asc: o?.ascending !== false }); return b;

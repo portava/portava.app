@@ -23,7 +23,7 @@
  * by a resolved PGRST116 "multiple rows" the way an unconstrained table's can.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isLiveTripMember } from "./http.js"; import { isRemovedMoment } from "./places/sharedMoments.js";
+import { isLiveTripMember } from "./http.js"; import { isRemovedMoment } from "./places/sharedMoments.js"; import { fetchBlockedSet } from "./blocks.js";
 
 export type MediaContext = {
   contextType: "trip" | "event";
@@ -196,12 +196,15 @@ async function isSharedMomentAudience(
   if (momentIds.length === 0) return false;
   const { data: m, error: mErr } = await sc
     .from("shared_moment_memberships")
-    .select("moment_id, shared_moments(status)")
+    .select("moment_id, shared_moments(status, owner_id)")
     .eq("user_id", viewerId)
     .eq("status", "accepted")
     .in("moment_id", momentIds)
     .limit(SHARED_MOMENT_LOOKUP_CAP);
-  return !mErr && Array.isArray(m) && m.some((row: any) => !isRemovedMoment(row.shared_moments)); // one that a moderator took down opens nothing
+  if (mErr || !Array.isArray(m)) return false;
+  const owners = m.map((row: any) => row.shared_moments).filter((moment: any) => moment?.owner_id && !isRemovedMoment(moment)).map((moment: any) => moment.owner_id as string); // one that a moderator took down opens nothing
+  const blocked = owners.length > 0 ? await fetchBlockedSet(sc, viewerId) : null; // nor does one across a block with its owner: its page is closed too
+  return blocked !== null && owners.some((owner) => !blocked.has(owner));
 }
 
 /**

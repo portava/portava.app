@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { at, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Routes } from "./helpers/readersWorld.js";
 import { currentCompassSources, hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { SCOPE_MEMBERSHIP_VERIFIERS } from "../routes/locateFriends.js";
+import { buildSharedMoments, type RememberReadFailures } from "../compass/PassportRemembersService.js";
+import { resolveMediaEntities } from "../services/media/MediaActionResolver.js";
 import { resolveSharedWantToDo } from "../services/telegraph/sharedContext.js";
 
 const ANNA = person(1), BEN = person(2), CARL = person(3), THING = idOf("b", 7), EVENT = idOf("d", 1), MOMENT = idOf("d", 2), GEM = idOf("d", 3), CHAT = idOf("d", 4), SAVES = idOf("e", 1);
@@ -18,7 +20,7 @@ after(() => routes.close());
 const world = () => {
   w = readersWorld({ anna: ANNA, ben: BEN, carl: CARL }, FLAGS);
   for (const table of ["profile_views", "collections", "collection_items", "shared_moments", "shared_moment_memberships", "hidden_gem_saves", "hidden_gem_verifications", "hidden_gem_visits", "hidden_gem_contributions", "hidden_gem_outcomes", "hidden_gem_reports",
-    "highlight_views", "highlight_likes", "circle_memberships", "trip_members", "event_roles", "event_rsvps", "events", "message_threads", "message_thread_members", "compass_user_profiles", "user_mutes", "user_location_state", "discovery_places", "posts", "memory_resurfacing_controls"]) w.tables[table] ??= [];
+    "highlight_views", "highlight_likes", "circle_memberships", "trip_members", "event_roles", "event_rsvps", "events", "message_threads", "message_thread_members", "compass_user_profiles", "shared_moment_contributions", "shared_moment_audit_events", "user_mutes", "user_location_state", "discovery_places", "posts", "memory_resurfacing_controls"]) w.tables[table] ??= [];
 };
 /** Told in the open world, and told to nobody across a block in either direction. */
 const neverAcross = async (told: () => Promise<unknown>, make: () => void, open: unknown, closed: unknown, other = CARL) => {
@@ -58,11 +60,37 @@ describe("nobody is named across a block", () => {
 describe("a group that goes on after a block", () => {
   const moment = () => {
     w.add("shared_moments", { id: MOMENT, owner_id: ANNA, title: "Lanterns", description: null, join_policy: "invite_only", status: "active", created_at: at(-9), updated_at: at(-9) });
-    for (const [user_id, role] of [[ANNA, "owner"], [BEN, "member"], [CARL, "member"]]) w.add("shared_moment_memberships", { moment_id: MOMENT, user_id, role, status: "accepted" });
+    for (const [user_id, role] of [[ANNA, "owner"], [BEN, "member"], [CARL, "member"]]) w.add("shared_moment_memberships", { moment_id: MOMENT, user_id, role, status: "accepted", shared_moments: w.tables.shared_moments![0] });
   };
   const seen = async () => { const r = await get(`/api/shared-moments/${MOMENT}`); return r.ok ? r.body.members.map((m: any) => m.userId).sort() : r.status; };
   it("a shared moment is gone for whoever is in a block with its owner", () => neverAcross(seen, moment, [ANNA, BEN, CARL], 404, ANNA));
   it("and does not name another member across a block", () => neverAcross(seen, moment, [ANNA, BEN, CARL], [ANNA, BEN]));
+  const benIs = (role: string) => () => { moment(); w.tables.shared_moment_memberships!.find((m) => m.user_id === BEN)!.role = role; };
+  const status = async (path: string, body?: unknown) => (await routes.call("ben", `/api/shared-moments/${MOMENT}/${path}`, body ? "POST" : "GET", body)).status;
+  const unread = () => { world(); moment(); w.readErrors.blocks = { code: "08006", message: "connection lost" }; };
+  /** Carl's picture, which was added to the moment: what its page says about it. */
+  const pictured = () => { benIs("manager")(); w.add("shared_moment_contributions", { id: idOf("f", 3), moment_id: MOMENT, contributor_id: CARL, post_id: THING, status: "approved" }); };
+  const onPicture = async () => {
+    const { graphRefs, sharedMomentId, sharedMomentRole } = await resolveMediaEntities(w.client as any, { viewerId: BEN } as any, { id: THING, author_id: CARL } as any, Date.now());
+    return [graphRefs.filter((x) => x.kind === "shared_moment").map((x) => x.label), sharedMomentId, sharedMomentRole];
+  };
+  it("nor is it named beside a picture that somebody else added to it", () => neverAcross(onPicture, pictured, [["Lanterns"], MOMENT, "manager"], [[], null, null], ANNA));
+  it("nor is it in the list of one's own moments", () => neverAcross(async () => (await get("/api/shared-moments")).body.moments.map((m: any) => m.title), moment, ["Lanterns"], [], ANNA));
+  it("nor in what the app remembers", () => neverAcross(async () => (await buildSharedMoments(w.client as any, BEN)).map((i) => i.title), moment, ["Lanterns"], [], ANNA));
+  it("nor can one read its feed", () => neverAcross(() => status("feed"), moment, 200, 403, ANNA));
+  it("nor add to it", () => neverAcross(() => status("contributions", { caption: "Lovely" }), moment, 201, 403, ANNA));
+  it("nor see what waits in it", () => neverAcross(() => status("contributions"), moment, 200, 403, ANNA));
+  it("nor pick one's own posts for it", () => neverAcross(() => status("contributable-posts"), moment, 200, 403, ANNA));
+  it("nor manage it", () => neverAcross(() => status("requests"), benIs("manager"), 200, 403, ANNA));
+  it("but one can always leave it", () => neverAcross(() => status("leave", {}), moment, 200, 200, ANNA));
+  it("and an unreadable block list is no permission and no refusal", async () => {
+    for (const [path, body] of [["feed"], ["contributions"], ["contributions", { caption: "Lovely" }], ["contributable-posts"]] as Array<[string, unknown?]>) {
+      unread(); assert.equal(await status(path, body), 503, path);
+    }
+    unread(); assert.equal((await get("/api/shared-moments")).status, 503);
+    const failures: RememberReadFailures = new Map(); unread(); assert.deepEqual(await buildSharedMoments(w.client as any, BEN, failures), []); assert.equal(failures.size, 1);
+    unread(); w.add("shared_moment_contributions", { id: idOf("f", 3), moment_id: MOMENT, contributor_id: CARL, post_id: THING, status: "approved" }); assert.deepEqual(await onPicture(), [[], null, null]);
+  });
 
   it("the event group of Locate My Friends does not take in whoever is in a block with the host", () => neverAcross(
     async () => SCOPE_MEMBERSHIP_VERIFIERS.event!(w.client as any, EVENT, BEN).catch(() => false),

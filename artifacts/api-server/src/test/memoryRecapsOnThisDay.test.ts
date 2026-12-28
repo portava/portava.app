@@ -103,6 +103,7 @@ function makeClient(seed: Seed = {}) {
         select: () => chain,
         eq: () => chain,
         in: () => chain,
+        or: () => chain, // the block list, which is empty here
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => ({ data: singleFor(table), error: null }),

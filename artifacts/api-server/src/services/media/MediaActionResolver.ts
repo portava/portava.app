@@ -47,7 +47,7 @@ import {
 } from "./MediaProjectionService.js"; import { readPostAccess, type AskedPost, type PostRead } from "../../lib/postReadAccess.js";
 import { readVisibleMediaTrip, resolveExperience } from "./MediaExperienceResolver.js";
 import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { isBlockedBetween } from "../../lib/blockGuard.js";
-import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
+import { areSharedMomentsEnabled, openMomentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
 import type { MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { probeTrailReviewState } from "../../lib/media/trailReviewSchemaCapability.js"; // D-66 + 3977 through lib/capability: no door names trails.review_state before this answers "ready"
 import { postsNotOut } from "../../lib/postcardRelease.js"; import { trailIsPublic } from "../trails/TrailService.js"; // lead ruling D-66: same line, so no cited line below moves
@@ -301,8 +301,8 @@ export async function resolveMediaEntities(
   //      routes/sharedMoments.ts::guard makes before any Moment read.
   //   2. An APPROVED contribution. A pending/removed contribution is not a
   //      membership of the media.
-  //   3. `momentRole(...) !== null` — accepted membership, the same predicate
-  //      GET /shared-moments/:id answers `not_member` on. A non-member learns
+  //   3. `openMomentRole(...) !== null` — accepted membership and no block with
+  //      its owner, as GET /shared-moments/:id asks. Anybody else learns
   //      nothing: not the id, not the title.
   //
   // FAIL CLOSED — any failed read yields no ref. An ARCHIVED Moment yields no
@@ -320,7 +320,7 @@ export async function resolveMediaEntities(
         .maybeSingle();
       const momentId = (contribution as any)?.moment_id;
       if (typeof momentId === "string" && momentId.length > 0) {
-        const role = await momentRole(sc, momentId, viewer.viewerId);
+        const role = await openMomentRole(sc, momentId, viewer.viewerId);
         if (role) {
           const { data: moment } = await (sc as any)
             .from("shared_moments")

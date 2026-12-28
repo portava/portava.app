@@ -89,3 +89,16 @@ export class MomentAccessUnavailableError extends Error {
 }
 
 import { fetchBlockedSet } from "../blocks.js";
+
+/**
+ * The part somebody has in a moment that is still open to them. A block between them and its owner, in either direction,
+ * closes it as GET /shared-moments/:id says, so nothing of it may be read, named or added to elsewhere. `momentRole` alone
+ * is for leaving it and for reporting it, which a block must not take away. A failed read throws: neither yes nor no.
+ */
+export async function openMomentRole(sc: any, momentId: string, userId: string): Promise<MomentRole | null> {
+  const role = await momentRole(sc, momentId, userId);
+  if (!role || role === "owner") return role;
+  const [{ row, error }, blocked] = await Promise.all([readMoment(sc, momentId), fetchBlockedSet(sc, userId)]);
+  if (error || blocked === null) throw new MomentAccessUnavailableError(error ?? { message: "the block list was not read" });
+  return row?.owner_id && !blocked.has(row.owner_id) ? role : null;
+}

@@ -29,7 +29,7 @@
  *     user's underlying Postcard / saved place / trip / etc.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { acceptedTripRows } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; // CT-02
-import { asPostSays, postTexts } from "../lib/postcardRelease.js";
+import { asPostSays, postTexts } from "../lib/postcardRelease.js"; import { fetchBlockedSet } from "../lib/blocks.js";
 export type RememberGroup =
   | "derived_memory"
   | "profile"
@@ -566,12 +566,12 @@ export async function buildSharedMoments(
       // always undefined and the shared-moment group of "What Portava
       // Remembers" has never rendered a single row, even for a user with
       // accepted memberships.
-      .select("id, title, status, join_policy, archived_at, created_at")
+      .select("id, owner_id, title, status, join_policy, archived_at, created_at")
       .in("id", Array.from(consented))
       .limit(SOURCE_LIMIT);
-    if (momentsErr) throw momentsErr;
+    if (momentsErr) throw momentsErr; const blocked = await fetchBlockedSet(client, userId); if (blocked === null) throw new Error("the block list was not read");
     for (const r of asRows(moments)) {
-      if (!consented.has(String(r.id))) continue;        // consent gate (defence in depth)
+      if (!consented.has(String(r.id)) || blocked.has(String(r.owner_id))) continue; // consent gate (defence in depth); its page is closed across a block
       if (String(r.status ?? "") !== "active") continue; // archived excluded
       if (r.archived_at != null) continue;
       items.push(originItem({

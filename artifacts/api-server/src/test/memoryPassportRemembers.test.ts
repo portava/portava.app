@@ -119,6 +119,7 @@ function makeClient(seed: Seed = {}) {
         eq: (col: string, val: unknown) => { filters.push([col, val]); return chain; },
         is: (col: string, val: unknown) => { filters.push([col, val]); return chain; },
         in: () => chain,
+        or: () => chain, // the block list, which is empty here
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => {
