@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// compare-suites.mjs --in <dir> [--known <csv>]: which tests pass on the control but not on
+// compare-suites.mjs --in <dir> [--known <csv>] [--control merged]: which tests pass on the control but not on
 // a mixed order. Every job is judged as check-suites.mjs judges it, against the same list,
 // and the exit codes are the same: 0 all passed, 3 only listed failures remain, 1 anything else.
 import { writeFileSync } from 'node:fs';
@@ -17,7 +17,11 @@ const load = (tree, arm) => {
   return v;
 };
 const report = {}; const rows = [['suites', 'mixed order', 'file', 'test', 'control', 'mixed', 'error']];
-for (const [tree, control] of [['release', 'release'], ['pr827', 'pr827']]) {
+// The clean order "release" ends at 4406, because 4407 needs both histories. "merged" is the clean
+// order of the whole tree, the one scripts/local-db/up.sh builds, and can be the control instead.
+const clean = opt('control', 'release');
+if (!['release', 'merged'].includes(clean)) throw new Error(`--control is release or merged, not ${clean}`);
+for (const [tree, control] of [['release', clean], ['pr827', 'pr827']]) {
   const base = load(tree, control);
   report[tree] = { control: base.tally };
   for (const arm of candidate ? ['shared-ci', 'pr827-first'] : ['shared-ci', 'pr827-first', 'shared-ci+cdef']) {

@@ -102,12 +102,23 @@ test('the reporter keeps a file exit even when the individual tests passed', () 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('tests that a suite defines in another module count for the suite that ran', t => {
+  const root = mkdtempSync(join(tmpdir(), 'crosswalk-module-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'lab.mjs'), fixture);
+  writeFileSync(join(root, file), "import './lab.mjs';");
+  const run = spawnSync(process.execPath, ['--test', '--test-reporter=' + script('suite-reporter.mjs'), file],
+    { cwd: root, env: { ...process.env, NODE_TEST_CONTEXT: undefined }, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.stdout.trim().split('\n').map(row => JSON.parse(row).file), [file, file, file]);
+});
+
 test('candidate requires all six approved runs, unchanged test names and no expected failures', t => {
   const root = mkdtempSync(join(tmpdir(), 'candidate-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const known = join(root, 'known.csv');
   writeFileSync(known, 'suites,order,file,test,finding,error\npr827,shared-ci,' + file + ',case,N6,overlap\n');
-  const run = () => spawnSync(process.execPath, [script('compare-suites.mjs'), '--in', root, '--known', known], {
+  const run = (...more) => spawnSync(process.execPath, [script('compare-suites.mjs'), '--in', root, '--known', known, ...more], {
     env: { ...process.env, CROSSWALK_CANDIDATE: 'yes' }, encoding: 'utf8',
   }).status;
   const result = (tree, arm, name, status) => {
@@ -126,6 +137,13 @@ test('candidate requires all six approved runs, unchanged test names and no expe
     result('pr827', 'shared-ci', 'case', status);
     assert.equal(run(), status === 'pass' ? 0 : 1);
   }
+  // The other clean order is held to the same rules: it has to be there, and its tests have to have run.
+  assert.equal(run('--control', 'merged'), 1);
+  result('release', 'merged', 'case', 'pass');
+  assert.equal(run('--control', 'merged'), 0);
+  result('release', 'merged', 'lost on both', 'pass');
+  assert.equal(run('--control', 'merged'), 1);
+  assert.equal(run('--control', 'shared-ci'), 1);
   result('pr827', 'shared-ci', 'renamed', 'pass');
   assert.equal(run(), 1);
 });

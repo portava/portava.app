@@ -8,6 +8,8 @@
 # Every arm uses the same split, so arms can be compared test by test.
 # "shared-ci+d" applies proposals/d-*.sql to this disposable database first.
 # Writes $OUT/suites/<tree>/<arm>/.
+# SUITES_PORT moves the servers' ports (this one and one more per shard) and SUITES_LIMIT
+# replaces the time limit of every file, for a computer that is slower or shared.
 set -Eeuo pipefail
 # Exit 3 means "only listed failures", and psql also ends 3 on an SQL error. Whatever stops
 # this script before the suites are judged must end 1 and say so.
@@ -37,11 +39,25 @@ start() {
 }
 # A file that never ends would take every file behind it along.
 # The limit comes from outside, because --test-timeout fails the test and leaves its process running.
-file_limit=20m
+file_limit=${SUITES_LIMIT:-20m}
+port=${SUITES_PORT:-54340}
+# macOS has no timeout(1). This does what the one call below needs: end the whole process group
+# after <minutes>m, kill it 30 seconds later, and exit 124. Its cp makes copies that share their blocks.
+copy=(cp -a)
+if [ "$(uname)" = Darwin ]; then
+  copy=(cp -cRp)
+  command -v timeout >/dev/null || timeout() {
+    perl -e 'my (undef, $grace, $limit, @command) = @ARGV; $limit =~ s/^(\d+)m$/$1*60/e or die "a limit in minutes\n";
+      my $pid = fork // die "fork: $!\n"; if (!$pid) { setpgrp; exec @command or exit 127 }
+      my $cut = 0; $SIG{ALRM} = sub { kill(($cut++ ? "KILL" : "TERM"), -$pid); alarm $grace };
+      alarm $limit; 1 until waitpid($pid, 0) == $pid;
+      exit($cut ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8)' -- "$@"
+  }
+fi
 
 initdb -U postgres -D "$work/base" --auth=trust --locale=C.UTF-8 -E UTF8 >/dev/null
-start "$work/base" 54340 portava_local
-export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:54340/portava_local"
+start "$work/base" "$port" portava_local
+export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/portava_local"
 LOCAL_DB_TO=4044 LOCAL_DB_WORK="$work/up" bash "$root/artifacts/api-server/scripts/local-db/up.sh" | tail -n 1
 CROSSWALK_FIXTURE=off node "$here/replay.mjs" "${arm%%+*}" --pr827 "$root/pr827/artifacts/api-server/src/migrations" --out "$work/replay" --must-complete
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_ddl' -c 'DROP EVENT TRIGGER crosswalk_drop' -c 'DROP SCHEMA crosswalk CASCADE'
@@ -72,12 +88,15 @@ if [[ "$tree" == release && "${arm%%+*}" != release ]]; then
 fi
 first=postconditionAmendments.db.test.ts
 if [ "$tree" = release ]; then
-  mapfile -t files < <(cd "$api/src/test/db" && ls ./*.db.test.ts | sed 's#^\./##' | grep -vxF "$first")
+  listed=$(cd "$api/src/test/db" && ls ./*.db.test.ts | sed 's#^\./##' | grep -vxF "$first")
 else
   # Only the suites the release tree does not have: the shared ones run above.
-  mapfile -t files <<< "$only827"
+  listed=$only827
   first=''
 fi
+files=(); while IFS= read -r file; do files+=("$file"); done <<< "$listed" # bash 3.2 has no mapfile
+# roamRolloutWindow restarts its own server with these.
+PORTAVA_TEST_POSTGRES_BIN=$(dirname "$(command -v pg_ctl)"); export PORTAVA_TEST_POSTGRES_BIN
 echo "$tree suites on $arm: $(( ${#files[@]} + $([ -n "$first" ] && echo 1 || echo 0) )) files, $shards shards"
 
 [[ "$shards" =~ ^[1-9][0-9]*$ && ${#files[@]} -gt 0 ]] || { echo "::error::nothing to run: ${#files[@]} files in $shards shards"; exit 1; }
@@ -88,9 +107,9 @@ if [ -n "$first" ]; then printf '%s\n' "$first" >> "$out/expected-files.txt"; fi
 pids=()
 for ((s = 0; s < shards; s++)); do
   (
-    cp -a "$work/base" "$work/s$s"; rm -f "$work/s$s/postmaster.pid"
-    start "$work/s$s" $((54341 + s)) postgres
-    export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$((54341 + s))/portava_local"
+    "${copy[@]}" "$work/base" "$work/s$s"; rm -f "$work/s$s/postmaster.pid"
+    start "$work/s$s" $((port + 1 + s)) postgres
+    export LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$((port + 1 + s))/portava_local"
     PORTAVA_TEST_CLUSTER_ID=$(psql -X -At "$LOCAL_DB_URL" -c 'SELECT system_identifier FROM pg_control_system()'); export PORTAVA_TEST_CLUSTER_ID
     export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy LOCAL_DB_WORK="$work/t$s" TMPDIR="$work/t$s"
     mkdir -p "$TMPDIR"; cd "$api"
@@ -106,7 +125,7 @@ for ((s = 0; s < shards; s++)); do
       # The 25 generated K17 schedules exceeded 20 minutes on all three
       # release histories in run 50968911565. Keep every schedule and the job cap.
       local limit="$file_limit"
-      if [[ "$1" == trailPaymentCancellation.db.test.ts ]]; then limit=45m; fi
+      if [[ "$1" == trailPaymentCancellation.db.test.ts ]]; then limit=${SUITES_LIMIT:-45m}; fi
       timeout -k 30 "$limit" node --import tsx/esm --test --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$to.jsonl" "src/test/db/$1" || code=$?
       echo "$code" > "$to.exit"
       [[ "$code" == 0 && -s "$to.jsonl" ]] || status=1
