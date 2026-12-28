@@ -1325,7 +1325,7 @@ the end of this section.
 
 | Claim in the brief | Verified? | Where |
 | --- | --- | --- |
-| A certified feasibility record with engineVersion, feasibilityVersion, inputHash, verdict, envelope, buffer breakdown, reasons, reason codes, confidence | **Yes** | `services/airport/LayoverFeasibility.ts:352-388` (record), `:69` `LAYOVER_FEASIBILITY_VERSION`, `:325` `feasibilityInputHash`, `:451` `certifyFeasibility` |
+| A certified feasibility record with engineVersion, feasibilityVersion, inputHash, verdict, envelope, buffer breakdown, reasons, reason codes, confidence | **Yes** | `services/airport/LayoverFeasibility.ts:438-503` (record), `:84` `LAYOVER_FEASIBILITY_VERSION`, `:423` `feasibilityInputHash`, `:614` `certifyFeasibility` |
 | `replayFeasibility` reproduces a record deep-equal | **Yes** | `LayoverFeasibility.ts:553` (`= certifyFeasibility`, no clock, no I/O — `:449-450`), pinned by `test/layoverFeasibilityRecord.test.ts` |
 | Five derivations collapsed onto one | **Yes** | The only remaining callers of `computeWindow`/`adviseLeaving`/`computeReturnDeadline` outside the engine are inside `LayoverFeasibility.ts:488-472`. `LayoverRecommendationService.ts:374` still calls `assess` per candidate, but against `certified.deadline` — the same certified deadline, not a second derivation |
 | `routes/airport.ts` no longer imports `assess`, `computeWindow`, `adviseLeaving` | **Yes** | `routes/airport.ts:74-86` — the import block carries `certifySessionFeasibility` / `certificationHeader` only, with the reason in comment |
@@ -5984,7 +5984,7 @@ the exact opposite of 'not symmetric'."* What the census had NOT recorded is
 where that doubling is now reached from. It is no longer only the safety
 engine's per-card rating: since the Layover snapshot contract was published,
 it is the gate another architecture calls on six serve paths
-(`artifacts/api-server/src/routes/discovery.ts:3979#layoverGatedPlaces`).
+(`artifacts/api-server/src/routes/discovery.ts:3986#layoverGatedPlaces`).
 
 **The geometry half of this tree had already stopped assuming symmetry.**
 `bandCandidate` asks the port for the ride back TWICE — once at the departure
@@ -11228,7 +11228,7 @@ per-abort choice?* Nothing here answers it. The plan's fail-closed default is bu
    No reason, time, place, actor id or metadata. The source id is an opaque digest of crew + session
    (`artifacts/api-server/src/services/layover/LayoverCrewAbortNotice.ts:268#export function crewAbortNoticeSourceId(`).
    The template has no push channel
-   (`artifacts/api-server/src/services/notifications/NotificationTemplateService.ts:1210#eventType: 'layover.crew.member_heading_back',`).
+   (`artifacts/api-server/src/services/notifications/NotificationTemplateService.ts:1228#eventType: 'layover.crew.member_heading_back',`).
 6. **A count, never a person.** The abort publishes `crewNotifiedCount` and a named reason; crewmates' ids are not on
    the wire (`artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:382#crewNotifiedCount: crew.notifiedCount,`;
    the `bindingMemberHidden` precedent, §48).

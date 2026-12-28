@@ -226,9 +226,9 @@ an ABSENT profile a non-buddy's Buddy row reads "Not yet rated" rather than "Not
 **Coverage — does it reach every consumer?** **Yes, by construction, for the defect it targets.**
 There is one `buildTrust`; every consumer variant is projected from the one `PassportProjection`
 (`PassportConsumerProjections.buildConsumerProjection`). So the seven call sites —
-`routes/trips.ts:478#} catch {}`, `routes/rentABuddy.ts:1291`, `services/passport/EventPassportService.ts:423`,
+`routes/trips.ts:479#} catch {}`, `routes/rentABuddy.ts:1291`, `services/passport/EventPassportService.ts:423`,
 `routes/discoverySearch.ts:602#buildConsumerProjection(sc,`, `routes/compass.ts:5280#buildConsumerProjection(sc,`, `routes/telegraph.ts:393#buildConsumerProjection(sc,`,
-`routes/safeReturn.ts:1305#buildConsumerProjection` — all inherit the fix. *(Cited as line 852 of that file until 2026-09-12; that line was never the call, which is at the `buildConsumerProjection(db, "safety", …)` site — a range-only citation that stayed green while wrong, the §37 class. Anchored now. The old number is spelled out rather than written as a citation because it went dead on 2026-09-22, when the suggest handler above it grew by 30 lines and line 852 became a closing brace.)* *(Three more repointed 2026-09-13 while acknowledging this census's staleness on `routes/discoverySearch.ts` and `routes/messaging.ts`, each re-derived by SEARCHING FOR THE CALL rather than by adding the diff's offset. Discovery search was cited at line 2087, then at line 2350 after a merge re-derived it by offset; the call is at line 2578 and has been the file's only `buildConsumerProjection(sc, "discovery_card", …)` throughout. Compass was cited at line 4225, then at line 4276 by the same offset re-derivation — and `routes/compass.ts` was BYTE-IDENTICAL between 3ca68cb06 and 75cc31d9e, the tree this sentence was measured in, so no offset was owed at all; line 4276 is a bare closing brace, a line that occurs 38 times in that file, which is not a citation. The call was at line 4393 there. **UPDATED 2026-09-13, because this sentence stopped being true four commits later and a census must not keep asserting it:** the Compass lane's `fa5d7c25d` added 184 lines to this file (census-compass §12's CP-01/CT-13 pass), so the byte-identical claim no longer reaches HEAD and is narrowed here to the window it was actually measured over. The call was re-resolved by SEARCHING FOR IT again rather than by adding that diff's offset, and is at line 4559 — still the file's only `buildConsumerProjection(sc, "discovery_card", …)`, which the anchored citation in the list above names and which resolves line-exact at HEAD. No verdict moves; the `fa5d7c25d` diff is argued hunk by hunk in this census's entry in `artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json`. Both were already wrong at 3ca68cb06, so neither was broken by the diff being acknowledged; both, and Telegraph's, now carry a whitespace-free anchor that appears on exactly ONE line of the file it names. NOT repaired here, and still wrong, in files this census's scope shows UNCHANGED since 3ca68cb06 — so outside this acknowledgement's reach and owed a repointing pass of their own: Trips is cited at line 467, a route comment banner, for a call at line 590; Rent-a-Buddy at line 1248, a `.select()` chain, for a call at line 1386; and the variant ranges in the table below (PassportConsumerProjections 607-613, 666-672 and 770-773, plus computeTrustScore at rentABuddy line 1237) name unrelated code. No verdict rests on the numbers — every one of the seven is the same call it always was.)* But note what each actually ships:
+`routes/safeReturn.ts:1289#buildConsumerProjection` — all inherit the fix. *(Cited as line 852 of that file until 2026-09-12; that line was never the call, which is at the `buildConsumerProjection(db, "safety", …)` site — a range-only citation that stayed green while wrong, the §37 class. Anchored now. The old number is spelled out rather than written as a citation because it went dead on 2026-09-22, when the suggest handler above it grew by 30 lines and line 852 became a closing brace.)* *(Three more repointed 2026-09-13 while acknowledging this census's staleness on `routes/discoverySearch.ts` and `routes/messaging.ts`, each re-derived by SEARCHING FOR THE CALL rather than by adding the diff's offset. Discovery search was cited at line 2087, then at line 2350 after a merge re-derived it by offset; the call is at line 2578 and has been the file's only `buildConsumerProjection(sc, "discovery_card", …)` throughout. Compass was cited at line 4225, then at line 4276 by the same offset re-derivation — and `routes/compass.ts` was BYTE-IDENTICAL between 3ca68cb06 and 75cc31d9e, the tree this sentence was measured in, so no offset was owed at all; line 4276 is a bare closing brace, a line that occurs 38 times in that file, which is not a citation. The call was at line 4393 there. **UPDATED 2026-09-13, because this sentence stopped being true four commits later and a census must not keep asserting it:** the Compass lane's `fa5d7c25d` added 184 lines to this file (census-compass §12's CP-01/CT-13 pass), so the byte-identical claim no longer reaches HEAD and is narrowed here to the window it was actually measured over. The call was re-resolved by SEARCHING FOR IT again rather than by adding that diff's offset, and is at line 4559 — still the file's only `buildConsumerProjection(sc, "discovery_card", …)`, which the anchored citation in the list above names and which resolves line-exact at HEAD. No verdict moves; the `fa5d7c25d` diff is argued hunk by hunk in this census's entry in `artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json`. Both were already wrong at 3ca68cb06, so neither was broken by the diff being acknowledged; both, and Telegraph's, now carry a whitespace-free anchor that appears on exactly ONE line of the file it names. NOT repaired here, and still wrong, in files this census's scope shows UNCHANGED since 3ca68cb06 — so outside this acknowledgement's reach and owed a repointing pass of their own: Trips is cited at line 467, a route comment banner, for a call at line 590; Rent-a-Buddy at line 1248, a `.select()` chain, for a call at line 1386; and the variant ranges in the table below (PassportConsumerProjections 607-613, 666-672 and 770-773, plus computeTrustScore at rentABuddy line 1237) name unrelated code. No verdict rests on the numbers — every one of the seven is the same call it always was.)* But note what each actually ships:
 
 | Consumer | Variant | Carries `domains`? | Reached by the constant-50 "Established" defect? | Changed by #467? |
 |---|---|---|---|---|
@@ -2035,7 +2035,7 @@ section is the later statement. Each was re-measured here, not inherited from th
    I counted them: **seven** modules — `services/interactionPermissions.ts:354`,
    `services/passport/PassportProjectionService.ts:2172#getRestrictionState(sc, userId),`, `lib/calls/callGatewayAdapter.ts:273#getRestrictionState(sc, userId)`,
    `domain/telegraph/policies/conversationCapabilityPolicy.ts:199`, `routes/tripCrewLocation.ts:485#getRestrictionState(sc, user.id)`,
-   `routes/messaging.ts:599#getRestrictionState(sc, user.id)`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1237#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
+   `routes/messaging.ts:599#getRestrictionState(sc, user.id)`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1238#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
    I checked the half that decides it rather than the half that is wrong: `grep -rn
    getRestrictionState src/compass src/routes/discovery*.ts` returns **nothing**, so *"`src/compass/`
    and `routes/discovery*.ts` contain no call"* still holds and the row is still `N`.
@@ -2971,7 +2971,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
   registered at `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2318#key: 'safe-return-live-share',`
   (on the array's closing line, so the file stays line-neutral and the entries censuses cite by line do not move).
 - **The notice (server).** A replay returns the original share without another notice. A new share calls
-  `artifacts/api-server/src/routes/safeReturn.ts:974#await noticeLiveShareRecipient(`,
+  `artifacts/api-server/src/routes/safeReturn.ts:958#await noticeLiveShareRecipient(`,
   which reaches `artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareNotifier.ts:52#export async function notifyLiveShareRecipient(`.
   It refuses across a block in either direction
   (`artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareNotifier.ts:58#isBlockedBetween(db, sharerId, recipientUserId)`,
@@ -4397,12 +4397,12 @@ solo trip". The owner half was already closed: lead ruling D-24 confirms the map
 Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
 
 - **Trips.** Trip creation reads no restriction state, because a new trip is its creator's alone
-  (`artifacts/api-server/src/routes/trips.ts:299#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
+  (`artifacts/api-server/src/routes/trips.ts:300#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
   What makes a trip a group trip carries the hosting gate: inviting, adding a member and approving a join request.
   Under `hosting`, a group-trip change is refused at every shared-plan door, and a solo trip goes through. The
   shared-plan doors are add, edit, remove, delete and reorder, plus add-to-plan from places, meetups, gems,
   reservations, events, the layover plan and Telegraph suggestions; the first is
-  `artifacts/api-server/src/routes/trips.ts:1860#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
+  `artifacts/api-server/src/routes/trips.ts:1861#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
   CREATE_PROPOSAL and `/replan`) refuse under `hosting` or `messaging`. Each refusal uses the restriction's own
   sentence.
 - **Compass.** The tools' create_proposal and add_to_trip, and both confirms (plan proposal and Autopilot), go through
@@ -4413,7 +4413,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   Under `messaging`: attaching or suggesting Trail content, submitting or contributing to a gem, and submitting a
   community place
   (`artifacts/api-server/src/routes/hiddenGems.ts:272#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`,
-  `artifacts/api-server/src/routes/discovery.ts:3199#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`).
+  `artifacts/api-server/src/routes/discovery.ts:3206#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`).
 - **Social.** Starting a conversation is refused under `messaging`. The Telegraph send gate refuses a send that
   initiates contact (`artifacts/api-server/src/domain/telegraph/policies/restrictionSendPolicy.ts:133#if (facts.initiatesContact) {`),
   and the legacy message request is refused through the permission engine
@@ -5433,9 +5433,9 @@ read takes chunks of 100 ids. A failed read throws
 (`artifacts/api-server/src/routes/events.ts:846#if (rsvps.error || !rsvps.data) throw new Error(`)
 into the caller's own catch, which logs it at WARN with the event id. That is the house fan-out convention, the one the circle routes'
 logCircleFanoutFailure follows: a failed recipients read raises and is logged. The details-updated push's bare
-catch now logs (`artifacts/api-server/src/routes/events.ts:2697#"event-updated push notify failed"`). The host cancel's
+catch now logs (`artifacts/api-server/src/routes/events.ts:2817#"event-updated push notify failed"`). The host cancel's
 log was labelled "admin-cancel"; it now says what it is
-(`artifacts/api-server/src/routes/events.ts:4937#"event-cancelled push notify failed"`). The cancel itself is written and
+(`artifacts/api-server/src/routes/events.ts:5080#"event-cancelled push notify failed"`). The cancel itself is written and
 answered exactly as before, and the push stays fire-and-forget.
 
 **Tests.** `artifacts/api-server/src/test/eventModerationVisibilityRestore.test.ts:169#describe("B. PATCH /admin/events/:eventId/moderate — restore never widens"`

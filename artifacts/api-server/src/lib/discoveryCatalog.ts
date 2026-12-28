@@ -3,7 +3,7 @@ import type { OsmElement } from '../routes/discovery.js';
 import { haversineKm } from './discoveryPlaceAggregates.js';
 import { catalogJson } from './discoveryCatalogData.js';
 import { cityIndex } from './discoveryCityIndex.js';
-import { photonPlaces } from './discoveryPhoton.js';
+import { photonPlaces, type PhotonEdge } from './discoveryPhoton.js';
 
 type Place = OsmElement & {lat: number; lon: number; categories: string[]};
 type Result = Awaited<ReturnType<typeof photonPlaces>>[number];
@@ -53,7 +53,7 @@ export function catalogHours(id:string,name:string) {
 
 // Refresh the requested city slice through the signed daily index on a cache
 // miss. Keep the bundled copies usable if the edge or publisher is offline.
-export async function regionalPlaces(lat:number, lon:number, radiusM:number, category:string):Promise<Result[]> {
+export async function regionalPlaces(lat:number, lon:number, radiusM:number, category:string, edge?: PhotonEdge):Promise<Result[]> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180 ||
       !(radiusM>0 && radiusM<=100000)) return [];
   const local = nearby(current,lat,lon,radiusM,category);
@@ -61,7 +61,7 @@ export async function regionalPlaces(lat:number, lon:number, radiusM:number, cat
   // Every area uses the same daily lookup. Avoid spending a hosted credit
   // when this exact category and radius already have an offline answer.
   const hasSaved = local.length > 0 || older.length > 0;
-  const live = await photonPlaces(lat,lon,radiusM,category,hasSaved);
+  const live = await photonPlaces(lat,lon,radiusM,category,hasSaved,edge);
   const found = live[0];
   const date = found?.archiveDate ?? found?.photonDate;
   const offlineDate = local.length ? seed.date : older.length ? legacy.retrieved.slice(0,10) : undefined;

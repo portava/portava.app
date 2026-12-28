@@ -341,6 +341,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_invitation_response_once()",
   ],
   trip_kernel_enabled: [
+    "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",

@@ -388,6 +388,7 @@ export const KNOWN: Record<string, Known> = {
   trip_kernel_enabled: {
     classification: "guarded",
     objects: [
+      "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
       "event_menu_legacy_add()",
@@ -396,7 +397,7 @@ export const KNOWN: Record<string, Known> = {
       "trip_legacy_invitation_response()",
       "trip_open_return_invite()", "trail_fare_pending_payers()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up.",
+    note: "The November snapshot predates these operations. Removing a trip member now reaches the call store, whose join columns and RPCs require 4339_group_call_presence.sql. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up.",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,

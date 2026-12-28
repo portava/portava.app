@@ -3265,7 +3265,7 @@ header and constant together (`artifacts/api-server/src/compass/CompassTools.ts:
 `artifacts/api-server/src/test/compassToolCountContract.test.ts:18#COMPASS_TOOL_COUNT_IN_HEADER`). The trails schema (2910) is on CI
 and not on production, so the Trail branch probes before naming a column — since V-M5 F1 through lib/capability, which also covers 3977's `review_state`
 (`artifacts/api-server/src/services/media/MediaActionResolver.ts:843#const review = await probeTrailReviewState(sc)`) and the ratchet's KNOWN entry
-lists the ten objects (`artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts:541#content_trails`).
+lists the ten objects (`artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts:542#content_trails`).
 `artifacts/api-server/src/test/compassPlanCompiler.test.ts` 6 cases; M1–M5 red. **Moves N → W**: the compiler is built and its unit
 behaviour is right, and "executable" is not yet true on production (the Trail source refuses
 there) nor routed anywhere (feasibility is declared unverified, by design).
@@ -3377,7 +3377,7 @@ events 9, and a row-count fingerprint identical across every pre-existing table.
 
 The repo's production snapshot was refreshed to match (493 tables, 160 functions, 198 flags), and
 the flag-schema ratchet's `COMPASS_ENABLED` entry was struck under the file's own STALE rule rather
-than narrowed — `artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts:541#content_trails` keeps the history as a comment, the way
+than narrowed — `artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts:542#content_trails` keeps the history as a comment, the way
 the `media_canonical_enabled` strike did. Five entries left the PENDING LIVE APPLY allowlist for the
 same reason (`artifacts/api-server/src/scripts/checkMissingLiveColumns.ts:113#compass_conversations.trip_id`), because the columns are
 present now — not because they are excused.
@@ -4638,7 +4638,7 @@ These reach the same writes with no restriction read, and are Trips files (lane 
 | --- | --- |
 | `POST /trips/:tripId/commands` with `CREATE_PROPOSAL` | `artifacts/api-server/src/server/trips/commandRoute.ts:146#router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {` (the type is in the list at `:80`) |
 | `POST /trips/:tripId/replan` with `createProposals: true` | `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:544#if (body.createProposals === true) {` |
-| `POST /trips/:tripId/plan/items` and its PATCH / DELETE | `artifacts/api-server/src/routes/trips.ts:1850#router.post("/trips/:tripId/plan/items", async (req, res) => {` |
+| `POST /trips/:tripId/plan/items` and its PATCH / DELETE | `artifacts/api-server/src/routes/trips.ts:1851#router.post("/trips/:tripId/plan/items", async (req, res) => {` |
 | `POST /places/:placeId/add-to-trip-plan` | `artifacts/api-server/src/routes/plan.ts:152#router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) => {` |
 
 The `replan_day` tool told the model to send the person to the second door; it no longer does

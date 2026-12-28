@@ -116,3 +116,26 @@ import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPat
 import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
 
 import { guardStorageAddresses } from "./media/storageAddressGuard.js";
+
+import { createHmac } from 'node:crypto';
+
+// The Render network refuses direct Photon connections. Send only the
+// already rounded query to this environment's signed, single-purpose function.
+export function photonEdgeRequest(body: string, target?: { origin: string; key: string }): {url: string; init: RequestInit} {
+  const origin = (target ? target.origin : supabaseUrl).replace(/\/$/, '');
+  const key = target ? target.key : serviceRoleKey;
+  if (!origin || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin) || !key) {
+    throw Error('Missing Photon lookup configuration');
+  }
+  const timestamp = String(Date.now());
+  const signature = createHmac('sha256', key)
+    .update('rumazi/discovery-photon/v1\n' + timestamp + '\n' + body).digest('hex');
+  return {
+    url: origin + '/functions/v1/discovery-photon',
+    init: {
+      method: 'POST', body, redirect: 'error',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded',
+        'x-rumazi-time': timestamp, 'x-rumazi-signature': signature },
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { photonEdgeRequest } from './supabase.js';
 import { readDiscoveryProvider } from './discoveryProviderDeadline.js';
 import { haversineKm } from './discoveryPlaceAggregates.js';
 import type { OsmElement } from '../routes/discovery.js';
@@ -20,25 +20,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// The Render network refuses direct Photon connections. Send only the
-// already rounded query to this environment's signed, single-purpose function.
-function edgeLookup(body: string): {url: string; init: RequestInit} {
-  const origin = process.env.SUPABASE_URL?.replace(/\/$/, '');
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!origin || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin) || !key) {
-    throw Error('Missing Photon lookup configuration');
-  }
-  const timestamp = String(Date.now());
-  const signature = createHmac('sha256', key)
-    .update('rumazi/discovery-photon/v1\n' + timestamp + '\n' + body).digest('hex');
-  return {
-    url: origin + '/functions/v1/discovery-photon',
-    init: {
-      method: 'POST', body, redirect: 'error',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded',
-        'x-rumazi-time': timestamp, 'x-rumazi-signature': signature },
-    },
-  };
+export type PhotonEdge = (body: string) => {url: string; init: RequestInit};
+function configuredEdge(): PhotonEdge | undefined {
+  return process.env.RENDER === 'true' || process.env.RENDER_EXTERNAL_HOSTNAME ? photonEdgeRequest : undefined;
 }
 
 // Preserve data provenance through the existing place mapper and caches.
@@ -53,7 +37,7 @@ export function photonAttribution(place: PhotonElement) {
 
 // Query only a rounded destination centre. Never forward the viewer, search
 // string, authorization, or exact device position. Filter the padded circle locally.
-export async function photonPlaces(lat:number, lon:number, meters:number, category:string, hasSaved = false):Promise<PhotonElement[]> {
+export async function photonPlaces(lat:number, lon:number, meters:number, category:string, hasSaved = false, edge = configuredEdge()):Promise<PhotonElement[]> {
   if (!Object.hasOwn(categories,category) || !Number.isFinite(lat) || Math.abs(lat)>90 ||
       !Number.isFinite(lon) || Math.abs(lon)>180 || !Number.isFinite(meters) || meters<=0 ||
       active>=3 || Date.now()<retryAfter) return [];
@@ -64,7 +48,6 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
   url.searchParams.set('radius',String(Math.min(50,meters/1000+0.8)));
   url.searchParams.set('limit','50');
   for (const tag of tags) url.searchParams.append('osm_tag',tag);
-  const edge = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME;
   // A hosted quota only affects HeiGIT. Keep asking the edge for local
   // places and archived results even when the current credit window is full.
   if (edge && (hasSaved || Date.now() < hostedUntil)) url.searchParams.set('skip_hosted', '1');
@@ -72,13 +55,13 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
   let status = 0;
   let heigit = false;
   try {
-    const request = edge ? edgeLookup(url.searchParams.toString()) : {
+    const request = edge ? edge(url.searchParams.toString()) : {
       url: url.href,
       init: { headers: { 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' }, redirect: 'error' as const },
     };
     const body = await readDiscoveryProvider<unknown>(request.url, request.init, async res => {
       status = res.status;
-      heigit = edge && res.headers.get('x-rumazi-provider') === 'heigit';
+      heigit = !!edge && res.headers.get('x-rumazi-provider') === 'heigit';
       const pause = Number(res.headers.get('x-rumazi-hosted-retry'));
       if (edge && Number.isSafeInteger(pause) && pause > 0 && pause <= 86400) {
         hostedUntil = Math.max(hostedUntil, Date.now() + pause * 1000);
@@ -147,8 +130,8 @@ export function providerErrorCode(e: unknown): string {
 // best-effort work independent of interactive slots and provider backoff.
 const warmed = new Map<string,number>();
 let warming = 0;
-export async function warmPlaceCatalog(lat:number, lon:number):Promise<void> {
-  if (!(process.env.RENDER === 'true' || process.env.RENDER_EXTERNAL_HOSTNAME) ||
+export async function warmPlaceCatalog(lat:number, lon:number, edge = configuredEdge()):Promise<void> {
+  if (!edge ||
       !Number.isFinite(lat) || Math.abs(lat)>85.05 || !Number.isFinite(lon) || Math.abs(lon)>180 ||
       warming>=2 || active>=3 || Date.now()<retryAfter) return;
   const body = new URLSearchParams({lat:lat.toFixed(2),lon:lon.toFixed(2),radius:'1',limit:'50',
@@ -158,7 +141,7 @@ export async function warmPlaceCatalog(lat:number, lon:number):Promise<void> {
   warmed.set(body,Date.now()+600000);
   warming++;
   try {
-    const request=edgeLookup(body);
+    const request=edge(body);
     await readDiscoveryProvider(request.url, request.init, async res=>{
       if (!res.ok) throw Error('Catalog unavailable');
       await res.body?.cancel();
