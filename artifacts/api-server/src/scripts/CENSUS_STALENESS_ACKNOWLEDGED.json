@@ -6333,7 +6333,7 @@
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql": "b60dcbf8fb204b109b84896404c8c2d03ebeab0e",
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeRollbackProposal.sql": "e166a943b6560cb713cb0d3ce30805ca3d78a39c",
         "artifacts/api-server/src/test/db/bookingCaptureRehearsal.db.test.ts": "f9b0a42e310f0b9372b0980adb14f90a999a654c",
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "e8d6d04f13298ded05195963f34b7e5882537c59",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "e7797a002cd3b81171bf1af907017d2b63cdfb22",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "a5610f7ac5c45149933e12c4f35ec29bcf3acbe5",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "a6f859a2ed10dc64ab6c62625d23f1e2c7442a76",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "b4ec951bf63a3a9d050c3fbf963ed8d54af6f8ef",
