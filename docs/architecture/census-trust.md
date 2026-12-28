@@ -3127,13 +3127,13 @@ because `false` means "skip the gates". Three sites on `main` did this:
   gateway and the media resolver.
 
 All three now read the flag through one three-state helper
-(`artifacts/api-server/src/routes/events.ts:7297#eventTrustGatesRun`, over
+(`artifacts/api-server/src/routes/events.ts:7292#eventTrustGatesRun`, over
 `readFlagState`): `on` runs the gates, `off` and `absent` skip them exactly as before, and
 `unreadable` RUNS them. Running them over an unknown flag can only refuse more — each gate already
 fails closed on its own unread input (the trust seam, the age seam, the verified read). Sites:
 `artifacts/api-server/src/routes/events.ts:780#eventTrustGatesRun(sc)`,
 `artifacts/api-server/src/routes/events.ts:1153#eventTrustGatesRun(sc)`,
-`artifacts/api-server/src/routes/events.ts:3442#eventTrustGatesRun(sc)`. These were the only three reads
+`artifacts/api-server/src/routes/events.ts:3441#eventTrustGatesRun(sc)`. These were the only three reads
 of the flag in the tree.
 
 ### §30.2 S3 — a failed banned-role read was "not banned"
@@ -3142,7 +3142,7 @@ of the flag in the tree.
 an event the viewer is banned from and seated a banned viewer on its waitlist. Both now refuse with the
 repository's retryable envelope, `503 degraded_unavailable`, before anything is listed or written
 (`artifacts/api-server/src/routes/events.ts:1130#rolesErr`,
-`artifacts/api-server/src/routes/events.ts:3438#bannedErrWl`). The list refuses rather than hiding
+`artifacts/api-server/src/routes/events.ts:3437#bannedErrWl`). The list refuses rather than hiding
 every event: the same read decides the staff bypass, and an empty list would state "there are no
 events", the false answer this route already refuses for an unreadable block list and trust profile.
 `checkEventEligibility`'s own ban arm was already closed.
@@ -3163,7 +3163,7 @@ Every gate read in the router was classified by which way a failed read falls:
   `POST /events/:id/invites/:inviteId/accept`, which ran `checkEventEligibility` only `if (ev && …)` over
   an event read that bound no error — a failed read skipped the gate and still marked the invite
   accepted (`200 {"ok":true,"status":"accepted"}`). It now refuses `503 degraded_unavailable` before any
-  write (`artifacts/api-server/src/routes/events.ts:5726#evErr`).
+  write (`artifacts/api-server/src/routes/events.ts:5721#evErr`).
 - **Recorded, not changed (not a gate this lane was asked about):** `getGoingCount` answers an unread
   RSVP count as 0, so a capacity check can overbook on an outage; the host safety summary answers an
   unread banned list as `blockedUsers: []`; `POST /events/:id/waitlist/accept` does not re-run the
@@ -3212,13 +3212,13 @@ blocked by the host, an age signal since verified — and on the pre-fix tree ea
 the seat and seated on accept (`200 {"status":"going"}`).
 
 - **Accept** runs the gate after the visibility re-check
-  (`artifacts/api-server/src/routes/events.ts:3552#checkEventEligibility`). A refusal writes nothing:
+  (`artifacts/api-server/src/routes/events.ts:3551#checkEventEligibility`). A refusal writes nothing:
   the gate's own `403`, or `503 degraded_unavailable` when a gate input could not be read
-  (`artifacts/api-server/src/routes/events.ts:7371#sendEligibilityRefusal`). The accept's event read now
-  names the gate columns and binds its error (`artifacts/api-server/src/routes/events.ts:3535#evCapErr`;
+  (`artifacts/api-server/src/routes/events.ts:7366#sendEligibilityRefusal`). The accept's event read now
+  names the gate columns and binds its error (`artifacts/api-server/src/routes/events.ts:3534#evCapErr`;
   a failed read was `404 "Event not found"`, now `503`).
 - **Both promoters** offer the seat to the first ELIGIBLE user in queue order through one helper
-  (`artifacts/api-server/src/routes/events.ts:7322#eligibleWaitlisted`; the route's call is
+  (`artifacts/api-server/src/routes/events.ts:7317#eligibleWaitlisted`; the route's call is
   `artifacts/api-server/src/routes/events.ts:695#pickEligibleWaitlisted`, the sweeper's
   `artifacts/api-server/src/lib/eventWaitlistSweeper.ts:261#eligibleWaitlisted`). An ineligible user is
   skipped and their row LEFT: a refusal can come from the fail-closed block read, and deleting over an
@@ -3241,21 +3241,22 @@ that failed. Both now bind it and answer `503 degraded_unavailable` ("the ban wa
 waitlist place could not be removed"); the ban itself is still written, so the leftover row cannot be
 offered or accepted (§30.6)
 (`artifacts/api-server/src/routes/events.ts:3935#banWlDelErr`,
-`artifacts/api-server/src/routes/events.ts:6475#wlDelErrBu`). `block-user`'s ban upsert was unchecked too —
+`artifacts/api-server/src/routes/events.ts:6470#wlDelErrBu`). `block-user`'s ban upsert was unchecked too —
 `{ok:true}` over a ban that was not written — and now refuses `db_error` before anything is removed
-(`artifacts/api-server/src/routes/events.ts:6472#banErrBu`), as the roles route already did.
+(`artifacts/api-server/src/routes/events.ts:6467#banErrBu`), as the roles route already did.
 
 ### §30.8 An unreadable going-count admits nobody
 
 `getGoingCount` answered a failed `event_rsvps` read as 0. It now answers `null`
 (`artifacts/api-server/src/routes/events.ts:365#null`), and every consumer was classified:
 
-- **Capacity checks refuse `503 degraded_unavailable`, writing nothing:** join
-  (`artifacts/api-server/src/routes/events.ts:3259#sendCapacityUnavailable`), waitlist accept (row and
-  offer left; `artifacts/api-server/src/routes/events.ts:3554#sendCapacityUnavailable`), and both
-  join-request approvals (`artifacts/api-server/src/routes/events.ts:3832#sendCapacityUnavailable`,
-  `artifacts/api-server/src/routes/events.ts:5530#sendCapacityUnavailable`). The approvals have already
-  marked the request approved; the refusal says no seat was given and a retry seats them.
+- **A failed capacity read returns `503 degraded_unavailable`.** Join
+  (`artifacts/api-server/src/routes/events.ts:3259#sendCapacityUnavailable`) and waitlist acceptance
+  (`artifacts/api-server/src/routes/events.ts:3553#sendCapacityUnavailable`) leave the seat unchanged.
+  Both approval routes (`artifacts/api-server/src/routes/events.ts:3795#approveRequest` and
+  `artifacts/api-server/src/routes/events.ts:5515#approveRequest`) share the same capacity check
+  (`artifacts/api-server/src/routes/events.ts:5540#sendCapacityUnavailable`). An approval can be recorded
+  before the check fails. A retry checks the earlier approval and respects a later departure.
 - **`syncEventState` holds the state it has** (`artifacts/api-server/src/routes/events.ts:628#going`). A
   count of 0 reopened a full event to walk-ins; an unknown count now writes no transition either way.
 - **No `going_count` write stamps an unread count**: the nine `update({ going_count })` sites are
@@ -3271,8 +3272,8 @@ on a count; with the reopen arm closed, that state is the one the last READABLE 
 
 `GET /events/:id/safety-summary` answered each unread list as `[]` — for the banned list, "nobody is
 banned". Each list (`reports`, `noShows`, `blockedUsers`) is now `null` when its read failed, and a
-`failedSources` array names them (`artifacts/api-server/src/routes/events.ts:6548#blockedUsers`,
-`artifacts/api-server/src/routes/events.ts:7392#safetySummaryFailedSources`). The healthy body is
+`failedSources` array names them (`artifacts/api-server/src/routes/events.ts:6543#blockedUsers`,
+`artifacts/api-server/src/routes/events.ts:7387#safetySummaryFailedSources`). The healthy body is
 byte-identical — no `failedSources` key. No client consumes this route: a search of every tracked file
 (the Expo app, `travel-buddy-standalone`, `lib/`, `packages/`) finds none, and
 `docs/architecture/mobile-reachability-ledger.json` classifies it `DEAD ENDPOINT`. There is no screen to
@@ -4258,7 +4259,7 @@ ban take no report id).
   `artifacts/api-server/src/routes/passport.ts:430#...(await readVerifiedBadgeField(sc, targetId))`), reviews
   (trip, place and host; `artifacts/api-server/src/routes/reviews.ts:334#const badges = await readVerifiedBadges(sc, reviewerIds);`),
   Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1152#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
-  and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:4230#readVerifiedBadges(sc, userIds);`).
+  and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:4229#readVerifiedBadges(sc, userIds);`).
 - **The `VerifiedBadge` component (TV-0e)** draws teal (ID) or gold (ID + selfie) ONLY from `identityBadge`
   (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:63#export function VerifiedBadge(`); a tap shows
   the three criteria and the not-an-endorsement statement, word for word the server's (parity test), and nothing
@@ -4600,8 +4601,8 @@ TV-U1, TV-P0**.
 
 The server follow-ups are now integrated and read in this tree. Search and suggestions attach the
 existing flag-gated current-verification projection only after admission, using final traveler IDs
-(`artifacts/api-server/src/routes/follows.ts:929#const badges = await readVerifiedBadges`,
-`artifacts/api-server/src/routes/follows.ts:1532#const badges = await readVerifiedBadges`). Only the
+(`artifacts/api-server/src/routes/follows.ts:942#const badges = await readVerifiedBadges`,
+`artifacts/api-server/src/routes/follows.ts:1545#const badges = await readVerifiedBadges`). Only the
 public tier is projected; legacy verification, ranking, order and private-preview fields are unchanged.
 Off/absent/unreadable badge flags omit the key without badge-data reads; failed badge reads withhold
 the badge, not the admitted traveler. Mounted fixture coverage is not SQL/RLS or deployed proof.
@@ -4853,9 +4854,9 @@ deactivated reviewer's event review therefore showed on the event page and was w
 
 **What changed.** The event page reads its page of `event_reviews` with no embed, then the reviewers in ONE batched
 read with `account_status`
-(`artifacts/api-server/src/routes/events.ts:4832#readEventReviewerProfiles(sc, (reviews as any[]) ?? []);`),
+(`artifacts/api-server/src/routes/events.ts:4831#readEventReviewerProfiles(sc, (reviews as any[]) ?? []);`),
 and withholds a row whose reviewer is not in good standing
-(`artifacts/api-server/src/routes/events.ts:7490#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
+(`artifacts/api-server/src/routes/events.ts:7485#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
 rule, anonymous reviews included, a missing profile row withheld, a NULL status read as active. The reviewer object
 keeps its four fields and `account_status` never leaves the route. An unreadable batch is 503
 `degraded_unavailable`, as on the other review lists. Withheld rows shorten the page, as on the trip and place lists.
@@ -5521,8 +5522,8 @@ cited lines are unchanged. lib/http.ts adds one code on its existing lines.
   - PATCH /events/:id, before its state write and before any other write
     (`artifacts/api-server/src/routes/events.ts:2739#refuseHostWriteUnderModeration(sc, id,`);
   - POST /events/:id/link-circle with `setCircleVisibility`
-    (`artifacts/api-server/src/routes/events.ts:6893#refuseHostWriteUnderModeration(sc, id, { visibility: true, stateFrom: null })`);
-  - POST /events/:id/archive (`artifacts/api-server/src/routes/events.ts:5301#archHold = await refuseHostWriteUnderModeration(`).
+    (`artifacts/api-server/src/routes/events.ts:6888#refuseHostWriteUnderModeration(sc, id, { visibility: true, stateFrom: null })`);
+  - POST /events/:id/archive (`artifacts/api-server/src/routes/events.ts:5300#archHold = await refuseHostWriteUnderModeration(`).
   Every other host write to `events` sets counters, RSVP closure, the chat thread or a cover image, none of them a
   column a moderation sets. Every writeEventState call that can leave `cancelled` is PATCH or archive; syncEventState
   starts only from open, full or waitlist. The new suite's structural section pins both lists.
@@ -5544,7 +5545,7 @@ cited lines are unchanged. lib/http.ts adds one code on its existing lines.
   `artifacts/api-server/src/routes/events.ts:268#throw new EventAccessUnavailableError("event_roles", rErr)`).
   The two cancel routes, PATCH and archive answer a failed event read with 503 `degraded_unavailable`, nothing written
   (`artifacts/api-server/src/routes/events.ts:2912#evErr } = await sc.from("events").select("title, state, starts_at")`,
-  `artifacts/api-server/src/routes/events.ts:5048#evErr } = await sc.from("events").select("title, state, starts_at")`). An event that is
+  `artifacts/api-server/src/routes/events.ts:5047#evErr } = await sc.from("events").select("title, state, starts_at")`). An event that is
   not there answers as before. UNCHECKED_READS_ALLOWLIST.json loses getEventRole's two entries, which are fixed.
 
 **Tests.** `artifacts/api-server/src/test/eventHostModerationHold.test.ts:195#describe("B. PATCH /events/:id — a moderator's hide holds the host off"`
@@ -5613,7 +5614,7 @@ whole file is covered here. A read that failed became:
   user's queue place and offered their seat to the next person.
 
 **The rule, by class.** Every read in the file is now one of three
-(`artifacts/api-server/src/routes/events.ts:7522#Every read in this file now falls in one of three classes`):
+(`artifacts/api-server/src/routes/events.ts:7517#Every read in this file now falls in one of three classes`):
 - (a) an authorization or existence gate — 79 sites and the folds: refused with EventAccessUnavailableError, which the
   global handler answers 503 `degraded_unavailable`, retryable, logged at error. Never 404, never 403, never "allowed",
   and nothing is written after it.
@@ -5636,7 +5637,7 @@ whole file is covered here. A read that failed became:
 - The six list loops and the detail no longer drop an event, or 404, on an `unavailable` eligibility.
 - canViewEvent folds readEventViewAccess's `unavailable` into `false`. It stays exported unchanged for the other surfaces
   that ask it; the four route sites here ask viewableOrThrow
-  (`artifacts/api-server/src/routes/events.ts:7539#async function viewableOrThrow(`).
+  (`artifacts/api-server/src/routes/events.ts:7534#async function viewableOrThrow(`).
 - isTripEventMember, isGoingAttendee and isCircleMember answered "not a member" on an unread row; each now refuses.
 - The waitlist join's own trust and age gates sent "temporarily unavailable" as 403; now 503.
 - chat/join answered 404 "Event chat not found" when it lost the thread claim and the winning thread could not be read;
@@ -5909,7 +5910,7 @@ and the real sweeper on PGlite, in sequence and in two forced interleavings. Eac
 
 **The fix.** When 3906 is established, the sweeper claims each pick through `claim_waitlist_seat`, one person per call,
 in queue order (`artifacts/api-server/src/lib/eventWaitlistSweeper.ts:395#async function promoteUnderEventLock(`, through
-`artifacts/api-server/src/routes/events.ts:7916#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
+`artifacts/api-server/src/routes/events.ts:7911#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
 other way round. Each answer:
 - claimed: the person is offered and told (in-app, as before).
 - no free seat, or the row was not claimable: nothing is written. This counts as `contended` (neither stranded nor a
@@ -6029,7 +6030,7 @@ stands. An RSVP that is gone is deferred to a person, as before.
 
 **The row alone does not say what is owed** (2026-12-26). A person who withdrew after the approval looked the same as one
 who was removed before it. And a host can change somebody's answer without removing them
-(`artifacts/api-server/src/routes/events.ts:5363#router.patch("/events/:id/attendees/:userId/status"`), which looked like the person's own answer. The approval and the
+(`artifacts/api-server/src/routes/events.ts:5362#router.patch("/events/:id/attendees/:userId/status"`), which looked like the person's own answer. The approval and the
 list now read the event's activity log as well (`artifacts/api-server/src/services/appeals/eventPlace.ts:60#export function historyOf(`):
 
 - An answer that a host changed before the approval is owed, until the person answers or it is given back. "Going" owes nothing.
