@@ -21,7 +21,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,
@@ -388,10 +388,13 @@ export function ImportSheet({
     }
   }
 
+  const open = rows.filter((r) => !r.dismissed && !r.confirmed); // what was corrected in the others is saved or no longer wanted
+  const reviewed = (r: DraftRow) => [r.type, r.title, r.startsAt, r.endsAt];
   const allDone = rows.length > 0 && rows.every((r) => r.dismissed || r.confirmed);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
+      <DraftChoices now={open.map(reviewed)} saved={open.map((r) => reviewed(draftRow(r.source, zone)))} />
       <KeyboardSafeScrollView style={sh.overlay /* the keyboard rose over this bottom sheet and hid "Extract reservations"; a multiline box has no return key to dismiss it. The sheet keeps its own paste ScrollView, so this is the bare wrapper. */}>
         <View style={sh.sheet}>
           {/* Header */}

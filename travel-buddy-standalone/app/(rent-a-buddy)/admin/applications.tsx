@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
-} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
@@ -204,7 +204,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
+    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories} /><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>

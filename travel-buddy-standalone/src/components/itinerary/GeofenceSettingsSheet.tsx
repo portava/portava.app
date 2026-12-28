@@ -7,7 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react'; import { showAl
 import {
   View, Text, Pressable, ScrollView, Switch,
   Alert, StyleSheet,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import { X, MapPin, Clock, Users, Eye, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
 import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
@@ -173,7 +173,8 @@ export function GeofenceSettingsSheet({
   };
 
   return (
-    <Modal visible dirty={typed} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible dirty={typed || undefined} animationType="slide" transparent onRequestClose={onClose}>
+      <DraftChoices now={[chosen, publicPreviewLevel, exactVisibility, checkInRequired, radiusM, arrivalStatusVisible, noShowAffectsReliability, hostEnabled]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
         <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={s.sheet}>

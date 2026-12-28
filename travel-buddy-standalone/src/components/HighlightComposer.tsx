@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Switch,
   Image, ActivityIndicator,
-} from 'react-native'; import { Modal, DraftDismiss } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
@@ -263,7 +263,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   const canSubmit = !!mediaUri && !submitting;
 
   return (
-    <Modal dirty={Boolean(caption)} visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal dirty={Boolean(caption) || undefined} visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <DraftChoices now={[vis, expiresInHours, loc]} saved={['public', 24, { source: 'none' }]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
         <DraftDismiss style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>

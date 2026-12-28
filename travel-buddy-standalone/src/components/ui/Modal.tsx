@@ -4,10 +4,10 @@ import { coverOpened } from '../../lib/covers.ts';
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 
 const writing = () => Boolean(TextInput.State?.currentlyFocusedInput?.());
-const stopWriting = () => new Promise<boolean>((answer) => {
-  Alert.alert('Stop writing?', 'What you typed here is not saved.', [
-    { text: 'Keep writing', style: 'cancel', onPress: () => answer(false) },
-    { text: 'Stop', style: 'destructive', onPress: () => answer(true) },
+const mayDrop = (typed: boolean) => new Promise<boolean>((answer) => {
+  Alert.alert(typed ? 'Stop writing?' : 'Discard your changes?', typed ? 'What you typed here is not saved.' : 'What you changed here is not saved.', [
+    { text: typed ? 'Keep writing' : 'Keep editing', style: 'cancel', onPress: () => answer(false) },
+    { text: typed ? 'Stop' : 'Discard', style: 'destructive', onPress: () => answer(true) },
   ], { onDismiss: () => answer(false) });
 });
 
@@ -15,6 +15,7 @@ const stopWriting = () => new Promise<boolean>((answer) => {
 // persisted, logged, or shared between nested sheets.
 type Editing = {
   mark: (key: object, changed: boolean) => void;
+  choose: (key: object, changed: boolean) => void;
   focus: (key: object, on: boolean) => void;
   forget: (key: object) => void;
   /** What a changed field held when it went, in memory only and for this opening; `back` gives it once. */
@@ -93,6 +94,22 @@ export function useDraftHeld(held: boolean) {
   useLayoutEffect(() => { editing?.mark(key, held); return () => editing?.forget(key); }, [editing, held, key]);
 }
 
+/**
+ * What was chosen in a sheet and not typed: a date, a category, a photo. Place it once inside the sheet, with everything
+ * that closing would lose in `now`. `saved` holds the same in the same order as it was before the person chose anything.
+ * Leave it out only where the sheet has those values from its first drawing on.
+ */
+export function DraftChoices({ now, saved }: { now: readonly unknown[]; saved?: readonly unknown[] }) {
+  const editing = React.useContext(EditingContext);
+  const key = useRef({}).current;
+  const [current, before] = [JSON.stringify(now), saved && JSON.stringify(saved)];
+  const opened = useRef({ editing, current });
+  if (opened.current.editing !== editing) opened.current = { editing, current };
+  const changed = current !== (before ?? opened.current.current);
+  useLayoutEffect(() => { editing?.choose(key, changed); return () => editing?.forget(key); }, [editing, changed, key]);
+  return null;
+}
+
 /** VoiceOver's escape gesture closes a sheet without a press on anything. */
 export function DraftEscapeView({ onAccessibilityEscape, ...props }: ViewProps) {
   const dismiss = useDraftDismiss();
@@ -114,25 +131,27 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
   now.current = { back: props.onRequestClose, keepsText, dirty };
   const editing = React.useMemo(() => {
     const fields = new Set<object>();
+    const choices = new Set<object>();
     const focused = new Set<object>();
     const gone = new Map<string, { start: string; text: string }>();
     let active = false;
     let asking = false;
-    const changed = () => !now.current.keepsText && (now.current.dirty ?? fields.size > 0);
+    const changed = () => !now.current.keepsText && (now.current.dirty ?? fields.size + choices.size > 0);
     // A field that reports here is known to be unchanged. Any other one with the focus may hold something.
     const unknown = () => now.current.dirty === undefined && focused.size === 0 && writing();
     const confirm = async () => {
       if (!active || asking) return false;
       asking = true;
       const login = captureObservedOwnerSnapshot({ loginOnly: true });
-      try { return await stopWriting() && active && (!login || login.isCurrent()); }
+      try { return await mayDrop(now.current.dirty === true || fields.size > 0 || choices.size === 0) && active && (!login || login.isCurrent()); }
       finally { asking = false; }
     };
     return {
-      mount() { active = true; return () => { active = false; fields.clear(); focused.clear(); gone.clear(); }; },
+      mount() { active = true; return () => { active = false; fields.clear(); choices.clear(); focused.clear(); gone.clear(); }; },
       mark(key: object, value: boolean) { if (value) fields.add(key); else fields.delete(key); },
+      choose(key: object, value: boolean) { if (value) choices.add(key); else choices.delete(key); },
       focus(key: object, on: boolean) { if (on) focused.add(key); else focused.delete(key); },
-      forget(key: object) { fields.delete(key); focused.delete(key); },
+      forget(key: object) { fields.delete(key); choices.delete(key); focused.delete(key); },
       leave(name: string, field: { start: string; text: string }) { gone.set(name, field); },
       back(name: string) { const field = gone.get(name); gone.delete(name); return field; },
       dismiss(close: () => void) {

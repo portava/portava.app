@@ -5,7 +5,7 @@ import React, { useState, useCallback } from 'react'; import { useNewMemoryVisib
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, TextInput, Alert,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -147,7 +147,7 @@ function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; test
   );
 }
 
-function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
+export function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
   const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
@@ -271,7 +271,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[photoUri, removePhoto]} saved={[null, false]} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
@@ -569,7 +569,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const { placePickerOpen, setPlacePickerOpen, handlePlacePicked } =
     usePlacePicker(city, country, setCity, setCountry);
   const [category, setCategory] = useState('city');
-  const { visibility, choose: setVisibility, keep: keepVisibility } = useNewMemoryVisibility<MemoryVisibility>(visible, AS_SAVED);
+  const { visibility, chosen: chosenVisibility, choose: setVisibility, keep: keepVisibility } = useNewMemoryVisibility<MemoryVisibility>(visible, AS_SAVED);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -666,7 +666,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const isBusy = saving || uploading;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet /><DraftChoices now={[category, chosenVisibility, photoUri]} saved={['city', null, null]} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>

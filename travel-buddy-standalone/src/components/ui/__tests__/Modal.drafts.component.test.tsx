@@ -5,7 +5,7 @@
 import React from 'react';
 import { Alert, Text, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Modal, DraftInput, DraftDismiss } from '../Modal.tsx';
+import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../Modal.tsx';
 import { COVER_GONE_MS, closeCovers } from '../../../lib/covers.ts';
 
 let mockLogin = { current: true };
@@ -233,5 +233,72 @@ describe('a link that opens a page', () => {
     await link();
     expect(question).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('what was chosen and not typed', () => {
+  /** A date that the sheet reads from the server after it opened, a text field, and a photo. */
+  function Choices({ close, saved, visible = true, saving = false }: { close: () => void; saved?: string; visible?: boolean; saving?: boolean }) {
+    const [day, setDay] = React.useState(saved ?? 'monday');
+    const [text, setText] = React.useState('');
+    return <Modal visible={visible} dirty={saving ? false : undefined} onRequestClose={close}>
+      <DraftChoices now={[day, new Date(0)]} saved={saved === undefined ? undefined : [saved, new Date(0)]} />
+      <DraftInput testID="draft" value={text} onChangeText={setText} />
+      <Text onPress={() => setDay('friday')}>friday</Text>
+      <Text onPress={() => setDay('monday')}>monday</Text>
+      <DraftDismiss testID="x" onPress={close} />
+    </Modal>;
+  }
+
+  it('asks for a choice in its own words, and not once it was taken back', async () => {
+    const close = jest.fn();
+    await render(<Choices close={close} />);
+    await fireEvent.press(screen.getByText('friday'));
+    await back();
+    expect(question.mock.calls[0]!.slice(0, 2)).toEqual(['Discard your changes?', 'What you changed here is not saved.']);
+    expect(question.mock.calls[0]![2].map((b: { text: string }) => b.text)).toEqual(['Keep editing', 'Discard']);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { question.mock.calls[0]![2][0].onPress(); });
+    await fireEvent.press(screen.getByText('monday'));
+    await fireEvent.press(screen.getByTestId('x'));
+    expect(question).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('speaks of the typing when there is some as well', async () => {
+    await render(<Choices close={jest.fn()} />);
+    await fireEvent.press(screen.getByText('friday'));
+    await fireEvent.changeText(screen.getByTestId('draft'), 'and a note');
+    await back();
+    expect(question.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  });
+
+  it('does not ask while the choice is being saved', async () => {
+    const close = jest.fn();
+    const view = await render(<Choices close={close} />);
+    await fireEvent.press(screen.getByText('friday'));
+    await view.rerender(<Choices close={close} saving />);
+    await back();
+    expect(question).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts from what the sheet shows each time it opens', async () => {
+    const close = jest.fn();
+    const view = await render(<Choices close={close} />);
+    await fireEvent.press(screen.getByText('friday'));
+    await view.rerender(<Choices close={close} visible={false} />);
+    await view.rerender(<Choices close={close} />);
+    await back();
+    expect(question).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares with what is stored when the sheet names it', async () => {
+    const close = jest.fn();
+    await render(<Choices close={close} saved="friday" />);
+    await fireEvent.press(screen.getByText('monday'));
+    await back();
+    expect(question).toHaveBeenCalledTimes(1);
   });
 });

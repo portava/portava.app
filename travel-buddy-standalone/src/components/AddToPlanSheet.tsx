@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, ChevronDown } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/models.ts';
@@ -101,6 +101,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
+      <DraftChoices now={[category, dayDate, startsAt, lockType]} />
       <KeyboardSafeScrollView>
         <DraftDismiss accessible={false} style={sh.overlay} onPress={handleClose} />
         <View style={sh.sheet}>

@@ -14,7 +14,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, TextInput, ScrollView,
   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import {
@@ -184,6 +184,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
+      <DraftChoices now={selectedCategories} saved={[]} />
       <KeyboardAvoidingView
         style={styles.sandboxOverlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

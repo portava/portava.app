@@ -8,7 +8,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, Switch,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -343,6 +343,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
   return (
     <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
+      {pendingTimer ? null : <DraftChoices now={[timerMinutes, escalationLevel, [...selectedContacts], liveShareEnabled, notifyHostEnabled, notifyTripCrewEnabled]} saved={[30, 0, [], false, false, false]} />}
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>

@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
@@ -194,7 +194,7 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      ><ClockRoom sheet />
+      ><ClockRoom sheet /><DraftChoices now={[editState.venueLabel, editState.lat, editState.lng]} />
         <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
             <DraftDismiss

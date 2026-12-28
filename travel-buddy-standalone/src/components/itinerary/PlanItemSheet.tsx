@@ -4,7 +4,7 @@ import { notDone } from '../../lib/notDone.ts';
 import {
   View, Text, Pressable,
   Alert, StyleSheet,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import {
   MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';
@@ -157,6 +157,8 @@ function EditForm({
 
   return (
     <View style={ef.wrap}>
+      <DraftChoices now={[category, dayDate, startsAt, locationName, status, lockType]}
+        saved={[item.category, opened.day, opened.hour, item.locationName ?? '', item.status, item.lockType ?? 'flexible']} />
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
         <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={13}>

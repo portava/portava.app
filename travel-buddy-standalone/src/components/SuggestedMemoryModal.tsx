@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
   TextInput, ActivityIndicator,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
@@ -98,7 +98,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[visibility]} saved={['private']} />
       <KeyboardSafeView offset={insets.top}>
         <View style={s.header}>
           <View style={s.headerLeft}>
