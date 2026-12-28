@@ -24,6 +24,19 @@ const PROD_DOMAIN = 'https://rumazi.com';
 const BETA_API = 'https://portava-beta.replit.app';
 
 describe('deploymentConsistencyProblem', () => {
+  it('ships preview and production with the API and website on separate origins', () => {
+    const { build } = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8'));
+    const replit = readFileSync(pathResolve(__dir, '../../../../.replit'), 'utf8');
+    assert.equal(/EXPO_PUBLIC_API_BASE_URL\s*=\s*"([^"]+)"/.exec(replit)?.[1], build.production.env.EXPO_PUBLIC_API_BASE_URL);
+    assert.equal(/EXPO_PUBLIC_WEB_ORIGIN\s*=\s*"([^"]+)"/.exec(replit)?.[1], PROD_DOMAIN);
+    for (const profile of ['preview', 'production']) {
+      const env = build[profile].env;
+      assert.equal(env.EXPO_PUBLIC_API_BASE_URL, 'https://rumazi-production-api.onrender.com');
+      assert.equal(env.EXPO_PUBLIC_WEB_ORIGIN, PROD_DOMAIN);
+      assert.equal(env.EXPO_PUBLIC_SUPABASE_URL, PROD_DB);
+    }
+  });
+
   it('accepts the Render staging host only with the beta project', () => {
     const origin = 'https://rumazi-staging.onrender.com';
     assert.equal(problem({ supabaseUrl: BETA_DB, apiBaseUrl: origin, webOrigin: origin, deploymentEnv: 'beta' }), null);
@@ -223,4 +236,3 @@ describe('app/_layout.tsx wires the gate around the whole app', () => {
     assert.equal((layout.match(/export default function/g) ?? []).length, 1);
   });
 });
-

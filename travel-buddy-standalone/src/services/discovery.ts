@@ -8,6 +8,7 @@ import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, v
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
+import { beginVisiblePage, readBadges, readFirstPage } from './discoveryRequests.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
@@ -780,6 +781,7 @@ export async function getDiscoveryPlaces(
    */
   emitSignal = false,
   walk?: string,
+  request?: { signal: AbortSignal; foreground?: boolean },
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string; restart?: boolean }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
@@ -805,7 +807,9 @@ export async function getDiscoveryPlaces(
   });
   if (walk) params.set('walk', walk);
   const requested = currentDiscoveryScope();
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const foreground = page === 1 && request?.foreground;
+  const finish = foreground ? beginVisiblePage() : undefined;
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal);
   try {
     const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -821,11 +825,21 @@ export async function getDiscoveryPlaces(
       }
       return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
     };
-    const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: deadline.signal };
-    const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+    const read = async (budget: typeof deadline) => {
+      const init: RequestInit = { ...lease.init, cache: 'no-store', signal: budget.signal };
+      const res = await budget.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+      const body: unknown = res.ok ? await budget.wait(() => res.json()) : undefined;
+      return { res, body };
+    };
+    const { res, body } = foreground
+      ? await readFirstPage(deadline, read, ({ res, body }) => {
+          if (!res.ok) return [502, 503, 504].includes(res.status);
+          const places = (body as { places?: unknown } | null)?.places;
+          return Array.isArray(places) && !places.length && parseRefusal(body)?.code === 'overpass_unavailable';
+        }, () => isCurrentDiscoveryScope(lease.scope))
+      : await read(deadline);
     if (walk && page > 1 && res.status === 409) return restart();
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const body = (await deadline.wait(() => res.json())) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
@@ -868,11 +882,11 @@ export async function getDiscoveryPlaces(
     return { ok: true, data };
   } catch {
     return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
-  } finally { deadline.dispose(); }
+  } finally { deadline.dispose(); finish?.(); }
 }
 
 /**
- * Fetch total result counts for every countable Discovery category in parallel.
+ * Fetch totals for countable categories after the visible page gets priority.
  * Match tab filters and the selected destination centre. Personal coordinates
  * used only for nearest sorting are not needed for counts.
  * Skips `for_you` — the personalised feed has no stable total count.
@@ -893,6 +907,7 @@ export async function getDiscoveryCategoryCounts(
   customMinAge?: number | null,
   customMaxAge?: number | null,
   lat?: number | null, lng?: number | null,
+  signal?: AbortSignal,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -900,7 +915,7 @@ export async function getDiscoveryCategoryCounts(
   if (contextMode === 'in_city' && (!ageFilter || ageFilter === 'any') &&
       !filters.openNow && filters.minRating == null && !filters.sortBy && !filters.intentMode &&
       (viewer === undefined || viewer === viewerKeyForToken(null))) {
-    const batch = await readCategoryBatch(destination, filters.radiusKm, lat, lng, true);
+    const batch = await readCategoryBatch(destination, filters.radiusKm, lat, lng, true, signal);
     if (batch) {
       const counts: Partial<Record<DiscoveryCategory, number>> = {};
       if (refusedEverything(batch.refusal)) return counts;
@@ -912,29 +927,24 @@ export async function getDiscoveryCategoryCounts(
       return counts;
     }
   }
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng),
-    ),
-  );
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
-  results.forEach((result, i) => {
-    if (result.status !== 'fulfilled' || !result.value.ok) return;
-    // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
-    // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
-    // category the server never read contribute a real-looking ZERO — and the
-    // badge row then said "0" about a category nobody counted. That is not the
-    // "silently dropped failure" this function's own docstring promises; it is a
-    // fabricated number, the exact thing getDiscoveryCountsResult's type comment
-    // warns about for the batch sibling.
-    //
-    // An ABSENT key is the only honest value this return type can carry for
-    // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is reported if valid, under the same rules as the batch.
-    const { refusal, total } = result.value.data;
-    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[COUNTABLE_CATEGORIES[i]] = total;
+  let scope = currentDiscoveryScope();
+  const active = () => {
+    // On a cold start the first token establishes the viewer.
+    if (scope.viewer === undefined && currentDiscoveryScope().epoch === scope.epoch + 1) {
+      scope = currentDiscoveryScope();
+    }
+    return !signal?.aborted && isCurrentDiscoveryScope(scope);
+  };
+  await readBadges(COUNTABLE_CATEGORIES, active, async category => {
+    const result = await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, undefined, undefined, false, undefined, signal ? { signal } : undefined);
+    if (!result.ok) return;
+    // A refused read is unknown, never a fabricated zero. Partial totals are usable.
+    const { refusal, total } = result.data;
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[category] = total;
   });
-  return counts;
+  return active() ? counts : {};
 }
 
 /**
@@ -968,14 +978,14 @@ export async function getDiscoveryCategoryCountsBatch(
 
 async function readCategoryBatch(
   destination: string, radiusKm: number, lat: number | null | undefined,
-  lng: number | null | undefined, guestOnly: boolean,
+  lng: number | null | undefined, guestOnly: boolean, signal?: AbortSignal,
 ): Promise<DiscoveryCountsResult | undefined> {
   const base = apiBase();
   if (!base) return { counts: {} };
   const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, signal);
   try {
     const requested = currentDiscoveryScope();
     const token = await deadline.wait(freshToken);
