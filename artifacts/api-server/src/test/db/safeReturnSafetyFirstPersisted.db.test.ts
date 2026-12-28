@@ -179,6 +179,40 @@ describe("Safety First, persisted", { skip: PRESSED_SKIP_REASON }, () => {
     await later(); assert.deepEqual(await counts(u), ONE);
   });
 
+  it("a replay checks only its interrupted start after the grace period without a worker", async () => {
+    const u = await user("sfretry"), other = await user("sfuntouched");
+    const id = (await create(u)).body.session.id, otherId = (await create(other)).body.session.id;
+    await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=clock_timestamp()-interval '2 minutes' WHERE id='${otherId}'`);
+    await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=clock_timestamp()-interval '58 seconds' WHERE id='${id}'`);
+    const replay = () => call(`/sessions/${id}/start`, u);
+    const receipt = await replay();
+    assert.equal(receipt.body.replayed, true);
+    assert.equal((await replay()).body.session.timerStartAt, receipt.body.session.timerStartAt);
+    assert.deepEqual(await counts(u), NONE);
+    for (let i = 0; i < 80 && (await counts(u)).notices === 0; i++) await delay(100);
+    assert.deepEqual(await counts(u), ONE);
+    assert.deepEqual(await counts(other), NONE);
+    assert.equal((await replay()).body.replayed, true);
+    assert.deepEqual(await settled(u), ONE);
+    // The unrelated start is still owed to the regular scheduler.
+    await later();
+    assert.deepEqual([await counts(u), await counts(other)], [ONE, ONE]);
+  });
+
+  it("replaying an old or revoked timer does not grant or notify again", async () => {
+    const old = await user("sfpast"), revoked = await user("sfwithdrawn");
+    const oldId = (await create(old)).body.session.id, id = (await create(revoked)).body.session.id;
+    await db.exec(`UPDATE public.safe_return_sessions SET status='active',timer_start_at=clock_timestamp()-interval '25 hours' WHERE id='${oldId}'`);
+    assert.equal((await call(`/sessions/${id}/start`, revoked)).status, 200);
+    assert.deepEqual(await settled(revoked), ONE);
+    await db.exec(`UPDATE public.user_stamps SET is_revoked=true WHERE user_id='${revoked.id}';
+      UPDATE public.safe_return_sessions SET timer_start_at=clock_timestamp()-interval '2 minutes' WHERE id='${id}'`);
+    assert.equal((await call(`/sessions/${oldId}/start`, old)).body.replayed, true);
+    assert.equal((await call(`/sessions/${id}/start`, revoked)).body.replayed, true);
+    assert.deepEqual(await settled(revoked), { events: 1, stamps: 0, notices: 1 });
+    assert.deepEqual(await counts(old), NONE);
+  });
+
   it("the scheduler entry point recovers a committed activation only once", async () => {
     const u = await user("sfworker");
     const id = (await create(u)).body.session.id;

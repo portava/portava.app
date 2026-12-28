@@ -47,7 +47,7 @@ import {
   getSessionById,
   listHistory,
 } from "../services/safeReturn/SafeReturnService";
-import { awardSafeReturnStart } from "../services/safeReturn/SafeReturnStartAward.js";
+import { completeSafeReturnStart } from "../services/safeReturn/SafeReturnStartAward.js";
 import {
   shouldSuggest,
   getSuggestionReason,
@@ -517,14 +517,13 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
   // `replayed`: the timer was already running; this is its original receipt.
   res.status(200).json({ ok: true, session: toPublicSession(started.session), ...(started.replayed ? { replayed: true } : {}) });
 
-  // A saved setup is not a running timer. Replaying a lost response must
-  // never produce a second award or notification.
   const session = started.session;
-  if (started.replayed || session.status !== "active" || !session.timerStartAt ||
+  if (session.status !== "active" || !session.timerStartAt ||
       session.userId !== user.id || session.id !== req.params.id) return;
-  // If this stops halfway, the scheduler finishes it (finishSafeReturnStartAwards).
   const sc = getServiceClient();
-  if (sc) void awardSafeReturnStart(sc, { userId: user.id, sessionId: session.id });
+  if (sc) void completeSafeReturnStart(sc, {
+    userId: user.id, sessionId: session.id, startedAt: session.timerStartAt, replayed: !!started.replayed,
+  });
 });
 
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────

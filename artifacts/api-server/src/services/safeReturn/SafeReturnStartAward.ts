@@ -2,13 +2,15 @@
  * The "Safety First" stamp and its notice for a started Safe Return timer.
  *
  * The first start awards right after it answers. If that process stops, or a
- * write fails, the timer runs without the stamp and a retry is only a replay,
- * so the scheduler looks for recent starts that are still owed one.
+ * write fails, a replay returns the same receipt and schedules one scoped
+ * check. The periodic scheduler also covers starts that nobody replays.
  *
  * Nothing new is stored for this. `awardStamp` is idempotent for a session and
  * inserts a stamp that is missing behind a recorded award, and the notice has
  * one fixed id for each session, so several workers can do this at once.
  */
+import { setTimeout as delay } from "node:timers/promises";
+import { isFlagEnabled } from "../../lib/featureFlags.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { derivedUuid } from "../memory/memoryIdentity.js";
@@ -86,6 +88,43 @@ async function owed(db: SupabaseClient, definitionId: string, started: Started[]
     if (fromThis) return !fromThis.is_revoked && !told.has(s.id);
     return !own.some((stamp) => !stamp.is_revoked);
   });
+}
+
+const checking = new Set<string>();
+
+/**
+ * A replay can land on an API process with no periodic scheduler. Check only
+ * this receipt after the first writer's grace period. Concurrent replays on
+ * this process share the check. The award and notice keys protect other races.
+ */
+export async function completeSafeReturnStart(db: SupabaseClient, start: {
+  userId: string; sessionId: string; startedAt: string; replayed: boolean;
+}): Promise<void> {
+  const { userId, sessionId } = start;
+  if (!start.replayed && (await awardSafeReturnStart(db, start)).settled) return;
+  const age = Date.now() - Date.parse(start.startedAt);
+  if (!Number.isFinite(age) || age < -GRACE_MS || age >= WINDOW_MS || checking.has(sessionId)) return;
+  checking.add(sessionId);
+  try {
+    // Database timestamps can include fractional milliseconds.
+    await delay(Math.max(0, GRACE_MS - age) + 1, undefined, { ref: false });
+    if (!await isFlagEnabled(db, "safe_return_enabled")) return;
+    const now = Date.now();
+    const [timer] = await rowsOf<Started>("the replayed timer", db.from("safe_return_sessions")
+      .select("id, user_id").eq("id", sessionId).eq("user_id", userId)
+      .gte("timer_start_at", new Date(now - WINDOW_MS).toISOString())
+      .lte("timer_start_at", new Date(now - GRACE_MS).toISOString()));
+    if (!timer) return;
+    const [definition] = await rowsOf<{ id: string }>("the stamp definition",
+      db.from("stamp_definitions").select("id").eq("slug", "safe_return_ready").eq("is_active", true).limit(1));
+    if (definition && (await owed(db, definition.id, [timer])).length) {
+      await awardSafeReturnStart(db, start);
+    }
+  } catch (err) {
+    logger.warn({ err, sessionId }, "Safe Return start: could not check the timer's award");
+  } finally {
+    checking.delete(sessionId);
+  }
 }
 
 /** One look at the recent starts. Returns null when it could not be done; the next tick tries again. */
