@@ -2975,7 +2975,7 @@ gone. A proposal with no live source to re-read (a simulated disruption, or a ro
 proposals carried their key) executes on the trip-state checks alone and answers
 `evidence: "not_revalidated"`, never `holds`. The confirm route now selects the key (`artifacts/api-server/src/routes/compassAutopilot.ts:210#.select("id, trip_id, user_id, issue_type, reason, changes, status, dedupe_key")`)
 and resolves an expired proposal as `expired` rather than recording a confirmation that changed
-nothing (`artifacts/api-server/src/routes/compassAutopilot.ts:286#const status = evidence === "expired" ? "expired" : "confirmed";`). Five cases red before, five green after, four mutations each red (`artifacts/api-server/src/test/compassAutopilotRevalidation.test.ts:141#MUTATION LOG (2026-09-19)`);
+nothing (`artifacts/api-server/src/routes/compassAutopilot.ts:287#const status = evidence === "expired" ? "expired" : "confirmed";`). Five cases red before, five green after, four mutations each red (`artifacts/api-server/src/test/compassAutopilotRevalidation.test.ts:141#MUTATION LOG (2026-09-19)`);
 `compass-autopilot.test.ts`, which drives the same route end to end, stays 12 / 12.
 
 ### 24.3 CL-05 — already right at HEAD, and the census had not looked; CCL-15 — already `C`, re-verified

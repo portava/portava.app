@@ -219,7 +219,7 @@
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "04af10a46169943e2d85e9172b5c3d01d3aa2912",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "9b3efa67cb57d3911e8bb7a17718afad06b3c294",
         "artifacts/api-server/src/routes/sharedMoments.ts": "759ab4a18a6530949fd424157b2cc353df6dd42c",
         "artifacts/api-server/src/routes/trips.ts": "7a16a91aa7b85232ddb69fb437ccd6f5ffb5d0ef",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -319,7 +319,8 @@
       "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged.",
       "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable.",
       "review20261228Joined": "df59dbd570. The reactivation write is conditional on the account and profile states that the administrator read. It does not award, edit, verify or publish a passport stamp.",
-      "review20261228Integration": "71ecf2ec55. Follow requests normalize the identifier. Buddy booking proposals now check the booking again under lock. Neither change awards a stamp or changes stamp visibility."
+      "review20261228Integration": "71ecf2ec55. Follow requests normalize the identifier. Buddy booking proposals now check the booking again under lock. Neither change awards a stamp or changes stamp visibility.",
+      "review20261228LastReplies": "9d8223cda5. The booking route comments describe when an offer is still actionable. No booking rule changed."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -3068,7 +3069,7 @@
         "travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx": "9eb650422df3b1c0613e4c652e35a216a2f02243",
         "travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx": "b4f6e20bf3be7d6f8b16b01a988843825ca8075e",
         "artifacts/api-server/src/compass/PassportRemembersService.ts": "077442134a1584d308224c445da6af0ad2b21253",
-        "artifacts/api-server/src/routes/compassAutopilot.ts": "2f4124a228af8e11b6f544bab701b4f54a7a1a3f",
+        "artifacts/api-server/src/routes/compassAutopilot.ts": "f7daca91b9c1261d0b627feddc22df38d1f89b66",
         "artifacts/api-server/src/routes/tripDecisions.ts": "ad1dd1c2431d63f89468539593380e976f42a1fc",
         "artifacts/api-server/src/test/compass-autopilot.test.ts": "6e3e454f380f20f3305e724674c5ee695ab891cf"
       },
@@ -3143,7 +3144,8 @@
       "review20261228BuddyDependencies": "6876cce318 extends only the rent_buddy_enabled inventory in this script. All four functions also have runtime receipt checks. The 157 capability and prerequisite tests passed. Compass judgments are unchanged.",
       "review20261228Reconciliation": "a82a5c120d. The confirmation path checks accepted trip command keys and clears pending markers when an operation can be retried. The linked suggestion evidence still concerns the same trip.",
       "review20261228PendingSuggestion": "398642207c. The app reads the existing 409 response to distinguish a pending suggestion from a closed one. This changes the explanation displayed on the card. Proposal creation, confirmation and the server\u2019s decision remain unchanged.",
-      "review20261228Integration": "71ecf2ec55. When a proposal cannot be read, Compass checks for a completed action before offering a retry. Trip voting now checks expiry against the database clock."
+      "review20261228Integration": "71ecf2ec55. When a proposal cannot be read, Compass checks for a completed action before offering a retry. Trip voting now checks expiry against the database clock.",
+      "review20261228LastReplies": "9d8223cda5. Compass returns the number of applied changes when a concurrent confirmation wins the race with expiry."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4855,7 +4857,7 @@
         "travel-buddy-standalone/src/components/intel/IntelConsentGate.tsx": "0dee7f4b4c4144b8a01cdf591218e1a507242845",
         "travel-buddy-standalone/src/hooks/useActiveLocation.ts": "2e957a6300e2c81e67b25eb00e035909aa2b3e32",
         "travel-buddy-standalone/src/lib/secureStore.ts": "123ad45dfc7117875de8207a185860e1a343a48e",
-        "artifacts/api-server/src/routes/compassAutopilot.ts": "2f4124a228af8e11b6f544bab701b4f54a7a1a3f"
+        "artifacts/api-server/src/routes/compassAutopilot.ts": "f7daca91b9c1261d0b627feddc22df38d1f89b66"
       },
       "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged.",
       "review20261113Activation": {
@@ -4902,7 +4904,8 @@
       "review20261228CombinedLocal": "a9486f8982. Autopilot claims a pending proposal before execution, conditionally reopens its own failed attempt and detects a competing response. Sensing collection, retention and permissions are unchanged.",
       "review20261228Reconciliation": "a82a5c120d. The autopilot route reconciles a proposal with stored trip commands before answering a retry. Its sensor access and consent checks are unchanged.",
       "review20261228PendingSuggestion": "398642207c. The changed branch reads the status of an existing proposal from an unsuccessful HTTP response. It neither samples a device signal nor changes storage, transmission or consent.",
-      "review20261228Integration": "71ecf2ec55. Compass checks for a previous action when proposal evidence is unreadable or expired. This changes retry handling only and does not authorize new location reads."
+      "review20261228Integration": "71ecf2ec55. Compass checks for a previous action when proposal evidence is unreadable or expired. This changes retry handling only and does not authorize new location reads.",
+      "review20261228LastReplies": "9d8223cda5. Compass returns the number of applied changes when a concurrent confirmation wins the race with expiry."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -6845,7 +6848,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/locateFriends.ts": "b9f63c32fb3b615baa5ba0d260a2ceb1db298add",
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "04af10a46169943e2d85e9172b5c3d01d3aa2912",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "9b3efa67cb57d3911e8bb7a17718afad06b3c294",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "7a28ae0fda34a3d7b32a5e4aec5030e93cf63dc0",
         "artifacts/api-server/src/routes/trips-expansion.ts": "c653b01437942c5e87f210ba0f5b6b74c3ced491",
@@ -6933,10 +6936,10 @@
         "artifacts/api-server/src/routes/tripDecisions.ts": "ad1dd1c2431d63f89468539593380e976f42a1fc",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "d4f725091623eb586120a6dd688e3df394fff9c5",
         "artifacts/api-server/src/test/db/friendRequestDecisions.db.test.ts": "72e4a3cb5c19f5f9512c2e7256ab2ce22d4f4f29",
-        "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "d5d98e68b6c6e3133b3c3aa34efd05c4f19fefaa",
+        "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "6a63efc254f73878112fcf06cc19f80b26282228",
         "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "700645c142063494ddd5716b9dc2c3c7a213a3b3",
         "artifacts/api-server/src/test/db/postMediaTriggerHistory.ts": "225187e4c2181acecbf44855ff8c78360c34bac7",
-        "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "4fa36cedc35b87f24e7d0cb8657bf597f80658ef",
+        "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "222636af8342b65b2ba7e72510a9d0167eb73076",
         "artifacts/api-server/src/test/db/rabRepeatedHourSlots.db.test.ts": "29eb7cd8b81272f80ab6741f73bacaae11841eb4",
         "artifacts/api-server/src/test/db/rabReviewOneReleaseRule.db.test.ts": "eac0a2f6ddec8d0a9b35165150308bfe915a09fc",
         "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "a7f7a244d44f9ed108fe06a3f75e3dad6b2cbe2e",
@@ -7200,7 +7203,8 @@
       "review20261228Joined": "df59dbd570. The 4440 reversal now refuses while 4471 is installed. The test fixtures and rollback coverage account for 4471 before undoing departure logic. The HTTP cases cover duplicate event requests and competing Buddy administrator actions. The new Buddy condition guards reactivation. These changes leave forward trip migration bytes and the approval authority unchanged.",
       "review20261228StorageCase": "1e423643e9. The synthetic folder test checks how the database converts accented uppercase letters before comparing paginated listings. It still compares all 198 combinations with storage.search. No trip, file access, deletion or migration code changed.",
       "review20261228Integration": "71ecf2ec55. Trip expiry is checked against database time. Joining through a shared invitation preserves a concurrent successful claim. Buddy changes recheck the booking under lock. Reviewed migration and reversal coverage includes payment history, withdrawal, expired proposals, earlier slot and review rules, friendship decisions, delayed event replies and restoration order. The 4440 reversal still refuses while 4471 is installed.",
-      "review20261228Snapshot": "The isolated migration comparison expands implicit access lists with the PostgreSQL defaults for the current owner and object kind. Explicit grants remain compared. No grants are changed by the helper."
+      "review20261228Snapshot": "The isolated migration comparison expands implicit access lists with the PostgreSQL defaults for the current owner and object kind. Explicit grants remain compared. No grants are changed by the helper.",
+      "review20261228LastReplies": "9d8223cda5. The tests cover a concurrent Compass confirmation and allow time for the booking deadline to pass under lock. Only comments changed in the booking route."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8603,7 +8607,7 @@
         "artifacts/api-server/src/routes/messaging.ts": "00de17505048d13b20bc97a78d78b286ea22fb73",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
         "artifacts/api-server/src/routes/profile.ts": "e6888995f75bdb72e8671b2c2e55638b89e1b0a3",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "04af10a46169943e2d85e9172b5c3d01d3aa2912",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "9b3efa67cb57d3911e8bb7a17718afad06b3c294",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "c077af8262f26bc46954763cc34790845ce0965a",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "0b88d18dbcc197a9760cf0e46b8b26272f4749cd",
         "artifacts/api-server/src/routes/requests.ts": "90352ea58a4e2c224bb1e9703123b74e92dede2b",
@@ -8749,7 +8753,8 @@
       "review20261228Catalog": "b8d59447a4. The optional ID is now spelled out as two object literals so the column audit can check the key whether or not an ID was supplied. Event semantics and deduplication are unchanged.",
       "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable.",
       "review20261228Joined": "df59dbd570. Both event request paths respect a stored approval or refusal and avoid another host notification. Buddy reactivation now compares the account and both prior states, distinguishes a read failure, accepts a concurrent activation and refuses to replace a later decision.",
-      "review20261228Integration": "71ecf2ec55. Event approval respects a later departure. Follow and request handlers normalize IDs and preserve existing decisions. Booking checks distinguish a failed read from a missing booking and retain the retry message. No new moderation authority is granted."
+      "review20261228Integration": "71ecf2ec55. Event approval respects a later departure. Follow and request handlers normalize IDs and preserve existing decisions. Booking checks distinguish a failed read from a missing booking and retain the retry message. No new moderation authority is granted.",
+      "review20261228LastReplies": "9d8223cda5. The booking route comments describe when an offer is still actionable. No booking rule changed."
     },
     {
       "census": "census-wall.md",
@@ -8957,7 +8962,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "08ef8fa6ad4d87066f0e3c72da177fdcb70e2e48",
         "artifacts/api-server/src/routes/posts.ts": "7934a186709080ffae9f44d2cf371a74e2a2244f",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "04af10a46169943e2d85e9172b5c3d01d3aa2912",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "9b3efa67cb57d3911e8bb7a17718afad06b3c294",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/wall/ContextThreadService.ts": "4f40a5043cc697442c7311bd9949d94c7799a734",
@@ -9001,7 +9006,8 @@
       "review20261228CombinedLocal": "a9486f8982. Buddy review eligibility and release are tied to the booking. An older client requesting anonymity gets an explicit refusal before a write. The wall visibility and moderation paths are unchanged.",
       "review20261228Reconciliation": "a82a5c120d. Removed tag consents can be requested again only following withdrawal by the requester. A concurrent refusal still prevents that request. A deleted account loses the excerpt when an administrator resolves a flag.",
       "review20261228Joined": "df59dbd570. The change guards an administrator's reactivation of a Buddy profile. It does not add a Wall publication, change an audience or change reporting.",
-      "review20261228Integration": "71ecf2ec55. The Buddy booking path distinguishes unavailable preconditions and enforces the booking deadline under lock. Wall publication and audience rules are unchanged."
+      "review20261228Integration": "71ecf2ec55. The Buddy booking path distinguishes unavailable preconditions and enforces the booking deadline under lock. Wall publication and audience rules are unchanged.",
+      "review20261228LastReplies": "9d8223cda5. The booking route comments describe when an offer is still actionable. No booking rule changed."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -10273,7 +10279,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "5250e12a57b6c33627b1a2650bc15142b8fcfe7e",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "1bbdfd0ab5d35fbf4765b65e690d601f7baeee6f",
         "artifacts/api-server/src/routes/postcards.ts": "08ef8fa6ad4d87066f0e3c72da177fdcb70e2e48",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "04af10a46169943e2d85e9172b5c3d01d3aa2912",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "9b3efa67cb57d3911e8bb7a17718afad06b3c294",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
         "artifacts/api-server/src/services/airport/LayoverExperienceService.ts": "47e773ec14b8df370e491ac4fd12ab54b79a6e3c",
@@ -10414,7 +10420,8 @@
       "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
       "review20261228Reconciliation": "a82a5c120d. The Buddy changes cover report decisions, repeat requests for a tag and withdrawal. The Layover payment and certification boundaries in this route are unchanged.",
       "review20261228Joined": "df59dbd570. The administrator must still see the same Buddy, account and approval state when reactivating a profile. This update does not change Layover booking eligibility or the itinerary commands.",
-      "review20261228Integration": "71ecf2ec55. Buddy change proposals now recheck the booking parties, status, revision and deadline under lock. This does not change itinerary eligibility."
+      "review20261228Integration": "71ecf2ec55. Buddy change proposals now recheck the booking parties, status, revision and deadline under lock. This does not change itinerary eligibility.",
+      "review20261228LastReplies": "9d8223cda5. The booking route comments describe when an offer is still actionable. No booking rule changed."
     }
   ],
   "retired": [
