@@ -7458,3 +7458,18 @@ Production applied `4464_stamp_print_editions.sql` as `stamp_print_editions_4464
 The migration stops if the service retains an unwanted privilege through membership or loses a required permission. It changes no shared defaults, client grants, functions, revisions or existing rows. Check effective rights, including column references, before allowing writers back. A rollback of the feature should leave these restrictions in place.
 
 The change was tested on isolated PostgreSQL 16 and 17 restores. Both original stamp migration files retain their recorded checksums.
+
+## Shared CI history
+
+For portava-ci the ledger comparison also verifies 171 historical files in
+`artifacts/api-server/history/portava-ci/`. These are the exact published bytes
+of migrations 4044–4096 and 4200–4317 from Git revision
+`1f98dfd5fc4f0a9547b027f3bd2b72dcd5b129e1`. Their `.history` suffix keeps them
+outside the executable chain. Each needs a matching, proven receipt. Missing
+files, edits, unproven receipts, and overlaps with the executable chain fail
+certification. The normal bidirectional comparison still checks the full list.
+
+On this project the public runner may read the ledger only. Both the dry run
+and the apply job fail if any migration or skip receipt is pending. Only the
+separately reviewed maintenance procedure can apply a change. Do not move
+archived files into the executable directory or rebuild this shared database.

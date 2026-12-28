@@ -95,6 +95,8 @@ import {
   decideExitCode,
   formatLedgerReport,
   readDiskFiles,
+  readCiHistory,
+  includeCiHistory,
   requireCredentials,
   type LedgerRow,
 } from "./lib/migrationLedgerCore.js";
@@ -167,7 +169,9 @@ async function liveQuery<T = Record<string, unknown>>(query: string): Promise<T[
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-const MIGRATIONS_LABEL = `${relative(PKG_ROOT, MIGRATIONS_DIR)}/`;
+const sharedCi = projectRef === "hwokxgbmezheskbzskfr";
+const MIGRATIONS_LABEL = `${relative(PKG_ROOT, MIGRATIONS_DIR)}/` +
+  (sharedCi ? " and history/portava-ci/" : "");
 
 console.log(
   `check:migration-ledger — diffing ${MIGRATIONS_LABEL} against ${LEDGER_TABLE} ` +
@@ -243,6 +247,17 @@ try {
       `${(err as Error).message}`,
   );
   process.exit(2);
+}
+
+if (sharedCi) {
+  try {
+    const archive = readCiHistory(resolve(PKG_ROOT, "history/portava-ci"));
+    diskFiles = includeCiHistory(diskFiles, archive, ledgerRows);
+    console.log("Verified 171 shared CI receipts against historical source bytes.");
+  } catch (err) {
+    console.error("CI history verification failed:", (err as Error).message);
+    process.exit(1);
+  }
 }
 
 const drift = computeLedgerDrift(diskFiles, ledgerRows);
