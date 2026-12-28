@@ -35,7 +35,9 @@ The CSV files in this folder now come from the eight orders on local PostgreSQL 
 - `overlaps.csv` grew from 81 to 2,085 rows. `release` ends at 4406, so every object of 4407 and later counts as "changed only in the hybrid". For the new rows all four mixed orders agree.
 - `files-release.csv` changed only in the row of 4395, which was revised on purpose after December 21.
 - `rollback.csv` has one row for each of the 123 pending files. The record of December 21 is [rollback-through-4406.csv](rollback-through-4406.csv), and the plan of that day is still tested against it.
-- [run-again.csv](run-again.csv) comes from [run-again-and-return.mjs](../run-again-and-return.mjs). It is the same for `shared-ci` and `pr827-first` on both versions. The last column names what a rollback leaves in place. The five scripts that do so say why in their header.
+- [run-again.csv](run-again.csv) comes from [run-again-and-return.mjs](../run-again-and-return.mjs). It is the same for `shared-ci` and `pr827-first` on both versions, apart from one number in the row of 4399: 676 table rights stay closed on 16, as recorded, and 674 on 17. The last three columns name what a rollback leaves in place: what its file had added, what its file had changed or removed, and what the script itself did beyond that. Nine scripts leave something. A list of more than 100 facts is given as counts.
+- [written-orders.csv](written-orders.csv) comes from the same runs and is the same in all four. It has every step of the two orders that guides write down.
+- [run-again-without-rows-2026-12-27.csv](run-again-without-rows-2026-12-27.csv) is the same script with `--from 4318`, on `shared-ci` without the synthetic rows, on PostgreSQL 16.15. All 121 files went back, 4387 together with 4362. The last row holds what differed after the planner had put 117 files back.
 
 ### Earlier local records through 4390
 

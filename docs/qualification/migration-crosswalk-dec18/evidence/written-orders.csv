@@ -1,0 +1,20 @@
+order,guide,step,script,result
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,1,2026-12-22-4411-trail-payment-operator-hold-rollback.sql,ran
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,2,2026-12-19-4403-account-deletion-open-ends-rollback.sql,ran
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,3,2026-12-27-4441-trip-departure-notices-rollback.sql,ran
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,4,2026-12-27-4440-trip-leave-rollback.sql,ran
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,5,2026-12-18-4395-trail-payment-cancellation-rollback.sql,ran
+way back of 4395,docs/qualification/rc-capture-withdrawal/DRAIN.md,6,the planner,"5 files applied again, same end"
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,1,2026-12-27-4443-trip-removed-chat-return-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,2,2026-12-27-4442-trip-return-chat-recovery-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,3,2026-12-27-4441-trip-departure-notices-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,4,2026-12-27-4440-trip-leave-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,5,2026-12-27-4440-return-to-previous-server.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,6,2026-12-26-4427-trip-record-invited-again-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,7,2026-12-16-4329-trip-chat-departure-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,8,2026-12-16-4328-trip-return-invitations-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,9,2026-12-16-4327-trip-invitation-replay-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,10,2026-12-16-4326-trip-legacy-invitation-response-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,11,2026-12-16-4325-trip-invitation-responses-rollback.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,12,2026-12-27-4440-rows-back-after-previous-server.sql,ran
+way back of the trip invitations,docs/qualification/trip-invitations/README.md,13,the planner,"10 files applied again, same end apart from column-order public.message_thread_members"
