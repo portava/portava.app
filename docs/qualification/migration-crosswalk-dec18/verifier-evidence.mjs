@@ -105,6 +105,12 @@ export const followupControls = new Map([
   ['4462', ['object missing | column public.notification_devices.layover_return_reminders_capable',
     'ALTER TABLE public.notification_devices RENAME layover_return_reminders_capable TO crosswalk_gone',
     'ALTER TABLE public.notification_devices RENAME crosswalk_gone TO layover_return_reminders_capable']],
+  ['4467', indexGone('buddy_booking_change_requests_one_open')],
+  ['4468', constraintGone('rent_buddy_bookings', 'rab_local_booking_no_overlap')],
+  ['4469', triggerGone('blocks', 'friend_pair_blocked')],
+  ['4470', triggerGone('trip_members', 'trip_members_open_link_guard')],
+  ['4471', fnGone('trip_kernel_execute(jsonb)')],
+  ['4472', fnGone('rab_set_public_rating(uuid)')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

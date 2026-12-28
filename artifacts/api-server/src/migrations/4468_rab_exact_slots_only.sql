@@ -70,7 +70,9 @@ ALTER TABLE rab_4468_known
       rab_starts_at AT TIME ZONE 'UTC',(rab_starts_at AT TIME ZONE 'UTC')+duration_h*interval '1 hour','[)') END) WITH &&
   ) WHERE (status IN ('scheduled','confirmed','in_progress'));
 
-DO $rules$
+-- These checks use the temporary reference table and are valid only during
+-- installation. The durable constraints are checked separately after commit.
+DO $pre$
 DECLARE
   known record;
   installed record;
@@ -112,7 +114,7 @@ BEGIN
     END IF;
   END IF;
 END
-$rules$;
+$pre$;
 
 DO $retire$
 DECLARE earlier boolean := EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.rent_buddy_bookings'::regclass AND conname='rb_accepted_slot_overlap');

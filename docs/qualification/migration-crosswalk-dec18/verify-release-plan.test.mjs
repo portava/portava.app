@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
+import { earlierQualification, qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  const filename = plan === recordedPlan ? 'rollback-through-4406.csv' : 'rollback.csv';
+  const filename = plan === recordedPlan ? 'rollback-through-4406.csv' :
+    plan === earlierQualification ? 'rollback-through-4462.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', filename), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -74,5 +75,26 @@ test('rejects historical batches, unsupported servers, missing runs and invented
   const [run, report] = fixture();
   for (const change of [{ completed: false }, { arm: 'release' }, { server: '18.0' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, ...change }, report), assert.AssertionError);
+  }
+});
+
+test('the combined batch retains all 123 earlier inputs and rejects the previous qualification', () => {
+  assert.equal(createHash('sha256').update(earlierQualification).digest('hex'),
+    'c1fb0a6900c21282d38d454d38db31c5cb3a31e6eea0436cf6d9c72331bbbf7b');
+  const inputs = plan => plan.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(0, 5));
+  const current = inputs(qualificationPlan);
+  assert.deepEqual(current.slice(0, 123), inputs(earlierQualification));
+  assert.deepEqual(current.slice(123).map(r => r[1].slice(0, 4)), ['4467', '4468', '4469', '4470', '4471', '4472']);
+  for (const major of [16, 17]) {
+    const historical = fixture(major + '.0', earlierQualification);
+    assert.throws(() => verifyReleasePlan(...historical, earlierQualification), /SHA-256/);
+    assert.throws(() => verifyReleasePlan(...historical), assert.AssertionError);
+    const rows = new Map(historical[1].steps.map(s => [s.file, s]));
+    assert.equal(rows.size, 123);
+    for (const line of earlierQualification.trimEnd().split('\n').slice(1)) {
+      const [, file, , , , rollback, outcome, receipt, pg16, pg17, drops] = line.split(',');
+      assert.deepEqual(rows.get(file), { file, rollback, outcome, receiptKept: receipt === 'yes',
+        left: Number(major === 16 ? pg16 : pg17), drops });
+    }
   }
 });
