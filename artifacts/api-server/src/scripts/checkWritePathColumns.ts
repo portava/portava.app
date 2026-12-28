@@ -410,13 +410,11 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/routes/stamps.ts|select|payload partially resolvable", 8],
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
   // 2026-12-27, each read by hand; the columns behind the name all exist:
-  //   groupChatSync.ts: seats built just above as { thread_id, user_id, role, joined_at, left_at }.
   //   messaging.ts: unfinishedAccepts' `columns`; its one caller passes originSelect(), which the same file also selects.
   //   admin.ts, adminMedia.ts, resolveAppeal.ts: ...draftColumns() of lib/postRejection.ts, that is
   //     postcard_draft_state, visibility and postcard_requested_visibility.
   //   posts.ts: the patch of the location mode (post_status, published_at, publish_*, visibility) and
   //     ...datePostedAgain() of lib/authorRelease.ts, that is created_at.
-  ["src/services/groupChatSync.ts|upsert|payload not statically resolvable", 1],
   ["src/routes/messaging.ts|select|payload partially resolvable", 1],
   ["src/routes/admin.ts|update|payload partially resolvable", 1],
   ["src/routes/adminMedia.ts|update|payload partially resolvable", 1],
