@@ -790,8 +790,8 @@ describe("T233 reconnect resume by sequence (telegraph_sequence_resume_enabled +
     assert.equal(r.body.resume, undefined);
   });
 
-  it("without sequences, messages that share the oldest time of a page are not lost between two pages", async () => {
-    state.flags = {};
+  for (const sequenceState of [false, true]) it(`timestamp clients keep a full page boundary (sequence state ${sequenceState})`, async () => {
+    state.flags = sequenceState ? { ...ON_ALL, telegraph_sequence_state_enabled: true } : {};
     seedConversation(DM, 7, [OTHER]);
     const at = ["01", "02", "03", "03", "03", "04", "05"];
     state.messages.forEach((message: any, i: number) => { message.created_at = `2026-11-05T01:00:${at[i]}Z`; });
@@ -808,32 +808,32 @@ describe("T233 reconnect resume by sequence (telegraph_sequence_resume_enabled +
     assert.deepEqual([...seen].sort(), state.messages.map((m: any) => m.id).sort());
   });
 
-  it("keeps a whole timestamp together when the database caps each read", async () => {
+  for (const size of [3, 37, 50]) it(`keeps a whole timestamp at page size ${size} with a database cap of 37`, async () => {
     state.flags = {};
     state.messageRowCap = 37;
     seedConversation(DM, 206, [ME]);
     for (const m of state.messages.slice(1)) m.created_at = "2026-11-05T01:00:00Z";
     const expected = state.messages.map(m => m.id).sort();
     state.messages.reverse(); // The first page can contain ids from the last tie batch.
-    const first = await call("GET", `/threads/${DM}/messages?limit=3`, ME);
+    const first = await call("GET", `/threads/${DM}/messages?limit=${size}`, ME);
     assert.equal(first.status, 200);
     const cursor = encodeURIComponent(first.body.messages.at(-1).createdAt);
-    const next = await call("GET", `/threads/${DM}/messages?limit=3&before=${cursor}`, ME);
+    const next = await call("GET", `/threads/${DM}/messages?limit=${size}&before=${cursor}`, ME);
     assert.equal(next.status, 200);
     assert.equal(next.body.messages.length, 1);
     const all = [...first.body.messages, ...next.body.messages].map(m => m.id).sort();
     assert.deepEqual(all, expected);
   });
 
-  it("canonical pages use sequence cursors even when timestamps tie", async () => {
+  for (const opt of ["1", "true"]) it(`canonical pages use sequence cursors even when timestamps tie (withSequence=${opt})`, async () => {
     state.flags = { ...ON_ALL, telegraph_sequence_state_enabled: true };
     seedConversation(DM, 3, [OTHER]);
     for (const message of state.messages) message.created_at = "2026-11-05T01:00:00Z";
-    const first = await call("GET", `/threads/${DM}/messages?withSequence=1&limit=2`, ME);
+    const first = await call("GET", `/threads/${DM}/messages?withSequence=${opt}&limit=2`, ME);
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.deepEqual(first.body.messages.map((m: any) => m.sequence), [3, 2]);
     assert.equal(first.body.messages[0].deliveryAcknowledgementRequired, true);
-    const next = await call("GET", `/threads/${DM}/messages?withSequence=1&beforeSequence=2`, ME);
+    const next = await call("GET", `/threads/${DM}/messages?withSequence=${opt}&beforeSequence=2`, ME);
     assert.equal(next.status, 200, JSON.stringify(next.body));
     assert.deepEqual(next.body.messages.map((m: any) => m.sequence), [1]);
   });

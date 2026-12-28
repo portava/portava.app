@@ -2222,32 +2222,32 @@ router.get('/threads/:threadId/messages', async (req, res) => {
     .from('messages')
     .select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`)
     .eq('thread_id', threadId);
-  let query = threadRows();
+  // A timestamp-only reader still pages by time after sequence cutover.
+  const bySequence = canonicalSequence && (beforeSequence !== null || (!before && (req.query.withSequence === '1' || req.query.withSequence === 'true')));
+  const visibleRows = () => canonicalSequence ? applySequenceWindow(threadRows(), membership as any, user.id) : threadRows();
+  let query = visibleRows();
   if (resumeAfter !== null) query = query.gt('sequence', resumeAfter).order('sequence', { ascending: true }).limit(RESUME_PAGE_MAX + 1); // T233: forward from the cursor, oldest first; one extra row says whether there is more
-  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(canonicalSequence ? limit : limit + 1);
+  else query = query.order(bySequence ? 'sequence' : 'created_at', { ascending: false }).limit(bySequence ? limit : limit + 1);
 
   if (resumeAfter === null) {
     if (canonicalSequence && beforeSequence !== null) query = query.lt('sequence', beforeSequence);
     else if (before) query = query.lt('created_at', before);
   }
-  if (canonicalSequence) query = applySequenceWindow(query, membership as any, user.id);
-  // The §14.3 window, applied in the query so pagination cannot walk past it.
-  //
-  // Q6 lives HERE, not only in a filter: this query carries `.limit(limit)` and
-  // `?before`, so PostgREST decides the page. A carve-out written only in
-  // `withinWindow` would leave this surface — the pagination surface — exactly
-  // as it is. The relaxed clause is `created_at >= bound OR sender_id = caller`;
-  // `thread_id`, the cursor and the ordering stay AND-ed outside it.
+  // Enforce §14.3 and Q6 in the database before limiting the page.
+  // Each read, including the tie query, must apply the member's sequence
+  // window and the history rule (created_at >= bound OR sender_id = caller).
+  // Thread and cursor filters remain outside that OR. Filtering only in
+  // withinWindow would let hidden messages consume the visible page.
   query = applyHistoryWindow(query, visibleFrom, user.id);
 
   let { data, error } = await query;
-  // A time cursor skips the rest of a tie. Look ahead one row and only walk
-  // the boundary if tied or if the server capped the read at exactly limit.
-  if (!error && !canonicalSequence && resumeAfter === null && data?.length >= limit) {
-    const oldest = data[limit - 1].created_at, probe = data[limit];
+  // A server cap can split a tie even on a short page. Only an older probe rules that out.
+  if (!error && !bySequence && resumeAfter === null && data?.length) {
+    const probe = data[limit];
     data = data.slice(0, limit);
+    const oldest = data[data.length - 1].created_at;
     if (oldest && (!probe || probe.created_at === oldest))
-      ({ data, error } = await completeMessagePage(data, () => applyHistoryWindow(threadRows().eq('created_at', oldest), visibleFrom, user.id)));
+      ({ data, error } = await completeMessagePage(data, () => applyHistoryWindow(visibleRows().eq('created_at', oldest), visibleFrom, user.id)));
   }
   if (error) {
     req.log.error({ err: error }, 'messages query failed');
