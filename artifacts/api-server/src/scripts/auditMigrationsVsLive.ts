@@ -70,7 +70,7 @@ import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.j
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, migrationGapAdvice, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
-import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js"; import { withdrawnTableGrants } from "./lib/withdrawnTableGrants.js"; import { OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
+import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js"; import { withdrawnTableGrants } from "./lib/withdrawnTableGrants.js"; import { auditExitCode, OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1273,7 +1273,8 @@ async function main(): Promise<void> {
         migrationGapAdvice(missingKeys),
     );
   }
-  if (missingCount > 0 || !limits.ok) process.exit(1);
+  const code = auditExitCode(missingCount, limits.ok);
+  if (code !== 0) process.exit(code);
   console.log("✔ Live schema contains every object claimed by the migrations.");
   process.exit(0);
 }

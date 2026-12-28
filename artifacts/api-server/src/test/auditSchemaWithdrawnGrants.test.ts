@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { listMigrationFiles, orderMigrations, readOrderOverrides } from "../../../../scripts/src/apply-migrations.ts";
-import { SERVER_PRIVILEGE_LIMITS } from "../scripts/lib/serverPrivilegeLimits.js";
+import { auditExitCode, SERVER_PRIVILEGE_LIMITS } from "../scripts/lib/serverPrivilegeLimits.js";
 import { grantEvents, withdrawnTableGrants } from "../scripts/lib/withdrawnTableGrants.js";
 import { runSchemaAudit } from "./helpers/runSchemaAudit.js";
 
@@ -148,7 +148,13 @@ describe("audit:schema — the program", () => {
     assert.deepEqual(run(HELD, null).grants, wanted, "no ledger at all");
   });
 
-  it("an open limit fails the audit and is named", () => {
+  // In every database that these tests can make, something else is missing too, so the status of the
+  // program alone would not show that an open limit fails it.
+  it("an open limit fails the audit where nothing is missing, and only then does nothing missing fail", () => {
+    assert.deepEqual([auditExitCode(0, true), auditExitCode(0, false), auditExitCode(1, true), auditExitCode(1, false)], [0, 1, 1, 1]);
+  });
+
+  it("an open limit is named", () => {
     const r = run([...HELD, ["recommendations", "SELECT"]], ORDER, [{ filename: "4059_discovery_request_event_retention.sql", privilege: "SELECT", tbl: "recommendations" }]);
     assert.deepEqual(r.open, ["SELECT on public.recommendations"]);
     assert.match(r.text, /grant select on recommendations to service_role: taken back by 4059_\S+, AND STILL THERE/);

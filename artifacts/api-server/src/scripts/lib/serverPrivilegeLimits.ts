@@ -38,3 +38,8 @@ export function limitsVerdict(open: readonly OpenLimit[]): { ok: boolean; detail
     ],
   };
 }
+
+/** What audit:schema ends with. A grant that must not be there fails it as a missing one does. */
+export function auditExitCode(missing: number, limitsHold: boolean): 0 | 1 {
+  return missing > 0 || !limitsHold ? 1 : 0;
+}

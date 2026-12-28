@@ -869,8 +869,9 @@ jobs:
         run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server check:media-objects
 
       # audit:schema above is a PRESENCE check on grants: it asks "is each grant
-      # a migration claimed actually present?" and therefore cannot see EXCESS
-      # privilege, and does not model REVOKE at all. This one asserts the EXACT
+      # a migration claimed actually present?". Of the grants that should NOT be
+      # there it knows only the four of owner decision D1, and of REVOKE only a
+      # plain one on a named table. This one asserts the EXACT
       # grant set on discovery_shadow_serves, which is the only form of the
       # question that answers "can this table be mutated" — D7=A's whole ground.
       #
