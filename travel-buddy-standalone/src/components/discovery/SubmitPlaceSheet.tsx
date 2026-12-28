@@ -178,7 +178,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
   };
 
   return (
-    <Modal
+    <Modal dirty={submitting ? false : undefined}
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
