@@ -942,8 +942,11 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     });
   });
 
-  describe("a layover booking", () => {
-    let airport = false;
+  // With `layover_constraints_enabled` the traveler is asked about bags and airport changes first, and no meeting is offered until that is answered.
+  for (const asks of [false, true]) describe(`a layover booking, ${asks ? "after the question about bags" : "without the question about bags"}`, () => {
+    let airport = false, was = false;
+    before(async () => { was = scalar("SELECT enabled FROM feature_flags WHERE flag='layover_constraints_enabled'") === "true"; await layoverDb.setFlags({ layover_constraints_enabled: asks }); });
+    after(() => layoverDb.setFlags({ layover_constraints_enabled: was }));
     /** A certified booking of one hour, made by the real checkout. */
     async function layover(): Promise<World> {
       if (!airport) {
@@ -955,6 +958,10 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       for (const u of [traveler, buddy]) await seedVerifiedLayoverSpecialist(layoverDb, u);
       await seedConfirmedCorridor(layoverDb, traveler.id);
       const stay = await startSession(layoverApp, traveler, { wantsToLeave: true }, { departsInH: 12 });
+      if (asks) {
+        const told = await layoverApp.call("PUT", `/api/airport/sessions/${stay.id}/constraints`, traveler, { baggageMode: "CARRY_ON_ONLY", recheckRequired: false, airportChangeRequired: false });
+        assert.equal(told.status, 200, told.raw);
+      }
       exec(`INSERT INTO rent_buddy_profiles(id,user_id,display_name,city,country,categories,status,admin_status,verified,verification_status,buddy_level,hourly_rate_usd)
         VALUES('${profile}','${buddy.id}','Synthetic specialist','Singapore','SG',ARRAY['layover'],'active','active',true,'verified','trusted',25)`);
       let start = Math.ceil(Date.now() / 60_000) * 60_000 + 3_600_000;
