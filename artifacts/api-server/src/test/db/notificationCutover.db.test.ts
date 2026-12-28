@@ -2587,7 +2587,9 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
   async function ready(): Promise<void> {
     const probe = person("ready_again");
     for (const worker of [G1, G2]) {
-      for (let i = 0; i < 90 && (await send(worker, notice(probe.id))).status !== 201; i++) await sleep(500);
+      let stores = false;
+      for (let i = 0; i < 90 && !stores; i++) { stores = (await send(worker, notice(probe.id))).status === 201; if (!stores) await sleep(500); }
+      assert.ok(stores, "the worker never stored again after the database was whole");
     }
     await settled(probe.id);
   }
