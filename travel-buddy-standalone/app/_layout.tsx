@@ -318,7 +318,17 @@ function PushSetup() {
 // fails gracefully ("Calling is not available in this build yet.").
 const livekitBridge = createLiveKitBridge();
 
+import { wakeStagingApi } from '../src/lib/stagingWake.ts';
+
 function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only when the build is consistent
+  useEffect(() => {
+    if (process.env.EXPO_PUBLIC_API_BASE_URL !== 'https://rumazi-staging.onrender.com') return;
+    void wakeStagingApi();
+    const activation = AppState.addEventListener('change', state => {
+      if (state === 'active') void wakeStagingApi();
+    });
+    return () => activation.remove();
+  }, []);
   // Navigate to update-password screen when Supabase fires a PASSWORD_RECOVERY
   // event (user opened the app via the reset-password email link).
   useEffect(() => {

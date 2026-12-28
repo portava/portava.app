@@ -26,3 +26,40 @@ for (const [provider, lookup] of [['foursquare', lookupFsqPhoto], ['google', loo
     });
   });
 }
+
+for (const [name, lookup] of [['primary', lookupFsqPhoto], ['secondary', lookupGooglePhoto]] as const) {
+  it(`resolves a stored Google media reference from the ${name} lookup on the active API`, async () => {
+    const previous = process.env.EXPO_PUBLIC_API_BASE_URL;
+    const relative = '/api/places/photo/media?ref=places%2Fdemo%2Fphotos%2Fphoto&w=800';
+    try {
+      for (const host of ['https://rumazi-staging.onrender.com', 'https://rumazi-production-api.onrender.com']) {
+        process.env.EXPO_PUBLIC_API_BASE_URL = host;
+        globalThis.fetch = async () => ({ ok: true, json: async () => ({ photoUrl: relative, cached: true }) } as Response);
+        assert.equal(await lookup('Image test ' + name + host, 45.5, -73.5), host + relative);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+      else process.env.EXPO_PUBLIC_API_BASE_URL = previous;
+    }
+  });
+
+  it(`allows a second ${name} lookup when a brief outage clears`, async () => {
+    const originalNow = Date.now;
+    let calls = 0;
+    try {
+      const start = originalNow();
+      Date.now = () => start;
+      globalThis.fetch = async () => {
+        calls++;
+        return { ok: calls > 1, json: async () => ({ photoUrl: 'https://example.org/place.jpg' }) } as Response;
+      };
+      const get = () => lookup('Recover ' + name, 1, 2);
+      assert.equal(await get(), null);
+      assert.equal(await get(), null);
+      assert.equal(calls, 1);
+      Date.now = () => start + 31_000;
+      assert.equal(await get(), 'https://example.org/place.jpg');
+      assert.equal(calls, 2);
+    } finally { Date.now = originalNow; }
+  });
+}

@@ -1,18 +1,4 @@
-/**
- * eas.json `production` and `preview` build profiles — the installable iPhone/Android binaries talk to the SAME
- * production backend the published Replit app does.
- *
- * Until 2026-10-22 both profiles pinned only EXPO_PUBLIC_API_BASE_URL / EXPO_PUBLIC_WEB_ORIGIN, to
- * https://portava.replit.app (no longer production's live origin — .replit [userenv.production] names rumazi.com), and
- * carried no Supabase URL or publishable key, so a native build depended on whatever an EAS environment held. They now
- * name all four inlined values themselves, read here from .replit so the native build and the published bundle cannot
- * drift apart.
- *
- * And no profile may carry an empty env value: eas.json rejects one ("is not allowed to be empty"), and a single empty
- * value in the beta profiles made every eas command fail for every profile.
- *
- * Run: node --import tsx/esm --test src/constants/__tests__/easProductionProfile.test.ts
- */
+// Installation profiles must agree with the published API and web origins independently.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -37,6 +23,7 @@ const PUBLISHED = {
   EXPO_PUBLIC_SUPABASE_URL: replitValue('userenv.shared', 'EXPO_PUBLIC_SUPABASE_URL'),
   EXPO_PUBLIC_SUPABASE_ANON_KEY: replitValue('userenv.shared', 'EXPO_PUBLIC_SUPABASE_ANON_KEY'),
   EXPO_PUBLIC_API_BASE_URL: replitValue('userenv.production', 'EXPO_PUBLIC_API_BASE_URL'),
+  EXPO_PUBLIC_WEB_ORIGIN: replitValue('userenv.production', 'EXPO_PUBLIC_WEB_ORIGIN'),
 };
 
 describe('eas.json production-backed profiles', () => {
@@ -57,7 +44,7 @@ describe('eas.json production-backed profiles', () => {
         assert.equal(p.env?.EXPO_PUBLIC_SUPABASE_URL, PUBLISHED.EXPO_PUBLIC_SUPABASE_URL);
         assert.equal(p.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY, PUBLISHED.EXPO_PUBLIC_SUPABASE_ANON_KEY);
         assert.equal(p.env?.EXPO_PUBLIC_API_BASE_URL, PUBLISHED.EXPO_PUBLIC_API_BASE_URL);
-        assert.equal(p.env?.EXPO_PUBLIC_WEB_ORIGIN, new URL(PUBLISHED.EXPO_PUBLIC_API_BASE_URL).origin);
+        assert.equal(p.env?.EXPO_PUBLIC_WEB_ORIGIN, PUBLISHED.EXPO_PUBLIC_WEB_ORIGIN);
       });
 
       it('names production and nothing else: no beta value, no deployment label, no secret', () => {

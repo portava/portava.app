@@ -15,7 +15,7 @@
 
 A request consults Cache A first. On a hit it returns from Cache A (serve points 1/2/3) and never reaches Cache B. Cache B is consulted only on a Cache A miss, and only for a signed-in `for_you` request while `COMPASS_V1_RULE_BASED_ENABLED` is on. That flag is TRUE on production (integrator read, 2026-09-27).
 
-At the original measurement the client called `GET /discovery` without a bearer token; the current client sends its authenticated lease (`travel-buddy-standalone/src/services/discovery.ts:777#const res = await deadline.wait(() => fetch(`). That original anonymous-only finding no longer describes current code. The deployed build must be checked separately.
+At the original measurement the client called `GET /discovery` without a bearer token; the current client sends its authenticated lease (`travel-buddy-standalone/src/services/discovery.ts:786#const res = await budget.wait(() => fetch(`). That original anonymous-only finding no longer describes current code. The deployed build must be checked separately.
 
 ## 1. Candidate cache key (Cache A)
 
