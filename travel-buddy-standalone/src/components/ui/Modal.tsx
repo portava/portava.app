@@ -17,6 +17,9 @@ type Editing = {
   mark: (key: object, changed: boolean) => void;
   focus: (key: object, on: boolean) => void;
   forget: (key: object) => void;
+  /** What a changed field held when it went, in memory only and for this opening; `back` gives it once. */
+  leave: (name: string, field: { start: string; text: string }) => void;
+  back: (name: string) => { start: string; text: string } | undefined;
   dismiss: (close: () => void) => void;
 };
 const EditingContext = React.createContext<Editing | null>(null);
@@ -24,17 +27,25 @@ const EditingContext = React.createContext<Editing | null>(null);
 /**
  * A field whose sheet asks before it drops what was typed. Only typing counts: a value that the sheet sets itself
  * (it arrived later, or the field was emptied after a save) is what the field starts from. A field that is gone no
- * longer counts either; a sheet that keeps its text on another step says so with `dirty`. `saved` is what is stored,
- * for a field that can come up with something typed before already in it.
+ * longer counts either, until it comes back with the same text (its part of the sheet was built anew); a sheet that
+ * keeps its text on another step says so with `dirty`. `saved` is what is stored, for a field that can come up with
+ * something typed before already in it.
  */
 export const DraftInput = React.forwardRef<TextInput, TextInputProps & { saved?: string }>(function DraftInput({ saved, ...props }, ref) {
   const editing = React.useContext(EditingContext);
   const [, drawn] = React.useReducer((n: number) => n + 1, 0);
   const field = useRef({ start: saved ?? props.value ?? props.defaultValue ?? '', last: props.value, typed: null as string | null }).current;
+  const name = props.testID ?? props.accessibilityLabel ?? props.placeholder;
   useLayoutEffect(() => {
-    field.start = saved ?? props.value ?? props.defaultValue ?? '';
-    editing?.mark(field, saved !== undefined && (props.value ?? props.defaultValue ?? '') !== saved);
-    return () => editing?.forget(field);
+    const now = props.value ?? props.defaultValue ?? '';
+    const before = name === undefined ? undefined : editing?.back(name);
+    field.start = saved ?? (before && before.text === props.value ? before.start : now);
+    editing?.mark(field, now !== field.start);
+    return () => {
+      const text = field.typed ?? field.last;
+      if (name !== undefined && text !== undefined && text !== field.start) editing?.leave(name, { start: field.start, text });
+      editing?.forget(field);
+    };
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- where one opening of the sheet starts
   useLayoutEffect(() => {
     const { typed } = field;
@@ -104,6 +115,7 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
   const editing = React.useMemo(() => {
     const fields = new Set<object>();
     const focused = new Set<object>();
+    const gone = new Map<string, { start: string; text: string }>();
     let active = false;
     let asking = false;
     const changed = () => !now.current.keepsText && (now.current.dirty ?? fields.size > 0);
@@ -117,10 +129,12 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
       finally { asking = false; }
     };
     return {
-      mount() { active = true; return () => { active = false; fields.clear(); focused.clear(); }; },
+      mount() { active = true; return () => { active = false; fields.clear(); focused.clear(); gone.clear(); }; },
       mark(key: object, value: boolean) { if (value) fields.add(key); else fields.delete(key); },
       focus(key: object, on: boolean) { if (on) focused.add(key); else focused.delete(key); },
       forget(key: object) { fields.delete(key); focused.delete(key); },
+      leave(name: string, field: { start: string; text: string }) { gone.set(name, field); },
+      back(name: string) { const field = gone.get(name); gone.delete(name); return field; },
       dismiss(close: () => void) {
         if (!changed()) { close(); return; }
         void confirm().then(ok => { if (ok) close(); });

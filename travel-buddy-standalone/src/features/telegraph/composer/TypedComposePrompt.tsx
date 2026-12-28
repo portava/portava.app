@@ -72,8 +72,10 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
     void sent.catch(() => false).then((done) => { if (cancelled()) return; if (done) close(); else setSending(false); });
   };
 
+  // During delivery Cancel must invalidate the send immediately. A draft
+  // confirmation could let a location leave the phone while the user decides.
   return (
-    <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
+    <Modal keepsText={sending} visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeView style={styles.backdrop} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
         <View style={styles.sheet} testID="telegraph-typed-compose">
           <Text style={styles.heading}>

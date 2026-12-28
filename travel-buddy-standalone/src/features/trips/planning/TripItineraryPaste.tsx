@@ -29,7 +29,7 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftDismiss } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
@@ -206,6 +206,10 @@ export function TripItineraryPaste({
   const results = Object.values(sends).filter((x) => x.result !== 'pending');
   const addedCount = results.filter((x) => x.result !== 'pending' && x.result.state === 'recorded').length;
 
+  // Review unmounts the input. Keep the paste protected across steps until
+  // all chosen stops have been recorded, including after any failed attempt.
+  const selectionSaved = !busy && addedCount > 0 && addedCount === results.length && queue.length === 0;
+
   const confirmLabel = queue.length === 0 ? (anySent ? 'Nothing left to add' : 'Tick what to add')
     : !batch.type ? 'Choose what these are'
     : retrying ? `Try again (${queue.length})`
@@ -218,7 +222,7 @@ export function TripItineraryPaste({
         <Text style={s.entryText}>Paste an itinerary with times</Text>
       </Pressable>
 
-      <Modal visible={open} dirty={text.trim() !== '' && addedCount === 0} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
+      <Modal visible={open} dirty={text.length > 0 && !selectionSaved} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
         <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
@@ -232,7 +236,7 @@ export function TripItineraryPaste({
               <Text style={s.help}>
                 A plan with times, e.g. “Friday: Sky36 at 9pm”. Each line is matched to a known place; a line that matches none is not shown or kept. Nothing is added until you review it and confirm.
               </Text>
-              <DraftInput
+              <TextInput
                 value={text} onChangeText={setText} multiline autoCorrect={false}
                 placeholder={'Friday:\nMadame Lan at 7pm\nSky36 at 9pm'} placeholderTextColor={color.mute}
                 style={s.input} accessibilityLabel="Pasted itinerary" testID="itinerary-paste-input"

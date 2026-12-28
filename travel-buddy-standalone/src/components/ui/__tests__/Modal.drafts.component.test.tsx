@@ -118,6 +118,47 @@ describe('a sheet of several steps that keeps its text says so', () => {
   });
 });
 
+describe('a field that is built anew while the sheet is open', () => {
+  function Rebuilt({ close, visible = true, first = '' }: { close: () => void; visible?: boolean; first?: string }) {
+    const [text, setText] = React.useState(first);
+    const [build, setBuild] = React.useState(0);
+    return <Modal visible={visible} onRequestClose={close}>
+      <DraftInput key={build} testID="draft" value={text} onChangeText={setText} />
+      <Text onPress={() => setBuild(build + 1)}>again</Text>
+      <Text onPress={() => { setText('from the server'); setBuild(build + 1); }}>another text</Text>
+    </Modal>;
+  }
+  it('still asks, and knows the text it started from', async () => {
+    const close = jest.fn();
+    await render(<Rebuilt close={close} first="as saved" />);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'edited');
+    await fireEvent.press(screen.getByText('again'));
+    await fireEvent.press(screen.getByText('again'));
+    await back();
+    expect(question).toHaveBeenCalledTimes(1);
+    await answer('Keep writing');
+    expect(screen.getByTestId('draft').props.value).toBe('edited');
+    await fireEvent.changeText(screen.getByTestId('draft'), 'as saved');
+    await back();
+    expect(question).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+  it('does not ask when it comes back with another text, or in the next opening', async () => {
+    const close = jest.fn();
+    const view = await render(<Rebuilt close={close} />);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'edited');
+    await fireEvent.press(screen.getByText('another text'));
+    await back();
+    expect(close).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'edited');
+    await view.rerender(<Rebuilt close={close} visible={false} />);
+    await view.rerender(<Rebuilt close={close} />);
+    await back();
+    expect(question).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('an answer that comes late', () => {
   const ask = async (props: Props) => {
     const view = await render(<Sheet {...props} />);
