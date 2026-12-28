@@ -77,7 +77,7 @@ export function serverCatalog(origin?: string, key?: string): Catalog | undefine
       const batch = tiles.flatMap(({ rows, ...meta }) => {
         const bytes = Buffer.from(JSON.stringify(rows.filter((row) => catalogKinds.has(row[4]))));
         if (bytes.length > maxRaw) return [];
-        const payload = gzipSync(bytes, { level: 1 }).toString('base64');
+        const payload = gzipSync(bytes, { level: 3 }).toString('base64');
         return payload.length <= 65536 ? [{ ...meta, payload }] : [];
       });
       if (!batch.length) return;
