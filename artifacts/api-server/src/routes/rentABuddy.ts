@@ -6993,11 +6993,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
   const gone = flag.flagged_user_id === null, notes = gone ? null : req.body?.notes ?? null; // whoever it was about deleted the account: the quoted words and a note would be kept against nobody
-  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "dismissed", {
-    status: "dismissed",
-    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
-    resolved_at: new Date().toISOString(),
-  }); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "dismissed");
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "dismissed", notes); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "dismissed");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,
@@ -7031,19 +7027,15 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
   // "not_applicable"    the flag is not critical, so no hold is called for
   let riskHold: "applied" | "no_buddy_profile" | "failed" | "not_applicable" = "not_applicable";
 
-  const { data: stored, error: notStored } = await decideFlag(serviceClient, f, "resolved", {
-    status: "resolved",
-    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
-    resolved_at: new Date().toISOString(),
-  }); if (notStored) return sendError(res, "db_error", notStored.message); const repeated = f.status === "resolved" || affectedRows(stored) === 0; if (affectedRows(stored) === 0 && !await decidedAs(serviceClient, "rent_buddy_policy_flags", flagId, "resolved")) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "resolved");
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, f, "resolved", notes); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0 && !await decidedAs(serviceClient, "rent_buddy_policy_flags", flagId, "resolved")) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "resolved");
 
-  // Trust Score penalty emitted HERE (admin confirms), not at scan time, and for one confirmation. The hold below is set again by each: the first one may have failed.
-  if (f.flagged_user_id) {
+  // Trust Score penalty emitted HERE (admin confirms), not at scan time, and once for a flag, however often and however late it is confirmed, so that one that was lost can be made good. The hold below is set again by each confirmation: the first one may have failed.
+  let penalty: "recorded" | "failed" | "not_applicable" = "not_applicable"; if (f.flagged_user_id) {
     const severityDelta: Record<string, number> = { critical: -30, high: -15, medium: -8, low: -3 };
     const trustSeverity: Record<string, "severe" | "serious" | "moderate" | "minor"> = {
       critical: "severe", high: "serious", medium: "moderate", low: "minor",
     };
-    if (!repeated) void recordTrustEvent(serviceClient, {
+    penalty = penaltyOutcome(req, flagId, await recordTrustEvent(serviceClient, { eventId: flagPenaltyId(flagId), dedupWindowHours: 24 * 365 * 100, // always, not only for a day
       userId: f.flagged_user_id,
       eventType: "rent_buddy_policy_flag_confirmed",
       category: "respect_safety",
@@ -7051,7 +7043,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
       severity: trustSeverity[f.severity] ?? "minor",
       sourceType: "admin",
       sourceId: flagId,
-    });
+    }).catch((err: unknown) => ({ ok: false, err })));
 
     // Risk hold for critical flags.
     //
@@ -7118,8 +7110,8 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
 
   // riskHold is reported to the admin who confirmed the flag. `ok` still
   // describes the confirmation (which did happen); it never again stands in
-  // for a critical hold that did not.
-  return res.json({ ok: true, riskHold });
+  // for a critical hold that did not. A penalty that is missing is an error: the form stays open, and the same confirmation again records it.
+  return penalty === "failed" ? res.status(503).json({ error: "degraded_unavailable", message: "The report is confirmed, but its effect on the trust score could not be saved. Please confirm it again.", retryable: true, riskHold, penalty }) : res.json({ ok: true, riskHold, penalty });
 });
 
 router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res) => {
@@ -7135,11 +7127,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/escalate", async (req, res
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
-  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "escalated", {
-    status: "escalated",
-    admin_notes: req.body?.notes ? `[ESCALATED] ${req.body.notes}` : "[ESCALATED TO SUPPORT]",
-    updated_at: new Date().toISOString(),
-  }); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "escalated");
+  const { data: stored, error: notStored } = await decideFlag(serviceClient, flag, "escalated", req.body?.notes ? `[ESCALATED] ${req.body.notes}` : "[ESCALATED TO SUPPORT]"); if (notStored) return sendError(res, "db_error", notStored.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_policy_flags", flagId, "escalated");
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId,
@@ -7762,7 +7750,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
   // A consent decision must never be overwritten by a failed read.
   const { data: existing, error: existingErr } = await serviceClient
     .from("rent_buddy_tag_consents")
-    .select("id, consent_status")
+    .select("id, consent_status, decline_reason")
     .eq("booking_id", bookingId)
     .eq("requester_id", user.id)
     .eq("target_id", targetUserId)
@@ -7773,7 +7761,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
     return sendPreconditionUnavailable(res, "We could not check the existing tagging consent for this booking. Please try again shortly.");
   }
 
-  if (existing) {
+  if (existing) { const { data: again, error: refused } = await askAgain(serviceClient, existing, postId ?? null); if (refused) return sendError(res, "db_error", refused.message); if (again) return res.status(201).json({ consent: again, ok: true });
     return res.json({ consentId: (existing as any).id, status: (existing as any).consent_status, alreadyExists: true });
   }
 
@@ -7802,9 +7790,7 @@ router.post("/rent-a-buddy/tag-consents/:consentId/approve", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
   if (await refuseTagAfterSafetyExit(serviceClient, (consent as any).booking_id, user.id, res)) return;
-  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, {
-    consent_status: "approved", resolved_at: new Date().toISOString(),
-  }); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "approved"); }
+  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, "approved"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "approved"); }
 
   return res.json({ ok: true });
 });
@@ -7823,11 +7809,7 @@ router.post("/rent-a-buddy/tag-consents/:consentId/decline", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, {
-    consent_status: "declined",
-    decline_reason: req.body?.reason ?? null,
-    resolved_at: new Date().toISOString(),
-  }); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "declined"); }
+  { const { data: stored, error: refused } = await decideConsent(serviceClient, consent, "declined", req.body?.reason ?? null); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_tag_consents", consentId, "declined"); }
 
   return res.json({ ok: true });
 });
@@ -7847,9 +7829,7 @@ router.delete("/rent-a-buddy/tag-consents/:consentId", async (req, res) => {
   const c = consent as any;
   if (c.requester_id !== user.id && c.target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
-    consent_status: "removed", resolved_at: new Date().toISOString(),
-  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
+  { const { error: refused } = await withdrawConsent(serviceClient, c, user.id); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -10049,15 +10029,26 @@ type DecidedTable = "rent_buddy_applications" | "rent_buddy_policy_flags" | "ren
 const NOT_STORED = Promise.resolve({ data: [] as { id: string }[], error: null });
 
 /** Stores a decision about a report that is still open, or the same one again; only over the state that was read. No row: it was decided otherwise. */
-function decideFlag(serviceClient: any, flag: any, decision: "dismissed" | "resolved" | "escalated", row: Record<string, unknown>): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
+function decideFlag(serviceClient: any, flag: any, decision: "dismissed" | "resolved" | "escalated", notes: string | null): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
   if (!["open", "reviewing", "escalated", decision].includes(flag.status)) return NOT_STORED;
-  return serviceClient.from("rent_buddy_policy_flags").update(row).eq("id", flag.id).eq("status", flag.status).select("id");
+  // Keep every payload statically checkable. Clear excerpts only for deleted accounts.
+  const now = new Date().toISOString();
+  const write = decision === "escalated"
+    ? serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: notes, updated_at: now })
+    : flag.flagged_user_id === null
+      ? serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: null, matched_text_excerpt: null, resolved_at: now })
+      : serviceClient.from("rent_buddy_policy_flags").update({ status: decision, admin_notes: notes, resolved_at: now });
+  return write.eq("id", flag.id).eq("status", flag.status).select("id");
 }
 
-/** The answer of the person who would be tagged, which they may change. One that was withdrawn is not given again: that takes a new request. */
-function decideConsent(serviceClient: any, consent: any, row: Record<string, unknown>): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
+/** The answer of the person who would be tagged, which they may change. One that was withdrawn is not given again: that takes a new request (askAgain). */
+function decideConsent(serviceClient: any, consent: any, answer: "approved" | "declined", reason: string | null = null): PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }> {
   if (!["pending", "approved", "declined"].includes(consent.consent_status)) return NOT_STORED;
-  return serviceClient.from("rent_buddy_tag_consents").update(row).eq("id", consent.id).eq("consent_status", consent.consent_status).select("id");
+  const now = new Date().toISOString();
+  const write = answer === "approved"
+    ? serviceClient.from("rent_buddy_tag_consents").update({ consent_status: answer, resolved_at: now })
+    : serviceClient.from("rent_buddy_tag_consents").update({ consent_status: answer, decline_reason: reason, resolved_at: now });
+  return write.eq("id", consent.id).eq("consent_status", consent.consent_status).select("id");
 }
 
 async function readDecision(serviceClient: any, table: DecidedTable, id: string): Promise<{ state: string | null; error: { message: string } | null }> {
@@ -10077,4 +10068,40 @@ async function answerDecidedMeanwhile(res: any, serviceClient: any, table: Decid
   if (table === "rent_buddy_tag_consents") return sendError(res, "conflict", state === "removed" || state === "auto_removed" ? "This tagging request was withdrawn, so nothing was changed." : "This tagging request was answered meanwhile, so nothing was changed. Look at it again before you decide.");
   const word = state === "resolved" ? "confirmed" : state.replace(/_/g, " ");
   return sendError(res, "conflict", table === "rent_buddy_applications" ? `This application is ${word} by now, so nothing was changed. Look at it again before you decide.` : `This report is ${word} by now, so nothing was changed.`);
+}
+
+/** In `decline_reason` of a request that the person who asked took back themselves, while nobody had refused it. Only then may they ask again. */
+const WITHDRAWN_BY_REQUESTER = "withdrawn_by_requester";
+
+async function withdrawConsent(serviceClient: any, consent: any, by: string): Promise<{ error: { message: string } | null }> {
+  const now = new Date().toISOString();
+  if (consent.requester_id === by && ["pending", "approved"].includes(consent.consent_status)) {
+    const { data, error } = await serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now, decline_reason: WITHDRAWN_BY_REQUESTER }).eq("id", consent.id).eq("consent_status", consent.consent_status).select("id");
+    if (error || affectedRows(data) > 0) return { error };
+  }
+  // The other person says no with this, so it ends the right to ask again.
+  const write = consent.requester_id !== by && consent.decline_reason === WITHDRAWN_BY_REQUESTER
+    ? serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now, decline_reason: null })
+    : serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "removed", resolved_at: now });
+  return write.eq("id", consent.id);
+}
+
+/** Opens a request again that the person who asked had withdrawn. No row: it stands as the other person answered it. */
+async function askAgain(serviceClient: any, existing: any, postId: string | null): Promise<{ data: any; error: { message: string } | null }> {
+  if (existing.consent_status !== "removed" || existing.decline_reason !== WITHDRAWN_BY_REQUESTER) return { data: null, error: null };
+  return serviceClient.from("rent_buddy_tag_consents").update({ consent_status: "pending", decline_reason: null, resolved_at: null, post_id: postId })
+    .eq("id", existing.id).eq("consent_status", "removed").eq("decline_reason", WITHDRAWN_BY_REQUESTER).select().maybeSingle();
+}
+
+/** The id of the penalty for a flag, always the same: two confirmations at once cannot store two. */
+function flagPenaltyId(flagId: string): string {
+  const h = createHash("sha256").update(`rent_buddy_policy_flag_confirmed:${flagId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function penaltyOutcome(req: any, flagId: string, done: { ok: boolean; skipReason?: string; err?: unknown }): "recorded" | "failed" | "not_applicable" {
+  if (done.ok || done.skipReason === "dedup") return "recorded";
+  if (done.skipReason === "flag_off") return "not_applicable";
+  req.log?.error?.({ flagId, reason: done.skipReason, err: done.err }, "rent-a-buddy: the penalty for a confirmed flag was not recorded");
+  return "failed";
 }

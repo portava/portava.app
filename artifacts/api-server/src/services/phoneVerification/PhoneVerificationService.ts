@@ -276,6 +276,7 @@ export async function confirmPhoneVerification(
   const maxAttempts = Number(challenge.max_attempts ?? MAX_ATTEMPTS);
   const nextAttempts = await countAttempt(db, challenge.id, Number(challenge.attempts ?? 0), maxAttempts);
   if (nextAttempts === null) {
+    const usedAt = await usedByThisCode(db, userId, challenge, code); if (usedAt) return { ok: true, phoneVerifiedAt: usedAt }; // the same right code, sent twice
     logger.error({ userId }, "attempt could not be counted; the code was not compared");
     return { ok: false, failure: "no_challenge" };
   }
@@ -307,7 +308,7 @@ export async function confirmPhoneVerification(
     if (String((profErr as any).code) === "23505") {
       return { ok: false, failure: "phone_in_use" };
     }
-    logger.error({ err: profErr, userId }, "failed to persist verified phone");
+    logger.error({ err: profErr, userId }, "failed to persist verified phone"); await giveAttemptBack(db, challenge.id, nextAttempts);
     return { ok: false, failure: "no_challenge" };
   }
 
@@ -354,4 +355,20 @@ async function countAttempt(db: any, id: string, read: number, max: number): Pro
     attempts = Number(rows[0].attempts ?? 0);
   }
   return max + 1;
+}
+
+/** When this challenge was used up meanwhile and its number is the verified one: since when, if this is its code. */
+async function usedByThisCode(db: any, userId: string, challenge: any, code: string): Promise<string | null> {
+  if (!hashesEqual(hashCode(challenge.id, code), String(challenge.code_hash))) return null;
+  const { data: rows, error } = await db.from("phone_verification_challenges").select("consumed_at").eq("id", challenge.id).limit(1);
+  if (error || !rows?.[0]?.consumed_at) return null;
+  const { data: profile, error: unread } = await db.from("profiles").select("phone_e164, phone_verified_at").eq("id", userId).maybeSingle();
+  if (unread || profile?.phone_e164 !== challenge.phone_e164) return null;
+  return profile.phone_verified_at ?? null;
+}
+
+/** The code was right and could not be stored: that is not the person's fault, and the same code works again. */
+async function giveAttemptBack(db: any, id: string, counted: number): Promise<void> {
+  const { data, error } = await db.from("phone_verification_challenges").update({ attempts: counted - 1 }).eq("id", id).eq("attempts", counted).is("consumed_at", null).select("id");
+  if (error || !data?.length) logger.warn({ err: error }, "the try of a right code that could not be stored stays counted");
 }

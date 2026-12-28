@@ -15,8 +15,11 @@
 --                           person. A repeated call changes nothing. The pause after a decline is stored with it; a
 --                           decline stands without it (`paused` is false then), as it always has.
 --   friend_pair_blocked     a new block ends the friendship and the requests of the two, in the transaction of the block.
+--   friend_pair_joined      no friendship is stored while a block stands, whoever wants to store it: the server from before
+--                           this file writes it by itself, after the request, and a block fits in between. It also stores
+--                           the two in one order, the one in which every reader looks for them.
 --   friend_pair_parted      the end of a friendship ends its request, whoever ends it. Both can ask again.
--- The first two take one lock for the pair (4469) before they look, so one of them sees what the other did. After it rows are
+-- The first three take one lock for the pair (4469) before they look, so each sees what the other did. After it rows are
 -- taken in one order: the friendship, then the requests.
 --
 -- A request in one direction is one row (friend_requests_one_per_direction). An ended friendship is 'cancelled' with the
@@ -25,6 +28,8 @@
 --
 -- Rows that are there:
 --   across a block      the friendship and the requests go, as every block has always promised.
+--   the wrong way round  a friendship that names the two in the other order is turned round: neither the end of a friendship
+--                       nor a profile found it. Beside one the right way round it goes, and leaves it the earlier date.
 --   more than one       the one that was changed last stays; with a friendship, its accepted one. The others say the same
 --                       or less: the same person asking the same other. How many went is told.
 --   friends, pending    the question is answered: accepted.
@@ -34,9 +39,10 @@
 -- Nobody becomes a friend by this file. Two people who are waiting for each other become friends when one of them asks or
 -- answers again.
 --
--- The server that is running keeps working: its double tap gets an error for the second one, everything else as before.
--- Apply this before the server that calls friend_request_decide. Safe to run again, and running it again after that server
--- has replaced the old one also repairs what the old one left in between.
+-- The server that is running keeps working: its double tap gets an error for the second one, and so does an accept that a
+-- block has overtaken; everything else as before. Apply this before the server that calls friend_request_decide.
+-- Safe to run again. RUN IT ONCE MORE when that server has replaced the old one: until then the old one can still leave an
+-- accepted request without a friendship, and a request across a block that came in while it was asking.
 -- Rollback: db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -53,13 +59,14 @@ BEGIN
   END IF;
   -- Nothing is replaced that is not the text of this file.
   FOR known IN SELECT * FROM (VALUES
-      ('friend_request_decide','330716ce8fdee130cd91d0893fb8df2b'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')) v(name,body) LOOP
+      ('friend_request_decide','9024302d74da9336540d236e7e6bf068'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')) v(name,body) LOOP
     SELECT string_agg(md5(prosrc),',') INTO found FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=known.name;
     IF found<>known.body THEN RAISE EXCEPTION 'PRECONDITION FAILED (4469): % is not a text this file knows (found %)',known.name,found; END IF;
   END LOOP;
-  SELECT string_agg(tgname||' on '||tgrelid::regclass,', ') INTO found FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('friend_pair_blocked','friend_pair_parted')
+  SELECT string_agg(tgname||' on '||tgrelid::regclass,', ') INTO found FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('friend_pair_blocked','friend_pair_joined','friend_pair_parted')
     AND (tgrelid,tgname::text,tgfoid) NOT IN (
       ('public.blocks'::regclass,'friend_pair_blocked',coalesce(to_regprocedure('public.friend_pair_blocked()')::oid,0)),
+      ('public.user_friendships'::regclass,'friend_pair_joined',coalesce(to_regprocedure('public.friend_pair_joined()')::oid,0)),
       ('public.user_friendships'::regclass,'friend_pair_parted',coalesce(to_regprocedure('public.friend_pair_parted()')::oid,0)));
   IF found IS NOT NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4469): another trigger has a name of this file (%)',found; END IF;
   IF to_regclass('public.friend_requests_one_per_direction') IS NOT NULL AND pg_get_indexdef(to_regclass('public.friend_requests_one_per_direction'))
@@ -92,7 +99,7 @@ BEGIN
   PERFORM 1 FROM public.user_friendships WHERE user_a=a AND user_b=b FOR UPDATE;
   SELECT * INTO mine FROM public.friend_requests WHERE requester_id=p_actor AND recipient_id=p_other FOR UPDATE;
   SELECT * INTO theirs FROM public.friend_requests WHERE requester_id=p_other AND recipient_id=p_actor FOR UPDATE;
-  -- Read last: a server from before this file takes no lock for the pair, and its accept may just have been waited for.
+  -- Read last: the end of a friendship takes no lock for the pair, and may just have been waited for.
   friends := EXISTS (SELECT FROM public.user_friendships WHERE user_a=a AND user_b=b);
 
   IF p_action='ask' THEN
@@ -148,21 +155,37 @@ BEGIN
   DELETE FROM public.friend_requests WHERE (requester_id,recipient_id) IN ((NEW.blocker_id,NEW.blocked_id),(NEW.blocked_id,NEW.blocker_id));
   RETURN NULL;
 END $$;
+-- The words do not say why: the server from before this file could pass them on.
+CREATE OR REPLACE FUNCTION public.friend_pair_joined() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE a uuid := least(NEW.user_a,NEW.user_b); b uuid := greatest(NEW.user_a,NEW.user_b);
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(a::text||b::text,4469));
+  IF EXISTS (SELECT FROM public.blocks WHERE (blocker_id,blocked_id) IN ((a,b),(b,a))) THEN
+    RAISE EXCEPTION 'friend_pair_joined: this friendship cannot be stored' USING ERRCODE='23514';
+  END IF;
+  NEW.user_a := a; NEW.user_b := b;
+  RETURN NEW;
+END $$;
 CREATE OR REPLACE FUNCTION public.friend_pair_parted() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN
   UPDATE public.friend_requests SET status='cancelled',responded_at=coalesce(responded_at,created_at,'epoch'),updated_at=clock_timestamp()
     WHERE (requester_id,recipient_id) IN ((OLD.user_a,OLD.user_b),(OLD.user_b,OLD.user_a)) AND status IN ('accepted','pending');
   RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION public.friend_pair_blocked(),public.friend_pair_parted() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.friend_pair_blocked(),public.friend_pair_joined(),public.friend_pair_parted() FROM PUBLIC,anon,authenticated,service_role;
 
 DO $rows$
-DECLARE parted integer; refused integer; repeated integer; settled integer; ended integer;
+DECLARE parted integer; refused integer; turned integer; repeated integer; settled integer; ended integer;
 BEGIN
-  DELETE FROM public.user_friendships f USING public.blocks x WHERE f.user_a=least(x.blocker_id,x.blocked_id) AND f.user_b=greatest(x.blocker_id,x.blocked_id);
+  DELETE FROM public.user_friendships f USING public.blocks x WHERE (f.user_a,f.user_b) IN ((x.blocker_id,x.blocked_id),(x.blocked_id,x.blocker_id));
   GET DIAGNOSTICS parted = ROW_COUNT;
   DELETE FROM public.friend_requests r USING public.blocks x WHERE (r.requester_id,r.recipient_id) IN ((x.blocker_id,x.blocked_id),(x.blocked_id,x.blocker_id));
   GET DIAGNOSTICS refused = ROW_COUNT;
+  SELECT count(*) INTO turned FROM public.user_friendships WHERE user_a>user_b;
+  UPDATE public.user_friendships f SET created_at=least(f.created_at,o.created_at),accepted_request_id=coalesce(f.accepted_request_id,o.accepted_request_id)
+    FROM public.user_friendships o WHERE f.user_a<f.user_b AND o.user_a=f.user_b AND o.user_b=f.user_a;
+  DELETE FROM public.user_friendships o USING public.user_friendships f WHERE f.user_a<f.user_b AND o.user_a=f.user_b AND o.user_b=f.user_a;
+  UPDATE public.user_friendships SET user_a=user_b,user_b=user_a WHERE user_a>user_b;
   WITH ranked AS (
     SELECT r.id,r.requester_id,r.recipient_id,row_number() OVER (PARTITION BY r.requester_id,r.recipient_id
       ORDER BY (f.user_a IS NOT NULL AND r.status='accepted') DESC,(f.user_a IS NOT NULL AND f.accepted_request_id IS NOT DISTINCT FROM r.id) DESC,
@@ -180,37 +203,40 @@ BEGIN
   UPDATE public.friend_requests r SET status='cancelled',responded_at=coalesce(r.responded_at,r.updated_at,r.created_at,'epoch'),updated_at=clock_timestamp()
     WHERE r.status='accepted' AND NOT EXISTS (SELECT FROM public.user_friendships f WHERE f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id));
   GET DIAGNOSTICS ended = ROW_COUNT;
-  RAISE NOTICE '4469: across a block % friendship(s) and % request(s) ended; % repeated request(s) merged; % answered by a friendship; % accepted without one closed',
-    parted,refused,repeated,settled,ended;
+  RAISE NOTICE '4469: across a block % friendship(s) and % request(s) ended; % friendship(s) turned round; % repeated request(s) merged; % answered by a friendship; % accepted without one closed',
+    parted,refused,turned,repeated,settled,ended;
 END
 $rows$;
 CREATE UNIQUE INDEX IF NOT EXISTS friend_requests_one_per_direction ON public.friend_requests (requester_id,recipient_id);
 CREATE OR REPLACE TRIGGER friend_pair_blocked AFTER INSERT OR UPDATE OF blocker_id,blocked_id ON public.blocks FOR EACH ROW EXECUTE FUNCTION public.friend_pair_blocked();
+CREATE OR REPLACE TRIGGER friend_pair_joined BEFORE INSERT OR UPDATE OF user_a,user_b ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_joined();
 CREATE OR REPLACE TRIGGER friend_pair_parted AFTER DELETE ON public.user_friendships FOR EACH ROW EXECUTE FUNCTION public.friend_pair_parted();
 
 DO $post$
 BEGIN
   IF (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND (proname::text,md5(prosrc)) IN
-       (('friend_request_decide','330716ce8fdee130cd91d0893fb8df2b'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')))<>3 THEN
+       (('friend_request_decide','9024302d74da9336540d236e7e6bf068'),('friend_pair_blocked','a9c830e5eed16f3f987c99b447ac92a5'),('friend_pair_joined','8d65400e9dd24983c43f38c0dd579523'),('friend_pair_parted','c5f13ee28c5669e1bb7c7c17b923f10d')))<>4 THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a function was not written as expected';
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND (tgrelid,tgname::text,tgfoid) IN
        (('public.blocks'::regclass,'friend_pair_blocked','public.friend_pair_blocked()'::regprocedure),
-        ('public.user_friendships'::regclass,'friend_pair_parted','public.friend_pair_parted()'::regprocedure)))<>2 THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a block or the end of a friendship does not reach the requests';
+        ('public.user_friendships'::regclass,'friend_pair_joined','public.friend_pair_joined()'::regprocedure),
+        ('public.user_friendships'::regclass,'friend_pair_parted','public.friend_pair_parted()'::regprocedure)))<>3 THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a block does not reach the friendships, or the end of one does not reach the requests';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_index WHERE indexrelid='public.friend_requests_one_per_direction'::regclass AND indisunique AND indisvalid) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): one direction can hold more than one request';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('friend_request_decide','friend_pair_blocked','friend_pair_parted')
+       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('friend_request_decide','friend_pair_blocked','friend_pair_joined','friend_pair_parted')
          AND g.grantee<>f.proowner AND NOT (f.proname='friend_request_decide' AND g.grantee='service_role'::regrole)) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4469): only the server may decide about a friend request';
   END IF;
-  IF EXISTS (SELECT FROM public.user_friendships f JOIN public.blocks x ON f.user_a=least(x.blocker_id,x.blocked_id) AND f.user_b=greatest(x.blocker_id,x.blocked_id))
+  IF EXISTS (SELECT FROM public.user_friendships WHERE user_a>user_b)
+     OR EXISTS (SELECT FROM public.user_friendships f JOIN public.blocks x ON f.user_a=least(x.blocker_id,x.blocked_id) AND f.user_b=greatest(x.blocker_id,x.blocked_id))
      OR EXISTS (SELECT FROM public.friend_requests r WHERE r.status='accepted' AND NOT EXISTS (SELECT FROM public.user_friendships f
        WHERE f.user_a=least(r.requester_id,r.recipient_id) AND f.user_b=greatest(r.requester_id,r.recipient_id))) THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a friendship across a block, or an accepted request without a friendship, is left';
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4469): a friendship across a block or the wrong way round, or an accepted request without a friendship, is left';
   END IF;
 END
 $post$;

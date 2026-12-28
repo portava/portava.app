@@ -1,4 +1,4 @@
--- Two decisions that came too late were still carried out. Tested by src/test/db/lateAnswersMigrations.db.test.ts and
+-- Two decisions that came too late were still carried out, and uses of a shared link were lost. Tested by src/test/db/lateAnswersMigrations.db.test.ts and
 -- src/test/db/lateAnswers.http.db.test.ts. Applied nowhere.
 --
 -- 1  Meetups. The server confirmed a time with three separate writes. A meetup cancelled in between came back as
@@ -14,6 +14,10 @@
 --    also to somebody who has claimed a place before. An older server refuses on that word; a new one would let them in.
 --    A link that ends between the claim and the new row on trip_members is refused by a trigger on that row.
 --
+-- 3  Share links of an event. The server read the number of uses and wrote it back one higher, so uses at the same time
+--    counted as one and a link for one use worked more often. count_event_share_link_use counts in one statement and
+--    answers counted, used_up or not_found. Whether the link has run out is asked by the server before.
+--
 -- Rows: a meetup with several confirmed times keeps the one it starts at, and without such a one the newest. The others
 -- stay as proposed times, with their votes. No other row changes: people who joined by a link stay on the trip.
 -- The earlier server works on with it: it confirms and joins as before, and one of two confirmations at once now fails.
@@ -27,6 +31,7 @@ BEGIN
   FOR known IN SELECT * FROM (VALUES
       ('public.claim_invite_link_slot_for_user(uuid,uuid)',true,ARRAY['f3c519e06bdce483985c4335527c4aa4','d0fd8f01b1f51df3fc69d6b22601b5ec']),
       ('public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)',false,ARRAY['e2fd1476a16ad62e57022e7834536074']),
+      ('public.count_event_share_link_use(uuid)',false,ARRAY['f3c2a0ca95104c3f215969c2e2872fc8']),
       ('public.trip_members_link_still_open()',false,ARRAY['645467639b53991a2cd1506816fe778c'])) v(name,required,texts) LOOP
     SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
     IF installed IS NULL AND NOT known.required THEN CONTINUE; END IF;
@@ -180,11 +185,26 @@ DROP TRIGGER IF EXISTS trip_members_open_link_guard ON public.trip_members;
 CREATE TRIGGER trip_members_open_link_guard BEFORE INSERT ON public.trip_members FOR EACH ROW
   WHEN (NEW.invite_link_id IS NOT NULL AND NEW.status='accepted') EXECUTE FUNCTION public.trip_members_link_still_open();
 
+-- ── 3. Every use of a share link is counted ──────────────────────────────────
+CREATE OR REPLACE FUNCTION public.count_event_share_link_use(p_link_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE link public.event_share_links;
+BEGIN
+  UPDATE public.event_share_links SET use_count=use_count+1 WHERE id=p_link_id AND (max_uses IS NULL OR use_count<max_uses);
+  IF FOUND THEN RETURN 'counted'; END IF;
+  SELECT * INTO link FROM public.event_share_links WHERE id=p_link_id;
+  RETURN CASE WHEN link.id IS NULL THEN 'not_found' ELSE 'used_up' END;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.count_event_share_link_use(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.count_event_share_link_use(uuid) TO service_role;
+
 DO $post$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.claim_invite_link_slot_for_user(uuid,uuid)'::regprocedure)<>'d0fd8f01b1f51df3fc69d6b22601b5ec'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)'::regprocedure)<>'e2fd1476a16ad62e57022e7834536074'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_members_link_still_open()'::regprocedure)<>'645467639b53991a2cd1506816fe778c' THEN
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_members_link_still_open()'::regprocedure)<>'645467639b53991a2cd1506816fe778c'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.count_event_share_link_use(uuid)'::regprocedure)<>'f3c2a0ca95104c3f215969c2e2872fc8' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): a function was not written as expected';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.meetup_time_options_one_confirmed') AND indisunique AND indisvalid
@@ -195,7 +215,7 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): the guard on trip_members is not there';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('confirm_meetup_time','claim_invite_link_slot_for_user','trip_members_link_still_open')
+       WHERE f.pronamespace='public'::regnamespace AND f.proname IN ('confirm_meetup_time','claim_invite_link_slot_for_user','trip_members_link_still_open','count_event_share_link_use')
          AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid)) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4470): only the server may run these functions';
   END IF;

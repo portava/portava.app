@@ -32,7 +32,7 @@ import {
   applyProposal,
   type SimulatedDisruption,
 } from "../compass/CompassAutopilotEngine.js";
-
+import { acceptedCommands } from "../domain/trips/commands/tripKernel.js";
 const router = Router();
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -196,7 +196,7 @@ router.get("/trips/:tripId/autopilot/proposals", asyncHandler(async (req, res) =
       changes: p.changes ?? [],
       status: p.status,
       createdAt: p.created_at,
-      resolvedAt: p.resolved_at ?? null,
+      resolvedAt: p.status === "pending" ? null : p.resolved_at ?? null, // while pending it marks a confirmation that is being carried out
     })),
   });
 }));
@@ -249,8 +249,8 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   const restriction = await checkCompassActionRestriction(sc, auth.user.id, String((proposal as any).trip_id), "confirm_autopilot_proposal");
   if (!restriction.allowed) { sendCompassRestrictionRefusal(res, restriction); return; }
 
-  const taken = await resolveProposal(sc, res, proposal.id, "confirmed"); if (!taken) return; // before anything is changed, so that a decline that comes now is told it is too late
-  const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal).catch(async (err) => { await giveBack(req, sc, proposal.id, taken); throw err; });
+  const taken = await takeProposal(sc, res, proposal); if (!taken) return; // before anything is changed, so that a decline that comes now is told it is too late
+  const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal).catch(async (err) => { await giveBack(req, sc, proposal, taken); throw err; });
   // census-compass CT-01 — "consequential changes pass through the Trip
   // Kernel". Autopilot's confirm is the one autopilot path that changes
   // CANONICAL trip state (`trip_plan_items`), so it goes through the kernel or
@@ -267,7 +267,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // Safe to ship: the census records "Production: 0 rows in both autopilot
   // tables" — no live user is mid-flight on this path. So it does where something could not be read just now.
   if (!kernelAvailable || unread) {
-    await giveBack(req, sc, proposal.id, taken); res.status(503).json({
+    await giveBack(req, sc, proposal, taken); res.status(503).json({
       compassEnabled: true,
       error: "service_unavailable",
       message: kernelAvailable ? `Something could not be read just now, so ${applied > 0 ? "not everything" : "nothing"} was changed. Your proposal is still pending — try again shortly.` : "Autopilot changes go through the Trip Kernel, which is not available right now. Your proposal is still pending — try again later.",
@@ -278,16 +278,16 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
       evidence,
     });
     return;
-  }
+  } if (evidence === "expired" && taken.done > 0) { await settle(req, sc, proposal.id, taken, "confirmed"); res.json({ compassEnabled: true, status: "confirmed", applied: taken.done, blocked: [], evidence: "not_revalidated" }); return; } // an earlier confirmation that was cut off has carried it out, so the reason for it is gone
 
   // CCL-13: a proposal whose evidence EXPIRED executed nothing, and marking it
   // "confirmed" would record an action that did not happen. It is resolved as
   // `expired` instead, which the client reads like a decline with a reason.
   const status = evidence === "expired" ? "expired" : "confirmed";
-  if (status === "expired") { const { error: refused } = await sc
-    .from("trip_autopilot_proposals")
-    .update({ status, resolved_at: new Date().toISOString() })
-    .eq("id", proposal.id); if (refused) req.log?.error({ err: refused }, "an expired proposal could not be marked"); }
+  // Where this cannot be stored the answer is still true. The next answer to the
+  // same proposal finds what was carried out (openedAt), and stores it then.
+  await settle(req, sc, proposal.id, taken, status);
+
 
   res.json({ compassEnabled: true, status, applied, blocked, evidence });
 }));
@@ -301,31 +301,86 @@ router.post("/autopilot/proposals/:id/decline", asyncHandler(async (req, res) =>
   const proposal = await loadOwnPendingProposal(sc, res, req.params.id, auth.user.id);
   if (!proposal) return;
 
-  if (!await resolveProposal(sc, res, proposal.id, "declined")) return;
+  if (!await declineProposal(sc, res, proposal)) return;
 
   res.json({ compassEnabled: true, status: "declined" });
 }));
 
-/** Answers an open suggestion once. Null when it could not be, or somebody else was first: that is answered here. Otherwise the time that marks this answer. */
-async function resolveProposal(sc: any, res: any, id: string, status: "confirmed" | "declined"): Promise<string | null> {
-  const at = new Date().toISOString();
-  const { data, error } = await sc.from("trip_autopilot_proposals").update({ status, resolved_at: at }).eq("id", id).eq("status", "pending").select("id");
+/** How long a confirmation has a suggestion to itself. One that was cut off, or whose end could not be stored, is over after this. */
+const CONFIRMING_MS = 60_000;
+interface Taken { at: string; before: string | null; /** Changes that an earlier confirmation, one that was cut off, has made. */ done: number }
+
+/**
+ * Takes a suggestion for a confirmation. It stays `pending`, and `resolved_at` says since when it is being carried out, so
+ * that nothing is stored that has not happened. Null when somebody else has it, or it could not be: that is answered here.
+ */
+async function takeProposal(sc: any, res: any, proposal: any): Promise<Taken | null> {
+  const free = await openedAt(sc, res, proposal), at = new Date().toISOString();
+  if (!free) return null;
+  const { before, done } = free;
+  const { data, error } = await asRead(sc.from("trip_autopilot_proposals").update({ resolved_at: at }), proposal.id, before);
   if (error) { sendError(res, "db_error", error.message); return null; }
-  if (data?.length) return at;
-  const { data: now, error: unread } = await sc.from("trip_autopilot_proposals").select("status").eq("id", id).maybeSingle();
-  if (unread) sendError(res, "db_error", unread.message);
-  else if (!now) sendError(res, "not_found", "Proposal not found");
-  else if (status === "declined" && now.status === "declined") res.json({ compassEnabled: true, status });
-  else res.status(409).json({ error: "already_resolved", status: now.status });
-  return null;
+  if (!data?.length) { await answerTaken(sc, res, proposal.id); return null; }
+  return { at, before, done };
 }
 
-/** Opens a suggestion again of which nothing, or not everything, could be carried out. Where the same one was made anew meanwhile, that one stays open. */
-async function giveBack(req: any, sc: any, id: string, taken: string): Promise<void> {
-  const to = (row: Record<string, unknown>) => sc.from("trip_autopilot_proposals").update(row).eq("id", id).eq("status", "confirmed").eq("resolved_at", taken);
-  const { error } = await to({ status: "pending", resolved_at: null });
-  const { error: refused } = error?.code === "23505" ? await to({ status: "expired" }) : { error };
-  if (refused) req.log?.error({ err: refused, proposalId: id }, "a suggestion that was not carried out could not be opened again");
+/** What an earlier confirmation has left behind. Null while one is being carried out, or when that could not be read: that is answered here. */
+async function openedAt(sc: any, res: any, proposal: any): Promise<Omit<Taken, "at"> | null> {
+  const { data: row, error } = await sc.from("trip_autopilot_proposals").select("resolved_at").eq("id", proposal.id).eq("status", "pending").maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return null; }
+  const before: string | null = row?.resolved_at ?? null;
+  if (!row || (before !== null && Date.now() - Date.parse(before) < CONFIRMING_MS)) { await answerTaken(sc, res, proposal.id); return null; }
+  const done = before === null ? 0 : await alreadyDone(sc, proposal);
+  if (done === null) { sendError(res, "db_error", "The earlier confirmation could not be read"); return null; }
+  return { before, done };
+}
+
+/** Declines a suggestion that nobody is carrying out. False when it could not be, or was carried out: that is answered here. */
+async function declineProposal(sc: any, res: any, proposal: any): Promise<boolean> {
+  const free = await openedAt(sc, res, proposal), now = new Date().toISOString();
+  if (!free) return false;
+  const { before, done } = free;
+  const { data, error } = await asRead(sc.from("trip_autopilot_proposals").update({ status: done > 0 ? "confirmed" : "declined", resolved_at: now }), proposal.id, before);
+  if (error) { sendError(res, "db_error", error.message); return false; }
+  if (data?.length && done === 0) return true;
+  await answerTaken(sc, res, proposal.id, "declined");
+  return false;
+}
+
+/** Somebody else's answer came first, or a confirmation is being carried out just now. The same answer as `wanted` is one. */
+async function answerTaken(sc: any, res: any, id: string, wanted?: "declined"): Promise<void> {
+  const { data: now, error } = await sc.from("trip_autopilot_proposals").select("status").eq("id", id).maybeSingle();
+  if (error) sendError(res, "db_error", error.message);
+  else if (!now) sendError(res, "not_found", "Proposal not found");
+  else if (now.status === wanted) res.json({ compassEnabled: true, status: wanted });
+  else res.status(409).json({ error: "already_resolved", status: now.status, ...(now.status === "pending" && { message: "This suggestion is being carried out just now. Look at it again in a minute." }) });
+}
+
+/** Lets a write reach a suggestion only while it is open, and as it was read. */
+function asRead(write: any, id: string, seen: string | null): PromiseLike<{ data: { id: string }[] | null; error: any }> {
+  const to = write.eq("id", id).eq("status", "pending");
+  return (seen === null ? to.is("resolved_at", null) : to.eq("resolved_at", seen)).select("id");
+}
+
+async function settle(req: any, sc: any, id: string, taken: Taken, status: "confirmed" | "expired"): Promise<void> {
+  if (!await stored(() => asRead(sc.from("trip_autopilot_proposals").update({ status, resolved_at: new Date().toISOString() }), id, taken.at))) req.log?.error({ proposalId: id, status }, "how a confirmation ended could not be stored");
+}
+
+/** For how a confirmation ended. A refusal can be one of the moment, so it is tried again. */
+async function stored(write: () => PromiseLike<{ error: any }>): Promise<boolean> {
+  for (let tries = 0; tries < 3; tries += 1) if (!(await write()).error) return true;
+  return false;
+}
+
+/** Lets go of a suggestion of which nothing, or not everything, could be carried out. Where that cannot be stored it is open again once CONFIRMING_MS is over. */
+async function giveBack(req: any, sc: any, proposal: any, taken: Taken): Promise<void> {
+  if (!await stored(() => asRead(sc.from("trip_autopilot_proposals").update({ resolved_at: taken.before }), proposal.id, taken.at))) req.log?.error({ proposalId: proposal.id }, "a suggestion that was not carried out opens again only in a minute");
+}
+
+/** How many of its changes the kernel has made: applyProposal gives each the key that is looked for here. Null when that could not be read. */
+async function alreadyDone(sc: any, proposal: any): Promise<number | null> {
+  const keys = (Array.isArray(proposal.changes) ? proposal.changes : []).map((c: any) => `autopilot:${proposal.id}:${c?.itemId}`);
+  return acceptedCommands(sc, proposal.trip_id, keys);
 }
 
 export default router;

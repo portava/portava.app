@@ -22,13 +22,13 @@
 -- Safe to run again. Rollback: db/rollback/2026-12-28-4468-rab-exact-slots-only-rollback.sql; read its limits first.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-DO $guard$
+DO $pre$
 BEGIN
   IF to_regclass('public.rent_buddy_bookings') IS NULL OR to_regprocedure('public.rab_apply_quote_guard()') IS NULL THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4468): install 4200 and 4202 first';
   END IF;
 END
-$guard$;
+$pre$;
 LOCK TABLE public.rent_buddy_bookings IN ACCESS EXCLUSIVE MODE;
 
 -- The definitions this file knows, as 4200, 4202 and the earlier design wrote them. PostgreSQL prints both sides.
@@ -70,8 +70,6 @@ ALTER TABLE rab_4468_known
       rab_starts_at AT TIME ZONE 'UTC',(rab_starts_at AT TIME ZONE 'UTC')+duration_h*interval '1 hour','[)') END) WITH &&
   ) WHERE (status IN ('scheduled','confirmed','in_progress'));
 
--- These checks use the temporary reference table and are valid only during
--- installation. The durable constraints are checked separately after commit.
 DO $pre$
 DECLARE
   known record;

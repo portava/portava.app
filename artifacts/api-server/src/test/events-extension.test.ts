@@ -242,6 +242,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       const table = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...table.rows]);
     },
+    // No database function: a use of a share link is counted by comparing with the number that was read (before 4470).
+    rpc: async (name: string) => ({ data: null, error: { code: "PGRST202", message: `this double has no ${name}` } }),
     auth: {
       getUser: async (token: string) => {
         const userId = token.startsWith("fake-token-") ? token.slice("fake-token-".length) : null;

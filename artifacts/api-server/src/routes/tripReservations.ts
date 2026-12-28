@@ -605,7 +605,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
             visibility:          "members",
           },
         });
-        if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+        if (!r.ok) { const there = await placedMeanwhile(sc, trip.id, updated.id, r.code); if (there) res.json({ reservation: bookingAnswer(userId, updated), planItem: there }); else sendKernelRejection(res, r, req.log); return; }
         setTripVersionHeader(res, r.version);
         res.json({ reservation: bookingAnswer(userId, updated), planItem: r.result });
         return;
@@ -636,8 +636,8 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
         })
         .select("*")
         .single();
-      if (planError) { sendError(res, "db_error", planError.message); return; }
-      planItem = item;
+      planItem = item ?? await placedMeanwhile(sc, trip.id, updated.id, planError?.code);
+      if (!planItem) { sendError(res, "db_error", planError?.message); return; }
     }
   }
 
@@ -885,4 +885,11 @@ import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js"
 /** The booking, if somebody else has just given it this same answer; null when it got another one. */
 async function alreadyInState(sc: any, id: string, status: "confirmed" | "dismissed"): Promise<{ data: any; error: any }> {
   return sc.from("trip_reservations").select("*").eq("id", id).eq("status", status).maybeSingle();
+}
+
+/** The plan item of a booking whose insert met another one (`code` 23505): the same confirmation, sent twice, has put it there. */
+async function placedMeanwhile(sc: any, tripId: string, bookingId: string, code: string | undefined): Promise<any> {
+  if (code !== "23505") return null;
+  const { data } = await sc.from("trip_plan_items").select("id, version, starts_at, ends_at, category, notes").eq("trip_id", tripId).eq("source_type", "manual").eq("source_id", bookingId).is("removed_at", null).maybeSingle();
+  return data ?? null;
 }

@@ -1,5 +1,5 @@
 /**
- * Migrations 4470 (one confirmed time for a meetup, no way in by an ended invite link) and 4471 (a trip proposal ends
+ * Migrations 4470 (one confirmed time for a meetup, no way in by an ended invite link, every use of a share link counted) and 4471 (a trip proposal ends
  * at expires_at) on a copy of the database this suite is given, with rows in every state, also those that break the new
  * rules. First the faults on the earlier structure, then the change, a second run, unknown texts, what the earlier
  * server still writes, sessions that wait for each other, and the way back. Synthetic people; the copy is dropped.
@@ -25,10 +25,10 @@ type Row = Record<string, any>;
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
 const refused = (sql: string, words: RegExp) => { const r = psql(sql); assert.notEqual(r.status, 0, "it was expected to refuse"); assert.match(r.stderr, words); };
 const has = (name: string) => scalar(`SELECT to_regprocedure('${name}') IS NOT NULL`) === "t";
-const CONFIRM = "public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)", CLAIM = "public.claim_invite_link_slot_for_user(uuid,uuid)", KERNEL = "public.trip_kernel_execute(jsonb)";
+const CONFIRM = "public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)", CLAIM = "public.claim_invite_link_slot_for_user(uuid,uuid)", COUNT = "public.count_event_share_link_use(uuid)", KERNEL = "public.trip_kernel_execute(jsonb)";
 const text = (name: string) => rows<Row>(`SELECT pg_get_functiondef('${name}'::regprocedure) AS body`)[0]!.body as string;
 /** Everything of the catalog that the two migrations touch. */
-const structure = () => JSON.stringify(rows(`SELECT 'f' AS kind,p.oid::regprocedure::text AS name,md5(pg_get_functiondef(p.oid)) AS body,coalesce(p.proacl::text,'') AS acl FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','claim_invite_link_slot_for_user','confirm_meetup_time','trip_members_link_still_open')
+const structure = () => JSON.stringify(rows(`SELECT 'f' AS kind,p.oid::regprocedure::text AS name,md5(pg_get_functiondef(p.oid)) AS body,coalesce(p.proacl::text,'') AS acl FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','claim_invite_link_slot_for_user','confirm_meetup_time','trip_members_link_still_open','count_event_share_link_use')
   UNION ALL SELECT 'i',indexname,indexdef,'' FROM pg_indexes WHERE tablename IN ('meetup_time_options','trip_members','trip_invite_links') UNION ALL SELECT 't',tgname::text,pg_get_triggerdef(oid),'' FROM pg_trigger WHERE tgrelid='public.trip_members'::regclass AND NOT tgisinternal ORDER BY 1,2`));
 
 let organizer = "", trip = "";
@@ -61,8 +61,10 @@ async function waiting(first: string, second: string, held: (a: pg.Client) => Pr
   try {
     const pid = (await b.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
     await a.query("BEGIN"); await a.query(first);
+    let early: { got: unknown } | null = null;
     const answer = b.query(second).then((r) => Object.values(r.rows[0] ?? {})[0], (e) => e.message);
-    for (;;) if ((await a.query("SELECT cardinality(pg_blocking_pids($1)) AS n", [pid])).rows[0].n > 0) break;
+    void answer.then((got) => { early = { got }; });
+    while ((await a.query("SELECT cardinality(pg_blocking_pids($1)) AS n", [pid])).rows[0].n === 0) assert.equal(early, null, "it did not wait for the other session");
     await held(a);
     await a.query("COMMIT");
     return await answer;
@@ -131,10 +133,10 @@ describe("migrations 4470 and 4471", { skip }, () => {
     assert.equal(kept(), keptBefore);
   });
   it("only the server may run the functions", () => {
-    for (const f of [CONFIRM, CLAIM, KERNEL, "public.trip_members_link_still_open()"]) for (const role of ["anon", "authenticated"]) {
+    for (const f of [CONFIRM, CLAIM, COUNT, KERNEL, "public.trip_members_link_still_open()"]) for (const role of ["anon", "authenticated"]) {
       assert.equal(scalar(`SELECT has_function_privilege('${role}','${f}','EXECUTE')`), "f", `${role} ${f}`);
     }
-    for (const f of [CONFIRM, CLAIM, KERNEL]) assert.equal(scalar(`SELECT has_function_privilege('service_role','${f}','EXECUTE')`), "t", f);
+    for (const f of [CONFIRM, CLAIM, COUNT, KERNEL]) assert.equal(scalar(`SELECT has_function_privilege('service_role','${f}','EXECUTE')`), "t", f);
   });
 
   it("confirm_meetup_time answers in a word for every state and writes only when it confirms", () => {
@@ -190,6 +192,18 @@ describe("migrations 4470 and 4471", { skip }, () => {
     assert.equal(await waiting(`UPDATE trip_invite_links SET revoked_at=now() WHERE id='${a}'`, `SELECT claim_invite_link_slot_for_user('${a}','${who}')`), "limit_reached");
     assert.equal(claim(b, who), "claimed");
     assert.equal(await waiting(`UPDATE trip_invite_links SET revoked_at=now() WHERE id='${b}'`, joins(b, who)), "invite_link_closed");
+  });
+
+  it("every use of a share link is counted, also when two come at once, and not one too many", async () => {
+    const event = randomUUID(), shared = (max: number | null) => { const id = randomUUID(); exec(`INSERT INTO event_share_links(id,event_id,creator_id,max_uses) VALUES('${id}','${event}','${organizer}',${max})`); return id; };
+    const uses = (id: string) => scalar(`SELECT use_count FROM event_share_links WHERE id='${id}'`), count = (id: string) => `SELECT public.count_event_share_link_use('${id}')`;
+    exec(`INSERT INTO events(id,host_id,title,state,visibility,starts_at) VALUES('${event}','${organizer}','Walk','open','public',now()+interval '1 day')`);
+    const one = shared(1), many = shared(null);
+    assert.equal(exec(`SET LOCAL ROLE service_role; ${count(one)}`, { single: true }).at(-1), "counted");
+    assert.deepEqual([scalar(count(one)), uses(one), scalar(count(randomUUID()))], ["used_up", "1", "not_found"]);
+    assert.deepEqual([await waiting(count(many), count(many)), uses(many)], ["counted", "2"]);
+    const last = shared(1);
+    assert.deepEqual([await waiting(count(last), count(last)), uses(last)], ["used_up", "1"]);
   });
 
   it("an ended proposal takes no vote and no acceptance, can be put away, and one accepted earlier stays accepted", () => {

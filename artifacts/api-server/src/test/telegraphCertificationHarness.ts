@@ -1,5 +1,4 @@
-import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js';
-import { friendRequestFixture } from "./friendRequestFixture.js";
+import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { friendRequestFixture } from "./friendRequestFixture.js";
 /**
  * Shared harness for the Telegraph §26/§27 certification suites.
  *

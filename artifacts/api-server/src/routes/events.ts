@@ -454,7 +454,7 @@ type WaitlistAdd =
   | { ok: true; position: number; alreadyPresent: boolean }
   | { ok: false; error?: { code?: string } };
 
-async function addToEventWaitlist(sc: any, eventId: string, userId: string): Promise<WaitlistAdd> {
+async function addToEventWaitlist(sc: any, eventId: string, userId: string, tries = 5): Promise<WaitlistAdd> {
   const { data: existing, error: existingErr } = await sc
     .from("event_waitlist")
     .select("position")
@@ -477,7 +477,7 @@ async function addToEventWaitlist(sc: any, eventId: string, userId: string): Pro
   const { error: insertErr } = await sc
     .from("event_waitlist")
     .insert({ event_id: eventId, user_id: userId, position: nextPos });
-  if (insertErr) return { ok: false, error: insertErr };
+  if (insertErr) return insertErr.code === "23505" && tries > 1 ? addToEventWaitlist(sc, eventId, userId, tries - 1) : { ok: false, error: insertErr }; // somebody else, or another request for them, was put there meanwhile: look again
 
   return { ok: true, position: nextPos, alreadyPresent: false };
 }
@@ -3815,27 +3815,27 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     // statement RETURNING so the request's existence is PROVEN by the write
     // that approves it. Only an open request is approved: one that was denied
     // stays denied, and somebody who was approved before and has left is not
-    // put back. answerLateApproval tells those apart.
-    const { data: approvedReq, error: approveErr } = await sc.from("event_join_requests").update({
+    // put back. earlierApproval tells those apart; one that stopped halfway goes on here.
+    let approvedAt = new Date().toISOString(); const { data: approvedReq, error: approveErr } = await sc.from("event_join_requests").update({
       status: "approved",
       reviewed_by: user.id,
-      reviewed_at: new Date().toISOString(),
+      reviewed_at: approvedAt,
     }).eq("event_id", id).eq("user_id", userId).eq("status", "pending").select("user_id");
     if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
     if (affectedRows(approvedReq) === 0) {
       req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no open join request — no RSVP created");
-      await answerLateApproval(res, sc, id, userId); return;
+      const unfinished = await earlierApproval(res, sc, id, userId); if (!unfinished) return; approvedAt = unfinished;
     }
 
     // Capacity check: if full, route to waitlist (when enabled) instead of going
     const maxAtt = (evFull as any).max_attendees ?? null;
     const currentGoing = maxAtt != null ? await getGoingCount(sc, id) : 0; if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "requests:approve"); return; }  // census-trust §30.8
     if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(evFull))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
-      if ((evFull as any).waitlist_enabled) {
+      if (await isGoingAttendee(sc, id, userId)) { res.json({ ok: true, eventId: id, userId, action }); return; } if ((evFull as any).waitlist_enabled) { // the seat may be their own, from another approval at the same time
         // Add to waitlist if not already there
         const seated = await addToEventWaitlist(sc, id, userId);
         if (!seated.ok) { sendWaitlistFailure(req, res, id, "requests:approve", seated); return; }
-        if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req);
+        if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req); await recordApproval(req, sc, id, user.id, userId, "waitlisted", approvedAt);
         res.json({ ok: true, eventId: id, userId, action, status: "waitlisted" }); return;
       }
       // Waitlist disabled and event full — still approve the request but don't auto-RSVP
@@ -3843,11 +3843,11 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     }
 
     // Capacity OK — create Going RSVP
-    const { error: seatError } = await sc.from("event_rsvps").upsert(
-      { event_id: id, user_id: userId, status: "going", updated_at: new Date().toISOString() },
-      { onConflict: "event_id,user_id" },
+    const { error: seatError, seated: seatedNow } = await seatApproved(
+      sc, id,
+      userId,
     );
-    if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; }
+    if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; } await recordApproval(req, sc, id, user.id, userId, "going", approvedAt);
     await syncEventState(sc, id);
     const going = await getGoingCount(sc, id);
     if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3856,7 +3856,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     // Add to chat
     if ((evFull as any)?.chat_thread_id && (evFull as any)?.chat_enabled) {
       await addUserToChatThread(sc, (evFull as any).chat_thread_id, userId);
-    }
+    } if (!seatedNow) { res.json({ ok: true, eventId: id, userId, action }); return; } // another approval at the same time seated them, and tells them
   } else {
     // Deny: just update the request status — and the same rule applies. A deny
     // that matched nothing used to answer {ok:true, action:"deny"} and send the
@@ -8324,32 +8324,67 @@ async function answerLateDenial(res: any, sc: any, eventId: string, userId: stri
   sendError(res, "invalid_state_transition", `Request is already ${data.status}`);
 }
 
-/** An approval that found no open request. Somebody who still has what the first one gave them is confirmed again, and nobody is told or seated twice. */
-async function answerLateApproval(res: any, sc: any, eventId: string, userId: string): Promise<void> {
+/**
+ * An approval that found no open request: null once it is answered here, or, for one that stopped before the guest got a
+ * place, when it was given, and the caller finishes it. What the first approval gave is recorded (recordApproval), and so
+ * is every end of a place, so somebody who has left is not put back. Nobody is told or seated twice.
+ */
+async function earlierApproval(res: any, sc: any, eventId: string, userId: string): Promise<string | null> {
   const [request, seat, queue] = await Promise.all([
-    sc.from("event_join_requests").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
-    sc.from("event_rsvps").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
+    sc.from("event_join_requests").select("status, reviewed_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
+    sc.from("event_rsvps").select("status, updated_at").eq("event_id", eventId).eq("user_id", userId).maybeSingle(),
     sc.from("event_waitlist").select("user_id").eq("event_id", eventId).eq("user_id", userId).limit(1),
   ]);
   const unread = [request, seat, queue].find((r) => r.error);
   if (unread) throw new EventAccessUnavailableError("event_join_requests", unread.error);
   const status = request.data?.status;
-  if (!status || status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return; }
-  if (status !== "approved") { sendError(res, "invalid_state_transition", `Request is already ${status}`); return; }
+  if (!status || status === "pending") { sendError(res, "not_found", "No pending join request from this user"); return null; }
+  if (status !== "approved") { sendError(res, "invalid_state_transition", `Request is already ${status}`); return null; }
   const answer = { ok: true, eventId, userId, action: "approve" };
-  if (seat.data?.status === "going") { res.json(answer); return; }
-  if (queue.data?.length) { res.json({ ...answer, status: "waitlisted" }); return; }
-  sendError(res, "invalid_state_transition", "This request was approved before. They have left, or no seat was free, and can join again themselves.");
+  if (seat.data?.status === "going") { await settleCommittedSeat(sc, eventId); res.json(answer); return null; }
+  if (queue.data?.length) { res.json({ ...answer, status: "waitlisted" }); return null; }
+
+  const approvedAt: string = request.data.reviewed_at ?? new Date(0).toISOString(), since = Date.parse(approvedAt), log = () => sc.from("event_activity_log").select("action, metadata, created_at").eq("event_id", eventId).order("created_at", { ascending: false });
+  const [own, about] = await Promise.all([
+    log().eq("actor_id", userId).eq("action", "left").limit(1),
+    log().eq("metadata->>targetUserId", userId.toLowerCase()).in("action", ["join_request_approved", "attendee_removed", "user_blocked"]).limit(50),
+  ]);
+  if (own.error || about.error) throw new EventAccessUnavailableError("event_activity_log", own.error ?? about.error);
+  const hadAPlace = Date.parse(seat.data?.updated_at ?? "") >= since // their own answer, given after the approval
+    || [...(own.data ?? []), ...(about.data ?? [])].some((row: any) => row.metadata?.outcome !== "pending_capacity" && (Date.parse(row.created_at) >= since || Date.parse(row.metadata?.approvedAt) === since));
+  if (!hadAPlace) return approvedAt;
+  sendError(res, "invalid_state_transition", "This request was approved before. They have left, answered otherwise or lost the place since, so nothing was changed. They can join again themselves.");
+  return null;
 }
 
-/** Counts one use of a share link: only from the number that was read, so uses at the same time are all counted. */
+/** Gives an approved guest their seat. `seated` is false when another approval at the same time has done it: whoever seats them tells them. */
+async function seatApproved(sc: any, eventId: string, userId: string): Promise<{ error: any; seated: boolean }> {
+  const going = { status: "going", updated_at: new Date().toISOString() };
+  const made = await sc.from("event_rsvps").upsert({ event_id: eventId, user_id: userId, ...going }, { onConflict: "event_id,user_id", ignoreDuplicates: true }).select("user_id");
+  if (made.error || affectedRows(made.data) > 0) return { error: made.error, seated: !made.error };
+  const changed = await sc.from("event_rsvps").update(going).eq("event_id", eventId).eq("user_id", userId).neq("status", "going").select("user_id"); // an earlier "maybe"
+  return { error: changed.error, seated: affectedRows(changed.data) > 0 };
+}
+
+/** What an approval gave, so that the same approval again can tell a guest who has left from one who never got a place (earlierApproval). */
+async function recordApproval(req: any, sc: any, eventId: string, actorId: string, userId: string, outcome: "going" | "waitlisted", approvedAt: string): Promise<void> {
+  const entry = { targetUserId: userId.toLowerCase(), outcome, approvedAt };
+  if (await logEventActivity(sc, eventId, actorId, "join_request_approved", entry) || await logEventActivity(sc, eventId, actorId, "join_request_approved", entry)) return;
+  req.log?.error({ eventId, outcome }, "the activity log misses an approval: approving again may give a place back that was left since");
+}
+
+/** Counts one use of a share link in one statement (count_event_share_link_use, 4470). Without that function only from the number that was read, so uses at the same time are all counted. */
 async function countShareLinkUse(sc: any, link: { id: string; use_count: number | null; max_uses: number | null }): Promise<"counted" | "used_up" | "unread"> {
+  const { data: outcome, error: refused } = await sc.rpc("count_event_share_link_use", { p_link_id: link.id });
+  if (!refused) return outcome === "counted" || outcome === "used_up" ? outcome : "unread";
+  if (refused.code !== "PGRST202" && refused.code !== "42883") return "unread";
   let uses = link.use_count ?? 0;
-  for (let tries = 0; tries < 20; tries += 1) {
+  for (let tries = 0; tries < 200; tries += 1) {
     if (link.max_uses != null && uses >= link.max_uses) return "used_up";
     const { data, error } = await sc.from("event_share_links").update({ use_count: uses + 1 }).eq("id", link.id).eq("use_count", uses).select("id");
     if (error) return "unread";
     if (affectedRows(data) > 0) return "counted";
+    await new Promise((done) => setTimeout(done, Math.random() * Math.min(5 * (tries + 1), 100))); // many at once: not all of them again at the same moment
     const { data: now, error: unread } = await sc.from("event_share_links").select("use_count").eq("id", link.id).maybeSingle();
     if (unread || !now) return "unread";
     uses = now.use_count ?? 0;

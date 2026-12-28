@@ -515,10 +515,9 @@ router.delete("/meetups/:meetupId", async (req, res) => {
   const now = new Date().toISOString();
   const { data: cancelledNow, error: cancelErr } = await client.from("meetups").update({ status: "cancelled", updated_at: now }).eq("id", meetupId).neq("status", "cancelled").select("id");
   if (cancelErr) { req.log.error({ err: cancelErr }, "cancel meetup"); sendError(res, "db_error", cancelErr.message); return; }
-  const { error: inviteCancelErr } = await client.from("meetup_invites").update({ status: "cancelled", updated_at: now }).eq("meetup_id", meetupId).eq("status", "pending");
-  if (inviteCancelErr) { req.log.error({ err: inviteCancelErr }, "cancel meetup invites"); sendError(res, "db_error", inviteCancelErr.message); return; }
 
-  // Post a system message to the linked chat thread (best-effort), once: not for a meetup that was cancelled before
+  // Post a system message to the linked chat thread (best-effort), once: not for a meetup that was cancelled before.
+  // It goes out before the invitations are written: when that fails, the next try finds the meetup cancelled already.
   if (affectedRows(cancelledNow) > 0) postCancelSystemMessage(
     client,
     meetupId,
@@ -527,7 +526,8 @@ router.delete("/meetups/:meetupId", async (req, res) => {
     (meetup as any).circle_owner_id as string | null,
     user.id,
   ).catch(() => {});
-
+  const { error: inviteCancelErr } = await client.from("meetup_invites").update({ status: "cancelled", updated_at: now }).eq("meetup_id", meetupId).eq("status", "pending");
+  if (inviteCancelErr) { req.log.error({ err: inviteCancelErr }, "cancel meetup invites"); sendError(res, "db_error", inviteCancelErr.message); return; }
   res.status(200).json({ status: "cancelled", meetupId });
 });
 

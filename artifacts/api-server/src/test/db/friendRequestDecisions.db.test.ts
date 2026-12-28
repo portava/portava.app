@@ -193,6 +193,32 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
     assert.deepEqual(await stored(a, b), { requests: ["a:declined"], friends: 0 });
   });
 
+  for (const [door, isPrivate, tap] of [["on a profile", false, ask], ["by following a private profile", true, follow]] as const) {
+    it(`a request that is sent again ${door} after a refusal or a withdrawal is not announced again`, async () => {
+      for (const how of ["decline", "cancel"] as const) {
+        const a = await person(), b = await person(isPrivate), id = await asked(a, b);
+        assert.deepEqual(await told(b), ["friend_request"]);
+        assert.equal((await answer(how === "decline" ? b : a, how, id)).status, 200);
+        // The pause after the refusal is over, and so is the half hour in which nothing is said twice.
+        await w.root.all("DELETE FROM public.user_interaction_cooldowns WHERE user_id=$1", [a]);
+        await w.root.all("UPDATE public.notifications SET created_at=created_at-interval '1 day' WHERE user_id=$1", [b]);
+        const again = await tap(a, b);
+        assert.deepEqual([again.said, again.body.reactivated], [[200, "outgoing_pending"], true], `${how}: ${JSON.stringify(again.body)}`);
+        assert.deepEqual([await stored(a, b), await told(b)], [{ requests: ["a:pending"], friends: 0 }, ["friend_request"]], how);
+      }
+    });
+
+    it(`a request ${door} that was allowed before a block that is lifted already waits for the pause of that block`, async () => {
+      const a = await person(), b = await person(isPrivate), late = stopNext(), request = tap(a, b);
+      await Promise.race([late.there, request.then((r) => assert.fail(`answered without a decision: ${JSON.stringify(r.body)}`))]);
+      assert.equal((await block(b, a)).body.blocked, true);
+      assert.equal((await call(b, "DELETE", `/users/${a}/block`)).status, 200);
+      late.go();
+      assert.deepEqual((await request).said, [400, "Friend request not allowed"]);
+      assert.deepEqual([await stored(a, b), await told(b)], [{ requests: [], friends: 0 }, []]);
+    });
+  }
+
   // ── answering ─────────────────────────────────────────────────────────────
 
   for (const door of DOORS) {
@@ -291,6 +317,28 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
     });
   }
 
+  for (const [door, isPrivate, tap] of [["on a profile", false, ask], ["by following a private profile", true, follow]] as const) {
+    it(`friends who part and befriend each other again ${door} within minutes hear of it both times`, async () => {
+      const a = await person(), b = await person(isPrivate);
+      for (const time of [1, 2]) {
+        assert.equal((await tap(a, b)).body.status, "outgoing_pending");
+        assert.deepEqual(await told(b), Array(time).fill("friend_request"));
+        assert.deepEqual((await answer(b, "accept", await requestOf(a, b))).said, [200, "friends"]);
+        assert.deepEqual(await told(a), Array(time).fill("friend_accepted"));
+        assert.deepEqual((await unfriend(b, a)).said, [200, "removed"]);
+      }
+    });
+  }
+
+  it("an accept beside the end of the friendship: the one waits for the other, and the later one stands", async () => {
+    // An older server can leave a request open beside a friendship.
+    const a = await person(), b = await person(), id = await asked(a, b);
+    await w.root.all("INSERT INTO public.user_friendships(user_a,user_b) VALUES (least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid))", [a, b]);
+    const [accepted, parted] = await meet(THIS_REQUEST, [id], () => answer(b, "accept", id), () => unfriend(a, b));
+    assert.deepEqual([accepted.said, parted.said], [[200, "friends"], [200, "removed"]], JSON.stringify([accepted.body, parted.body]));
+    assert.deepEqual(await stored(a, b), { requests: ["a:cancelled"], friends: 0 });
+  });
+
   it("after a friendship ends, a post for friends is closed to the other person", async () => {
     const a = await person(), b = await person();
     await befriended(a, b);
@@ -348,6 +396,7 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
     w = await bookingOwnerWorld("friend_rows");
     if (await installed(w)) await w.script(BACK);
   });
+  afterEach(async () => { await w?.sweep(); }); // a case that fails leaves no transaction open for the next one
   after(async () => { await w?.close(); });
   const stored = (a: string, b: string) => storedIn(w, a, b);
   const pair = async () => [await newPerson(w), await newPerson(w)] as const;
@@ -360,7 +409,8 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
 
   it("rows in every state: nobody is made a friend, nobody loses a friend except across a block, and the later word stands", async () => {
     const twice = await pair(), friendsTwice = await pair(), refusedLast = await pair(), askedAgain = await pair(), crossed = await pair(), friendsOpen = await pair(),
-      seeded = await pair(), blocked = await pair(), untouched = await pair(), undated = await pair(), both = await pair();
+      seeded = await pair(), blocked = await pair(), untouched = await pair(), undated = await pair(), both = await pair(),
+      turned = await pair(), turnedTwice = await pair(), turnedBlocked = await pair();
     lost = await pair();
     await row(...twice, "pending", null, "2026-01-01"); const later = await row(...twice, "pending", null, "2026-01-02");
     const first = await row(...friendsTwice, "accepted", "2026-02-01"); await friendsBy(...friendsTwice, first); await row(...friendsTwice, "pending", "2026-03-01");
@@ -375,15 +425,26 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
     await row(...undated, "declined", null); await row(...undated, "declined", null);
     const named = await row(...both, "accepted", "2026-02-01"), twin = await row(...both, "accepted", "2026-03-01"); await friendsBy(...both, named);
     await row(...lost, "accepted", "2026-02-01");
-    const kept = await w.root.one<number>("SELECT count(*)::int FROM public.user_friendships");
+    // The server sorted the two as text, so a number in capitals could store them the other way round.
+    const otherWay = (a: string, b: string, request: string | null, since: string) =>
+      w.root.all("INSERT INTO public.user_friendships(user_a,user_b,accepted_request_id,created_at) VALUES (greatest($1::uuid,$2::uuid),least($1::uuid,$2::uuid),$3,$4)", [a, b, request, since]);
+    await otherWay(...turned, await row(...turned, "accepted", "2026-02-01"), "2026-02-01");
+    const older = await row(...turnedTwice, "accepted", "2026-01-15"); await friendsBy(...turnedTwice, null); await otherWay(...turnedTwice, older, "2026-01-15");
+    await otherWay(...turnedBlocked, await row(...turnedBlocked, "accepted", "2026-02-01"), "2026-02-01");
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [...turnedBlocked]);
+    const pairs = () => w.root.one<number>("SELECT count(DISTINCT (least(user_a,user_b),greatest(user_a,user_b)))::int FROM public.user_friendships");
+    const kept = await pairs();
 
     await w.script(DECIDE);
 
-    assert.deepEqual(await Promise.all([twice, friendsTwice, refusedLast, askedAgain, crossed, friendsOpen, seeded, blocked, untouched, undated, both, lost].map(([a, b]) => stored(a, b))), [
+    assert.deepEqual(await Promise.all([twice, friendsTwice, refusedLast, askedAgain, crossed, friendsOpen, seeded, blocked, untouched, undated, both, lost, turned, turnedTwice, turnedBlocked].map(([a, b]) => stored(a, b))), [
       { requests: ["a:pending"], friends: 0 }, { requests: ["a:accepted"], friends: 1 }, { requests: ["a:declined"], friends: 0 }, { requests: ["a:pending"], friends: 0 },
       { requests: ["a:pending", "b:pending"], friends: 0 }, { requests: ["a:accepted"], friends: 1 }, { requests: [], friends: 1 }, { requests: [], friends: 0 },
-      { requests: ["a:declined"], friends: 0 }, { requests: ["a:declined"], friends: 0 }, { requests: ["a:accepted"], friends: 1 }, { requests: ["a:cancelled"], friends: 0 }]);
-    assert.equal(await w.root.one("SELECT count(*)::int FROM public.user_friendships"), kept - 1, "only the friendship across a block went");
+      { requests: ["a:declined"], friends: 0 }, { requests: ["a:declined"], friends: 0 }, { requests: ["a:accepted"], friends: 1 }, { requests: ["a:cancelled"], friends: 0 },
+      { requests: ["a:accepted"], friends: 1 }, { requests: ["a:accepted"], friends: 1 }, { requests: [], friends: 0 }]);
+    assert.equal(await pairs(), kept - 2, "only the two friendships across a block went");
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.user_friendships WHERE user_a>=user_b"), 0, "each is stored one way");
+    assert.deepEqual(await w.root.all("SELECT accepted_request_id AS id, created_at='2026-01-15' AS since FROM public.user_friendships WHERE $1 IN (user_a,user_b)", [turnedTwice[0]]), [{ id: older, since: true }], "the request and the earlier date are kept");
     assert.deepEqual(await w.root.all("SELECT id FROM public.friend_requests WHERE id=ANY($1) ORDER BY id", [[later, first, open, named, twin]]), [later, first, open, named].sort().map((id) => ({ id })));
     assert.equal(await w.root.one("SELECT count(*)::int FROM public.user_friendships f WHERE accepted_request_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.friend_requests r WHERE r.id=f.accepted_request_id)"), 0);
     await assert.rejects(row(...untouched, "pending", null), /friend_requests_one_per_direction/);
@@ -414,6 +475,50 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await stored(a, b), { requests: [], friends: 0 });
   });
 
+  it("an accept of the server that runs, in its separate steps beside a block, makes nobody friends across it", async () => {
+    const befriend = "INSERT INTO public.user_friendships(user_a,user_b,accepted_request_id,created_at) VALUES (least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid),$3,now()) ON CONFLICT (user_a,user_b) DO UPDATE SET user_a=excluded.user_a,user_b=excluded.user_b,accepted_request_id=excluded.accepted_request_id,created_at=excluded.created_at";
+    const block = "INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)";
+    for (const when of ["stored before the friendship", "open while the friendship comes", "waiting for the friendship"] as const) {
+      const [a, b] = await pair(), old = await w.session(), other = await w.session();
+      const id = await old.one<string>("INSERT INTO public.friend_requests(requester_id,recipient_id) VALUES ($1,$2) RETURNING id", [a, b]);
+      await old.all("UPDATE public.friend_requests SET status='accepted',responded_at=now(),updated_at=now() WHERE id=$1 AND status='pending'", [id]);
+      if (when === "waiting for the friendship") {
+        await old.all("BEGIN"); await old.all(befriend, [a, b, id]);
+        const blocked = other.all(block, [b, a]);
+        await w.waitingOnLock(other.pid); await old.all("COMMIT"); await blocked;
+      } else if (when === "open while the friendship comes") {
+        await other.all("BEGIN"); await other.all(block, [b, a]);
+        const refused = assert.rejects(old.all(befriend, [a, b, id]), /friendship cannot be stored/);
+        await w.waitingOnLock(old.pid); await other.all("COMMIT"); await refused;
+      } else {
+        await other.all(block, [b, a]);
+        await assert.rejects(old.all(befriend, [a, b, id]), /friendship cannot be stored/);
+      }
+      assert.deepEqual(await stored(a, b), { requests: [], friends: 0 }, when);
+      await other.all("DELETE FROM public.blocks WHERE blocker_id=$1", [b]);
+      assert.equal((await old.one("SELECT public.friend_request_decide($1,$2,'ask')", [b, a])).result, "pending", `${when}: they start from nothing after it`);
+    }
+  });
+
+  it("whether two people are friends is read after an end of the friendship that came first", async () => {
+    const [a, b] = await pair(), old = await w.session(), server = await w.session();
+    await friendsBy(a, b, await row(a, b, "accepted", "2026-02-01"));
+    await old.all("BEGIN");
+    await old.all("DELETE FROM public.user_friendships WHERE $1 IN (user_a,user_b)", [a]);
+    const asked = server.one("SELECT public.friend_request_decide($1,$2,'ask')", [b, a]);
+    await w.waitingOnLock(server.pid);
+    await old.all("COMMIT");
+    assert.equal((await asked).result, "pending");
+    assert.deepEqual(await stored(a, b), { requests: ["a:cancelled", "b:pending"], friends: 0 });
+  });
+
+  it("a friendship is stored one way, however it comes", async () => {
+    const [a, b] = await pair(), old = await w.session();
+    for (const since of ["2026-01-01", "2026-01-02"]) await old.all(`INSERT INTO public.user_friendships(user_a,user_b,created_at) VALUES (greatest($1::uuid,$2::uuid),least($1::uuid,$2::uuid),$3)
+      ON CONFLICT (user_a,user_b) DO UPDATE SET created_at=excluded.created_at`, [a, b, since]);
+    assert.deepEqual(await w.root.all("SELECT user_a<user_b AS sorted FROM public.user_friendships WHERE $1 IN (user_a,user_b)", [a]), [{ sorted: true }]);
+  });
+
   it("only the server decides, and only about two people", async () => {
     const [a, b] = await pair(), server = await w.session();
     for (const role of ["anon", "authenticated"]) {
@@ -426,6 +531,9 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
     const id = (await server.one("SELECT public.friend_request_decide($1,$2,'ask')", [a, b])).request, c = await newPerson(w);
     for (const [who, whom, what] of [[a, b, "accept"], [b, a, "cancel"], [c, a, "accept"], [a, c, "cancel"]]) {
       assert.equal((await server.one("SELECT public.friend_request_decide($1,$2,$3,$4)", [who, whom, what, id])).result, "not_found", `${what} by somebody else`);
+    }
+    for (const [who, whom, what] of [[b, a, "accept"], [b, a, "decline"], [a, b, "cancel"]]) {
+      for (const number of [randomUUID(), null]) assert.equal((await server.one("SELECT public.friend_request_decide($1,$2,$3,$4)", [who, whom, what, number])).result, "not_found", `${what} with another number`);
     }
     assert.deepEqual(await stored(a, b), { requests: ["a:pending"], friends: 0 });
   });
@@ -446,6 +554,7 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
     const before = await everything();
     await w.script(BACK);
     assert.deepEqual([await installed(w), await w.root.one("SELECT to_regclass('public.friend_requests_one_per_direction') IS NULL"), await everything()], [false, true, before]);
+    assert.equal(await w.root.one("SELECT (SELECT count(*) FROM pg_proc WHERE proname LIKE 'friend\\_pair\\_%')+(SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'friend\\_pair\\_%')"), "0", "nothing of it is left");
     const s = await w.session("owner");
     await assert.rejects(s.client.query(BACK), /not installed/);
     await w.script(DECIDE);

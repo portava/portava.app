@@ -7,7 +7,9 @@
  *   with both               every check, also those that only the database can hold
  *
  * The two answers meet in a fixed way: `during` lets a second request finish at the moment the first one is about to
- * send the named statement, after everything it has read. Nothing waits for a clock. Real: routes, supabase-js,
+ * send the named statement, after everything it has read. Nothing waits for a clock. `refusing` lets the database refuse
+ * a named statement a number of times, as one that takes too long is refused: what is said and what is left must be
+ * true then, and the same request again must finish the work. Real: routes, supabase-js,
  * triggers, functions. PostgREST is postgrestSqlBridge. Synthetic people; the copies are dropped afterwards.
  */
 import assert from "node:assert/strict";
@@ -20,6 +22,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import express from "express";
 import pg from "pg";
 import { invalidateFlagsCache } from "../../compass/flags.js";
+import { _setTestFetch } from "../../lib/push.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.js";
@@ -38,8 +41,10 @@ type Answer = { status: number; body: Row };
 const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
 
 let pool: pg.Pool, bridge: Bridge, server: Server, origin = "", admin = "", admin2 = "";
-let meeting: { at: RegExp; go: () => Promise<unknown> } | null = null, busy = 0;
+let meeting: { at: RegExp; go: () => Promise<unknown> } | null = null, busy = 0, refusal: { at: RegExp; left: number } | null = null;
 const signedIn: Record<string, string> = {};
+/** What was sent to phones: the body of each request to the push service. */
+const pushed: string[] = [];
 const realFetch = globalThis.fetch, realHttps = https.request;
 const urlOf = (name: string) => pressedPostgresConnection(LOCAL_DB_URL, name);
 const onServer = (sql: string) => { useDatabase(urlOf("postgres")); exec(sql); };
@@ -48,6 +53,10 @@ const engine: BridgeEngine = {
   async query(sql) { busy += 1; try { return last(await pool.query(sql)).rows; } finally { busy -= 1; } },
   async request(statements, role, claims) {
     if (meeting && statements.some((s) => meeting!.at.test(s))) { const { go } = meeting; meeting = null; await go(); }
+    if (refusal && refusal.left > 0 && statements.some((s) => refusal!.at.test(s))) {
+      refusal.left -= 1;
+      throw Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+    }
     busy += 1;
     const c = await pool.connect();
     try {
@@ -70,6 +79,16 @@ async function during<T>(at: RegExp, first: () => Promise<Answer>, second: () =>
   assert.ok(other, `the first request never sent ${at}: ${JSON.stringify(mine)}`);
   return [mine, await other];
 }
+/** The database refuses the statement `at` the next `times` times while `what` runs. */
+async function refusing<T>(at: RegExp, times: number, what: () => Promise<T>): Promise<T> {
+  refusal = { at, left: times };
+  try {
+    const answer = await what();
+    await settled();
+    assert.equal(refusal.left < times, true, `nothing was sent that is ${at}: ${JSON.stringify(answer)}`);
+    return answer;
+  } finally { refusal = null; }
+}
 /** What a route still does after its answer (notices, trust events) is over: nothing was asked of the database for a while. */
 async function settled(): Promise<void> {
   for (let quiet = 0; quiet < 50;) { await new Promise((ok) => setTimeout(ok, 1)); quiet = busy === 0 ? quiet + 1 : 0; }
@@ -86,11 +105,15 @@ async function open(copy: string, withMigrations: boolean): Promise<void> {
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
   if (withMigrations !== installed()) for (const sql of withMigrations ? MIGRATIONS : ROLLBACKS) run(sql);
-  exec(["rent_buddy_enabled", "trust_engine_enabled", "reservation_import_enabled", "COMPASS_ENABLED"].map((flag) =>
+  exec(["rent_buddy_enabled", "trust_engine_enabled", "reservation_import_enabled", "COMPASS_ENABLED", "push_notifications_enabled"].map((flag) =>
     `INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`).join("\n"));
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
   bridge = makeBridge(engine, { url: "https://late-answers.invalid", tokens: () => signedIn });
   globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
+  _setTestFetch((async (_to: unknown, init?: RequestInit) => {
+    pushed.push(String(init?.body));
+    return new Response(JSON.stringify({ data: [{ status: "ok", id: randomUUID() }] }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch);
   https.request = (() => { throw new Error("no other computer"); }) as any;
   _setTestServiceClient(bridge.client);
   invalidateFlagsCache();
@@ -113,6 +136,7 @@ async function close(copy: string): Promise<void> {
   server?.closeAllConnections();
   if (server) await new Promise((ok) => server.close(ok));
   _setTestServiceClient(null as any);
+  _setTestFetch(null);
   globalThis.fetch = realFetch;
   https.request = realHttps;
   await pool?.end();
@@ -134,9 +158,9 @@ const wrote = (table: string) => new RegExp(`UPDATE public\\."${table}"`);
 
 // ── Meetups ──────────────────────────────────────────────────────────────────
 
-function meetup() {
-  const m = randomUUID(), x = randomUUID(), y = randomUUID(), creator = person("latecreator"), guest = person("lateguest");
-  exec(`INSERT INTO meetups(id,creator_id,title,status) VALUES('${m}','${creator}','Coffee','active');
+function meetup(tripId: string | null = null, owner?: string) {
+  const m = randomUUID(), x = randomUUID(), y = randomUUID(), creator = owner ?? person("latecreator"), guest = person("lateguest");
+  exec(`INSERT INTO meetups(id,creator_id,title,status,trip_id) VALUES('${m}','${creator}','Coffee','active',${tripId ? `'${tripId}'` : "NULL"});
     INSERT INTO meetup_time_options(id,meetup_id,proposed_date,time_block) VALUES('${x}','${m}','2027-03-01','morning'),('${y}','${m}','2027-03-02','evening');
     INSERT INTO meetup_invites(meetup_id,user_id,status) VALUES('${m}','${guest}','going')`);
   return { m, x, y, creator, guest, confirm: (option: string) => call(creator, "POST", `/meetups/${m}/confirm-time`, { optionId: option }),
@@ -188,6 +212,23 @@ function meetups() {
     assert.equal(t2.stored().status, "cancelled");
     assert.equal(late.status, 409, got(late));
   });
+  it("the chat is told once that a meetup was cancelled, also when the invitations could not be stored at first", async () => {
+    const ofTrip = () => {
+      const a = trip(), t = meetup(a.t, a.owner), thread = scalar(`SELECT id FROM message_threads WHERE trip_id='${a.t}' AND thread_type='trip'`) ?? randomUUID();
+      exec(`INSERT INTO message_threads(id,trip_id,thread_type) VALUES('${thread}','${a.t}','trip') ON CONFLICT DO NOTHING; UPDATE meetup_invites SET status='pending' WHERE meetup_id='${t.m}'`);
+      return { ...t, said: (n: number) => counted(() => Number(scalar(`SELECT count(*) FROM messages WHERE thread_id='${thread}' AND subtype='meetup_cancelled'`)), n) };
+    };
+    const a = ofTrip();
+    assert.equal((await a.cancel()).status, 200);
+    await a.said(1);
+    assert.equal((await a.cancel()).status, 200);
+    await a.said(1);
+    const b = ofTrip();
+    assert.equal((await refusing(wrote("meetup_invites"), 1, b.cancel)).status, 500);
+    assert.equal((await b.cancel()).status, 200);
+    assert.deepEqual([b.stored().status, scalar(`SELECT status FROM meetup_invites WHERE meetup_id='${b.m}'`)], ["cancelled", "cancelled"]);
+    await b.said(1);
+  });
 }
 
 // ── Join requests of an event ────────────────────────────────────────────────
@@ -199,8 +240,13 @@ function joinRequest(max: number | null = null) {
     INSERT INTO event_join_requests(event_id,user_id) VALUES('${e}','${guest}')`);
   return { e, host, cohost, guest, answer: (who: string, action: string) => call(who, "PATCH", `/events/${e}/requests/${guest}`, { action }),
     stored: () => one<Row>(`SELECT (SELECT status FROM event_join_requests WHERE event_id='${e}' AND user_id='${guest}') AS request,
-      (SELECT status::text FROM event_rsvps WHERE event_id='${e}' AND user_id='${guest}') AS seat`) };
+      (SELECT status::text FROM event_rsvps WHERE event_id='${e}' AND user_id='${guest}') AS seat`),
+    fill: () => exec(`INSERT INTO event_rsvps(event_id,user_id,status) VALUES('${e}','${host}','going')`),
+    queued: () => Number(scalar(`SELECT count(*) FROM event_waitlist WHERE event_id='${e}' AND user_id='${guest}'`)),
+    token: () => exec(`UPDATE profiles SET expo_push_token='ExponentPushToken[${guest}]' WHERE id='${guest}'`),
+    told: (n: number) => counted(() => pushed.filter((p) => p.includes(guest) && p.includes("event_request_decision")).length, n) };
 }
+const SEATS = /INSERT INTO public\."event_rsvps"|UPDATE public\."event_rsvps"/, QUEUES = /INSERT INTO public\."event_waitlist"/;
 function events() {
   it("an approval does not override a denial that was already sent", async () => {
     const t = joinRequest();
@@ -232,16 +278,99 @@ function events() {
     const first = await t.answer(t.host, "approve"), again = await t.answer(t.cohost, "approve");
     assert.deepEqual([first.status, first.body.status, again.status, again.body.status], [200, "waitlisted", 200, "waitlisted"], got(again));
   });
+  it("an approval that stopped halfway is finished by the same approval again, and the guest is told once", async () => {
+    const going = joinRequest();
+    going.token();
+    assert.equal((await refusing(SEATS, 1, () => going.answer(going.host, "approve"))).status, 500);
+    assert.deepEqual(going.stored(), { request: "approved", seat: null });
+    await going.told(0);
+    const again = await going.answer(going.host, "approve");
+    assert.deepEqual([again.status, again.body.action, going.stored().seat], [200, "approve", "going"], got(again));
+    await going.told(1);
+    assert.equal((await going.answer(going.cohost, "approve")).status, 200);
+    await going.told(1);
+
+    const queue = joinRequest(1);
+    queue.fill();
+    assert.equal((await refusing(QUEUES, 1, () => queue.answer(queue.host, "approve"))).status, 503);
+    const queued = await queue.answer(queue.host, "approve");
+    assert.deepEqual([queued.status, queued.body.status, queue.queued()], [200, "waitlisted", 1], got(queued));
+
+    const uncounted = joinRequest(3);
+    assert.equal((await refusing(/FROM public\."event_rsvps"/, 9 /* a read is tried again by the client */, () => uncounted.answer(uncounted.host, "approve"))).status, 503);
+    const seated = await uncounted.answer(uncounted.host, "approve");
+    assert.deepEqual([seated.status, uncounted.stored().seat], [200, "going"], got(seated));
+  });
+  it("a double tap on Approve seats once, tells once, and nobody is told that the guest left", async () => {
+    const t = joinRequest();
+    t.token();
+    const [slow, quick] = await during(SEATS, () => t.answer(t.host, "approve"), () => t.answer(t.cohost, "approve"));
+    assert.deepEqual([quick.status, slow.status, t.stored().seat], [200, 200, "going"], `${got(quick)} ${got(slow)}`);
+    await t.told(1);
+    const last = joinRequest(1); // the only seat: the first approval fills it while the second one counts
+    const [counts, seats] = await during(SEATS, () => last.answer(last.host, "approve"), () => last.answer(last.cohost, "approve"));
+    assert.deepEqual([seats.status, counts.status, counts.body.status, last.stored().seat, last.queued()], [200, 200, undefined, "going", 0], got(counts));
+    const queue = joinRequest(1);
+    queue.fill();
+    const [late, first] = await during(QUEUES, () => queue.answer(queue.host, "approve"), () => queue.answer(queue.cohost, "approve"));
+    assert.deepEqual([first.body.status, late.status, late.body.status, queue.queued()], ["waitlisted", 200, "waitlisted", 1], got(late));
+    for (let i = 0; i < 10; i += 1) {
+      const free = joinRequest(), both = await Promise.all([free.answer(free.host, "approve"), free.answer(free.cohost, "approve")]);
+      assert.deepEqual([...both.map((a) => a.status), free.stored().seat], [200, 200, "going"], both.map(got).join(" "));
+    }
+  });
+  it("somebody who was approved while the event was full is seated by an approval after there are more seats", async () => {
+    const t = joinRequest(1);
+    t.fill();
+    exec(`UPDATE events SET waitlist_enabled=false WHERE id='${t.e}'`);
+    const full = await t.answer(t.host, "approve");
+    assert.deepEqual([full.status, full.body.status], [200, "approved_pending_capacity"], got(full));
+    const still = await t.answer(t.host, "approve");
+    assert.deepEqual([still.status, still.body.status], [200, "approved_pending_capacity"], got(still));
+    exec(`UPDATE events SET max_attendees=5 WHERE id='${t.e}'`);
+    const more = await t.answer(t.host, "approve");
+    assert.deepEqual([more.status, t.stored().seat], [200, "going"], got(more));
+  });
+  it("whoever gave up the place in the queue, answered otherwise or was removed since is not put back", async () => {
+    const queue = joinRequest(1);
+    queue.fill();
+    assert.equal((await queue.answer(queue.host, "approve")).body.status, "waitlisted");
+    assert.equal((await call(queue.guest, "DELETE", `/events/${queue.e}/waitlist`)).status, 200);
+    const answered = joinRequest();
+    assert.equal((await answered.answer(answered.host, "approve")).status, 200);
+    assert.equal((await call(answered.guest, "POST", `/events/${answered.e}/rsvp`, { status: "cant_go" })).status, 200);
+    const removed = joinRequest();
+    assert.equal((await removed.answer(removed.host, "approve")).status, 200);
+    assert.equal((await call(removed.host, "DELETE", `/events/${removed.e}/attendees/${removed.guest}`)).status, 200);
+    // The record of the approval itself could not be stored: the record of the leaving is enough.
+    const unrecorded = joinRequest();
+    assert.equal((await refusing(/INSERT INTO public\."event_activity_log"/, 2, () => unrecorded.answer(unrecorded.host, "approve"))).status, 200);
+    assert.equal((await call(unrecorded.guest, "POST", `/events/${unrecorded.e}/leave`)).status, 200);
+    for (const [t, seat] of [[queue, null], [answered, "cant_go"], [removed, null], [unrecorded, null]] as const) {
+      const late = await t.answer(t.cohost, "approve");
+      assert.deepEqual([late.status, late.body.error, t.stored().seat, t.queued()], [409, "invalid_state_transition", seat, 0], got(late));
+    }
+    // Who asks again is approved again, and that approval can be finished like any other.
+    exec(`UPDATE event_join_requests SET status='pending',reviewed_at=NULL WHERE event_id='${unrecorded.e}'`);
+    assert.equal((await refusing(SEATS, 1, () => unrecorded.answer(unrecorded.host, "approve"))).status, 500);
+    assert.equal((await unrecorded.answer(unrecorded.host, "approve")).status, 200);
+    assert.equal(unrecorded.stored().seat, "going");
+  });
   it("a share link for one use is used once, and uses at once are both counted", async () => {
     const t = joinRequest(), viewer = person("lateviewer"), other = person("lateviewer");
     const link = (max: number | null) => { const token = randomUUID(); exec(`INSERT INTO event_share_links(event_id,creator_id,token,max_uses) VALUES('${t.e}','${t.host}','${token}',${max})`); return token; };
     const see = (who: string, token: string) => call(who, "GET", `/events/share-link/${token}/preview`);
     const used = (token: string) => Number(scalar(`SELECT use_count FROM event_share_links WHERE token='${token}'`));
     const single = link(1), many = link(null);
-    const [late, first] = await during(wrote("event_share_links"), () => see(viewer, single), () => see(other, single));
+    const [late, first] = await during(/UPDATE public\."event_share_links"|count_event_share_link_use/, () => see(viewer, single), () => see(other, single));
     assert.deepEqual([first.status, late.status, used(single)], [200, 404, 1], got(late));
-    const [a, b] = await during(wrote("event_share_links"), () => see(viewer, many), () => see(other, many));
+    const [a, b] = await during(/UPDATE public\."event_share_links"|count_event_share_link_use/, () => see(viewer, many), () => see(other, many));
     assert.deepEqual([a.status, b.status, used(many)], [200, 200, 2]);
+    const viewers = Array.from({ length: 50 }, () => person("lateviewer")), busyLink = link(1000), few = link(20);
+    const opened = await Promise.all(viewers.map((who) => see(who, busyLink)));
+    assert.deepEqual([opened.filter((r) => r.status === 200).length, used(busyLink)], [50, 50], got(opened.find((r) => r.status !== 200) ?? opened[0]!));
+    const shared = await Promise.all(viewers.map((who) => see(who, few)));
+    assert.deepEqual([shared.filter((r) => r.status === 200).length, shared.filter((r) => r.status === 404).length, used(few)], [20, 30, 20]);
   });
 }
 
@@ -383,6 +512,18 @@ function bookings() {
     assert.equal((await b.answer("confirm")).status, 200);
     assert.equal((await b.answer("dismiss")).status, 200);
   });
+  it("a booking confirmed three times at once is on the plan once, and nobody is told of an error", async () => {
+    for (const on of [false, true]) {
+      kernel(on);
+      try {
+        for (let i = 0; i < 5; i += 1) {
+          const a = booking(), all = await Promise.all([1, 2, 3].map(() => a.answer("confirm", { addToPlan: true })));
+          assert.deepEqual(all.map((r) => [r.status, !!r.body.planItem?.id]), [1, 2, 3].map(() => [200, true]), `kernel ${on}: ${all.map(got).join(" ")}`);
+          assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${a.t}'`), "1");
+        }
+      } finally { kernel(false); }
+    }
+  });
 }
 function autopilot() {
   const suggestion = () => {
@@ -392,7 +533,10 @@ function autopilot() {
       INSERT INTO trip_autopilot_settings(trip_id,user_id,enabled,allow_move_flexible,allow_move_optional) VALUES('${a.t}','${a.owner}',true,true,true);
       INSERT INTO trip_autopilot_proposals(id,trip_id,user_id,issue_type,reason,changes,dedupe_key) VALUES('${id}','${a.t}','${a.owner}','manual','Later is better',
         '${JSON.stringify([{ itemId: item, title: "Museum", before: { startsAt: at(10), endsAt: at(11) }, after: { startsAt: at(14), endsAt: at(15) } }])}','late:${id}')`);
-    return { ...a, answer: (word: string) => call(a.owner, "POST", `/autopilot/proposals/${id}/${word}`),
+    return { ...a, id, answer: (word: string) => call(a.owner, "POST", `/autopilot/proposals/${id}/${word}`),
+      listed: async () => (await call(a.owner, "GET", `/trips/${a.t}/autopilot/proposals`)).body.proposals[0],
+      /** Time goes by for a confirmation that was cut off. */
+      later: () => exec(`UPDATE trip_autopilot_proposals SET resolved_at=resolved_at-interval '2 minutes' WHERE id='${id}'`),
       stored: () => one<Row>(`SELECT (SELECT status FROM trip_autopilot_proposals WHERE id='${id}') AS status,to_char(starts_at AT TIME ZONE 'UTC','HH24') AS starts FROM trip_plan_items WHERE id='${item}'`) };
   };
   before(() => kernel(true));
@@ -422,6 +566,62 @@ function autopilot() {
     assert.equal((await a.answer("confirm")).status, 200);
     assert.deepEqual(a.stored(), { status: "confirmed", starts: "14" });
   });
+  /** The kernel is off, and nothing that is written about the suggestion after its start is stored. */
+  const cutOff = async () => {
+    const a = suggestion();
+    kernel(false);
+    try {
+      let started = false;
+      const at = { test: (sql: string) => { if (!wrote("trip_autopilot_proposals").test(sql)) return false; const before = started; started = true; return before; } } as RegExp;
+      const r = await refusing(at, 9, () => a.answer("confirm"));
+      assert.deepEqual([r.status, r.body.status], [503, "pending"], got(r));
+    } finally { kernel(true); }
+    assert.deepEqual(a.stored(), { status: "pending", starts: "10" }, "what the person is told is what is stored");
+    assert.deepEqual([(await a.listed()).status, (await a.listed()).resolvedAt], ["pending", null]);
+    return a;
+  };
+  it("a suggestion that was not carried out and could not be given back either is still open, and can be answered later", async () => {
+    const a = await cutOff();
+    for (const word of ["confirm", "decline"]) {
+      const early = await a.answer(word);
+      assert.deepEqual([early.status, early.body.error, early.body.status], [409, "already_resolved", "pending"], got(early));
+    }
+    a.later();
+    const again = await a.answer("confirm");
+    assert.deepEqual([again.status, a.stored()], [200, { status: "confirmed", starts: "14" }], got(again));
+    const b = await cutOff();
+    b.later();
+    assert.equal((await b.answer("decline")).status, 200);
+    assert.deepEqual(b.stored(), { status: "declined", starts: "10" });
+  });
+  it("a plan that has moved is not said to be declined, although the confirmation could not be stored", async () => {
+    const moved = async () => {
+      const a = suggestion();
+      let started = false;
+      const at = { test: (sql: string) => { if (!wrote("trip_autopilot_proposals").test(sql)) return false; const before = started; started = true; return before; } } as RegExp;
+      const r = await refusing(at, 9, () => a.answer("confirm"));
+      assert.deepEqual([r.status, r.body.status, a.stored()], [200, "confirmed", { status: "pending", starts: "14" }], got(r));
+      a.later();
+      return a;
+    };
+    const a = await moved(), late = await a.answer("decline");
+    assert.deepEqual([late.status, late.body.error, late.body.status], [409, "already_resolved", "confirmed"], got(late));
+    assert.deepEqual(a.stored(), { status: "confirmed", starts: "14" });
+    const b = await moved(), again = await b.answer("confirm");
+    assert.deepEqual([again.status, again.body.status, b.stored()], [200, "confirmed", { status: "confirmed", starts: "14" }], got(again));
+  });
+  it("a refusal once of what is stored about it changes nothing for the person, and an error in between leaves it open", async () => {
+    const a = suggestion();
+    kernel(false);
+    try { await refusing(/UPDATE public\."trip_autopilot_proposals"[\s\S]*"resolved_at":null/, 1, () => a.answer("confirm")); } finally { kernel(true); }
+    assert.equal((await a.answer("decline")).status, 200);
+    assert.deepEqual(a.stored(), { status: "declined", starts: "10" });
+    const b = suggestion();
+    exec(`UPDATE trip_autopilot_proposals SET changes='[null]' WHERE id='${b.id}'`); // it cannot be read, and that is found out while it is carried out
+    assert.equal((await b.answer("confirm")).status >= 500, true);
+    assert.equal((await b.answer("decline")).status, 200);
+    assert.deepEqual(b.stored(), { status: "declined", starts: "10" });
+  });
 }
 
 // ── Phone codes ──────────────────────────────────────────────────────────────
@@ -447,6 +647,21 @@ function phone() {
   it("the right code still works, also as the last one allowed", async () => {
     for (const tried of [0, 4]) { const a = challenge(tried), r = await a.enter(a.code); assert.deepEqual([r.status, a.verified()], [200, true], got(r)); }
   });
+  it("the right code sent twice is right twice, also when the second one finds it used", async () => {
+    const a = challenge();
+    const [late, first] = await during(wrote("phone_verification_challenges"), () => a.enter(a.code), () => a.enter(a.code));
+    assert.deepEqual([first.status, late.status, a.verified()], [200, 200, true], got(late));
+    const b = challenge();
+    const [wrong] = await during(wrote("phone_verification_challenges"), () => b.enter("111111"), () => b.enter(b.code));
+    assert.deepEqual([wrong.body.error, b.verified()], ["no_challenge", true], got(wrong));
+  });
+  it("a right code on the last try is not lost when it could not be stored", async () => {
+    const a = challenge(4);
+    const first = await refusing(wrote("profiles"), 1, () => a.enter(a.code));
+    assert.deepEqual([first.status === 200, a.verified(), a.tried()], [false, false, 4], got(first));
+    const again = await a.enter(a.code);
+    assert.deepEqual([again.status, a.verified()], [200, true], got(again));
+  });
   it("a right code that is sent beside the last wrong one is not looked at", async () => {
     const a = challenge(4);
     const [right] = await during(/UPDATE public\."(phone_verification_challenges|profiles)"/, () => a.enter(a.code), () => a.enter("111111"));
@@ -461,7 +676,9 @@ function buddy(status = "active", adminStatus = "active") {
   exec(`INSERT INTO rent_buddy_profiles(id,user_id,display_name,bio,city,country,status,admin_status,hourly_rate_usd,verified,verification_status,categories,languages,cover_photo_url,preferred_meetup_zones,availability_blocks,policy_accepted,safety_acknowledged_at,boundaries_acknowledged_at)
       VALUES('${id}','${user}','Synthetic Buddy','A synthetic person who shows the old town on foot.','Miami','US','${status}','${adminStatus}',40,true,'verified',ARRAY['local_guide'],ARRAY['en'],'https://photo.invalid/a.jpg',ARRAY['Center'],'["mon"]'::jsonb,true,now(),now());
     INSERT INTO buddy_services(buddy_id,title,category,is_active) VALUES('${id}','Walk','local_guide',true)`);
-  return { user, id, self: (word: string) => call(user, "POST", `/rent-a-buddy/me/profile/${word}`, {}),
+  const trained = () => exec(`WITH a AS (INSERT INTO rent_buddy_applications(user_id,city,status,categories,languages) VALUES('${user}','Miami','pending',ARRAY['local_guide'],ARRAY['en']) RETURNING id)
+    INSERT INTO rent_buddy_training_checklist(application_id,user_id,item_key,completed) SELECT a.id,'${user}','item_'||n,true FROM a,generate_series(1,12) n`);
+  return { user, id, trained, self: (word: string) => call(user, "POST", `/rent-a-buddy/me/profile/${word}`, {}),
     admin: (word: string, who = admin) => call(who, "POST", `/rent-a-buddy/admin/buddies/${id}/${word}`, { reason: "synthetic" }),
     stored: () => Object.values(one<Row>(`SELECT status::text,admin_status::text FROM rent_buddy_profiles WHERE id='${id}'`)),
     told: (n: number) => counted(() => Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${user}'`)), n) };
@@ -483,6 +700,25 @@ function buddies() {
       assert.deepEqual([first.status, late.status, late.body.profile?.id], [200, 200, b.id], `${got(first)} ${got(late)}`);
     });
   }
+  it("resume does not open a page that was put on hold in between, although it is still paused", async () => {
+    const b = buddy("paused");
+    const [late] = await during(wrote("rent_buddy_profiles"), () => b.self("resume"), async () => exec(`UPDATE rent_buddy_profiles SET admin_status='disabled',risk_hold=true WHERE id='${b.id}'`));
+    assert.deepEqual(b.stored(), ["paused", "disabled"]);
+    assert.deepEqual([late.status, late.body.error], [409, "invalid_state"], got(late));
+  });
+  it("approve and reject at once leave the first decision, and the news of an approval comes once", async () => {
+    for (const [slow, quick, state] of [["approve", "reject", "rejected"], ["reject", "approve", "active"]] as const) {
+      const b = buddy("pending", "pending_review"); b.trained();
+      const [late, first] = await during(wrote("rent_buddy_profiles"), () => b.admin(slow), () => b.admin(quick, admin2));
+      assert.equal(first.status, 200, got(first));
+      assert.deepEqual(b.stored(), [state, state], slow);
+      assert.deepEqual([late.status, late.body.error], [409, "invalid_state"], got(late));
+      await b.told(1);
+    }
+    const c = buddy("pending", "pending_review"); c.trained();
+    for (let i = 0; i < 2; i += 1) assert.equal((await c.admin("approve")).status, 200);
+    await c.told(1);
+  });
   it("a profile on an administrator's hold is not sent for review again", async () => {
     const b = buddy("paused", "disabled"), r = await b.self("submit");
     assert.deepEqual(b.stored(), ["paused", "disabled"]);
@@ -559,6 +795,21 @@ function administrators() {
     assert.equal((await b.decide("escalate")).status, 200);
     assert.equal((await b.decide("confirm")).status, 200);
     await b.stored("resolved", 1, "f");
+    assert.equal((await b.decide("confirm")).status, 200);
+    await b.stored("resolved", 1, "f");
+  });
+  it("a penalty that could not be recorded is recorded by the same confirmation again, once", async () => {
+    const a = flag();
+    const first = await refusing(/INSERT INTO public\."trust_events"/, 1, () => a.decide("confirm"));
+    assert.deepEqual([first.status, first.body.error, first.body.riskHold, first.body.penalty], [503, "degraded_unavailable", "applied", "failed"], got(first));
+    await a.stored("resolved", 0, "t");
+    const again = await Promise.all([a.decide("confirm"), a.decide("confirm", admin2), a.decide("confirm")]);
+    assert.deepEqual(again.map((r) => r.status), [200, 200, 200]);
+    await a.stored("resolved", 1, "t");
+    // One from before the penalties had a key of their own counts as well, however long ago it was.
+    exec(`DELETE FROM trust_reviews WHERE source_event_id IN (SELECT id FROM trust_events WHERE user_id='${a.about}'); UPDATE trust_events SET id=gen_random_uuid(),created_at=now()-interval '40 days' WHERE user_id='${a.about}'`);
+    assert.equal((await a.decide("confirm")).body.penalty, "recorded");
+    await a.stored("resolved", 1, "t");
   });
   it("a consent to be tagged that was withdrawn is not given again by an older answer", async () => {
     const asks = person("lateasks"), target = person("latetarget"), b = buddy(), id = () => {
@@ -582,6 +833,27 @@ function administrators() {
     assert.equal((await say(target, c, "approve")).status, 200, "somebody may change their mind");
     assert.equal((await say(target, c, "approve")).status, 200, "and say it twice");
     assert.equal((await say(target, c, "decline")).status, 200);
+  });
+  it("whoever withdrew their request to tag may ask again, and nobody else's decision is undone by it", async () => {
+    const b = buddy(), traveler = person("latetraveler"), booking = randomUUID();
+    exec(`SET LOCAL session_replication_role=replica; INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status) VALUES('${booking}','${b.id}','${traveler}',current_date,1,'Miami','svc','completed')`, { single: true });
+    const ask = () => call(traveler, "POST", `/rent-a-buddy/bookings/${booking}/tag-consent`, { targetUserId: b.user });
+    const say = (who: string, id: string, word: string) => word === "delete" ? call(who, "DELETE", `/rent-a-buddy/tag-consents/${id}`) : call(who, "POST", `/rent-a-buddy/tag-consents/${id}/${word}`, {});
+    const first = await ask(), id = first.body.consent.id;
+    const stored = () => scalar(`SELECT consent_status::text FROM rent_buddy_tag_consents WHERE id='${id}'`);
+    assert.equal((await say(traveler, id, "delete")).status, 200);
+    const [again, twice] = [await ask(), await ask()];
+    assert.deepEqual([again.status, again.body.consent?.id, again.body.consent?.consent_status, twice.status, twice.body.status], [201, id, "pending", 200, "pending"], got(again));
+    assert.equal((await say(b.user, id, "approve")).status, 200);
+    for (const word of ["delete", "decline"]) { // the other person said no: asking again does not change that
+      exec(`UPDATE rent_buddy_tag_consents SET consent_status='approved' WHERE id='${id}'`);
+      assert.equal((await say(b.user, id, word)).status, 200);
+      const is = stored(), asked = await ask();
+      assert.deepEqual([asked.status, asked.body.status, stored()], [200, is, is], word);
+    }
+    // Neither does it when the person who asked takes a request back that was declined before.
+    assert.equal((await say(traveler, id, "delete")).status, 200);
+    assert.deepEqual([(await ask()).body.status, stored()], ["removed", "removed"]);
   });
   it("a featured post that two administrators take back at once is counted off once", async () => {
     const author = person("lateauthor"), post = randomUUID();
