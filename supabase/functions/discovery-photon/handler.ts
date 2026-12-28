@@ -2,9 +2,24 @@ import { indexedPlaces } from './lookup.ts';
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+type Backup = (...args: Parameters<typeof indexedPlaces>) => Promise<ReturnType<typeof indexedPlaces>>;
+
+// HeiGIT uses an epoch reset for the daily window and Retry-After for
+// shorter throttles. Probe periodically if a reset time is missing.
+function delaySeconds(headers: Headers, daily: boolean) {
+  const now = Date.now();
+  const retry = headers.get('retry-after')?.trim();
+  const retryAt = !retry ? 0 : /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
+  const reset = Number(headers.get('x-ratelimit-reset'));
+  const resetAt = daily && Number.isFinite(reset) ? (reset < 1e11 ? reset * 1000 : reset) : 0;
+  const until = Math.max(Number.isFinite(retryAt) ? retryAt : 0, resetAt);
+  return until > now ? Math.min(86400, Math.ceil((until - now) / 1000)) : daily ? 900 : 60;
+}
+
 // Render signs only a bounded, rounded place lookup. The service never
 // accepts a caller-supplied endpoint or a free-form search.
-export async function handlePhoton(req: Request, keys: string[], heigitKey?: string): Promise<Response> {
+export async function handlePhoton(req: Request, keys: string[], heigitKey?: string,
+  backup?: Backup): Promise<Response> {
   const reject = (status: number) => new Response(null, { status });
   if (req.method !== 'POST') return reject(405);
   const timestamp = req.headers.get('x-rumazi-time') ?? '';
@@ -31,6 +46,11 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
   ))) return reject(401);
 
   const query = new URLSearchParams(body);
+  const skip = query.has('skip_hosted');
+  if (skip) {
+    if (query.getAll('skip_hosted').length !== 1 || query.get('skip_hosted') !== '1') return reject(400);
+    query.delete('skip_hosted');
+  }
   const tags = query.getAll('osm_tag');
   const lat = query.get('lat') ?? '', lon = query.get('lon') ?? '';
   const radius = Number(query.get('radius'));
@@ -40,33 +60,48 @@ export async function handlePhoton(req: Request, keys: string[], heigitKey?: str
       !(radius > 0 && radius <= 50) || tags.length < 1 || tags.length > 10 ||
       !tags.every(tag => /^[a-z_]{1,16}:[a-z_]{1,32}$/.test(tag))) return reject(400);
 
-  const local = indexedPlaces(Number(lat), Number(lon), radius, tags);
-  if (local.features.length || !heigitKey) {
-    return Response.json(local, {headers: {'Cache-Control':'no-store'}});
-  }
-  // Optional hosted Photon for areas outside the local extract. The deployment
-  // operator supplies the provider credential. No demo server or open proxy.
-  const url = new URL('https://api.heigit.org/photon/v1/reverse');
-  url.search = query.toString();
-  try {
-    const response = await fetch(url, {
-      headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
-      redirect: 'error', signal: AbortSignal.timeout(2300),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      if (response.status === 429) {
-        return new Response(null, { status: 429, headers: {
-          'Retry-After': response.headers.get('retry-after') || '60',
-        } });
+  const args: Parameters<typeof indexedPlaces> = [Number(lat), Number(lon), radius, tags];
+  const local = indexedPlaces(...args);
+  const headers = new Headers({'Cache-Control':'no-store'});
+  if (local.features.length || !heigitKey) return Response.json(local, {headers});
+
+  if (!skip) {
+    const url = new URL('https://api.heigit.org/photon/v1/reverse');
+    url.search = query.toString();
+    try {
+      const response = await fetch(url, {
+        headers: { Authorization: heigitKey, 'User-Agent': 'Rumazi/1.0 (https://rumazi.com; Discovery)' },
+        redirect: 'error', signal: AbortSignal.timeout(2300),
+      });
+      const exhausted = response.headers.get('x-ratelimit-remaining') === '0';
+      if (response.ok) {
+        // The last successful response still belongs to the caller.
+        if (exhausted) headers.set('x-rumazi-hosted-retry', String(delaySeconds(response.headers, true)));
+        headers.set('Content-Type','application/json');
+        headers.set('x-rumazi-provider','heigit');
+        return new Response(response.body, {headers});
       }
-      console.warn('Photon lookup failed', response.status);
-      return reject(502);
+      const denied = response.status === 403;
+      const detail = denied ? await response.text() : '';
+      if (!denied) await response.body?.cancel();
+      const daily = exhausted || (denied && /quota exceeded|daily limit/i.test(detail));
+      const pause = delaySeconds(response.headers, daily);
+      headers.set('x-rumazi-hosted-retry', String(pause));
+      console.warn('Hosted Photon unavailable', response.status, daily ? 'quota' : 'request');
+    } catch {
+      headers.set('x-rumazi-hosted-retry', '30');
     }
-    return new Response(response.body, {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'x-rumazi-provider': 'heigit' },
-    });
-  } catch {
-    return reject(502);
   }
+  // Only authenticated queries reach the fixed, credential-free backup.
+  // An empty result preserves the original failed-source signal in discovery.
+  if (backup) {
+    try {
+      const results = await backup(...args);
+      headers.set('x-rumazi-provider','protomaps');
+      return Response.json(results, {headers});
+    } catch {
+      console.warn('Place archive unavailable');
+    }
+  }
+  return Response.json(local, {headers});
 }

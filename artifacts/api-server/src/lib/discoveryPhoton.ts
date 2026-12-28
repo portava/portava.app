@@ -14,7 +14,7 @@ const categories: Record<string,string> = {
   transport: 'amenity:bus_station amenity:ferry_terminal amenity:taxi amenity:car_rental amenity:bicycle_rental railway:station railway:halt railway:tram_stop aeroway:terminal',
 };
 const types = new Map<string,OsmElement['type']>([['N','node'],['W','way'],['R','relation']]);
-let active = 0, retryAfter = 0;
+let active = 0, retryAfter = 0, hostedUntil = 0;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,9 +42,10 @@ function edgeLookup(body: string): {url: string; init: RequestInit} {
 }
 
 // Preserve data provenance through the existing place mapper and caches.
-type PhotonElement = OsmElement & { photonDate?: string; heigit?: boolean };
+type PhotonElement = OsmElement & { photonDate?: string; heigit?: boolean; archiveDate?: string };
 export function photonAttribution(place: PhotonElement) {
   const osm = '© OpenStreetMap contributors';
+  if (place.archiveDate) return osm + ' via Protomaps · ' + place.archiveDate;
   if (place.photonDate) return osm + ' via Photon · ' + place.photonDate;
   if (place.heigit) return osm + ' via Photon · openrouteservice.org by HeiGIT';
   return osm + ' via Photon';
@@ -64,6 +65,9 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
   url.searchParams.set('limit','50');
   for (const tag of tags) url.searchParams.append('osm_tag',tag);
   const edge = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME;
+  // A hosted quota only affects HeiGIT. Keep asking the edge for local
+  // places and archived results even when the current credit window is full.
+  if (edge && Date.now() < hostedUntil) url.searchParams.set('skip_hosted', '1');
   active++;
   let status = 0;
   let heigit = false;
@@ -75,6 +79,10 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
     const body = await readDiscoveryProvider<unknown>(request.url, request.init, async res => {
       status = res.status;
       heigit = edge && res.headers.get('x-rumazi-provider') === 'heigit';
+      const pause = Number(res.headers.get('x-rumazi-hosted-retry'));
+      if (edge && Number.isSafeInteger(pause) && pause > 0 && pause <= 86400) {
+        hostedUntil = Math.max(hostedUntil, Date.now() + pause * 1000);
+      }
       if (status === 429) {
         const delay = res.headers.get('retry-after') ?? '';
         const until = Number.isFinite(Number(delay)) ? Date.now() + Number(delay) * 1000 : Date.parse(delay);
@@ -82,11 +90,11 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
       }
       if (!res.ok) throw Error('Place lookup unavailable');
       return res.json();
-    }, edge ? 4000 : 2300);
+    }, edge ? 6500 : 2300);
     if (!isRecord(body) || !Array.isArray(body.features)) return [];
     const seen = new Set<string>();
     const out: PhotonElement[] = [];
-    const photonDate = edge && body.source === 'photon-index' && typeof body.dataDate === 'string'
+    const dataDate = edge && typeof body.dataDate === 'string'
       && /^\d{4}-\d{2}-\d{2}$/.test(body.dataDate) ? body.dataDate : undefined;
     for (const feature of body.features.slice(0, 50)) {
       if (!isRecord(feature)) continue;
@@ -109,7 +117,8 @@ export async function photonPlaces(lat:number, lon:number, meters:number, catego
         if (typeof properties[k] === 'string') attrs['addr:' + k] = properties[k];
       }
       const place: PhotonElement = { type, id, lat: y, lon: x, tags: attrs };
-      if (photonDate) place.photonDate = photonDate;
+      if (dataDate && body.source === 'photon-index') place.photonDate = dataDate;
+      if (dataDate && body.source === 'protomaps') place.archiveDate = dataDate;
       if (heigit) place.heigit = true;
       out.push(place);
     }

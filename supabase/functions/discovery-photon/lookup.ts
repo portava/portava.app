@@ -2,7 +2,7 @@ import { gunzipSync } from 'node:zlib';
 import { Buffer } from 'node:buffer';
 import { dataDate, tiles } from './tiles.ts';
 
-type Place = [string, number, number, number, string, string];
+export type Place = [string, number, number, number, string, string];
 const radians = Math.PI/180;
 function km(lat: number, lon: number, y: number, x: number) {
   const a = Math.sin((lat-y)*radians/2)**2 +
@@ -15,7 +15,7 @@ function km(lat: number, lon: number, y: number, x: number) {
 export function indexedPlaces(lat: number, lon: number, radius: number, tags: string[]) {
   const dy = radius/110;
   const dx = Math.min(180,dy/Math.max(0.0001, Math.cos(Math.min(90,Math.abs(lat)+dy)*radians)));
-  const matches: { distance: number; row: Place }[] = [];
+  const candidates: Place[] = [];
   for (const [key, data] of Object.entries(tiles)) {
     const [i,j] = key.split('/').map(Number);
     if (i! > 4*(lat+dy) || i!+1 < 4*(lat-dy)) continue;
@@ -24,10 +24,16 @@ export function indexedPlaces(lat: number, lon: number, radius: number, tags: st
     const rows: Place[] = JSON.parse(gunzipSync(Buffer.from(data,'base64')).toString('utf8'));
     for (const row of rows) {
       if (!tags.includes(row[4])) continue;
-      const distance = km(lat,lon,row[3],row[2]);
-      if (distance <= radius) matches.push({distance,row});
+      candidates.push(row);
     }
   }
+  return nearestPlaces(lat, lon, radius, candidates, 'photon-index', dataDate);
+}
+
+export function nearestPlaces(lat: number, lon: number, radius: number, rows: Place[],
+  source: 'photon-index' | 'protomaps', date: string) {
+  const matches = rows.map(row => ({ distance: km(lat,lon,row[3],row[2]), row }))
+    .filter(match => match.distance <= radius);
   const features = [];
   const seen = new Set<string>();
   for (const {row} of matches.sort((a,b) => a.distance-b.distance)) {
@@ -41,5 +47,5 @@ export function indexedPlaces(lat: number, lon: number, radius: number, tags: st
     });
     if (features.length === 50) break;
   }
-  return { type:'FeatureCollection', source:'photon-index', dataDate, features };
+  return { type:'FeatureCollection', source, dataDate:date, features };
 }

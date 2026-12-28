@@ -28,7 +28,7 @@ test('edge refuses unauthenticated, expired, altered and unbounded requests befo
   assert.equal(await run(signed('x'.repeat(769))), 413);
   for (const body of [valid + '&url=https://example.com', valid.replace('41.15','41.1531'),
     valid.replace('2.8','51'), valid.replace('50','100'), valid.replace('-8.61','181.00'),
-    valid.replace('museum','museum%0A'), valid + '&lat=41.15']) {
+    valid.replace('museum','museum%0A'), valid + '&lat=41.15', valid + '&skip_hosted=0', valid + '&skip_hosted=1&skip_hosted=1']) {
     assert.equal(await run(signed(body)), 400);
   }
   assert.equal(upstream.mock.callCount(), 0);
@@ -84,7 +84,85 @@ test('outside the extract only an explicitly configured Photon service is querie
   assert.ok(!JSON.stringify(init).includes(secret));
 });
 
-test('a provider throttle prevents immediate retries', async t => {
+const overseas = valid.replace('41.15','52.52').replace('-8.61','13.40');
+const museum = {type:'Feature', geometry:{type:'Point',coordinates:[13.4,52.52]},
+  properties:{name:'Museum',osm_type:'W',osm_id:42,osm_key:'tourism',osm_value:'museum'}};
+const archive = async () => ({type:'FeatureCollection',dataDate:'2026-03-31',
+  source:'protomaps' as const,features:[museum]});
+
+test('daily limit falls back on the same search, preserves the index, and resumes at reset',async t => {
+  const old = {...process.env};
+  Object.assign(process.env, {RENDER:'true', SUPABASE_URL:origin, SUPABASE_SERVICE_ROLE_KEY:secret});
+  t.after(() => {
+    for (const k of ['RENDER','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']) {
+      if (old[k] == null) delete process.env[k]; else process.env[k] = old[k];
+    }
+  });
+  let clock = Date.now();
+  t.mock.method(Date,'now',()=>clock);
+  let hosted = 0;
+  const backup = t.mock.fn(archive);
+  t.mock.method(globalThis,'fetch',async (url:URL|string,init:RequestInit):Promise<Response>=>{
+    if (String(url) === endpoint) return handlePhoton(new Request(url,init),[secret],'credential',backup);
+    assert.match(String(url),/^https:\/\/api\.heigit\.org\/photon\/v1\/reverse\?/);
+    assert.ok(!String(url).includes('skip_hosted'));
+    hosted++;
+    if (hosted===1) return Response.json({error:'Quota exceeded'},{status:403,headers:{
+      'x-ratelimit-remaining':'0','x-ratelimit-reset':String(Math.floor(clock/1000)+3600),
+    }});
+    return Response.json({features:[museum]});
+  });
+  const query = () => photonPlaces(52.52,13.40,2000,'places');
+  const first=await query();
+  assert.equal(first.length,1);
+  assert.equal(photonAttribution(first[0]!),'© OpenStreetMap contributors via Protomaps · 2026-03-31');
+  clock+=3500_000;
+  assert.deepEqual(await query(),first);
+  assert.ok((await photonPlaces(41.15,-8.61,2000,'places')).every(r=>r.photonDate));
+  assert.ok((await photonPlaces(41.15,-8.61,2000,'places')).length>0);
+  assert.equal(hosted,1);
+  assert.equal(backup.mock.callCount(),2);
+  clock+=101_000;
+  assert.match(photonAttribution((await query())[0]!),/by HeiGIT$/);
+  assert.equal(hosted,2);
+});
+
+test('last credit succeeds and sends reset, quota errors never expose provider responses',async t=>{
+  const now=Date.UTC(2026,11,28,15);
+  t.mock.method(Date,'now',()=>now);
+  for (const [status,headers,error,delay] of [
+    [200,{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(now+7200000)},'',7200],
+    [403,{},'Quota exceeded',900],
+    [403,{},'Access denied',60],
+    [429,{'retry-after':'180'},'',180],
+    [429,{'retry-after':new Date(now+120000).toUTCString()},'',120],
+    [429,{'retry-after':'n/a'},'',60],
+    [403,{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(now/1000+999999)},'',86400],
+    [502,{},'Service unavailable',60],
+  ] as const) {
+    const stub=t.mock.method(globalThis,'fetch',async()=>Response.json(status===200?{features:[museum]}:{error},
+      {status,headers:new Headers(headers)}));
+    const reply=await handlePhoton(signed(overseas),[secret],'credential',archive);
+    assert.equal(reply.status,200);
+    assert.equal(reply.headers.get('x-rumazi-hosted-retry'),String(delay));
+    assert.equal(reply.headers.get('x-rumazi-provider'),status===200?'heigit':'protomaps');
+    assert.deepEqual((await reply.json()).features,[museum]);
+    stub.mock.restore();
+  }
+});
+
+test('an unavailable archive neither invents matches nor disables the local index',async t=>{
+  const upstream=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:429}));
+  const failing=async()=>{throw Error('unavailable')};
+  const reply=await handlePhoton(signed(overseas),[secret],'credential',failing);
+  assert.equal(reply.headers.get('x-rumazi-hosted-retry'),'60');
+  assert.deepEqual((await reply.json()).features,[]);
+  const next=await handlePhoton(signed(valid+'&skip_hosted=1'),[secret],'credential',failing);
+  assert.ok((await next.json()).features.length);
+  assert.equal(upstream.mock.callCount(),1);
+});
+
+test('a gateway throttle prevents immediate retries', async t => {
   const old = {...process.env};
   Object.assign(process.env, {RENDER:'true', SUPABASE_URL:origin, SUPABASE_SERVICE_ROLE_KEY:secret});
   t.after(() => {
