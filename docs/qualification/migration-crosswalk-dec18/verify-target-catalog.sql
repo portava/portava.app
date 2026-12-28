@@ -7,8 +7,8 @@
 --
 -- The expected values come from a disposable local PostgreSQL database. The local harness
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
--- through 4472. The comparison matched on PostgreSQL 16 and 17. The four constraints of
--- rent_buddy_bookings and the two release functions of 4472 were added later and have run on 16 only.
+-- through 4472. The comparison matched on PostgreSQL 16 and 17. This includes the
+-- 4469 interaction pause and the 4470 approval, seating, waitlist and departure functions.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a

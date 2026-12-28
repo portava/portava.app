@@ -12,9 +12,9 @@ ROOT = HERE.parents[2]
 CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
-FORWARD_PIN = "65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2"
-ROLLBACK_PIN = "16c06e819b93b63d7c4c67dbb4a69dceb739366d0c9c1f90eae99ed7d6f48672"
-RESTORE_PIN = "b31fefa07206a90b77d4140d831b3d9f8ae8a6704728a300b535e9f57cef62c1"
+FORWARD_PIN = "e0c18232d9d355ae83dcaf7ddf6c85c90da578862e9bdb8c84cb21af217a3862"
+ROLLBACK_PIN = "f4a9b8d36b7110fb9df8bcdf9c358ed71cbdacf6d33926c1d538e1b61ef2be8f"
+RESTORE_PIN = "824641306f1d6dc7cddf115620966b811fc6a81e9240ba433d299039ff14d52c"
 INVENTORY = {
     MIG: "a082338d8f88ebb2e4fa050ce3bd1572b78d4c68290cfb465c2fbd9887cef9cf",
     UNDO: "46748624349289523d6c3b93ec0ee4a39f198bb2c3be42fafd0905f557422a93",

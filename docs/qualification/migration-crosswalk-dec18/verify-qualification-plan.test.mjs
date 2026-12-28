@@ -81,11 +81,11 @@ test('the combined batch retains all 123 earlier inputs and rejects the previous
   }
 });
 
-test('the reconciled batch changes only the three reviewed digests and rejects the old plan', () => {
-  assert.equal(createHash('sha256').update(combinedPlan).digest('hex'),
-    '8f90cc676c11b913941bf79881dc826ff8f64db75d0b8d5a299c941cd0f38e5a');
-  const before = combinedPlan.trimEnd().split('\n');
-  const after = qualificationPlan.trimEnd().split('\n');
+const firstReconciliation = readFileSync(new URL('dec28-reconciled-first.csv', import.meta.url), 'utf8');
+
+function changedDigests(previous, current) {
+  const before = previous.trimEnd().split('\n');
+  const after = current.trimEnd().split('\n');
   assert.equal(before.length, after.length);
   const changed = [];
   for (let i = 0; i < after.length; i++) {
@@ -96,8 +96,18 @@ test('the reconciled batch changes only the three reviewed digests and rejects t
     row[2] = oldRow[2];
     assert.deepEqual(row, oldRow);
   }
-  assert.deepEqual(changed, ['4468', '4469', '4470']);
+  return changed;
+}
+
+test('retain the first reconciliation and refuse its receipts for the subsequent repairs', () => {
+  assert.equal(createHash('sha256').update(combinedPlan).digest('hex'),
+    '8f90cc676c11b913941bf79881dc826ff8f64db75d0b8d5a299c941cd0f38e5a');
+  assert.equal(createHash('sha256').update(firstReconciliation).digest('hex'),
+    '65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2');
+  assert.deepEqual(changedDigests(combinedPlan, firstReconciliation), ['4468', '4469', '4470']);
+  assert.deepEqual(changedDigests(firstReconciliation, qualificationPlan), ['4467', '4468', '4469', '4470', '4472']);
   for (const major of [16, 17]) {
+    assert.throws(() => verifyQualificationPlan(...fixture(major + '.0'), firstReconciliation), /SHA-256/);
     assert.throws(() => verifyQualificationPlan(...fixture(major + '.0'), combinedPlan), /SHA-256/);
   }
 });

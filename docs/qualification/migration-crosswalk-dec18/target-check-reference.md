@@ -5,7 +5,7 @@ Use this to compare a target after a rollout. It is a local result of December 2
 | Check | Result on the local replay |
 | --- | --- |
 | [verify-target.sql](verify-target.sql) | `RESULT \| REVIEW \| 0 stop, 1 review` |
-| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 2056 facts of 347 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
+| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 2120 facts of 361 objects compared; crosswalk, PostgreSQL 16.15 (Homebrew), as postgres` |
 | [discovery-community-catalog.sql](../discovery-community-catalog.sql) | [its whole output](../discovery-community-catalog.local-4462.txt) |
 
 The one `REVIEW` is expected on a complete target. 4054 takes the access to `ranking_debug_samples` away, and [decision D1](README.md#decision-d1-the-four-server-permissions) leaves 4383 out.
@@ -16,9 +16,7 @@ The one `REVIEW` is expected on a complete target. 4054 takes the access to `ran
 2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 247 release files through 4472 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `1380c39943`.
 3. The first two checks then ran with `psql -X -v ON_ERROR_STOP=1 -f <file>`.
 
-The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4472. The replay gave the same result, and so did a copy of the schema that `pg_dump` made and `psql` restored, apart from the brackets of `rab_package_retires_offers` that the head of the check names. The Discovery catalog of that second database is still the stored output of December 27, apart from the line with the time.
-
-The list of `verify-target-catalog.sql` was compared on PostgreSQL 17.11 as well when it held 2,040 facts of 341 objects ([the record](dec28-reconciled.md)). The four older booking rules and the two release functions of 4472, with what these use, came later and have been read on 16.15 only. 4383, which the replay leaves out, changes none of the 347 objects.
+The latest [joined qualification](dec28-reconciled.md) reproduced the catalog result on both PostgreSQL 16.15 and 17.11 after backup restoration and reapplication. The receipt result above describes a fixture without a retained viewer. The separate synthetic fixture with one retained viewer produces a second review for that row.
 
 `verify-target.sql` is what `make-verifier.mjs` prints from this replay and from the `release`, `shared-ci` and `pr827` orders of December 28 before 4467, of which it reads only the stages that end at 4406 or earlier. The next crosswalk run in CI makes the file again from its own replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body, a changed grant and a rule that should be gone are reported.
 

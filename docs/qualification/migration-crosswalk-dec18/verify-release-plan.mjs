@@ -16,7 +16,7 @@ export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8'
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
-const pin = '65845e64d40af3ed8cc68c46665998be4c0f9ee5f06f20ab0ed4a37965093db2';
+const pin = 'e0c18232d9d355ae83dcaf7ddf6c85c90da578862e9bdb8c84cb21af217a3862';
 
 export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
   verifyPlan(run, rollback, plan, 83);

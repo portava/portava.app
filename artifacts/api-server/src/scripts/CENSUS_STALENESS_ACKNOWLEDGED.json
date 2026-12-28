@@ -6939,7 +6939,8 @@
         "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "4fa36cedc35b87f24e7d0cb8657bf597f80658ef",
         "artifacts/api-server/src/test/db/rabRepeatedHourSlots.db.test.ts": "29eb7cd8b81272f80ab6741f73bacaae11841eb4",
         "artifacts/api-server/src/test/db/rabReviewOneReleaseRule.db.test.ts": "eac0a2f6ddec8d0a9b35165150308bfe915a09fc",
-        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "a7f7a244d44f9ed108fe06a3f75e3dad6b2cbe2e"
+        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "a7f7a244d44f9ed108fe06a3f75e3dad6b2cbe2e",
+        "artifacts/api-server/src/test/db/migratedCatalogSnapshot.ts": "d31df744db10adfde9e10c2776d669a3b61e7fce"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -7198,7 +7199,8 @@
       "review20261228PendingSuggestion": "398642207c. The new message asks the person to check a pending suggestion again. It adds no action, retry or trip write. The existing confirmation endpoint and the command that changes the trip still decide the outcome.",
       "review20261228Joined": "df59dbd570. The 4440 reversal now refuses while 4471 is installed. The test fixtures and rollback coverage account for 4471 before undoing departure logic. The HTTP cases cover duplicate event requests and competing Buddy administrator actions. The new Buddy condition guards reactivation. These changes leave forward trip migration bytes and the approval authority unchanged.",
       "review20261228StorageCase": "1e423643e9. The synthetic folder test checks how the database converts accented uppercase letters before comparing paginated listings. It still compares all 198 combinations with storage.search. No trip, file access, deletion or migration code changed.",
-      "review20261228Integration": "71ecf2ec55. Trip expiry is checked against database time. Joining through a shared invitation preserves a concurrent successful claim. Buddy changes recheck the booking under lock. Reviewed migration and reversal coverage includes payment history, withdrawal, expired proposals, earlier slot and review rules, friendship decisions, delayed event replies and restoration order. The 4440 reversal still refuses while 4471 is installed."
+      "review20261228Integration": "71ecf2ec55. Trip expiry is checked against database time. Joining through a shared invitation preserves a concurrent successful claim. Buddy changes recheck the booking under lock. Reviewed migration and reversal coverage includes payment history, withdrawal, expired proposals, earlier slot and review rules, friendship decisions, delayed event replies and restoration order. The 4440 reversal still refuses while 4471 is installed.",
+      "review20261228Snapshot": "The isolated migration comparison expands implicit access lists with the PostgreSQL defaults for the current owner and object kind. Explicit grants remain compared. No grants are changed by the helper."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -13243,7 +13245,6 @@
     "artifacts/api-server/src/test/db/memoryPostgrestBridge.ts": "46e190ef1bf1cf096c24c4c33b069f4eca9c46b8",
     "artifacts/api-server/src/test/db/memoryProjectorPlaceLane.db.test.ts": "e512b985374efecb63fe7db2d11587db3cac6c74",
     "artifacts/api-server/src/test/db/memorySocialClientBoundary.db.test.ts": "16d14067f0abc7dad6addfae57bf7d7357dc45a5",
-    "artifacts/api-server/src/test/db/migratedCatalogSnapshot.ts": "4d1bf2602900b8e91fe2af4e8fa3f4e4f2837532",
     "artifacts/api-server/src/test/db/moderationReportCapture.db.test.ts": "fb4fbfe598d962a3fa0510735d8c335905d4898a",
     "artifacts/api-server/src/test/db/moderationReportsResolverColumns.db.test.ts": "18e9843af13d640e9208ff5d81a63d385f80883e",
     "artifacts/api-server/src/test/db/passportMemorySources.db.test.ts": "e2b7649e307ae62715c4c66d124fe63e6a70953b",
