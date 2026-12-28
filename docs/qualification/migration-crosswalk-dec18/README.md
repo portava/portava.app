@@ -51,7 +51,7 @@ Two results needed a second look, and neither came from a migration order:
 - **`discoveryAudience.http` was judged as missing on `shared-ci`** although its 24 tests passed. It defines them in another module, and Node reports that module's name. The reporter now names the suite that was started. I repeated this one file on a new copy of the same replay. The two later orders ran with the corrected reporter.
 - **`accountDeletionInterruption` failed once on the control**, after all 242 of its tests had passed. Its last block dropped its database when its connection pool said it had ended, which can be before the server has let the session go. The error then arrives after the last test. The run did not keep the text of that error, so this is the likely cause. Holding the session for a second gave the same failure without the repair and none with it. The block now waits for the session, as the first block of that file already did. No assertion changed. The repaired file passed all 242 tests on all three orders, and the control's row counts that repeat. The reporter now writes such an error to the shard's log.
 
-**The `release` order can no longer be the control for the whole tree.** It ends at 4406. Of eight suites tried there, `releaseContractGaps`, `targetCatalogCheck`, `tripLeave`, `roamRolloutWindow` and `rollbackOrderGuards` fail, because they need later files or PR 827's tables. The [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) still runs that order and compares with it, so its release control and its final comparison stay red until it uses `merged`. I did not change the workflow.
+**The `release` order can no longer be the control for the whole tree.** It ends at 4406. Of eight suites tried there, `releaseContractGaps`, `targetCatalogCheck`, `tripLeave`, `roamRolloutWindow` and `rollbackOrderGuards` fail, because they need later files or PR 827's tables. The [suites workflow](../../../.github/workflows/migration-crosswalk-suites.yml) ran that order and compared with it, so it could not have become green. It uses `merged` now, also with `candidate=true`. GitHub has not run it since.
 
 ### The approved plan no longer fits the files
 
@@ -772,7 +772,7 @@ This plan and the rest of this report were reviewed before they were first publi
 
 ## What is not established
 
-- How the release suites do in one complete hosted run. Every file has a result on `shared-ci`, `pr827-first` and `merged`, [from one Mac](#every-release-suite-on-both-mixed-histories-december-28). The changed suite jobs have not run in GitHub Actions yet, and their `release` control cannot pass with files after 4406.
+- How the release suites do in one complete hosted run. Every file has a result on `shared-ci`, `pr827-first` and `merged`, [from one Mac](#every-release-suite-on-both-mixed-histories-december-28). The changed suite jobs have not run in GitHub Actions yet, nor has their new `merged` control.
 - The live state of any shared target. Grants, triggers, function bodies and row counts there must be read with the verifier by someone with access.
 - Who applied the 53 files to shared CI, and whether servers from both branches run against one database.
 - Behaviour with real data. The rows here are synthetic and few.
@@ -797,7 +797,7 @@ CROSSWALK_CANDIDATE=yes OUT=<folder> SUITES_LIMIT=150m bash docs/qualification/m
 CROSSWALK_CANDIDATE=yes node docs/qualification/migration-crosswalk-dec18/compare-suites.mjs --in <folder> --control merged
 ```
 
-Run `merged` without `CROSSWALK_CANDIDATE`, which accepts only the approved orders.
+`merged`, the control, runs the same way.
 
 A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
 

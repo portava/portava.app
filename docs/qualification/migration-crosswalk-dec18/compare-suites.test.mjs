@@ -147,3 +147,15 @@ test('candidate requires all six approved runs, unchanged test names and no expe
   result('pr827', 'shared-ci', 'renamed', 'pass');
   assert.equal(run(), 1);
 });
+
+test('the workflow runs the control that it compares with, and candidate mode accepts every order it runs', () => {
+  const flow = readFileSync(script('../../../.github/workflows/migration-crosswalk-suites.yml'), 'utf8');
+  const control = /compare-suites\.mjs" --in out --control (\w+)/.exec(flow)?.[1];
+  const modes = [...flow.matchAll(/'(\[\{"tree".*?\])'/g)].map(m => JSON.parse(m[1]));
+  assert.equal(modes.length, 2);
+  // The release order ends at 4406, so on a tree with later files its suites cannot pass.
+  assert.equal(control, 'merged');
+  for (const mode of modes) assert.equal(mode.filter(j => j.tree === 'release' && j.arm === control).length, 1);
+  const accepted = /case "\$arm" in([\s\S]*?)esac/.exec(readFileSync(script('run-suites.sh'), 'utf8'))[1];
+  for (const { arm } of modes[0]) assert.match(accepted, new RegExp(`(^|[\\s|])${arm}[|)]`));
+});

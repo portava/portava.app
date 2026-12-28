@@ -38,12 +38,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both modes run all suites on the clean controls and both mixed histories.
+        # Both modes run all suites on the clean controls and both mixed histories. "merged" is the clean
+        # order of the whole release tree: files after 4406 need tables that only PR 827 creates.
         # Historical mode also reproduces rejected grants and draft payout triggers.
         include: >-
           ${{ fromJSON(inputs.candidate &&
-          '[{"tree":"release","arm":"release"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"}]' ||
-          '[{"tree":"release","arm":"release"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"},{"tree":"release","arm":"shared-ci-4383"},{"tree":"release","arm":"shared-ci+cdef"},{"tree":"pr827","arm":"shared-ci+cdef"}]') }}
+          '[{"tree":"release","arm":"merged"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"}]' ||
+          '[{"tree":"release","arm":"merged"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"},{"tree":"release","arm":"shared-ci-4383"},{"tree":"release","arm":"shared-ci+cdef"},{"tree":"pr827","arm":"shared-ci+cdef"}]') }}
     env:
       OUT: ${{ github.workspace }}/crosswalk-out
     steps:
@@ -114,7 +115,7 @@ jobs:
           pattern: suites-*
           path: out
           merge-multiple: true
-      - run: node "$CROSSWALK/compare-suites.mjs" --in out
+      - run: node "$CROSSWALK/compare-suites.mjs" --in out --control merged
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
