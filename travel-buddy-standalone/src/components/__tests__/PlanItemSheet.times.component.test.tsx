@@ -131,10 +131,18 @@ it('a day chosen before the page was left is still in the form after it; and a f
   await view.rerender(sheet(draft));
   expect(mockPickers.day!.value!.getDate()).toBe(12);
   expect(onDiscard).not.toHaveBeenCalled();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const answer = (text: string) => act(async () => { alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!(); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
+  await answer('Keep editing');
+  expect([onDiscard.mock.calls.length, onClose.mock.calls]).toEqual([0, []]);
+  await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
+  await answer('Discard');
   expect([onDiscard.mock.calls.length, onClose.mock.calls]).toEqual([1, [[false]]]);
   await act(async () => { fireEvent.press(screen.getByLabelText('Cancel item editing')); });
+  await answer('Discard');
   expect(onDiscard).toHaveBeenCalledTimes(2);
+  alert.mockRestore();
 });
 
 it('takes back an hour that may have been saved for an item without one', async () => {
