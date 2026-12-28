@@ -1871,4 +1871,14 @@ describe("T366 — PIN for the reviewed snapshotCacheUtils and deviceTiming modu
     assert.deepEqual(callArguments(read("src/hooks/useMessaging.ts"), "recordScreen"),
       [["'Inbox'", "'cold'", "'saved'", "mountedAtRef.current"], ["'Conversation'", "'cold'", "'saved'", "mountedAtRef.current"]]);
   });
+
+  it("covers keeps how to close the sheets that are open now, and takes each one out again", () => {
+    const mod = read("src/lib/covers.ts");
+    assert.deepEqual(w5mb.moduleStateBindings(codeUnits(mod)), ["covers"]);
+    assert.match(mod, /type Cover = \{ back: \(\) => void;\s*mayGo\?: \(\) => Promise<boolean> \};/);
+    assert.deepEqual(callArguments(mod, "covers.push"), [["cover"]]);
+    assert.match(mod, /const cover = \{ back, mayGo \};/);
+    assert.match(mod, /return \(\) => \{ const at = covers\.indexOf\(cover\); if \(at !== -1\) covers\.splice\(at, 1\); \};/);
+    assert.doesNotMatch(mod, /export (const|let|function) covers\b/, "nobody outside reads the list");
+  });
 });
