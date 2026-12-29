@@ -1100,12 +1100,14 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   // direct upsert below, exactly as before.
   const kernelApprove = await tripKernel(), env = kernelApprove ? readCommandEnvelope(req) : null;
   if (env && !env.ok) { sendError(res, "invalid_payload", env.message); return; }
-  const readSeat = () => sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
+  const readSeat = () => sc.from("trip_members").select("role, status, permissions, created_at").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
   let { data: existingRow, error: existingErr } = await readSeat();
-  if (existingErr) { if (!kernelApprove) throw readUnavailable("trip_members", existingErr); sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return; // the upsert below would restore an ended membership
+  if (existingErr) { if (!kernelApprove) throw readUnavailable("trip_members", existingErr); sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return;
   const claim = await claimForApproval(res, sc, req_, user.id); if (!claim) return; // from here on nothing else answers this request: see the foot of this file
-  if (claim.resumed) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) { await reopenRefused(sc, requestId, claim, claim.found); throw readUnavailable("trip_members", existingErr); } if (refuseInactiveMembership(res, existingRow)) { await reopenRefused(sc, requestId, claim); return; } }
-  let seated = claim.resumed && !!existingRow && (existingRow as any).role !== "invited"; // the approval that stopped had given the seat already
+  const hadPlace = !!existingRow;
+  if (claim.resumed || (existingRow && !kernelApprove)) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) { await reopenRefused(sc, requestId, claim, claim.found); throw readUnavailable("trip_members", existingErr); } if (refuseInactiveMembership(res, existingRow)) { await reopenRefused(sc, requestId, claim); return; } }
+  if (hadPlace && !existingRow) { await reopenRefused(sc, requestId, claim); sendError(res, "invalid_state_transition", REQUEST_CHANGED); return; } // declined, or removed by the organizer, since the first look: not somebody new
+  let seated = !!existingRow && (claim.resumed ? (existingRow as any).role !== "invited" : !kernelApprove && (existingRow as any).role === "member"); // the approval that stopped had given the seat already; or, without the kernel, they came by themselves and there is nothing to write
   const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString(); /* one reading for the check and what is stored */ if (!seated && nowMs > claim.seatBy) { await reopenRefused(sc, requestId, claim); sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
   if (!seated && kernelApprove && env) {
     const r = await executeTripCommand(kernelApprove, {
@@ -1118,17 +1120,18 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
         : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: nowIso },
     });
     if (!r.ok) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || certainlyNotStored(r)) await reopenRefused(sc, requestId, claim); if (r.reason === "TRIP_AUTH_NOT_INVITED") notOffered(); else sendKernelRejection(res, r, req.log); return; }
+    if (r.duplicate && !await seatedMeanwhile(res, sc, requestId, claim, readSeat)) return; // the answer of an earlier approval with the same key: nothing was written now, and they may have been removed since
     setTripVersionHeader(res, r.version);
     seated = true;
   }
 
-  // Without the kernel, and only when nobody is seated yet:
-  // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
-  const { error: memErr } = seated ? { error: null } : await sc
-    .from("trip_members")
+  // Without the kernel, and only when nobody is seated yet. A place that changed since it was read is not written over: they may have left.
+  const changed = seated || !existingRow ? null : await memberUnderLock(sc, tripId, (trip as any).owner_id, requestedUserId, existingRow); // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above
+  const { data: given, error: memErr } = seated ? { data: null, error: null } : changed ?? await sc.from("trip_members")
     .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: nowIso },
-             { onConflict: "trip_id,user_id" });
-  if (memErr) { if (certainlyNotStored(memErr)) await reopenRefused(sc, requestId, claim); const refused = refusedPlace(memErr); if (!refused) sendError(res, "db_error", memErr.message); else if (refused.reason === "TRIP_AUTH_NOT_INVITED") notOffered(); else sendKernelRejection(res, refused, req.log); return; }
+             { onConflict: "trip_id,user_id", ...(existingRow ? {} : { ignoreDuplicates: true }) }).select("user_id");
+  if (!memErr && given?.length === 0 && !await seatedMeanwhile(res, sc, requestId, claim, readSeat)) return;
+  if (memErr) { if (certainlyNotStored(memErr)) await reopenRefused(sc, requestId, claim); const refused = refusedPlace(memErr) ?? (isTripFull(memErr) ? { ok: false as const, reason: "TRIP_PARTICIPANT_CAPACITY_REACHED" as const, contractVersion: null } : null); if (!refused) sendError(res, "db_error", memErr.message); else if (refused.reason === "TRIP_AUTH_NOT_INVITED") notOffered(); else sendKernelRejection(res, refused, req.log); return; }
 
   // The member row above is committed by this point, so a request that stays
   // 'pending' here is the WORST outcome this route has: the user IS on the trip
@@ -3720,4 +3723,29 @@ async function joinByOwnInvitation(req: Request, res: Response, sc: any, tripId:
   void notifyTripInviteAccepted(sc, { actorId: userId, hostId: host, tripId }); // the organizer invited them by name, and hears of it as when they accept in Requests
   await logActivity(sc, tripId, userId, "joined_via_invite_link", { linkId });
   res.status(201).json({ status: "joined", tripId, role: "member" });
+}
+
+/**
+ * Somebody invited, or on the trip in another role, becomes a member by an approval without the kernel: under the lock of the
+ * trip, and only while the row is the one that was read (4473). The organizer's own row is never changed. No rows: it changed. Null: the database does not know the function.
+ */
+async function memberUnderLock(sc: any, tripId: string, ownerId: string, person: string, seen: any): Promise<{ data: unknown[] | null; error: any } | null> {
+  const { data, error } = await sc.rpc("trip_legacy_role_change", { p_trip: tripId, p_host: ownerId, p_person: person, p_role: "member",
+    p_seen: { role: seen.role, status: seen.status ?? null, created_at: seen.created_at ?? null } });
+  if (error) return ["PGRST202", "42883", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"].includes(error.code) ? null : { data: null, error };
+  if (data?.ok === true) return { data: [person], error: null };
+  if (data?.reason === "TRIP_PARTICIPANT_CHANGED") return { data: [], error: null };
+  // In the words of 4473 for a new row, so that both are answered the same.
+  const word = data?.reason === "TRIP_LIFECYCLE_ENDED" ? "trip_ended" : data?.reason === "TRIP_AUTH_NOT_INVITED" ? "trip_place_refused" : null;
+  return { data: null, error: word ? { code: "P0001", message: word } : { message: "trip_legacy_role_change gave no answer" } };
+}
+
+/** The place changed after it was read, and nothing was written. True: they are on the trip by now, and the request can be closed. False: it has answered, and the request is open again. */
+async function seatedMeanwhile(res: Response, sc: any, requestId: string, claim: ApprovalClaim, readSeat: () => any): Promise<boolean> {
+  const { data: seat, error } = await readSeat();
+  if (error) { await reopenRefused(sc, requestId, claim, claim.found); throw readUnavailable("trip_members", error); }
+  if (seat && seat.role !== "invited" && isAcceptedStatus(seat) && !isOnlyTheRecord(seat)) return true;
+  await reopenRefused(sc, requestId, claim);
+  if (!refuseInactiveMembership(res, seat)) sendError(res, "invalid_state_transition", REQUEST_CHANGED);
+  return false;
 }

@@ -410,7 +410,7 @@ function places(withMigration: boolean) {
       assert.deepEqual([seat.status, seat.body.error, d.place(added)], [410, "gone", null], got(seat));
       const e = trip(), waiting = person("placeguest"), wish = (await e.ask(waiting)).body.requestId as string;
       await e.invite(waiting);
-      const [taken] = await during(at, () => e.answer(e.owner, wish, "approve"), () => e.say("cancel"));
+      const [taken] = await during(on ? KERNEL : ROLE, () => e.answer(e.owner, wish, "approve"), () => e.say("cancel"));
       assert.deepEqual([taken.status, e.place(waiting)], [410, "invited/accepted"], got(taken));
       for (const [word, answer] of [["cancel", [410, "gone"]], ["complete", [410, "gone"]], ["archive", [410, "gone"]], ["block", null]] as const) {
         const f = trip(), open = person("placeguest");

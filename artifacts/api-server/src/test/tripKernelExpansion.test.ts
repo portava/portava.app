@@ -404,7 +404,7 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
         assert.deepEqual([w[0].table, w[0].verb, w[0].payload.status], ["trips", "update", "archived"]); } },
     { name: "POST /trips/:id/join-requests/:rid/approve (upsert, no read-first)", run: (p) => call(p, "POST", `/api/trips/${TRIP}/join-requests/${REQ}/approve`, "alice-tok"),
       expect: (s, r) => { assert.equal(r.status, 200); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.equal(w[0].verb, "upsert"); assert.deepEqual(w[0].payload.opts, { onConflict: "trip_id,user_id" });
+        assert.equal(w[0].verb, "upsert"); assert.deepEqual(w[0].payload.opts, { onConflict: "trip_id,user_id", ignoreDuplicates: true }, "a place that is there by then is not written over");
         const { joined_at, ...rest } = w[0].payload.row; assert.match(joined_at, ISO);
         assert.deepEqual(rest, { trip_id: TRIP, user_id: CAROL, role: "member", status: "accepted" }); } },
     { name: "POST /trips/invite-link/:token/accept (insert)", run: (p) => call(p, "POST", `/api/trips/invite-link/${TOKEN}/accept`, "carol-tok"),
