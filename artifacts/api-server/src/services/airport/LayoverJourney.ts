@@ -759,11 +759,12 @@ export type AttachResult =
  * Nothing the client says is taken for true but the ids. Everything is read
  * again, everything the answer needs is read BEFORE the write, and the write is
  * the last thing that can fail: a layover that was linked is never answered with
- * "could not be read".
+ * "could not be read". When the layover was changed meanwhile, all of it is decided again.
  */
 export async function attachSessionToFlights(
   db: SupabaseClient,
   args: { sessionId: string; userId: string; tripId: string; arrivalSegmentId: string | null; departureSegmentId: string | null; nowMs: number },
+  triesLeft = DECIDE_AGAIN,
 ): Promise<AttachResult> {
   const refuse = (reason: AttachRefusal, message: string, more: { unknowns?: string[]; otherSessionId?: string } = {}): AttachResult => ({ ok: false, reason, message, ...more });
 
@@ -825,13 +826,15 @@ export async function attachSessionToFlights(
     ...(departure && connection.state === "CANCELLED" ? { state: "DETECTED" as const } : {}),
   }, {
     flightLink: { tripId: trip.id, previousTripId: session.tripId, arrivalSegmentId: arrival?.id ?? null, departureSegmentId: departure?.id ?? null },
-  });
+  }, session);
   if (!written.ok) {
     if (written.refusal === "pair_in_use") return refuse("pair_in_use", PAIR_IN_USE);
     if (written.refusal === "flight_gone") return refuse("flight_not_in_trip", "No such flight on this trip");
     return refuse("write_failed", `Your layover could not be linked to these flights. ${TRY_AGAIN}`);
   }
-  if (!written.linked) return refuse("session_not_active", notActiveMessage("completed")); // it ended while this was being decided
+  if (!written.linked) { // it ended, was moved or got other times while this was being decided
+    return triesLeft > 0 ? attachSessionToFlights(db, args, triesLeft - 1) : refuse("write_failed", `Your layover could not be linked to these flights. ${TRY_AGAIN}`);
+  }
   const now: LinkedSession = written.linked;
   return {
     ok: true,
@@ -860,7 +863,7 @@ export type DetachResult =
  * What is answered is the journey of a layover that is out already, and it is read before the write, so that a layover
  * that was taken out is never answered with "could not be read". For one that is in no trip nothing is written.
  */
-export async function detachSession(db: SupabaseClient, args: { sessionId: string; userId: string; nowMs: number }): Promise<DetachResult> {
+export async function detachSession(db: SupabaseClient, args: { sessionId: string; userId: string; nowMs: number }, triesLeft = DECIDE_AGAIN): Promise<DetachResult> {
   const read = await readLinkedSession(db, args.sessionId, args.userId);
   if (!read.ok) return refuseRead("session_unreadable", `Your layover could not be loaded. ${TRY_AGAIN}`);
   if (!read.found) return refuseRead("session_not_found", "Session not found");
@@ -876,11 +879,15 @@ export async function detachSession(db: SupabaseClient, args: { sessionId: strin
   if ([session.tripId, connection.arrivalSegmentId, connection.departureSegmentId, connection.connectionType].some((v) => v !== null)) {
     const written = await unlinkSessionFromTrip(db, session.id, args.userId, session.tripId);
     if (!written.ok) return { ok: false, reason: "write_failed", message: `Your layover could not be taken out of this trip. ${TRY_AGAIN}` };
-    if (!written.unlinked) return { ok: false, reason: "session_not_active", message: notActiveMessage("completed") }; // it ended while this was being decided
+    if (!written.unlinked) { // it ended, or was moved, while this was being decided
+      return triesLeft > 0 ? detachSession(db, args, triesLeft - 1) : { ok: false, reason: "write_failed", message: `Your layover could not be taken out of this trip. ${TRY_AGAIN}` };
+    }
   }
   return { ok: true, journey: answer.journey, sessionId: session.id, previousTripId: session.tripId };
 }
 
+/** How often a layover that keeps changing is looked at again before its traveller is asked to try later. */
+const DECIDE_AGAIN = 3;
 const PAIR_IN_USE = "You already have a layover for these two flights.";
 
 function notActiveMessage(status: LayoverSession["status"]): string {

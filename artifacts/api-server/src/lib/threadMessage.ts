@@ -44,7 +44,7 @@ import { logger } from "./logger.js";
 import { guardTelegraphThreadWrite, type ThreadWriteRefusal } from "./telegraphThreadWrite.js";
 
 export type PostPlainThreadMessageResult =
-  | { ok: true; messageId: string; createdAt: string }
+  | { ok: true; messageId: string; createdAt: string; /** It was sent before with this key. Nothing was written now. */ replayed?: true }
   /** The thread is end-to-end encrypted. Nothing was written. */
   | { ok: false; reason: "e2ee" }
   /** The `is_e2ee` read failed, so it is not known whether it is safe. Nothing was written. */
@@ -52,7 +52,7 @@ export type PostPlainThreadMessageResult =
   /** The thread row is absent. Nothing was written. */
   | { ok: false; reason: "no_thread" }
   /** The insert itself was rejected. Nothing was written. */
-  | { ok: false; reason: "insert_failed" }
+  | { ok: false; reason: "insert_failed" } | /** The key belongs to another message. Nothing was written. */ { ok: false; reason: "key_reused" }
   /**
    * A send gate refused (the messaging stop, membership, a block, a Trust
    * restriction, the burst limit). Nothing was written. `degraded_unavailable`
@@ -74,9 +74,9 @@ export type PostPlainThreadMessageResult =
  */
 export async function postPlainThreadMessage(
   sc: SupabaseClient,
-  params: { threadId: string; senderId: string; body: string; subtype?: string | null },
+  params: { threadId: string; senderId: string; body: string; subtype?: string | null; /** One composed message (Telegraph §17.2): the same key again answers with the first one. Used while that switch is on. */ idempotencyKey?: unknown },
 ): Promise<PostPlainThreadMessageResult> {
-  const { threadId, senderId, body } = params;
+  const { threadId, senderId, body } = params; const given = parseIdempotencyKey(params.idempotencyKey), key = given && await idempotentSendEnabled(sc) ? given : null; if (key) { const sent = await sentBefore(sc, params, key); if (sent) return sent; }
 
   // The six send gates, before anything is read or written here.
   const guard = await guardTelegraphThreadWrite(sc, threadId, senderId, { groupSend: { text: body } });
@@ -116,12 +116,12 @@ export async function postPlainThreadMessage(
       content_ref: prepared.contentRef,
       created_at: now,
       msg_type: "text",
-      subtype: params.subtype ?? null,
+      subtype: params.subtype ?? null, ...(key ? { idempotency_key: key, client_message_id: key } : {}),
     })
     .select("id, created_at")
     .single();
 
-  if (msgErr || !msg) {
+  if (key && isIdempotencyConflict(msgErr)) { const sent = await sentBefore(sc, params, key); if (sent) return sent; } if (msgErr || !msg) {
     logger.error({ err: msgErr, threadId }, "postPlainThreadMessage: insert failed");
     return { ok: false, reason: "insert_failed" };
   }
@@ -163,4 +163,17 @@ export async function postPlainThreadMessage(
   }
 
   return { ok: true, messageId: (msg as { id: string }).id, createdAt: (msg as { created_at: string }).created_at };
+}
+
+import { findIdempotentReplay, idempotentSendEnabled, isIdempotencyConflict, parseIdempotencyKey, replayDecision } from "../services/telegraphReliability.js";
+/** The answer for a message that this sender has sent to this thread with this key before; null when there is none. */
+async function sentBefore(sc: SupabaseClient, params: { threadId: string; senderId: string; body: string; subtype?: string | null }, key: string): Promise<PostPlainThreadMessageResult | null> {
+  const found = await findIdempotentReplay(sc, params.threadId, params.senderId, key);
+  if (found.kind === "none") return null;
+  if (found.kind === "failed") {
+    logger.error({ err: found.err, threadId: params.threadId }, "postPlainThreadMessage: an earlier send with this key could not be looked for — refusing rather than sending it twice");
+    return { ok: false, reason: "unverifiable" };
+  }
+  const sent = { body: prepareLegacyCardWrite({ body: params.body, msg_type: "text", subtype: params.subtype }).body, ciphertext: null, msgType: "text", subtype: params.subtype ?? null, replyToId: null };
+  return replayDecision(found.row, sent, false) === "replay" ? { ok: true, messageId: found.row.id, createdAt: found.row.created_at, replayed: true } : { ok: false, reason: "key_reused" };
 }

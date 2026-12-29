@@ -949,3 +949,11 @@ describe('when each leg of the measured way back ends', () => {
     ]);
   });
 });
+
+test('after a timer has ended another one can be set up for the next trip into the city', async () => {
+  const overview=overviewFixture();
+  overview.safeReturnProduct={available:true,reason:null,certifiedDeadline:HARD_RETURN,session:{id:'timer',userId:'traveler',status:'cancelled',timerStartAt:null,timerEndAt:HARD_RETURN,liveShareEnabled:false} as never};
+  await render(<CardUnderTest overview={overview} nowMs={CERTIFIED_MS} canAbort />);
+  expect(screen.getByText('Safe Return has ended.')).toBeTruthy();
+  expect(screen.getByTestId('layover-product-setup')).toBeTruthy();
+});

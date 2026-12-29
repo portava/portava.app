@@ -356,14 +356,14 @@ function LayoverReturnProduct({sessionId,initial,onReported}:{sessionId:string;i
     const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrival.current.id); if(result.ok) {arrival.current=null;onReported?.();} // stored, also when the timer could not be closed
     if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError('Your return timer could not be closed. Please retry the airport check-in.');return {ok:false};}
     // The server's receipt is enough. The read that follows has no time limit, and nothing waits for it.
-    if(alive.current){setError(null);setState(s=>s.session?{...s,session:{...s.session,status:'safe'}}:s);}
+    if(alive.current){setError(null);setState(s=>s.session?{...s,certifiedDeadline:null,session:{...s.session,status:'safe'}}:s);}
     void refresh();return {ok:true};
   };
   if(!state.available) return error ? <Text style={styles.stale}>{error}</Text> : null;
   const active=state.session && ['pending','active','missed'].includes(state.session.status);
   return <View testID="layover-safe-return-product">
     {error ? <Text style={styles.stale}>{error}</Text> : null}
-    {active && state.session ? <ActiveSafeReturnCard session={state.session} deadlineLocked onConfirmArrival={arrive} onSessionEnded={() => {void refresh();}} onSessionUpdated={(session) => setState(s=>({...s,session}))} /> : state.session ? <Text style={styles.contractSub}>Safe Return has ended.</Text> : <Pressable testID="layover-product-setup" accessibilityRole="button" onPress={() => setSetup(true)}><Text style={styles.contractSub}>Use Safe Return for this trip back</Text></Pressable>}
+    {active && state.session ? <ActiveSafeReturnCard session={state.session} deadlineLocked onConfirmArrival={arrive} onSessionEnded={() => {void refresh();}} onSessionUpdated={(session) => setState(s=>({...s,session}))} /> : <>{state.session ? <Text style={styles.contractSub}>Safe Return has ended.</Text> : null}{state.certifiedDeadline ? <Pressable testID="layover-product-setup" accessibilityRole="button" onPress={() => setSetup(true)}><Text style={styles.contractSub}>Use Safe Return for this trip back</Text></Pressable> : null}</>}
     <SafeReturnSetupSheet visible={setup} onClose={() => setSetup(false)} onStarted={() => {void refresh();}} layoverSessionId={sessionId} certifiedDeadline={state.certifiedDeadline ?? undefined} suggestionReason="Use your certified airport return deadline. Choose who, if anyone, should be alerted if you miss it." />
   </View>;
 }

@@ -224,7 +224,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
 
   return {
     from,
-    rpc(fn: string) { if (["notification_insert_unless_duplicate", "layover_crew_create", "layover_crew_join"].includes(fn)) return Promise.resolve({ data: null, error: { code: "PGRST202", message: "this double models the store before these functions" } }); // NotificationService and LayoverCrewStore (before 4478) then write by themselves, which this double models
+    rpc(fn: string) { const missing = withoutLayoverDecisions(fn); if (missing) return missing as never; if (["notification_insert_unless_duplicate", "layover_crew_create", "layover_crew_join"].includes(fn)) return Promise.resolve({ data: null, error: { code: "PGRST202", message: "this double models the store before these functions" } }); // NotificationService and LayoverCrewStore (before 4478) then write by themselves, which this double models
       throw new Error(
         `fakeLayoverDb does not model rpc (called "${fn}"). A double that answers every rpc with a plausible ` +
           "shape is exactly what hid the dead writes; use fakeMapDb or failClosedSupabase, which take explicit handlers.",
@@ -275,3 +275,4 @@ export function sessionRow(over: Row = {}, opts: { nowMs?: number } = {}): Row {
     ...over,
   };
 }
+import { withoutLayoverDecisions } from "./layoverDecisionsMissing.js";

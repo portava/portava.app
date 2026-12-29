@@ -117,7 +117,7 @@ async function moveOwnLayovers(db: SupabaseClient, a: FlightChange, opts: Pick<A
     const own = await readOwnLayovers(db, after.id, actorUserId);
     if (!own.ok) return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
     const concerned = own.rows.filter((r) => asked.has(sideOf(r, after.id)));
-    const rows = concerned.filter((r) => r.status === "active" && moved.has(sideOf(r, after.id)));
+    const rows = concerned.filter((r) => (r.status === "active" || r.status === "returning") && moved.has(sideOf(r, after.id)));
     const outcome: SegmentOutcome = { segmentId: after.id, tripId: after.tripId, recorded: true, duplicate: false, changes, replan: [], sessions: [] };
     await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: "traveller", observedAt: new Date(opts.nowMs).toISOString() }, { ...opts, cause: "flightEdit" });
     for (const s of outcome.sessions) {

@@ -102,7 +102,7 @@ export type DisruptionStateRead =
       baselineDepartureTime: string | null;
       /** `"ledger"` when a transition was found, `"default"` when none ever was. */
       source: "ledger" | "default";
-      recordedAt: string | null;
+      recordedAt: string | null; /** The row it was read from; null when there is none. */ rowId?: string | null;
     }
   | { ok: false; message: string };
 
@@ -154,11 +154,11 @@ export async function readDisruptionState(
       baselineDepartureTime:
         typeof d.baselineDepartureTime === "string" ? d.baselineDepartureTime : null,
       source: "ledger",
-      recordedAt: (row as any)?.created_at ?? null,
+      recordedAt: (row as any)?.created_at ?? null, rowId: (row as any)?.id ?? null,
     };
   }
 
-  if (exhausted) { logger.warn({ sessionId, rows: DISRUPTION_LEDGER_SCAN_LIMIT }, "layover disruption ledger: a full page of rows carrying a disruption, none of them a record — refusing rather than assuming CONNECTION"); return { ok: false, message: "layover disruption history holds no readable record in its newest rows; the state cannot be established" }; } return { ok: true, state: "CONNECTION", baselineDepartureTime: null, source: "default", recordedAt: null };
+  if (exhausted) { logger.warn({ sessionId, rows: DISRUPTION_LEDGER_SCAN_LIMIT }, "layover disruption ledger: a full page of rows carrying a disruption, none of them a record — refusing rather than assuming CONNECTION"); return { ok: false, message: "layover disruption history holds no readable record in its newest rows; the state cannot be established" }; } return { ok: true, state: "CONNECTION", baselineDepartureTime: null, source: "default", recordedAt: null, rowId: null };
 }
 
 export type DisruptionWrite = { ok: true; entry: DisruptionLedgerEntry } | { ok: false; message: string };
@@ -171,7 +171,7 @@ export type DisruptionWrite = { ok: true; entry: DisruptionLedgerEntry } | { ok:
  * stale state and can tell a cancelled traveller they are merely delayed —
  * the defect this whole file is about, arriving by a different door.
  */
-export async function recordDisruptionState(
+async function insertDisruption( // for a database without 4477, through recordDisruptionState at the end of this file
   db: SupabaseClient,
   input: {
     sessionId: string;
@@ -306,7 +306,7 @@ async function readDisruptionLedgerRows(
 ): Promise<{ data: unknown[] | null; error: any; exhausted: boolean }> {
   const q: any = db
     .from("layover_events")
-    .select("metadata, created_at, event_type")
+    .select("id, metadata, created_at, event_type")
     .eq("session_id", sessionId)
     .eq("user_id", userId)
     .eq("event_type", DISRUPTION_LEDGER_EVENT_TYPE);
@@ -316,3 +316,40 @@ async function readDisruptionLedgerRows(
   const holdsRecord = rows.some((r: any) => r?.metadata?.disruption && typeof r.metadata.disruption === "object");
   return { data: rows, error: null, exhausted: !holdsRecord && rows.length >= DISRUPTION_LEDGER_SCAN_LIMIT };
 }
+
+// ═══ A report counts on top of the last one, not on top of the one that was read ═══
+
+const REPORT_TRIES = 4;
+/**
+ * Records what was reported. `decide` says what a report means after the one before it. When another one was stored since
+ * `prior` was read, it is decided again from that one, so a delay that is stored after a cancellation leaves the flight
+ * cancelled. 4477's function compares and stores in one step; a database without it is read once more right before.
+ */
+export async function recordDisruptionState(
+  db: SupabaseClient,
+  input: { sessionId: string; userId: string; departureTime: string | null; nowMs: number; certification: Record<string, unknown> },
+  first: Extract<DisruptionStateRead, { ok: true }>,
+  decide: (prior: Extract<DisruptionStateRead, { ok: true }>) => { state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string },
+): Promise<{ written: DisruptionWrite; prior: Extract<DisruptionStateRead, { ok: true }>; state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string }> {
+  let prior = first, decided = decide(prior);
+  for (let tries = 0; tries < REPORT_TRIES; tries += 1) {
+    const entry: DisruptionLedgerEntry = {
+      ledgerVersion: LAYOVER_DISRUPTION_LEDGER_VERSION, state: decided.state, previousState: prior.state, event: decided.event,
+      baselineDepartureTime: decided.baselineDepartureTime, departureTime: input.departureTime, recordedAt: new Date(input.nowMs).toISOString(),
+    };
+    const { data, error } = await db.rpc("layover_disruption_record", {
+      p_session: input.sessionId, p_user: input.userId, p_seen: prior.rowId ?? null, p_metadata: { disruption: entry, certification: input.certification },
+    });
+    if (!error && (data as { result?: string } | null)?.result === "recorded") return { written: { ok: true, entry }, prior, ...decided };
+    if (error && !isMissingFunction(error) || !error && (data as { result?: string } | null)?.result !== "changed") {
+      logger.error({ err: error, sessionId: input.sessionId, state: decided.state }, "layover disruption transition NOT recorded — the next read will be stale");
+      return { written: { ok: false, message: String(error?.message ?? "layover_events unwritable") }, prior, ...decided };
+    }
+    const now = await readDisruptionState(db, input.sessionId, input.userId);
+    if (!now.ok) return { written: { ok: false, message: now.message }, prior, ...decided };
+    prior = error ? now : { ...now, rowId: String((data as { id: unknown }).id) }; decided = decide(prior);
+    if (error) return { written: await insertDisruption(db, { ...input, previousState: prior.state, ...decided }), prior, ...decided };
+  }
+  return { written: { ok: false, message: "the reports on this layover keep changing" }, prior, ...decided };
+}
+import { isMissingFunction } from "./LayoverSessionService.js";

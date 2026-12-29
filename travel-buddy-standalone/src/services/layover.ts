@@ -1567,7 +1567,7 @@ export async function getLayoverBuddies(sessionId: string): Promise<LayoverBuddi
  * names why not (`e2ee` | `unverifiable` | `no_thread` | `insert_failed`) so
  * the caller can say something true rather than something reassuring.
  */
-export async function sendLayoverTelegraph(sessionId: string, message: string): Promise<{
+export async function sendLayoverTelegraph(sessionId: string, message: string, /** One question of the traveller: sent again after a lost reply, it is in the chat once. */ clientId?: string): Promise<{
   intent: string;
   city: string | null;
   threadId: string | null;
@@ -1576,7 +1576,7 @@ export async function sendLayoverTelegraph(sessionId: string, message: string): 
 } | null> {
   const res = await authedFetch(airportUrl('sessions', sessionId, 'telegraph'), {
     method: 'POST',
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, ...(clientId ? { clientId } : {}) }),
   });
   if (!res.ok) return null;
   return res.json();

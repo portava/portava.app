@@ -43,7 +43,7 @@ import {
   type ConstraintStorage,
   type DeclareRefusal,
 } from "../services/layover/LayoverConstraintService.js";
-import { readConstraintFlags } from "../services/layover/LayoverConstraintStore.js";
+import { readConstraintFlags, readLatestConstraints } from "../services/layover/LayoverConstraintStore.js";
 import { persistDecision } from "../services/layover/LayoverDecisionStore.js";
 
 const router = Router();
@@ -185,7 +185,7 @@ export type CreationConstraints =
 export async function declareConstraintsAtCreation(
   sc: any,
   session: LayoverSession,
-  body: ConstraintPatch,
+  body: ConstraintPatch, /** It was started before: what has been declared since then stands. */ existed = false,
 ): Promise<{ constraints?: CreationConstraints }> {
   const patch: ConstraintPatch = {
     ...(body.baggageMode !== undefined ? { baggageMode: body.baggageMode } : {}),
@@ -221,7 +221,7 @@ export async function declareConstraintsAtCreation(
       },
     };
   }
-
+  if (existed) { const latest = await readLatestConstraints(sc, session.id); if (latest.state === "declared") return { constraints: { stored: "versioned", version: latest.set.version, unsaved: [], sessionSynced: true } }; }
   const resolved = await resolveSessionAirport(sc, session);
   if (!resolved.ok) {
     return {

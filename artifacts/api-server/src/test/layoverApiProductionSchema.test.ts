@@ -251,7 +251,7 @@ function makeProductionSchemaClient(seed: Record<string, Row[]>, users: Record<s
   return {
     client: {
       from,
-      rpc(fn: string): never {
+      rpc(fn: string): never { const missing = withoutLayoverDecisions(fn); if (missing) return missing as never;
         throw new Error(`this double does not model rpc (called "${fn}")`);
       },
       auth: {
@@ -447,3 +447,4 @@ describe("census L295 / L236 — the layover WRITE paths name only live columns"
     assert.equal(dead.length, 0, `dead columns:\n  ${report()}`);
   });
 });
+import { withoutLayoverDecisions } from "./helpers/layoverDecisionsMissing.js";

@@ -595,10 +595,10 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
    * no thread to post to, so the text is carried into /ai as a prefill instead
    * of being lost.
    */
-  const handleTelegraph = useCallback(async () => {
-    if (!id || !overview) return;
-    const msg = `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare — any quick tips?`;
-    const res = await sendLayoverTelegraph(id, msg); if (account.current !== layoverAccountRevision()) return; // nothing opens for whoever signed in meanwhile
+  const asking = useRef(false), question = useRef<{ id: string; text: string; at: number } | null>(null), [askBusy, setAskBusy] = useState(false); const handleTelegraph = useCallback(async () => {
+    if (!id || !overview || asking.current) return; asking.current = true; setAskBusy(true); if (question.current && Date.now() - question.current.at > 10 * 60_000) question.current = null; try { // one at a time, and the same one again until the server has answered; ten minutes later the hours in it are no longer true
+    const msg = question.current?.text ?? `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare — any quick tips?`;
+    question.current ??= { id: `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, text: msg, at: Date.now() }; const res = await sendLayoverTelegraph(id, msg, question.current.id).catch(() => null); if (res && !(res.threadId && !res.posted)) question.current = null; if (account.current !== layoverAccountRevision()) return; // nothing opens for whoever signed in meanwhile
     if (!res) {
       showToast('Telegraph is unavailable right now');
     } else if (res.posted && overview.session.tripId) {
@@ -613,7 +613,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
       );
     } else {
       router.push({ pathname: '/ai', params: { prefillMessage: msg } } as any);
-    }
+    } } finally { asking.current = false; setAskBusy(false); }
   }, [id, overview, city, router, showToast]);
 
   /**
@@ -631,7 +631,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
     setEndConfirmOpen(false);
     setEndBusy(true);
     try {
-      const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp });
+      const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp }).catch(() => ({ ok: false as const })); // no answer: ending it again gets the same one
       if (result.ok) {
         await cancelScheduledNotification(remindMeId); await cancelReturnAlerts(id); if (account.current !== layoverAccountRevision()) return; const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
         const endToast = endLayoverToast(Boolean(choice.passportStamp && result.passportStamp && !result.passportStamp.written), memory);
@@ -1017,7 +1017,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               shareBusy={shareBusy}
               presence={{ ...presence, count: presence.count || (overview.share.othersInCity ?? 0) }}
               buddies={buddies}
-              canEdit={!!canEdit}
+              canEdit={!!canEdit} canStop={sessionStatus === 'returning'}
               onToggleShare={handleToggleShare}
               onOpenBuddy={(b, context) => router.push({ pathname: '/(rent-a-buddy)/checkout', params: { buddyId: b.id, ...context } } as any)} intentsEnabled={overview.share.intentsEnabled === true} sessionId={id ?? null}
             /><LayoverMutualDiscoveryCard sessionId={session.id} refreshKey={dataEpoch} />{/* census-layover L130 — §14 L2 mutual discovery: a per-pair consent (3875). A SIBLING of the people section (its own read); draws nothing while the server's flag is off */}
@@ -1130,7 +1130,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={[styles.footerBtnText, { color: color.signal }]}>Directions</Text>
             </Pressable>
           ) : (
-            <Pressable accessibilityRole="button" style={styles.footerBtn} onPress={handleTelegraph} testID="layover-footer-ask-locals">
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: askBusy, disabled: askBusy }} disabled={askBusy} style={[styles.footerBtn, askBusy && styles.footerBtnDim]} onPress={handleTelegraph} testID="layover-footer-ask-locals">
               <Send size={17} color={color.ink} />
               <Text style={styles.footerBtnText}>Ask locals</Text>
             </Pressable>

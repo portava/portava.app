@@ -40,7 +40,7 @@ interface Props {
   shareBusy: boolean;
   presence: LayoverPresenceAnswer;
   buddies: LayoverBuddiesAnswer | null; // the WHOLE /buddies answer, null before the first read (census §48)
-  canEdit: boolean;
+  canEdit: boolean; /** On the way back to the airport: sharing can still be turned off. */ canStop?: boolean;
   onToggleShare: (enabled: boolean) => void;
   onOpenBuddy: (buddy: LayoverBuddy, context: { layoverSessionId: string; bookingStartsAt: string; bookingEndsBy: string; timezone: string }) => void; /** census L129 — the server's `share.intentsEnabled`; absent = the surface does not exist here. */ intentsEnabled?: boolean; sessionId?: string | null;
 }
@@ -53,7 +53,7 @@ function initials(name: string | null, handle: string | null): string {
 
 export function LayoverPeopleSection({
   city, shareEnabled, shareBusy, presence, buddies,
-  canEdit, onToggleShare, onOpenBuddy, intentsEnabled = false, sessionId = null,
+  canEdit, canStop = false, onToggleShare, onOpenBuddy, intentsEnabled = false, sessionId = null,
 }: Props) {
   const { count: presenceCount, travelers } = presence;
   // ORDER MATTERS AND IS THE SERVER'S. `preferences_unreadable` and
@@ -90,7 +90,7 @@ export function LayoverPeopleSection({
    * withheld aggregate says why there is no number.
    */
   const countWithheld = presence.countWithheld ?? null;
-  const rosterShown = !aggregateOnly && travelers.length > 0;
+  const rosterShown = !aggregateOnly && travelers.length > 0; const locked = shareBusy || !(canEdit || canStop && shareEnabled); // on the way back it can be turned off, and not on again
   return (
     <View style={styles.card}>
       <View style={styles.headRow}>
@@ -107,10 +107,10 @@ export function LayoverPeopleSection({
           </Text>
         </View>
         <Switch
-          accessibilityState={{ checked: shareEnabled, disabled: !canEdit || shareBusy }}
+          accessibilityState={{ checked: shareEnabled, disabled: locked }}
           accessibilityLabel="Show me to other layover travelers"
           value={shareEnabled}
-          disabled={!canEdit || shareBusy}
+          disabled={locked}
           onValueChange={onToggleShare}
           trackColor={{ true: color.deep, false: color.haze }}
         />

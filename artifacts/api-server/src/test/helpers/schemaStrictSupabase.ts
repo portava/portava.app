@@ -509,7 +509,7 @@ export function makeSchemaStrictClient(
     return b;
   }
 
-  const rpc = (fn: string) => {
+  const rpc = (fn: string) => { const missing = withoutLayoverDecisions(fn); if (missing) return missing as never;
     throw new Error(
       `makeSchemaStrictClient does not model rpc (called "${fn}"): its subject is column names in the live ` +
         "schema, not stored procedures. Use failClosedSupabase or fakeMapDb, which take explicit handlers.",
@@ -518,3 +518,4 @@ export function makeSchemaStrictClient(
 
   return { from, writes, deadColumnErrors, rpc } as SchemaStrictClient & { rpc: (fn: string) => never };
 }
+import { withoutLayoverDecisions } from "./layoverDecisionsMissing.js";

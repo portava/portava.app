@@ -336,7 +336,7 @@ export async function abortToAirport(
     else if (marked.applied) effects.push("status_marked_returning");
     // Flag ON and nothing matched means the session had already left `active`.
     // Reporting that as `status_unchanged_flag_off` would name the wrong cause.
-    else effects.push("status_unchanged_no_active_row");
+    else effects.push("status_unchanged_no_active_row"); if (marked.ok) await clearLateStops(db, session.id, cancelled, effects);
   } else {
     effects.push("status_unchanged_flag_off");
   }
@@ -366,7 +366,7 @@ export async function abortToAirport(
     logger.error({ code: ledgerError.code, degraded: true }, "abort: decision ledger write failed");
     effects.push("ledger_write_failed");
   } else {
-    effects.push("ledger_recorded");
+    effects.push("ledger_recorded"); if (input.statusEnabled && !statusFailed && !statusApplied) await clearLateStops(db, session.id, cancelled, effects); // a second way back: city stops could be added until it was recorded
   }
   // census-layover L144 — AFTER the ledger, outside `ok`, and BOUNDED: telling the crew never fails or holds the abort, and a failed abort is still a traveller heading back.
   const [crew,buddy] = await Promise.all([tellCrewOfAbortWithin(db, { userId, sessionId: session.id, nowMs, request: input.crewNotice ?? CREW_ABORT_NOTICE_OFF, tripId: session.tripId }, input.crewNoticeDeadlineMs),tellBuddyOfAbortWithin(db,{userId,sessionId:session.id,nowMs,request:input.buddyNotice??BUDDY_ABORT_NOTICE_OFF},input.buddyNoticeDeadlineMs)]); effects.push(crew.notifiedCount > 0 ? "crew_notified" : "crew_notify_unavailable"); if(input.buddyNotice?.requested)effects.push(buddy.notifiedCount>0?"buddy_notified":"buddy_notify_unavailable");
@@ -646,7 +646,7 @@ export async function prepareLayoverSafeReturn(db: SupabaseClient, userId: strin
 }
 export async function bindLayoverSafeReturn(db: SupabaseClient, input: { userId:string; safeReturnId:string; context:Extract<Awaited<ReturnType<typeof prepareLayoverSafeReturn>>,{ok:true}> }): Promise<{ok:true} | ReturnProductRefusal> {
   try {
-    const {error,data}=await db.from("layover_safe_return_links").insert({layover_session_id:input.context.session.id,safe_return_session_id:input.safeReturnId,user_id:input.userId,certified_deadline:input.context.deadline,certification:certificationHeader(input.context.record)}).select("layover_session_id");
+    const {error,data}=await linkTimer(db,{layover_session_id:input.context.session.id,safe_return_session_id:input.safeReturnId,user_id:input.userId,certified_deadline:input.context.deadline,certification:certificationHeader(input.context.record)});
     if (error || !data?.length) { logger.warn({ rowsReturned:data?.length??0, code:error ? error.code : "no_rows", degraded:true },"layover Safe Return link not bound"); return {ok:false,status:error?.code==="23505"?409:503,reason:"layover_safe_return_not_bound"}; }
     return {ok:true};
   } catch { return {ok:false,status:503,reason:"layover_safe_return_not_bound"}; }
@@ -656,7 +656,7 @@ export async function syncLayoverSafeReturnDeadline(db: SupabaseClient, sessionI
   const gate=await layoverProductGate(db); if(gate==="unavailable")return {ok:false,reason:"layover_safe_return_gate_unavailable"}; if(gate==="off")return {ok:true};
   try {
     const deadline=record.deadline.hardReturnTime.toISOString();
-    const {error}=await db.from("layover_safe_return_links").update({certified_deadline:deadline,certification:certificationHeader(record)}).eq("layover_session_id",sessionId).gt("certified_deadline",deadline);
+    const tighten=()=>db.from("layover_safe_return_links").update({certified_deadline:deadline,certification:certificationHeader(record)}).eq("layover_session_id",sessionId).gt("certified_deadline",deadline); let {error}=await tighten(); for(let again=0;again<2&&error?.code==="40P01";again+=1)({error}=await tighten()); // the timer was started or closed at the same moment, and the database let that go first
     if (error) { logger.error({ code: error.code, degraded: true }, "bound Safe Return deadline could not tighten"); return {ok:false,reason:"layover_safe_return_sync_failed"}; }
     return {ok:true};
   } catch (err) { logger.error("bound Safe Return deadline sync threw"); return {ok:false,reason:"layover_safe_return_sync_failed"}; }
@@ -717,7 +717,7 @@ export async function readTimerLayover(db:SupabaseClient,userId:string,safeRetur
 export async function closeLayoverSafeReturnAtAirport(db:SupabaseClient,userId:string,sessionId:string): Promise<{ok:true;closed:boolean} | {ok:false;reason:string}> {
   const gate=await layoverProductGate(db); if(gate==="unavailable")return {ok:false,reason:"layover_safe_return_gate_unavailable"}; if(gate==="off")return {ok:true,closed:false};
   try {
-    const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id").eq("layover_session_id",sessionId).eq("user_id",userId).maybeSingle();
+    const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id").eq("layover_session_id",sessionId).eq("user_id",userId).order("created_at",{ascending:false}).limit(1).maybeSingle();
     if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable at airport re-entry — close unavailable"); return {ok:false,reason:"safe_return_close_unavailable"}; }
     if (!data) return {ok:true,closed:false};
     const arrival=await airportArrivalReported(db,sessionId);
@@ -731,14 +731,72 @@ export async function layoverSafeReturnProductState(db:SupabaseClient,userId:str
   if (!context.ok) return {available:false,reason:context.reason,certifiedDeadline:null,session:null};
   const sync=await syncLayoverSafeReturnDeadline(db,sessionId,context.record);
   if (!sync.ok) return {available:false,reason:sync.reason,certifiedDeadline:null,session:null};
-  const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id,certified_deadline").eq("layover_session_id",sessionId).eq("user_id",userId).maybeSingle();
+  const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id,certified_deadline").eq("layover_session_id",sessionId).eq("user_id",userId).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable — product state unavailable"); return {available:false,reason:"layover_safe_return_unavailable",certifiedDeadline:null,session:null}; }
   if (!data) return {available:true,reason:null,certifiedDeadline:context.deadline,session:null};
   const linked=await readReturnProduct(db,data.safe_return_session_id,userId);
   if (!linked.ok || !linked.value) return {available:false,reason:"layover_safe_return_unavailable",certifiedDeadline:null,session:null};
-  return {available:true,reason:null,certifiedDeadline:data.certified_deadline,session:publicReturnProduct(linked.value)};
+  return {available:true,reason:null,certifiedDeadline:["safe","cancelled"].includes(linked.value.status)?context.deadline:data.certified_deadline,session:publicReturnProduct(linked.value)}; // once that timer has ended: the deadline a new one would get
 }
 
 import { tellBuddyOfAbortWithin, BUDDY_ABORT_NOTICE_OFF, type BuddyAbortNoticeRequest, type BuddyAbortNoticeReason } from '../layover/LayoverBuddyAbortNotice.js';
 import { certifiedPlanningInstant } from '../layover/layoverCanonicalValidity.js';
 import { resolveLayoverLiveConditions } from './layoverLiveSignals.js';
+
+/**
+ * A stop that was being added while the plan was cleared. The layover is on its way back now, so no other can follow it:
+ * what is there is cleared as well, and told with the others.
+ */
+async function clearLateStops(db: SupabaseClient, sessionId: string, cancelled: Awaited<ReturnType<typeof cancelLandsideStops>>, effects: AbortEffect[]): Promise<void> {
+  const late = await cancelLandsideStops(db, sessionId);
+  cancelled.ids.push(...late.ids);
+  if (late.ok && late.ids.length === 0) return;
+  cancelled.ok &&= late.ok;
+  effects[0] = cancelled.ok ? "itinerary_cancelled" : "itinerary_cancel_failed";
+}
+
+type TimerLink={layover_session_id:string;safe_return_session_id:string;user_id:string;certified_deadline:string;certification:ReturnType<typeof certificationHeader>};
+/** The link of a new timer. 4477's function decides whether the layover can have one now; a database without it has room for one. */
+async function linkTimer(db:SupabaseClient,row:TimerLink):Promise<{error:{code?:string}|null;data:unknown[]|null}> {
+  const next=await db.rpc("layover_safe_return_link_next",{p_link:row});
+  if (!next.error) return {error:null,data:next.data ? [next.data] : []};
+  if (!isMissingFunction(next.error)) return {error:next.error,data:null};
+  const link=()=>db.from("layover_safe_return_links").insert({layover_session_id:row.layover_session_id,safe_return_session_id:row.safe_return_session_id,user_id:row.user_id,certified_deadline:row.certified_deadline,certification:row.certification}).select("layover_session_id");
+  const first=await link();
+  return first.error?.code==="23505" && await clearUnusedLink(db,row.user_id,row.layover_session_id) ? link() : first;
+}
+import { isMissingFunction } from "./LayoverSessionService.js";
+
+/**
+ * A database without 4477 has room for one link of a layover. The one of a timer that was cancelled before it started says
+ * nothing about a return, so it makes room for the next. True: it is gone. The record of a return that was made stays.
+ */
+async function clearUnusedLink(db:SupabaseClient,userId:string,sessionId:string):Promise<boolean> {
+  const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id,return_started_at").eq("layover_session_id",sessionId).eq("user_id",userId).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  if (error || !data || data.return_started_at) return false;
+  const timer=await readReturnProduct(db,data.safe_return_session_id,userId);
+  if (!timer.ok || !timer.value || !["safe","cancelled"].includes(timer.value.status)) return false;
+  const gone=await db.from("layover_safe_return_links").delete().eq("safe_return_session_id",data.safe_return_session_id).eq("user_id",userId).is("return_started_at",null).select("safe_return_session_id");
+  if (gone.error) logger.warn({ code: gone.error.code, degraded: true }, "the link of a cancelled Safe Return timer could not make room for the next");
+  return !gone.error && (gone.data?.length ?? 0)>0;
+}
+
+/**
+ * A layover stays "returning" once a way back was begun. The traveller is in the city again when, after the last way back
+ * began, they reported being at the airport, and after that leaving it. Not known: they are still on the way back.
+ * As layover_plan_stop_write (4477) decides it; for a database without that function.
+ */
+export async function inTheCityAgain(db: SupabaseClient, sessionId: string): Promise<boolean> {
+  const [reports, timers, aborts] = await Promise.all([
+    readTravellerCheckpoints(db, sessionId, Date.now()),
+    db.from("layover_safe_return_links").select("return_started_at").eq("layover_session_id", sessionId).not("return_started_at", "is", null),
+    db.from("layover_events").select("created_at").eq("session_id", sessionId).eq("event_type", "safe_return_aborted").order("created_at", { ascending: false }).limit(1),
+  ]);
+  if (!reports.ok || timers.error || aborts.error) {
+    logger.warn({ sessionId, reports: reports.ok, timers: timers.error?.code, aborts: aborts.error?.code, degraded: true }, "not known whether the traveller left the airport again — still on the way back");
+    return false;
+  }
+  const began = Math.max(...[...(timers.data ?? []).map((t) => t.return_started_at), ...(aborts.data ?? []).map((a) => a.created_at)].map((at) => Date.parse(String(at))));
+  return Number.isFinite(began) && airportPresenceFrom(reports.checkpoints) === "landside"
+    && reports.checkpoints.some((c) => c.type === "AIRPORT_REENTRY" && Date.parse(c.observedAt) > began);
+}

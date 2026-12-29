@@ -137,9 +137,9 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     assert.equal(r.status, 201, r.raw);
     return r.body.session.id;
   }
-  /** A layover typed into the sheet, as the app starts one. */
+  /** A layover typed into the sheet, as the app starts one. Each has another mood: the very same one again is the one that runs. */ let moods = 0;
   async function typed(who: PressedUser, over: Record<string, unknown> = {}): Promise<string> {
-    const r = await app.call("POST", "/api/airport/sessions", who, { iata: "LHR", arrivalTime: iso(t0 - 2 * H), departureTime: iso(t0 + 5 * H), flightType: "international", ...over });
+    const r = await app.call("POST", "/api/airport/sessions", who, { iata: "LHR", arrivalTime: iso(t0 - 2 * H), departureTime: iso(t0 + 5 * H), flightType: "international", vibeChips: [`mood ${moods += 1}`], ...over });
     assert.equal(r.status, 201, r.raw);
     return r.body.session.id;
   }

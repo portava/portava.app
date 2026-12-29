@@ -146,7 +146,7 @@ router.post("/airport/sessions/:id/journey", asyncHandler(async (req, res) => {
   });
   if (!attached.ok) { sendRefusal(res, attached); return; }
   // The link is saved. The trip's plan follows it as well as it can, and says in the log when it cannot.
-  await mirrorSessionToTrip(sc, sc, attached.session, attached.airport, user.id);
+  await mirrorSessionToTrip(sc, sc, attached.session, attached.airport, user.id, attached.previousTripId !== attached.session.tripId);
   if (attached.previousTripId !== null && attached.previousTripId !== attached.session.tripId) {
     await retireLayoverMirror(sc, attached.session.id, attached.previousTripId, user.id, "moved");
   }

@@ -183,3 +183,15 @@ describe('LayoverPeopleSection — a refusal is not a measured zero', () => {
     expect(screen.queryByText(FIRST)).toBeNull();
   });
 });
+
+it.each([
+  ['shared, on the way back', { shareEnabled: true, canStop: true }, false],
+  ['not shared, on the way back', { shareEnabled: false, canStop: true }, true],
+  ['shared, after the layover', { shareEnabled: true, canStop: false }, true],
+])('the switch when it is %s', async (_when, props, disabled) => {
+  await render(
+    <LayoverPeopleSection city="Bangkok" shareBusy={false} buddies={null} canEdit={false} onToggleShare={() => {}} onOpenBuddy={() => {}} {...props}
+      presence={{ sharing: false, count: 0, travelers: [], degraded: false, degradedReasons: [], withheld: [] } as never} />,
+  );
+  expect(screen.getByLabelText('Show me to other layover travelers').props.accessibilityState.disabled).toBe(disabled);
+});
