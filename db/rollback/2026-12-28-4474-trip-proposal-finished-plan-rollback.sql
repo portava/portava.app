@@ -45,7 +45,16 @@ BEGIN
   EXECUTE body;
 END
 $patch$;
-DROP FUNCTION IF EXISTS public.trip_plan_item_audience_decided(uuid, uuid, uuid[], text);
+DO $people$
+DECLARE installed text := (SELECT md5(prosrc) FROM pg_proc WHERE oid = to_regprocedure('public.trip_plan_item_audience_decided(uuid,uuid,uuid[],text)'));
+BEGIN
+  IF installed IS NULL THEN RETURN; END IF; -- it is not there
+  IF installed <> '5502abeb9777f2fe744b0bff03c38d45' THEN
+    RAISE EXCEPTION 'trip_plan_item_audience_decided is not the text of 4474 (found %): undo what changed it later first', installed;
+  END IF;
+  DROP FUNCTION public.trip_plan_item_audience_decided(uuid, uuid, uuid[], text);
+END
+$people$;
 DO $receipt$
 BEGIN
   IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN

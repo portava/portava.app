@@ -14,6 +14,9 @@ DECLARE part record; def text;
 BEGIN
   PERFORM set_config('search_path','pg_catalog,pg_temp',true);
   IF to_regprocedure('public.insert_trip_memory_once(jsonb)') IS NULL THEN RAISE EXCEPTION '4475 is not installed'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.insert_trip_memory_once(jsonb)')) <> 'a842b795e61f7be566c7d47b5cdaf983' THEN
+    RAISE EXCEPTION 'insert_trip_memory_once is not the text of 4475: undo what changed it later first';
+  END IF;
   FOR part IN SELECT * FROM (VALUES
       (1,'public.memory_kernel_execute(jsonb)','made again',
 $old$  SELECT * INTO v_receipt FROM public.memory_command_receipts

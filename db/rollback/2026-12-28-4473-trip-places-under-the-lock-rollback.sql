@@ -43,13 +43,13 @@ BEGIN
   definition := pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure);
   IF position('-- 4473 ' IN definition) = 0 THEN RAISE EXCEPTION '4473 is not installed'; END IF;
   IF array_length(string_to_array(definition, places), 1) <> 2 OR array_length(string_to_array(definition, live_now), 1) <> 2 THEN
-    RAISE EXCEPTION 'trip_kernel_execute does not hold the text of 4473: undo what changed it later first';
+    RAISE EXCEPTION 'trip_kernel_execute is not the text of 4473: undo what changed it later first';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = to_regprocedure('public.trip_members_place_still_open()')) IS DISTINCT FROM '368ce6a50683824c378324b08e9ba362' THEN
-    RAISE EXCEPTION 'trip_members_place_still_open does not hold the text of 4473: undo what changed it later first';
+    RAISE EXCEPTION 'trip_members_place_still_open is not the text of 4473: undo what changed it later first';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = to_regprocedure('public.trip_legacy_role_change(uuid,uuid,uuid,text,jsonb)')) IS DISTINCT FROM 'd419490f6b4f248d0b97dc4caeb39966' THEN
-    RAISE EXCEPTION 'trip_legacy_role_change does not hold the text of 4473: undo what changed it later first';
+    RAISE EXCEPTION 'trip_legacy_role_change is not the text of 4473: undo what changed it later first';
   END IF;
   EXECUTE replace(replace(definition, places, ''), live_now, live_before);
 END
