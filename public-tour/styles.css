@@ -135,6 +135,10 @@ section[tabindex="-1"]:focus { outline: none; }
 .nav { position: fixed; inset: 0 0 auto 0; z-index: var(--z-nav); padding-top: env(safe-area-inset-top); pointer-events: none; }
 .nav__bar { pointer-events: auto; height: var(--nav-h); max-width: 1440px; margin: 0 auto; padding-inline: var(--pad); display: flex; align-items: center; justify-content: space-between; transition: opacity .35s ease, transform .6s var(--ease); }
 .nav__acts { display: flex; align-items: center; gap: 6px; }
+.nav__acts [data-open-rumazi] { text-decoration: none; min-height: 44px; }
+@media (max-width: 350px) {
+  .nav__bar:has([data-open-rumazi]:not([hidden])) .wordmark { display: none; }
+}
 .motionbtn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--text-2); font-size: 17px; cursor: pointer; transition: color .2s ease; }
 .motionbtn:hover { color: var(--text); }
 .nav.is-island .nav__bar { opacity: 0; transform: translateY(-18px); pointer-events: none; }

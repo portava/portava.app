@@ -42,6 +42,7 @@
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/edc7ad59a4.woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <!-- translations.js is added by motion-init.js, only when it is needed -->
+  <script defer src="open-rumazi.js"></script>
   <script defer src="language.js"></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://comingsoon.rumazi.com/#org","name":"Rumazi","url":"https://comingsoon.rumazi.com/","logo":"https://comingsoon.rumazi.com/assets/brand/RS8.png"},{"@type":"WebSite","name":"Rumazi","url":"https://comingsoon.rumazi.com/","publisher":{"@id":"https://comingsoon.rumazi.com/#org"},"inLanguage":"en"}]}</script>
   <script defer src="main.js"></script>
@@ -77,6 +78,9 @@
       </a>
       <span class="nav__acts">
         <button class="motionbtn" type="button" data-motion-toggle aria-label="Pause motion"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-pause"/></svg></button>
+        <a class="btn btn--primary btn--sm" href="travelbuddy:///" data-open-rumazi hidden>
+          <span class="btn__label">Open in Rumazi</span>
+        </a>
         <button class="btn btn--primary btn--sm magnetic" type="button" data-join-jump>
           <span class="btn__label" data-join-label>Join the waitlist</span>
         </button>
