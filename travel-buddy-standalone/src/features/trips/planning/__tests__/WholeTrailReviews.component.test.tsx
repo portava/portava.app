@@ -291,7 +291,7 @@ it('shows a sponsor only their payment decision and rereads a conflict',async()=
   await waitFor(()=>expect(screen.getByText('Your proposed total USD 0.80')).toBeTruthy());
 });
 it.each(['walk','transit'])('reviews a personal %s and leaves unconfirmed calendar coverage incomplete',async(mode)=>{
-  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, facts_shared:false,can_approve:false,private_walk_options:[{key:uid(70)+':outbound',from_name:'Workshop',to_name:'Market',seconds:55,until:head.deadline,...(mode==='transit'?{mode,fare:45,currency:'USD'}:{})}]}))
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, facts_shared:false,can_approve:false,private_walk_options:[{key:uid(70)+':outbound',from_name:'Workshop',to_name:'Market',seconds:55,until:Math.floor(Date.now()/1000)+600,...(mode==='transit'?{mode,fare:45,currency:'USD'}:{})}]}))
     .mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok(head));
   await open(); await tap('Share my planning constraints');
   await fireEvent.changeText(screen.getByLabelText('Additional currency limits'),'JPY 2500 100\nEUR 50.00 5.50');

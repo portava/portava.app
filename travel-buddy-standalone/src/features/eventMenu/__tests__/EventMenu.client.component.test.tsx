@@ -245,9 +245,10 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
 
 it('keeps group use private by default and waits for the saved session to confirm each change', async () => {
   const id = (n:number) => 'af000000-0000-4000-8000-'+String(n).padStart(12, '0');
+  const starts = Math.floor(Date.now()/1000) + 86_400;
   const current = {
-    id:id(1), session_id:id(2), origin:id(3), origin_name:'Station', starts_s:2051222400,
-    ends_s:2051229600, until_s:2051229600, party:2, budget_minor:100, currency:'USD',
+    id:id(1), session_id:id(2), origin:id(3), origin_name:'Station', starts_s:starts,
+    ends_s:starts+7200, until_s:starts+7200, party:2, budget_minor:100, currency:'USD',
     menu_size:1, interests:{}, requirements:['step_free'], hidden_ids:[],
   };
   const reply = (body:object) => ({ok:true,status:200,json:async()=>body});

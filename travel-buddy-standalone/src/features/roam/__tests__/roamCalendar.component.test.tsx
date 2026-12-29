@@ -31,7 +31,9 @@ jest.mock("../../../services/ownedApiRequest", () => ({
 }));
 const api = jest.mocked(fetchOwnedApi);
 const reply = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
-const entry = { id: "lake", meeting: "Lake", startsAt: "2040-01-02T10:00Z", endsAt: "2040-01-02T12:00Z",
+/** The year these dates lie in: always 14 years ahead, so that none of them is ever over. */
+const YEAR = new Date().getFullYear() + 14;
+const entry = { id: "lake", meeting: "Lake", startsAt: `${YEAR}-01-02T10:00Z`, endsAt: `${YEAR}-01-02T12:00Z`,
   status: "upcoming", membership: "approved", party: 2, confirmed: true, checkpoint: 1, acceptedCheckpoint: 1 };
 beforeEach(() => { mockViewer = "pat"; api.mockReset(); });
 

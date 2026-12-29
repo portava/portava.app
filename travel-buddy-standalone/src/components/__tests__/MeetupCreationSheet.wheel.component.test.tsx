@@ -23,6 +23,9 @@ import { addTimeOption, createMeetup } from '../../services/meetups.ts';
 import { MeetupCreationSheet } from '../MeetupCreationSheet.tsx';
 
 const RealDate = Date;
+/** The first of June, always 14 years ahead: a day that has passed can not be chosen. */
+const DAY = `${new Date().getFullYear() + 14}-06-01`;
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(DAY).getUTCDay()];
 let zone = 'UTC';
 let alert: jest.SpyInstance;
 beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); (createMeetup as jest.Mock).mockClear(); (addTimeOption as jest.Mock).mockClear(); });
@@ -39,27 +42,27 @@ describe.each(['Europe/Istanbul', 'Asia/Colombo', 'Asia/Ho_Chi_Minh'])('on a pho
 
   it('a proposed hour is the one that was turned to', async () => {
     await act(async () => { fireEvent.press(screen.getByRole('switch', { name: 'Propose times' })); });
-    await press('Pick a date'); await turn('2040-06-01'); await press('Done');
+    await press('Pick a date'); await turn(DAY); await press('Done');
     await press('Pick a time (optional)'); await turn('19:30');
     expect(screen.getByText('07:30 PM')).toBeTruthy();
     expect(wheelShows(mockWheel!, zone).slice(11)).toBe('19:30');
     await press('Create Meetup');
-    expect(addTimeOption).toHaveBeenCalledWith('m1', { proposedDate: '2040-06-01', proposedTime: '19:30', timeBlock: undefined });
-    expect(alert.mock.calls[0][1]).toContain('These times could not be saved: Fri, Jun 1, 7:30 PM.');
+    expect(addTimeOption).toHaveBeenCalledWith('m1', { proposedDate: DAY, proposedTime: '19:30', timeBlock: undefined });
+    expect(alert.mock.calls[0][1]).toContain(`These times could not be saved: ${WEEKDAY}, Jun 1, 7:30 PM.`);
   });
 
   it('so is the hour of a meetup with one time', async () => {
-    await press('Pick a date (optional)'); await turn('2040-06-01'); await press('Done');
+    await press('Pick a date (optional)'); await turn(DAY); await press('Done');
     await press('Pick a time'); await turn('08:15'); await turn('08:45');
     expect(screen.getByText('08:45 AM')).toBeTruthy();
     await press('Create Meetup');
-    expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ startsAt: '2040-06-01T08:45:00' }));
+    expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ startsAt: `${DAY}T08:45:00` }));
   });
 });
 
 it('opened for a day, the form starts on that day', async () => {
   zone = 'UTC'; globalThis.Date = phoneDate('UTC');
-  await render(<MeetupCreationSheet initialTitle="Meetup" initialDate="2040-06-01" onCreated={() => {}} onDismiss={() => {}} />);
+  await render(<MeetupCreationSheet initialTitle="Meetup" initialDate={DAY} onCreated={() => {}} onDismiss={() => {}} />);
   await press('Create Meetup');
-  expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meetup', approximateDate: '2040-06-01' }));
+  expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meetup', approximateDate: DAY }));
 });

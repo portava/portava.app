@@ -25,6 +25,8 @@ jest.mock("../../../services/roamOutings.ts", () => ({
 }));
 const list = jest.mocked(listOutings),
   submit = jest.mocked(actOnOuting);
+/** The year these dates lie in: always 14 years ahead, so that none of them is ever over. */
+const YEAR = new Date().getFullYear() + 14;
 const stop: RoamOuting = {
   id: "outing",
   meeting: "Museum",
@@ -37,11 +39,11 @@ const stop: RoamOuting = {
   open: true,
   canRequest: true,
   checkpoint: 2,
-  startsAt: "2040-01-01T10:00:00Z",
-  endsAt: "2040-01-01T12:00:00Z",
-  requestUntil: "2040-01-01T10:05:00Z",
-  decisionUntil: "2040-01-01T10:10:00Z",
-  meetUntil: "2040-01-01T10:15:00Z",
+  startsAt: `${YEAR}-01-01T10:00:00Z`,
+  endsAt: `${YEAR}-01-01T12:00:00Z`,
+  requestUntil: `${YEAR}-01-01T10:05:00Z`,
+  decisionUntil: `${YEAR}-01-01T10:10:00Z`,
+  meetUntil: `${YEAR}-01-01T10:15:00Z`,
   host: false,
   myRole: "guest",
   hostId: "host",

@@ -15,9 +15,10 @@ beforeEach(() => { comeBack(); });
 afterEach(() => { jest.useRealTimers(); });
 
 const SESSION = '50000000-0000-4000-8000-000000000001';
+/** Tomorrow, for six hours. */
 const LAYOVER: MapPoint = {
   id: SESSION, kind: 'layover', lat: 51.47, lng: -0.4543, label: 'London (LHR)',
-  meta: { sessionId: SESSION, startsAt: '2027-06-02T11:00:00.000Z', endsAt: '2027-06-02T17:00:00.000Z', underWay: false, iata: 'LHR' },
+  meta: { sessionId: SESSION, startsAt: new Date(Date.now() + 24 * 3_600_000).toISOString(), endsAt: new Date(Date.now() + 30 * 3_600_000).toISOString(), underWay: false, iata: 'LHR' },
 };
 const ok = (...items: MapPoint[]): Layer<MapPoint> => ({ status: 'ok', items });
 

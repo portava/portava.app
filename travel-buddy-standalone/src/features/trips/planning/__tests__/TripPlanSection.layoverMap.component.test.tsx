@@ -88,6 +88,9 @@ const camera = () => JSON.parse(screen.getByTestId('camera').props.accessibility
 const layoverWords = () => screen.queryAllByText(/layover/i).map((t) => [t.props.children].flat().join(''));
 const pick = (chip: string) => act(async () => { fireEvent.press(screen.getAllByText(chip)[0]!); });
 
+/** Some weeks before the trip. Only the date stands still; the timers are the real ones. */
+beforeEach(() => { jest.useFakeTimers({ now: Date.parse('2031-04-01T12:00:00Z'), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'hrtime', 'performance'] }); });
+afterEach(() => { jest.useRealTimers(); });
 beforeEach(() => { comeBack(); mockPush.mockClear(); mockProjection.mockReset().mockResolvedValue(knows()); });
 
 it('draws it at its airport, saying what it is, and opens it; the map opens on the trip as if it were not there', async () => {

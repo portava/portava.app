@@ -14,18 +14,20 @@ jest.mock('../../services/meetups.ts', () => ({ NO_ANSWER: 'no_answer', createMe
 jest.mock('../../services/friends.ts', () => ({ getMyFriends: jest.fn(async () => ({ ok: true, data: { friends: [] } })), getTripInvitableUsers: jest.fn(), getCircleInvitableUsers: jest.fn() }));
 // NOTE: exhaustive; the picker opens its own native sheet and is not part of creating.
 jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
-// NOTE: exhaustive; the real field opens the phone's own picker. A press on this one picks the next day of June 2040.
+/** The year of the June the times are in: always 14 years ahead, because a day that has passed is refused. */
+const mockYear = new Date().getFullYear() + 14;
+// NOTE: exhaustive; the real field opens the phone's own picker. A press on this one picks the next day of that June.
 jest.mock('../DateTimePickerField', () => {
   const { Text } = jest.requireActual('react-native');
   let day = 0;
-  return { DatePickerField: ({ mode, onChange }: { mode?: string; onChange: (d: Date) => void }) => (mode === 'time' ? null : <Text onPress={() => onChange(new Date(2040, 5, ++day))}>Pick</Text>) };
+  return { DatePickerField: ({ mode, onChange }: { mode?: string; onChange: (d: Date) => void }) => (mode === 'time' ? null : <Text onPress={() => onChange(new Date(mockYear, 5, ++day))}>Pick</Text>) };
 });
 
 import { addTimeOption, createMeetup } from '../../services/meetups.ts';
 import { MeetupCreationSheet } from '../MeetupCreationSheet.tsx';
 
 const mockCreate = createMeetup as jest.Mock, mockTime = addTimeOption as jest.Mock;
-const day = (n: number) => new Date(2040, 5, n).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const day = (n: number) => new Date(mockYear, 5, n).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 let alert: jest.SpyInstance;
 beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
 afterEach(async () => { await cleanup(); alert.mockRestore(); mockCreate.mockReset(); mockTime.mockReset(); });
