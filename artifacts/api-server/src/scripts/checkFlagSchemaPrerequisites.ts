@@ -244,12 +244,12 @@ const MIGRATION_DIRS = [join(API_ROOT, "migrations"), join(SRC, "migrations")];
 const REPORT = process.argv.includes("--report");
 
 /**
- * Has the server another way when the database does not know this function? Only when the code right after the call looks
- * for that answer. Such a function is no requirement: a request that names one is refused before it is sent.
+ * Has the server another way when the database does not know this function? Only when the code after the call, before the next
+ * one, looks for that answer: not what it does then is read here. A request that names a requirement is refused before it is sent.
  */
 export function worksWithout(source: string, fn: string): boolean {
   const code = stripComments(source), calls = [...code.matchAll(new RegExp(`\\brpc\\(\\s*"${fn.replace("()", "")}"`, "g"))];
-  return fn.endsWith("()") && calls.length > 0 && calls.every((call) => /"PGRST202"|\bisMissingFunction\(/.test(code.slice(call.index, call.index + 1200)));
+  return fn.endsWith("()") && calls.length > 0 && calls.every((call) => /"PGRST202"|\bisMissingFunction\(/.test(code.slice(call.index + 4, call.index + 1200).split(/\brpc\(/)[0]!));
 }
 type Known = {
   classification: "unguarded" | "guarded";
@@ -338,13 +338,13 @@ export const KNOWN: Record<string, Known> = {
   airport_mode_enabled: {
     classification: "guarded",
     objects: [
-      "layover_disruption_record()", "layover_session_start()",
+      "layover_disruption_record()", "layover_disruption_move()", "layover_session_start()",
       "notification_devices.layover_return_reminders_capable",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    worksWithout: ["layover_disruption_record()", "layover_session_start()"],
-    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started, and a disruption is stored over the last one read (LayoverSessionService.ts, layoverSafeReturnDisruption.ts).",
+    worksWithout: ["layover_disruption_record()", "layover_disruption_move()", "layover_session_start()"],
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started, and a disruption is stored over the last one read (LayoverSessionService.ts, layoverSafeReturnDisruption.ts). Without 4490 a later departure is stored first and its report after it, as before (LayoverSessionService.ts).",
   },
   external_places_enabled: {
     classification: "guarded",
@@ -905,7 +905,7 @@ function main(): void {
   const covered = (r: (typeof rows)[number]) => {
     const req = CAPABILITIES[r.f.flag]!.requires;
     const probes = new Set([...Object.keys(req.tables), ...requiredObjects(req)]);
-    return r.unapplied.every(ref => probes.has(ref.key) || KNOWN[r.f.flag]?.worksWithout?.includes(ref.key) && worksWithout(readFileSync(join(SRC, ref.file.replace(/^src\//, "")), "utf8"), ref.key));
+    return r.unapplied.every(ref => probes.has(ref.key) || KNOWN[r.f.flag]?.worksWithout?.includes(ref.key) && callersWorkWithout(ref, (file) => readFileSync(join(SRC, file.replace(/^src\//, "")), "utf8")));
   };
   const guarded = registered.filter(covered);
   const partial = registered.filter(r => !covered(r));
@@ -1102,6 +1102,11 @@ function entriesAfterWatermark(
   }
 
   return late;
+}
+
+/** `worksWithout` for every file that calls the function for a flag: one that has another way says nothing about the others. */
+export function callersWorkWithout(ref: SchemaRef, read: (file: string) => string): boolean {
+  return ref.files.every((file) => worksWithout(read(file), ref.key));
 }
 
 // Consumers import KNOWN and the freshness guard without running the full CLI

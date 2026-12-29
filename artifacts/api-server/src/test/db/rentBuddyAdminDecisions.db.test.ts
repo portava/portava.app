@@ -11,7 +11,7 @@
  * it has read. Nothing waits for a clock. PostgREST is postgrestSqlBridge. Synthetic people; the copies are dropped afterwards.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import https from "node:https";
@@ -31,6 +31,8 @@ const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const MIGRATION = file("../../migrations/4482_city_restriction_identity.sql");
 const ROLLBACK = file("../../../../../db/rollback/2026-12-28-4482-city-restriction-identity-rollback.sql");
+const NOTICE_UPDATE = file("../../../../../docs/qualification/buddy-decision-notices/forward.sql");
+const NOTICE_REVERSE = file("../../../../../docs/qualification/buddy-decision-notices/reverse.sql");
 const DECISION = file("../../migrations/4485_rab_application_decision.sql"), DECISION_UNDO = file("../../../../../db/rollback/2026-12-29-4485-rab-application-decision-rollback.sql");
 const inOneStep = () => scalar("SELECT to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
@@ -42,7 +44,7 @@ type Answer = { status: number; body: Row };
 const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
 
 let pool: pg.Pool, bridge: Bridge, server: Server, origin = "", admin = "", admin2 = "", reader = "";
-let meeting: { at: RegExp; go: () => Promise<unknown> } | null = null, busy = 0, refusal: RegExp | null = null;
+let meeting: { at: RegExp; go: () => Promise<unknown> } | null = null, busy = 0, refusal: RegExp | null = null, loss: RegExp | null = null;
 const signedIn: Record<string, string> = {};
 const realFetch = globalThis.fetch, realHttps = https.request;
 const urlOf = (name: string) => pressedPostgresConnection(LOCAL_DB_URL, name);
@@ -65,6 +67,7 @@ const engine: BridgeEngine = {
       let out: pg.QueryResult | undefined;
       for (const s of statements) out = last(await c.query(s));
       await c.query("COMMIT");
+      if (loss && statements.some((s) => sends(loss!, s))) { loss = null; throw Object.assign(new Error("the connection ended before the answer came"), { code: "08006" }); }
       const v = out?.rows[0] ? Object.values(out.rows[0])[0] : null;
       return typeof v === "string" ? v : JSON.stringify(v ?? null);
     } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); busy -= 1; }
@@ -88,6 +91,11 @@ async function refusing<T>(at: RegExp, what: () => Promise<T>): Promise<T> {
     CREATE TRIGGER decide_refuse BEFORE INSERT OR UPDATE ON public.${table} FOR EACH ROW EXECUTE FUNCTION public.decide_refuse()`);
   try { return await what(); } finally { refusal = null; if (table) exec(`DROP TRIGGER decide_refuse ON public.${table}; DROP FUNCTION public.decide_refuse()`); }
 }
+/** The database carries out the statement `at`, and its answer is lost on the way. */
+async function losing<T>(at: RegExp, what: () => Promise<T>): Promise<T> {
+  loss = at;
+  try { const answer = await what(); assert.equal(loss, null, `never sent: ${at}`); return answer; } finally { loss = null; }
+}
 /** What a route still does after its answer (notices, trust events) is over. */
 async function settled(): Promise<void> {
   for (let quiet = 0; quiet < 50;) { await new Promise((ok) => setTimeout(ok, 1)); quiet = busy === 0 ? quiet + 1 : 0; }
@@ -99,6 +107,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   useDatabase(urlOf(copy));
   if (withMigration !== installed()) run(withMigration ? MIGRATION : ROLLBACK);
   if (withMigration !== inOneStep()) run(withMigration ? DECISION : DECISION_UNDO);
+  if (withMigration) run(NOTICE_UPDATE);
   setFlag("rent_buddy_enabled", true); setFlag("trust_engine_enabled", true); setFlag("COMPASS_ENABLED", true);
   exec(`DELETE FROM rent_buddy_launch_controls; INSERT INTO rent_buddy_launch_controls(enabled,require_id_verification,require_phone_verification) VALUES(true,false,false)`);
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
@@ -193,7 +202,8 @@ function application(user = person("decideapplicant"), status = "pending", city 
     stored: () => one<Row>(`SELECT status::text,categories,admin_status FROM rent_buddy_applications WHERE id='${id}'`),
     page: () => rows<Row>(`SELECT id,status::text,admin_status,categories FROM rent_buddy_profiles WHERE user_id='${user}'`)[0] ?? null,
     shown: async (status = "pending") => { const list = await call(admin, "GET", `/rent-a-buddy/admin/applications?status=${status}`), a = list.body.applications.find((r: Row) => r.id === id) as Row; return { seenStatus: a.status, seenUpdatedAt: a.updatedAt }; },
-    told: () => Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${user}'`)), trusted: () => Number(scalar(`SELECT count(*) FROM trust_events WHERE user_id='${user}'`)) };
+    told: () => Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${user}'`)), heard: () => rows<{ w: string }>(`SELECT replace(event_type,'rent_buddy.application_','') AS w FROM notifications WHERE user_id='${user}' ORDER BY created_at`).map((r) => r.w),
+    underBuddies: (word: string, body: Row = {}, who = admin2) => call(who, "POST", `/rent-a-buddy/admin/buddies/${scalar(`SELECT id FROM rent_buddy_profiles WHERE user_id='${user}'`)}/${word}`, body), trusted: () => Number(scalar(`SELECT count(*) FROM trust_events WHERE user_id='${user}'`)) };
 }
 function applications() {
   it("approving an application again does not open a page that was suspended, disabled or put on hold", async () => {
@@ -329,9 +339,9 @@ function applications() {
         assert.equal(a.page()!.status, "pending");
       }
       ok(await a.decide({ status: "rejected", reviewNotes: "Not the person in the photo." }, admin2)); await settled();
-      assert.deepEqual([a.page()!.status, a.page()!.admin_status], ["rejected", before ? "rejected" : "active"]);
+      assert.deepEqual([a.page()!.status, a.page()!.admin_status], ["rejected", "active"], "applying again ended the rejection under Buddies");
       const seen = says ? await a.shown("rejected") : {}, told = a.told(), records = approved();
-      exec(`UPDATE notifications SET created_at=now()-interval '3 days' WHERE user_id='${a.user}'`); // the same notice is not sent twice in a short time
+      exec(`UPDATE notifications SET created_at=created_at-interval '3 days' WHERE user_id='${a.user}'`); // all of it was days ago, in the same order
       const press = () => a.decide({ status: "approved", approvedCategories: ["city"], ...seen });
       assert.equal((await refusing(saved("rent_buddy_profiles"), press)).status, 500);
       assert.deepEqual([a.stored().status, a.page()!.status], [inOneStep() ? "rejected" : "approved", "rejected"]);
@@ -453,6 +463,455 @@ function applications() {
   });
 }
 
+/** Who hears of a decision: it follows from what is stored and what the person heard last, not from what a press still had to write. */
+function news() {
+  const long = (a: ReturnType<typeof application>) => exec(`UPDATE notifications SET created_at=created_at-interval '3 days' WHERE user_id='${a.user}'; UPDATE trust_events SET created_at=created_at-interval '3 days' WHERE user_id='${a.user}'`);
+  it("a decision whose answer was lost is told by the next press, once", async () => {
+    for (const status of ["approved", "rejected"] as const) for (const table of inOneStep() ? HELD.slice(0, 1) : HELD.slice(0, 2)) {
+      const a = application(), waits = person("decidewaits"), why = `${status} ${table}`; ok(await a.apply()); real(a.user);
+      exec(`INSERT INTO rent_buddy_waitlist(user_id,city,status) VALUES('${waits}','${a.city}','active')`);
+      const press = (who = admin) => a.decide({ status, seenStatus: "pending" }, who), lost = await losing(saved(table), press); await settled();
+      assert.deepEqual([lost.status, a.stored().status, a.heard()], [500, status, []], why);
+      ok(...await Promise.all([press(), press(admin2)])); await settled(); ok(await press(admin2)); await settled();
+      assert.deepEqual([a.page()!.status, a.heard(), a.trusted()], [status === "approved" ? "active" : "rejected", [status], status === "approved" ? 1 : 0], why);
+      assert.equal(scalar(`SELECT count(*) FROM notifications WHERE user_id='${waits}'`), status === "approved" ? "1" : "0", `${why}: the people who wait for a Buddy there`);
+    }
+    for (const [word, heard] of [["approve", "approved"], ["reject", "rejected"]] as const) {
+      const a = application(); ok(await a.apply());
+      assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies(word))).status, 500); await settled(); assert.deepEqual(a.heard(), []);
+      ok(await a.underBuddies(word), await a.underBuddies(word, {}, admin)); await settled(); assert.deepEqual(a.heard(), [heard], `${word} under Buddies`);
+    }
+  });
+  it("a notice that could not be stored comes with the next press", async () => {
+    for (const status of ["approved", "rejected"]) {
+      const a = application(), press = () => a.decide({ status }); ok(await a.apply());
+      ok(await refusing(/notification_insert_unless_duplicate/, async () => { const said = await press(); await settled(); return said; })); assert.deepEqual(a.heard(), []);
+      ok(await press(), await press()); await settled(); assert.deepEqual(a.heard(), [status]);
+    }
+  });
+  it("an approval is told once, whichever of the two screens it is made on, and also when it is made on both", async () => {
+    for (const together of [false, true]) {
+      const a = application(); ok(await a.apply());
+      if (together) await Promise.all([a.underBuddies("approve"), a.decide({ status: "approved" })]); else ok(await a.underBuddies("approve"));
+      await settled(); if (!together) long(a);
+      ok(await a.decide({ status: "approved" })); await settled();
+      assert.deepEqual([a.stored().status, a.page()!.status, a.heard(), a.trusted()], ["approved", "active", ["approved"], 1], `together: ${together}`);
+    }
+    const no = application(); ok(await no.apply(), await no.underBuddies("reject")); await settled(); long(no);
+    ok(await no.decide({ status: "rejected" })); await settled(); assert.deepEqual(no.heard(), ["rejected"], "nor a rejection");
+  });
+  it("a Buddy who asks for more is told of the approval once, also when the first one is on no record", async () => {
+    const a = application(); ok(await a.decide({ status: "approved" })); await settled(); long(a);
+    exec(`DELETE FROM rent_buddy_admin_actions WHERE target_id='${a.id}'`);
+    ok(await a.apply({ categories: ["city", "food"] }), await a.decide({ status: "approved" })); await settled();
+    assert.deepEqual([a.page()!.categories, a.heard(), a.trusted()], [["city", "food"], ["approved"], 1]);
+  });
+  it("the last word that a person hears is the decision that stands", async () => {
+    const a = application(); ok(await a.decide({ status: "approved" })); await settled();
+    ok(await a.underBuddies("reject")); await settled(); ok(await a.apply(), await a.underBuddies("reject")); await settled();
+    assert.deepEqual(a.heard(), ["approved", "rejected", "rejected"], "asked again, and answered again");
+    ok(await a.underBuddies("reactivate")); await settled(); assert.equal(a.heard().length, 3, "the application still waits");
+    ok(await a.decide({ status: "approved" }), await a.decide({ status: "approved" }, admin2)); await settled();
+    assert.deepEqual([a.page()!.status, a.heard().slice(3), a.trusted()], ["active", ["approved"], 1], "approved earlier as well, and told after Reactivate");
+    for (const word of ["reactivate", "unsuspend"]) {
+      const b = application(); ok(await b.decide({ status: "approved" })); await settled(); ok(await b.underBuddies("suspend"), await b.underBuddies(word)); await settled();
+      assert.deepEqual(b.heard(), ["approved"], "a suspension that was lifted");
+      ok(await b.underBuddies("reject")); await settled(); ok(await b.underBuddies(word), await b.underBuddies(word)); await settled();
+      assert.deepEqual([b.page()!.status, b.heard()], ["active", ["approved", "rejected", "approved"]], `${word}: the approval stands again`);
+    }
+  });
+  it("a rejection that was overtaken is not told by pressing it again", async () => {
+    const a = application(); ok(await a.apply(), await a.decide({ status: "rejected" })); await settled(); ok(await a.underBuddies("approve")); await settled();
+    ok(await a.decide({ status: "rejected" }), await a.decide({ status: "rejected", reviewNotes: "As I said." }, admin2), await a.decide({ status: "rejected" })); await settled();
+    assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected", "approved"]]);
+    const b = application(); ok(await b.decide({ status: "approved" })); await settled(); ok(await b.apply({ categories: ["city", "food"] }));
+    assert.equal((await losing(saved("rent_buddy_applications"), () => b.decide({ status: "rejected" }))).status, 500); ok(await b.decide({ status: "rejected" }), await b.decide({ status: "rejected" })); await settled();
+    assert.deepEqual([b.page()!.status, b.heard()], ["active", ["approved", "rejected"]], "a Buddy whose wish for more is rejected hears it, and stays one");
+  });
+  it("somebody who has been a Buddy for long hears nothing when the same approval is saved again", async () => {
+    const b = buddy(), a = application(b.user, "approved", b.city, ["city", "food"]), at = "now()-interval '300 days'";
+    exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=${at},updated_at=${at} WHERE id='${a.id}'; INSERT INTO rent_buddy_admin_actions(admin_id,target_type,target_id,action,created_at) VALUES('${admin}','application','${a.id}','status_changed_to_approved',${at})`);
+    ok(await a.decide({ status: "approved", approvedCategories: ["city"], seenStatus: "approved" }), await a.decide({ status: "approved", approvedCategories: ["food"], seenStatus: "approved" }), await a.decide({ status: "approved" })); await settled();
+    assert.deepEqual([b.categories(), a.heard(), a.trusted()], [["food"], [], 0]);
+  });
+  it("an old decision does not become news by a note, by its late record or under Buddies", async () => {
+    for (const status of ["approved", "rejected"] as const) for (const recorded of [true, false]) for (const noted of [true, false]) {
+      const b = buddy(status === "approved" ? "active" : "rejected", status === "approved" ? "active" : "rejected"), a = application(b.user, status, b.city), waits = person("decidewaits"), why = JSON.stringify([status, { recorded, noted }]); real(a.user);
+      exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '300 days',updated_at=now()-interval '300 days' WHERE id='${a.id}'; INSERT INTO rent_buddy_waitlist(user_id,city,status) VALUES('${waits}','${b.city}','active')`);
+      if (recorded) exec(`INSERT INTO rent_buddy_admin_actions(admin_id,target_type,target_id,action,created_at) VALUES('${admin}','application','${a.id}','status_changed_to_${status}',now()-interval '300 days')`);
+      const decision = () => one<Row>(`SELECT reviewed_by,reviewed_at::text FROM rent_buddy_applications WHERE id='${a.id}'`), was = decision(), press = (body: Row = {}) => a.decide({ status, seenStatus: status, ...body }, admin2);
+      ok(await press(noted ? { reviewNotes: "Still the same." } : {})); await settled(); ok(await press(), await press()); await settled();
+      for (const who of [admin, admin2]) ok(await a.underBuddies(status === "approved" ? "approve" : "reject", {}, who)); await settled();
+      assert.deepEqual([a.heard(), a.trusted(), scalar(`SELECT count(*) FROM notifications WHERE user_id='${waits}'`)], [[], 0, "0"], why);
+      assert.deepEqual([decision(), scalar(`SELECT review_notes FROM rent_buddy_applications WHERE id='${a.id}'`), actions(a.id)], [was, noted ? "Still the same." : null, noted && (recorded || inOneStep()) ? 2 : 1], `${why}: who decided, and when, stays`);
+    }
+  });
+  it("a decision whose answer was lost is told by the next press, also when that comes days later or brings a note", async () => {
+    for (const status of ["approved", "rejected"] as const) for (const body of [{}, { reviewNotes: "Good to know." }]) {
+      const a = application(); ok(await a.apply(), await a.decide({ status })); await settled(); assert.deepEqual(a.heard(), [status]);
+      const at = new Date(Date.now() - 3 * 864e5).toISOString(), h = createHash("sha256").update(`rent_buddy_admin_action:application:${a.id}:status_changed_to_${status}:${Date.parse(at)}`).digest("hex");
+      exec(`DELETE FROM notifications WHERE user_id='${a.user}'; DELETE FROM trust_events WHERE user_id='${a.user}'; UPDATE rent_buddy_applications SET reviewed_at='${at}' WHERE id='${a.id}';
+        UPDATE rent_buddy_admin_actions SET created_at='${at}',id='${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}' WHERE target_id='${a.id}'`);
+      ok(await a.decide({ status, ...body }), await a.decide({ status }, admin2)); await settled();
+      assert.deepEqual([a.heard(), a.trusted()], [[status], status === "approved" ? 1 : 0], JSON.stringify([status, body]));
+    }
+  });
+  it("a rejection that closes an open page is told, also to somebody who heard of a rejection before", async () => {
+    for (const waits of [false, true]) for (const word of ["reactivate", "unsuspend"]) for (const lost of [false, true]) {
+      const a = application(), why = JSON.stringify([waits, word, lost]); ok(await a.apply());
+      ok(waits ? await a.underBuddies("reject") : await a.decide({ status: "rejected" })); await settled(); long(a); assert.deepEqual(a.heard(), ["rejected"]);
+      ok(await a.underBuddies(word)); await settled(); assert.equal(a.page()!.status, "active");
+      if (!waits) { ok(await a.decide({ status: "rejected" }), await a.decide({ status: "rejected", reviewNotes: "As I said." })); await settled(); assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected"]], `${why}: the page stays open`); }
+      if (lost) assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies("reject"))).status, 500);
+      ok(await a.underBuddies("reject"), await a.underBuddies("reject", {}, admin)); await settled();
+      assert.deepEqual([a.page()!.status, a.heard()], ["rejected", ["rejected", "rejected"]], why);
+    }
+    const a = application(); ok(await a.apply(), await a.decide({ status: "rejected" })); await settled(); long(a);
+    ok(await refusing(/notification_insert_unless_duplicate/, async () => { const said = await a.decide({ status: "approved" }); await settled(); return said; }), await a.underBuddies("reject"), await a.underBuddies("reject")); await settled();
+    assert.deepEqual([a.page()!.status, a.heard()], ["rejected", ["rejected", "rejected"]], "opened by an approval that they never heard of");
+  });
+  it("a rejection is told each time that it ends a wait or closes an open page, also when its answer was lost", async () => {
+    type A = ReturnType<typeof application>;
+    const review = (a: A) => a.decide({ status: "under_review" }), told = async (...all: Answer[]) => { ok(...all); await settled(); };
+    const wishRejected = async (a: A) => { await told(await a.decide({ status: "approved" })); await told(await a.apply({ categories: ["city", "food"] }), await a.decide({ status: "rejected" })); };
+    /** What happens before the rejection, and what the person heard until then. */
+    const ways: [string, (a: A) => Promise<unknown>, string[]][] = [
+      ["looked at again", async (a) => { await told(await a.decide({ status: "rejected" })); long(a); ok(await review(a)); }, ["rejected"]],
+      ["looked at again, and sent again", async (a) => { await told(await a.decide({ status: "rejected" })); long(a); ok(await review(a), await a.apply()); }, ["rejected"]],
+      ["rejected under Buddies, and sent again", async (a) => { await told(await a.underBuddies("reject")); long(a); ok(await a.apply()); }, ["rejected"]],
+      ["the same while it was looked at", async (a) => { await told(await review(a), await a.underBuddies("reject")); long(a); ok(await a.apply()); }, ["rejected"]],
+      ["a Buddy whose wish for more was rejected, and looked at again", async (a) => { await wishRejected(a); ok(await review(a)); }, ["approved", "rejected"]],
+      ["a Buddy whose wish for more was rejected", wishRejected, ["approved", "rejected"]],
+    ];
+    const failed: string[] = [];
+    for (const [name, prepare, heard] of ways) for (const screen of ["application", "Buddies"]) for (const lost of [null, HELD[1], HELD[0]]) {
+      if ((screen === "Buddies" && lost === HELD[0]) || (screen === "application" && prepare === wishRejected)) continue; // it is not written there, or is rejected already
+      const a = application(), press = (who = admin) => (screen === "Buddies" ? a.underBuddies("reject", {}, who) : a.decide({ status: "rejected" }, who));
+      ok(await a.apply()); await prepare(a); await settled(); assert.deepEqual(a.heard(), heard, name);
+      if (heard.length === 1) assert.equal(a.page()!.status, "pending", `${name}: the person reads that a decision will follow`);
+      if (lost) assert.equal((await losing(saved(lost), press)).status, 500);
+      await told(await press()); await told(await press(admin2), await press());
+      if (a.heard().join() !== [...heard, "rejected"].join()) failed.push(`${name}; rejected on ${screen}; lost: ${lost}; heard: ${a.heard()}`);
+    }
+    const old = application(); ok(await old.apply()); await wishRejected(old); exec(`DELETE FROM rent_buddy_admin_actions WHERE target_id IN ('${old.id}','${old.page()!.id}')`);
+    await told(await old.underBuddies("reject")); await told(await old.underBuddies("reject", {}, admin));
+    if (old.heard().length !== 3) failed.push(`a Buddy from before the records: heard: ${old.heard()}`);
+    assert.deepEqual(failed, []);
+  });
+  it("looking again at an application whose page stays rejected under Buddies does not make the same rejection news", async () => {
+    for (const earlier of [false, true]) {
+      const a = application(); ok(await a.apply()); if (earlier) { ok(await a.decide({ status: "rejected" })); await settled(); ok(await a.apply()); }
+      ok(await a.underBuddies("reject")); await settled(); const heard = a.heard(); assert.deepEqual(heard, earlier ? ["rejected", "rejected"] : ["rejected"]);
+      ok(await a.decide({ status: "under_review" }), await a.decide({ status: "under_review", reviewNotes: "Once more." })); assert.equal(a.page()!.status, "rejected");
+      ok(await a.underBuddies("reject"), await a.decide({ status: "rejected" }), await a.decide({ status: "rejected" }, admin2), await a.underBuddies("reject", {}, admin)); await settled();
+      assert.deepEqual([a.page()!.status, a.heard()], ["rejected", heard], `rejected earlier: ${earlier}`);
+    }
+  });
+  it("one rejection is told once, whatever is or is not on record about it, and one that comes after it was taken back is told again", async () => {
+    type A = ReturnType<typeof application>;
+    const record = /INSERT INTO public\."rent_buddy_admin_actions"/, told = async (...all: Answer[]) => { ok(...all); await settled(); };
+    const approved = async () => { const a = application(); ok(await a.apply()); await told(await a.decide({ status: "approved" })); return a; };
+    /** Rejected under Buddies, and an administrator who opens the page is overtaken by the next rejection before the opening is on record. */
+    const overtaken = async (opens: (a: A) => Promise<Answer>) => {
+      const a = application(); ok(await a.apply()); await told(await a.underBuddies("reject"));
+      await told(...await during(record, () => opens(a), () => a.underBuddies("reject"))); return a;
+    };
+    /** What happens until the person has heard of the last rejection that is news, and all that they hear, whoever rejects them again. */
+    const ways: [string, () => Promise<A>, string[]][] = [
+      ["a Buddy from before the records", async () => {
+        const b = buddy(), a = application(b.user, "approved", b.city);
+        exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '300 days',updated_at=now()-interval '300 days' WHERE id='${a.id}'`);
+        await told(await a.underBuddies("reject")); return a;
+      }, ["rejected"]],
+      ["the same, and the application is looked at", async () => {
+        const b = buddy(), a = application(b.user, "approved", b.city);
+        exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '300 days',updated_at=now()-interval '300 days' WHERE id='${a.id}'`);
+        await told(await a.underBuddies("reject")); await told(await a.decide({ status: "under_review" })); return a;
+      }, ["rejected"]],
+      ["an approval that a rejection of the page overtakes", async () => {
+        const a = application(); ok(await a.apply());
+        const [late, no] = await during(saved("rent_buddy_profiles"), () => a.decide({ status: "approved" }), () => a.underBuddies("reject")); conflict(late, /rejected/); await told(no); return a;
+      }, ["rejected"]],
+      ["the answer to the rejection under Buddies was lost, and the application is rejected", async () => {
+        const a = await approved(); assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies("reject"))).status, 500); await told(await a.decide({ status: "rejected" })); return a;
+      }, ["approved", "rejected"]],
+      ["the rejection under Buddies is on no record", async () => { const a = await approved(); await told(await refusing(record, () => a.underBuddies("reject"))); return a; }, ["approved", "rejected"]],
+      ["rejected, suspended and rejected", async () => { const a = application(); ok(await a.apply()); await told(await a.underBuddies("reject")); await told(await a.underBuddies("suspend"), await a.underBuddies("reject")); return a; }, ["rejected"]],
+      ["rejected on both screens, and looked at again", async () => { const a = application(); ok(await a.apply()); await told(await a.decide({ status: "rejected" })); await told(await a.underBuddies("reject"), await a.decide({ status: "under_review" })); return a; }, ["rejected"]],
+      ["the same without a record", async () => { const a = application(); ok(await a.apply()); await told(await a.decide({ status: "rejected" })); await told(await refusing(record, () => a.underBuddies("reject")), await a.decide({ status: "under_review" })); return a; }, ["rejected"]],
+      ...["reactivate", "unsuspend", "approve"].map((word) => [`${word}, and rejected at that moment`, () => overtaken((a) => a.underBuddies(word, {}, admin)), ["rejected", "rejected"]] as [string, () => Promise<A>, string[]]),
+      ["opened by an approval that they did not hear of, and the answer to the next rejection was lost", async () => {
+        const a = application(); ok(await a.apply()); await told(await a.decide({ status: "rejected" }));
+        await told(await refusing(/notification_insert_unless_duplicate/, async () => { const said = await a.decide({ status: "approved" }); await settled(); return said; }));
+        assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies("reject"))).status, 500); await told(await a.underBuddies("reject")); return a;
+      }, ["rejected", "rejected"]],
+    ];
+    const failed: string[] = [];
+    for (const [name, prepare, heard] of ways) for (const screens of [["application", "Buddies"], ["Buddies", "application"]]) {
+      const a = await prepare(), before = a.heard();
+      for (const who of [admin, admin2]) for (const screen of screens) await told(await (screen === "Buddies" ? a.underBuddies("reject", {}, who) : a.decide({ status: "rejected" }, who)));
+      if (before.join() !== heard.join() || a.heard().join() !== heard.join()) failed.push(`${name}; first on ${screens[0]}; heard: ${before}; then: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+    const a = application(); ok(await a.apply()); await told(await a.underBuddies("reject")); await told(await a.underBuddies("reactivate"), await a.decide({ status: "rejected" })); await told(await a.decide({ status: "rejected" }, admin2));
+    assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected", "rejected"]], "the page was opened again, and then the application is rejected");
+  });
+  it("a rejection that changes something is told, whatever became of the look before it", async () => {
+    type A = ReturnType<typeof application>;
+    const told = async (...all: Answer[]) => { ok(...all); await settled(); }, review = (a: A, who = admin) => a.decide({ status: "under_review" }, who), record = /INSERT INTO public\."rent_buddy_admin_actions"/;
+    const wish = async () => { const a = application(); await told(await a.decide({ status: "approved" })); await told(await a.apply({ categories: ["city", "food"] }), await a.decide({ status: "rejected" })); return a; };
+    /** An application, and what the person heard of it. Then an administrator looks at it again. */
+    const starts: [string, () => Promise<A>, string[]][] = [
+      ["a Buddy whose wish for more was rejected", wish, ["approved", "rejected"]],
+      ["an application without a page", async () => { const a = application(); await told(await a.decide({ status: "rejected" })); assert.equal(a.page(), null); return a; }, ["rejected"]],
+    ];
+    const looks: [string, (a: A) => Promise<unknown>][] = [
+      ["answered", async (a) => ok(await review(a))],
+      ["the answer was lost, and it was pressed again", async (a) => { assert.equal((await losing(saved("rent_buddy_applications"), () => review(a))).status, 500); ok(await review(a)); }],
+      ["its record could not be written", async (a) => { const said = await refusing(record, () => review(a)); assert.equal(said.status, inOneStep() ? 500 : 200); if (inOneStep()) ok(await review(a)); }],
+      ...(inOneStep() ? [] : [["a colleague rejects it before that is on record", async (a) => { ok(...await during(record, () => review(a), () => a.decide({ status: "rejected" }, admin2))); }] as [string, (a: A) => Promise<unknown>]]),
+    ];
+    const failed: string[] = [];
+    for (const [start, prepare, heard] of starts) for (const [look, looked] of looks) {
+      const a = await prepare(); assert.deepEqual(a.heard(), heard, start); await looked(a); await settled();
+      for (const who of [admin, admin2, admin]) await told(await a.decide({ status: "rejected" }, who));
+      if (a.heard().join() !== [...heard, "rejected"].join()) failed.push(`${start}; looked at again: ${look}; heard: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("a rejection is told by the press that gives it, whichever clock is ahead, the one of the server or the one of the database", async () => {
+    type A = ReturnType<typeof application>;
+    const RealDate = Date, failed: string[] = [], told = async (...all: Answer[]) => { ok(...all); await settled(); };
+    const shifted = (by: number) => class extends RealDate { constructor(...at: any[]) { if (at.length) super(...(at as [number])); else super(RealDate.now() + by); } static override now() { return RealDate.now() + by; } } as DateConstructor;
+    const wish = async (a: A) => { await told(await a.decide({ status: "approved" })); await told(await a.apply({ categories: ["city", "food"] })); }, no = (a: A) => a.decide({ status: "rejected" });
+    /** What happens before the rejection, where it is given, and what the person has heard until then. */
+    const ways: [string, (a: A) => Promise<unknown>, "Buddies" | "application", string[]][] = [
+      ["approved", async (a) => told(await a.decide({ status: "approved" })), "Buddies", ["approved"]],
+      ["a Buddy who asks for more", wish, "application", ["approved"]],
+      ["a Buddy whose wish for more was rejected", async (a) => { await wish(a); await told(await no(a)); }, "Buddies", ["approved", "rejected"]],
+      ...["reactivate", "unsuspend"].map((word) => [`the same while the page was suspended, and then ${word}`, async (a) => { await wish(a); await told(await a.underBuddies("suspend"), await no(a)); await told(await a.underBuddies(word)); }, "Buddies", ["approved", "rejected"]] as [string, (a: A) => Promise<unknown>, "Buddies", string[]]),
+      ...["reactivate", "unsuspend", "approve"].map((word) => [`rejected, and then ${word}`, async (a) => { ok(await a.apply()); await told(await no(a)); await told(await a.underBuddies(word)); }, "Buddies", word === "approve" ? ["rejected", "approved"] : ["rejected"]] as [string, (a: A) => Promise<unknown>, "Buddies", string[]]),
+      ["rejected, and looked at again", async (a) => { ok(await a.apply()); await told(await no(a)); await told(await a.decide({ status: "under_review" })); }, "Buddies", ["rejected"]],
+      ["rejected under Buddies, and sent again", async (a) => { ok(await a.apply()); await told(await a.underBuddies("reject")); await told(await a.apply()); }, "application", ["rejected"]],
+    ];
+    for (const by of [-30_000, 30_000]) for (const lost of [false, true]) for (const [name, prepare, screen, heard] of ways) {
+      const a = application(), press = () => (screen === "Buddies" ? a.underBuddies("reject") : no(a)), why = `${name}; the server is ${by / 1000} s ahead; the first answer was lost: ${lost}`;
+      let first: string[] = []; globalThis.Date = shifted(by);
+      try {
+        await prepare(a); await settled(); assert.deepEqual(a.heard(), heard, why);
+        if (lost) { assert.equal((await losing(saved(screen === "Buddies" ? "rent_buddy_profiles" : "rent_buddy_applications"), press)).status, 500); await settled(); assert.deepEqual(a.heard(), heard, why); }
+        await told(await press()); first = a.heard(); await told(await press(), await press());
+      } finally { globalThis.Date = RealDate; }
+      const wanted = [...heard, "rejected"].join();
+      if (first.join() !== wanted || a.heard().join() !== wanted) failed.push(`${why}; heard: ${first}; then: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("of an approval and a rejection at one moment the person hears last what holds", async () => {
+    const store = /notification_insert_unless_duplicate/, failed: string[] = [];
+    const ways: [string, (a: ReturnType<typeof application>) => Promise<Answer>][] = [["application", (a) => a.decide({ status: "approved" })], ["Buddies", (a) => a.underBuddies("approve", {}, admin)]];
+    for (const [screen, approve] of ways) for (const second of ["is told first", "is told second", "has lost its answer"]) {
+      const a = application(); ok(await a.apply());
+      let free = () => {}, no: Promise<Answer> | undefined; const gate = new Promise<void>((go) => { free = go; });
+      const yes = await during(store, () => approve(a), async () => {
+        if (second === "is told first") { no = a.underBuddies("reject"); return no; }
+        if (second === "has lost its answer") { no = losing(saved("rent_buddy_profiles"), () => a.underBuddies("reject")); return no; }
+        // The page is closed, and that administrator's request waits before it looks what the person heard, until the approval is answered.
+        return new Promise<void>((arrived) => { meeting = { at: /FROM public\."notifications"/, go: () => { arrived(); return gate; } }; no = a.underBuddies("reject"); });
+      });
+      free(); ok(yes[0]); assert.equal((await no!).status, second === "has lost its answer" ? 500 : 200); await settled();
+      assert.deepEqual([a.page()!.status, a.page()!.admin_status], ["rejected", "rejected"]);
+      const heard = a.heard(), wanted = second === "is told first" ? "rejected,approved,rejected" : "approved,rejected";
+      ok(await a.underBuddies("reject"), await a.underBuddies("reject", {}, admin)); await settled();
+      if (heard.join() !== wanted || a.heard().join() !== wanted) failed.push(`${screen}; the rejection ${second}; heard: ${heard}; then: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("a page that is opened again while its rejection is being told is told last", async () => {
+    for (const word of ["reactivate", "unsuspend"]) {
+      const a = application(); ok(await a.decide({ status: "approved" })); await settled();
+      ok(...await during(/notification_insert_unless_duplicate/, () => a.underBuddies("reject"), () => a.underBuddies(word, {}, admin))); await settled();
+      assert.deepEqual([a.page()!.status, a.heard()], ["active", ["approved", "rejected", "approved"]], word);
+    }
+  });
+  it("a page that is approved under Buddies while its rejection is being told is told last, whatever the application says", async () => {
+    const failed: string[] = [], stores = /notification_insert_unless_duplicate/, looks = /FROM public\."notifications"/;
+    for (const buddyAlready of [false, true]) for (const screen of ["Buddies", "application"]) for (const at of [looks, stores]) {
+      const a = application(); ok(await a.apply()); if (buddyAlready) { ok(await a.decide({ status: "approved" })); await settled(); }
+      ok(...await during(at, () => (screen === "Buddies" || buddyAlready ? a.underBuddies("reject") : a.decide({ status: "rejected" })), () => a.underBuddies("approve", {}, admin))); await settled();
+      const heard = a.heard(); ok(await a.underBuddies("approve"), await a.underBuddies("approve", {}, admin)); await settled();
+      if (a.page()!.status !== "active" || heard.at(-1) !== "approved" || a.heard().join() !== heard.join()) failed.push(`${JSON.stringify({ buddyAlready, screen, at: at === looks ? "before the look" : "before it is stored" })}: page ${a.page()!.status}; heard: ${heard}; then: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("an application that is rejected while its approval is being told is told last", async () => {
+    const a = application(); ok(await a.apply());
+    ok(...await during(/notification_insert_unless_duplicate/, () => a.decide({ status: "approved" }), () => a.decide({ status: "rejected", seenStatus: "approved" }, admin2))); await settled();
+    assert.deepEqual([a.stored().status, a.heard().at(-1)], ["rejected", "rejected"], a.heard().join());
+    const heard = a.heard(); ok(await a.decide({ status: "rejected" }), await a.decide({ status: "rejected" }, admin2)); await settled(); assert.deepEqual(a.heard(), heard);
+  });
+  it("somebody who applied again hears of the next rejection, also when their page did not get as far as waiting again", async () => {
+    const failed: string[] = [];
+    for (const screen of ["Buddies", "application"]) {
+      const a = application(); ok(await a.apply(), await a.underBuddies("reject")); await settled(); assert.deepEqual(a.heard(), ["rejected"]);
+      const half = await refusing(wrote("rent_buddy_profiles"), () => a.apply({ categories: ["food"] })); assert.equal(half.status, 500, got(half));
+      assert.deepEqual([a.stored().status, a.page()!.status, a.page()!.admin_status], ["pending", "rejected", "rejected"]);
+      const reject = (who = admin2) => (screen === "Buddies" ? a.underBuddies("reject", {}, who) : a.decide({ status: "rejected" }, who));
+      ok(await reject()); await settled(); const heard = a.heard(); ok(await reject(), await reject(admin)); await settled();
+      if (heard.join() !== "rejected,rejected" || a.heard().join() !== heard.join()) failed.push(`${screen}: heard: ${heard}; then: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("a wish that was rejected during a suspension is not approved by saving the page after it, and its approval later is told", async () => {
+    const told = async (...all: Answer[]) => { ok(...all); await settled(); }, a = application(); ok(await a.apply()); await told(await a.decide({ status: "approved" }));
+    await told(await a.apply({ categories: ["city", "food"] }), await a.underBuddies("suspend")); await told(await a.decide({ status: "rejected" })); await told(await a.underBuddies("reactivate"));
+    assert.deepEqual([a.page()!.status, a.heard()], ["active", ["approved", "rejected"]]);
+    await told(await a.apply({ categories: ["city", "museums"] })); await told(await a.underBuddies("approve"), await a.underBuddies("approve", {}, admin)); assert.deepEqual(a.heard(), ["approved", "rejected"], "the wish still waits");
+    await told(await a.decide({ status: "approved" })); assert.deepEqual(a.heard(), ["approved", "rejected", "approved"]);
+  });
+  it("an approval under Buddies after a rejection whose answer was lost, or whose notice failed, comes with the next press", async () => {
+    for (const way of ["answer", "notice"]) {
+      const a = application(); ok(await a.apply(), await a.underBuddies("reject")); await settled();
+      if (way === "answer") assert.equal((await losing(wrote("rent_buddy_profiles"), () => a.underBuddies("approve"))).status, 500); else ok(await refusing(/notification_insert_unless_duplicate/, () => a.underBuddies("approve")));
+      await settled(); assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected"]], way);
+      ok(await a.underBuddies("approve"), await a.underBuddies("approve", {}, admin)); await settled(); assert.deepEqual(a.heard(), ["rejected", "approved"], way);
+    }
+  });
+  it("a decision is written later than the time that is stored with the page, on the application as well", async () => {
+    for (const status of ["rejected", "approved"]) {
+      const a = application(); ok(await a.apply()); exec(`UPDATE rent_buddy_profiles SET updated_at=now()+interval '1 minute' WHERE user_id='${a.user}'`);
+      const was = one<Row>(`SELECT updated_at AS at FROM rent_buddy_profiles WHERE user_id='${a.user}'`).at; ok(await a.decide({ status })); await settled();
+      assert.deepEqual(one<Row>(`SELECT reviewed_at>'${was}' AS reviewed,updated_at>='${was}' AS updated FROM rent_buddy_applications WHERE id='${a.id}'`), { reviewed: true, updated: true }, status);
+    }
+  });
+  it("a Buddy whose wish for more was rejected hears nothing when an administrator saves the open page again", async () => {
+    const a = application(); ok(await a.decide({ status: "approved" })); await settled(); ok(await a.apply({ categories: ["city", "food"] }), await a.decide({ status: "rejected" })); await settled();
+    for (const word of ["approve", "reactivate", "unsuspend"]) ok(await a.underBuddies(word), await a.underBuddies(word, {}, admin)); ok(await a.decide({ status: "rejected" })); await settled();
+    assert.deepEqual([a.page()!.status, a.heard()], ["active", ["approved", "rejected"]]);
+    ok(await a.decide({ status: "approved" })); await settled(); assert.deepEqual([a.page()!.categories, a.heard()], [["city", "food"], ["approved", "rejected", "approved"]], "the wish is granted after all");
+  });
+  it("a page that is open and saved again tells a Buddy nothing about a wish that still waits, and one that is opened after a review is told", async () => {
+    const told = async (...all: Answer[]) => { ok(...all); await settled(); }, wish = async () => { const a = application(); ok(await a.apply()); await told(await a.decide({ status: "approved" })); await told(await a.apply({ categories: ["city", "food"] }), await a.decide({ status: "rejected" })); return a; };
+    const failed: string[] = [];
+    for (const [now, next] of [["pending", (a) => a.apply({ categories: ["city", "museums"] })], ["under_review", (a) => a.decide({ status: "under_review" })]] as [string, (a: ReturnType<typeof application>) => Promise<Answer>][]) {
+      const a = await wish(); await told(await next(a)); assert.equal(a.stored().status, now);
+      for (const word of ["approve", "reactivate", "unsuspend"]) await told(await a.underBuddies(word), await a.underBuddies(word, {}, admin));
+      const saved = a.heard(); await told(await a.decide({ status: "approved" })); const granted = a.heard(); await told(await a.decide({ status: "approved" }, admin2), await a.underBuddies("approve"));
+      if (saved.join() !== "approved,rejected" || granted.join() !== "approved,rejected,approved" || a.heard().join() !== granted.join()) failed.push(`${now}: heard: ${saved}; granted: ${granted}; then: ${a.heard()}`);
+    }
+    const a = await wish(), id = a.page()!.id;
+    exec(`UPDATE rent_buddy_profiles SET display_name='Synthetic Buddy',bio='A synthetic person who shows the old town on foot.',hourly_rate_usd=40,cover_photo_url='https://example.invalid/a.jpg',preferred_meetup_zones=ARRAY['Main Square'],
+        availability_blocks='[{"day":"mon"}]',policy_accepted=true WHERE id='${id}'; INSERT INTO buddy_services(buddy_id,title,category,is_active) VALUES('${id}','Walk','local_guide',true)`);
+    await told(await call(a.user, "POST", "/rent-a-buddy/me/profile/pause", {}), await call(a.user, "POST", "/rent-a-buddy/me/profile/submit", { acceptSafety: true, acceptBoundaries: true }));
+    assert.deepEqual([a.page()!.status, a.page()!.admin_status], ["pending", "pending_review"]);
+    await told(await a.underBuddies("approve")); const opened = a.heard(); await told(await a.underBuddies("approve"), await a.underBuddies("approve", {}, admin));
+    if (a.page()!.status !== "active" || opened.join() !== "approved,rejected,approved" || a.heard().join() !== opened.join()) failed.push(`sent for review: heard: ${opened}; then: ${a.heard()}`);
+    assert.deepEqual(failed, []);
+  });
+  it("two administrators who reject at one moment, on one screen or on both, tell it once", async () => {
+    const store = /notification_insert_unless_duplicate/, failed: string[] = [];
+    for (const before of ["waits", "was rejected before"]) for (const [one, two] of [["application", "Buddies"], ["Buddies", "application"], ["application", "application"], ["Buddies", "Buddies"]]) {
+      const a = application(), press = (screen: string, who: string) => (screen === "Buddies" ? a.underBuddies("reject", {}, who) : a.decide({ status: "rejected" }, who)); ok(await a.apply());
+      if (before !== "waits") { ok(await a.decide({ status: "rejected" })); await settled(); ok(await a.apply()); }
+      const had = a.heard().length; let second: Promise<Answer> | undefined;
+      const [first] = await during(store, () => press(one!, admin), () => (second = press(two!, admin2))); ok(first, await second!); await settled();
+      if (a.heard().length !== had + 1) failed.push(`${before}; ${one} and ${two}: ${a.heard()}`);
+      // The first one waits before it looks what the person heard, until the second one has told them.
+      const b = application(), again = (screen: string, who: string) => (screen === "Buddies" ? b.underBuddies("reject", {}, who) : b.decide({ status: "rejected" }, who)); ok(await b.apply());
+      if (before !== "waits") { ok(await b.decide({ status: "rejected" })); await settled(); ok(await b.apply()); }
+      const all = await during(/FROM public\."notifications"/, () => again(one!, admin), () => again(two!, admin2)); ok(...all); await settled();
+      if (b.heard().length !== had + 1) failed.push(`${before}; ${two} is told while ${one} waits: ${b.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("what happens to a rejected page beside the decisions does not make the same rejection news", async () => {
+    type A = ReturnType<typeof application>;
+    const told = async (...all: Answer[]) => { ok(...all); await settled(); }, review = (a: A) => a.decide({ status: "under_review" }), saves = (a: A) => call(a.user, "PATCH", "/rent-a-buddy/me/profile", { bio: "I know every small street here." });
+    const failed: string[] = [];
+    for (const first of [["Buddies"], ["application", "Buddies"], ["Buddies", "application"]]) for (const look of [true, false]) {
+      const a = application(); ok(await a.apply());
+      for (const screen of first) await told(await (screen === "Buddies" ? a.underBuddies("reject") : a.decide({ status: "rejected" })));
+      await told(await saves(a)); if (look) await told(await review(a)); await told(await saves(a));
+      for (const who of [admin, admin2]) await told(await a.underBuddies("reject", {}, who), await a.decide({ status: "rejected" }, who), await saves(a));
+      if (a.heard().join() !== "rejected") failed.push(`${first}; looked at again: ${look}; heard: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("a rejection after another look that reached nobody is told by the next one, on whichever screen", async () => {
+    const failed: string[] = [], told = async (...all: Answer[]) => { ok(...all); await settled(); };
+    for (const why of ["its answer was lost", "its notice could not be stored"]) for (const screens of [["application", "Buddies"], ["Buddies", "application"]]) {
+      const a = application(); ok(await a.apply()); await told(await a.decide({ status: "rejected" })); await told(await a.decide({ status: "under_review" })); const no = () => a.underBuddies("reject");
+      if (why === "its answer was lost") assert.equal((await losing(saved("rent_buddy_profiles"), no)).status, 500); else await told(await refusing(/notification_insert_unless_duplicate/, no));
+      assert.deepEqual(a.heard(), ["rejected"]);
+      for (const who of [admin, admin2]) for (const screen of screens) await told(await (screen === "Buddies" ? a.underBuddies("reject", {}, who) : a.decide({ status: "rejected" }, who)));
+      if (a.heard().join() !== "rejected,rejected") failed.push(`${why}; next on ${screens[0]}; heard: ${a.heard()}`);
+    }
+    assert.deepEqual(failed, []);
+  });
+  it("a notice from before they said which decision they are about is not repeated, and does not hide a new decision", async () => {
+    const plain = (a: ReturnType<typeof application>) => exec(`UPDATE notifications SET metadata='{}' WHERE user_id='${a.user}'`), told = async (...all: Answer[]) => { ok(...all); await settled(); };
+    const a = application(); ok(await a.apply()); await told(await a.decide({ status: "rejected" })); plain(a);
+    await told(await a.decide({ status: "rejected" }), await a.underBuddies("reject"), await a.decide({ status: "rejected" }, admin2)); assert.deepEqual(a.heard(), ["rejected"]);
+    ok(await a.apply()); await told(await a.decide({ status: "rejected" })); assert.deepEqual(a.heard(), ["rejected", "rejected"]);
+    const b = application(); await told(await b.decide({ status: "approved" })); plain(b); assert.equal((await losing(saved("rent_buddy_profiles"), () => b.underBuddies("reject"))).status, 500);
+    await told(await b.underBuddies("reject")); await told(await b.underBuddies("reject")); assert.deepEqual(b.heard(), ["approved", "rejected"]);
+  });
+  it("applying again ends the rejection that was there, and not one that a colleague gives at that moment", async () => {
+    const failed: string[] = [], page = (a: ReturnType<typeof application>) => `${a.stored().status}, page ${a.page()!.status}/${a.page()!.admin_status}`;
+    for (const start of ["waits", "rejected as application", "rejected under Buddies"]) for (const screen of ["Buddies", "application"]) {
+      const a = application(); ok(await a.apply()); if (start !== "waits") ok(start.endsWith("Buddies") ? await a.underBuddies("reject") : await a.decide({ status: "rejected" })); await settled();
+      const reject = () => (screen === "Buddies" ? a.underBuddies("reject") : a.decide({ status: "rejected" }, admin2));
+      const opens = async () => { if (start.endsWith("Buddies")) ok(await a.underBuddies("reactivate")); return reject(); }; // and then it is another rejection
+      ok(...await during(saved("rent_buddy_profiles"), () => a.apply({ categories: ["food"] }), opens)); await settled();
+      const wanted = screen === "Buddies" ? "pending, page rejected/rejected" : start.endsWith("Buddies") ? "rejected, page active/active" : "rejected, page rejected/active";
+      if (page(a) !== wanted) failed.push(`${start}; at that moment on ${screen}: ${page(a)}`);
+      if (screen === "Buddies") conflict(await a.decide({ status: "approved" }), /Reactivate/);
+      else { ok(await a.apply({ categories: ["food"] })); if (!start.endsWith("Buddies") && page(a) !== "pending, page pending/active") failed.push(`${start}; applied once more: ${page(a)}`); }
+    }
+    assert.deepEqual(failed, []);
+    const b = buddy("pending", "rejected"), old = application(b.user, "pending", b.city); ok(await old.apply({ categories: ["food"] })); assert.deepEqual(b.stored(), ["pending", "active", false], "half of an earlier rejection was still there");
+    for (const start of ["Buddies", "application"]) { // something else is saved on the page at that moment, which is no decision
+      const saves = application(); ok(await saves.apply(), start === "Buddies" ? await saves.underBuddies("reject") : await saves.decide({ status: "rejected" })); await settled();
+      const [again] = await during(wrote("rent_buddy_profiles"), () => saves.apply({ categories: ["food"] }), async () => exec(`UPDATE rent_buddy_profiles SET bio='Another text.',updated_at=now() WHERE user_id='${saves.user}'`)); ok(again);
+      assert.equal(page(saves), "pending, page pending/active", start); ok(await saves.decide({ status: "approved" })); assert.equal(saves.page()!.status, "active", start);
+    }
+  });
+  it("a rejection under Buddies stays when the application is rejected as well, and is never taken back without a word", async () => {
+    const failed: string[] = [], page = (a: ReturnType<typeof application>) => [a.page()!.status, a.page()!.admin_status];
+    for (const first of ["Buddies", "application", "application, and opened since"]) for (const seen of [true, false]) {
+      const a = application(), why = `${first}; seen: ${seen}`, look = async (status: string) => (seen ? a.shown(status) : {}); ok(await a.apply());
+      if (first === "Buddies") ok(await a.underBuddies("reject"), await a.decide({ status: "rejected" }));
+      else { ok(await a.decide({ status: "rejected" })); if (first !== "application") ok(await a.underBuddies("reactivate")); ok(await a.underBuddies("reject")); }
+      assert.deepEqual(page(a), ["rejected", "rejected"], why);
+      const looked = await a.decide({ status: "under_review", ...await look("rejected") });
+      if (looked.status !== 200 || !/stays rejected/.test(String(looked.body.message)) || page(a).join() !== "rejected,rejected") { failed.push(`${why}: Under review: ${got(looked)} ${page(a)}`); continue; }
+      conflict(await a.decide({ status: "approved", ...await look("under_review") }), /Reactivate/);
+      ok(await a.underBuddies("reactivate"), await a.decide({ status: "approved", ...await look("under_review") })); assert.deepEqual(page(a), ["active", "active"], why);
+    }
+    const again = application(); ok(await again.apply(), await again.underBuddies("reject"), await again.apply({ categories: ["food"] }), await again.decide({ status: "rejected" }));
+    const looked = await again.decide({ status: "under_review" }); ok(looked);
+    if (looked.body.message !== undefined || page(again).join() !== "pending,active") failed.push(`sent again, and only the application was rejected since: ${got(looked)} ${page(again)}`);
+    const all = application(); ok(await all.apply(), await all.underBuddies("reject"), await all.decide({ status: "rejected" }));
+    const opened = await all.decide({ status: "approved", ...await all.shown("rejected") }); ok(opened); assert.deepEqual(page(all), ["active", "active"]);
+    if (!/rejected under Buddies/.test(String(opened.body.message))) failed.push(`approving the rejected application: ${got(opened)}`);
+    assert.deepEqual(failed, []);
+  });
+  it("a page that was rejected under Buddies while the application waits stays rejected until Reactivate", async () => {
+    for (const before of ["pending", "under_review"]) for (const seen of [{ seenStatus: before }, {}]) {
+      const a = application(); ok(await a.apply()); if (before !== "pending") ok(await a.decide({ status: before }));
+      ok(await a.underBuddies("reject")); const page = () => [a.page()!.status, a.page()!.admin_status], approve = (more: Row = seen) => a.decide({ status: "approved", ...more });
+      conflict(await approve(), /Reactivate/); assert.deepEqual([a.stored().status, page(), actions(a.id, "status_changed_to_approved")], [before, ["rejected", "rejected"], 0]);
+      const looked = await a.decide({ status: "under_review", ...seen }); ok(looked); assert.match(String(looked.body.message), /stays rejected/);
+      assert.deepEqual([a.stored().status, page()], ["under_review", ["rejected", "rejected"]], "Under review does not take the rejection away");
+      conflict(await approve({ seenStatus: "under_review" }), /Reactivate/); await settled(); assert.deepEqual([page(), a.heard(), a.trusted()], [["rejected", "rejected"], ["rejected"], 0]);
+      ok(await a.underBuddies("reactivate"), await approve({ seenStatus: "under_review" })); await settled(); assert.deepEqual([page(), a.heard()], [["active", "active"], ["rejected", "approved"]]);
+    }
+    const c = application(); ok(await c.apply(), await c.decide({ status: "rejected" }), await c.decide({ status: "under_review" })); assert.equal(c.page()!.status, "pending", "a rejection of the application itself is looked at once more");
+    const b = buddy("rejected", "active"), a = application(b.user, "rejected", b.city), [late, no] = await during(saved("rent_buddy_profiles"), () => a.decide({ status: "approved", seenStatus: "rejected" }), () => b.admin("reject", admin2));
+    ok(no); conflict(late, /rejected the page meanwhile/); assert.deepEqual(b.stored(), ["rejected", "rejected", false], "nor when it comes at this moment");
+  });
+}
+
 /** With 4485: the decision, the page and the record are stored together, or not at all. */
 function oneStep() {
   const all = (a: ReturnType<typeof application>) => rows(`SELECT to_jsonb(a) AS app,(SELECT to_jsonb(p) FROM rent_buddy_profiles p WHERE p.user_id=a.user_id) AS page,
@@ -528,6 +987,12 @@ function oneStep() {
     }
     const a = before("missing"); ok(await a.decide({ status: "approved", reviewNotes: "I agree." }, admin2));
     assert.deepEqual(records(a), [first(), entry(admin2, "approved", "I agree.")], "words of their own are a decision of their own, and the first one is not lost");
+  });
+  it("an approval from before that is finished now is news, also when the answer to that press was lost", async () => {
+    for (const page of ["missing", "pending"] as const) {
+      const a = before(page), press = (who: string) => a.decide({ status: "approved" }, who); assert.equal((await losing(saved("rent_buddy_profiles"), () => press(admin))).status, 500); await settled(); assert.deepEqual(a.heard(), []);
+      ok(await press(admin2), await press(admin)); await settled(); assert.deepEqual([a.page()!.status, records(a), a.heard(), a.trusted()], ["active", [first()], ["approved"], 1], page);
+    }
   });
   it("an approval from before without its record never changes the categories of an open page, also when the Buddy saved it since", async () => {
     for (const touched of [false, true]) for (const seen of SEEN) {
@@ -1073,7 +1538,7 @@ function decisionUpdate() {
     const writer = new pg.Client(db), creator = new pg.Client(db);
     // Pause the real decision in this disposable copy just after it has seen no page.
     // Waiting before the comparison would exercise only the ordinary stale-state check.
-    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(DECISION)![0];
+    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(NOTICE_UPDATE)![0];
     const compared = "IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;";
     assert.ok(text.includes(compared));
     await writer.connect();
@@ -1109,6 +1574,23 @@ function decisionUpdate() {
       await writer.end();
       exec(text);
     }
+  });
+  it("the notice change preserves the recorded source, decisions and grants and can be reversed", () => {
+    const fingerprint = () => scalar("SELECT md5(prosrc)||':'||proowner::text||':'||proacl::text FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure");
+    const rowsBefore = stored(), latest = fingerprint();
+    run(NOTICE_UPDATE);
+    assert.equal(fingerprint(), latest);
+    refused(DECISION_UNDO, /not the text of 4485/);
+    refused(DECISION, /not a text this file knows/);
+    run(NOTICE_REVERSE);
+    const previous = fingerprint();
+    assert.notEqual(previous, latest);
+    refused(NOTICE_REVERSE, /Unrecognized Buddy/);
+    run(NOTICE_UPDATE);
+    assert.equal(fingerprint(), latest);
+    run(NOTICE_REVERSE);
+    assert.equal(fingerprint(), previous);
+    assert.equal(stored(), rowsBefore);
   });
   it("4485 applies twice, can be undone and applied again, and what was decided with it holds without it", async () => {
     const a = application(), b = application(), press = (x: typeof a) => x.decide({ status: "approved", seenStatus: "pending" });
@@ -1148,6 +1630,7 @@ for (const withMigration of [false, true]) {
     after(() => close(copy));
     beforeEach(() => _resetRateLimit());
     describe("applications", applications);
+    describe("who hears of it", news);
     describe("the city rollout", rollouts);
     describe("reviews", reviews);
     describe("packages", packages);
