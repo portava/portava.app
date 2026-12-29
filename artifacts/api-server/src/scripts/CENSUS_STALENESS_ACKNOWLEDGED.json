@@ -1112,7 +1112,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "8ca34b4c5ebb835c96ddd152c15e0b99d6c7765b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "21e88760561dda47b7c1b5efebf1eafa0730f18e",
-        "artifacts/api-server/package.json": "8a3a3ab8477ffb02cc794abc1cc25883d06b9480",
+        "artifacts/api-server/package.json": "a4c02ae7999e46c6ec598817720639d441fa20fa",
         "travel-buddy-standalone/app/search.tsx": "79d1e190816f14b4347fbe2022b94d9cec9bb721",
         "artifacts/api-server/src/routes/compass.ts": "fe44f105b1fd5ba26a84bc1213d5a072d9d3d189",
         "artifacts/api-server/src/routes/discovery.ts": "4d5b82a346e8abea07d659e8aa4a2ca9775be57f",
@@ -1392,7 +1392,8 @@
       "review20261229IntegrationSources": "The screen test distinguishes a counted zero for Events from a pending Nightlife count. The scope change tracks that test and five other cited sources. Neither edit changes how the screen loads or displays counts.",
       "review20261229SourceChanges": "Count timing and the account checks change presentation and eligibility. The route changes protect existing trip items and return timers. They leave the search ranking contract and the distinction between measured zero and unknown intact. The Discovery decision register now cites the refund eligibility handler at its current line. Its 501 response and the recorded decision are unchanged.",
       "review20261229SavedCountsCitation": "QP-05 now cites the osm_id filter in the saved-count lookup. Only the reference changed. The query, ranking inputs and visibility rules are unchanged.",
-      "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place."
+      "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place.",
+      "reviewDec29BuddyRegistration": "The API package now includes the Buddy availability test in its regular run. Discovery test registrations, dependencies and application code are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
