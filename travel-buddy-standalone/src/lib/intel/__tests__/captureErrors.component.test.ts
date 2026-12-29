@@ -16,6 +16,11 @@ describe('intelWriteErrorCopy', () => {
     }
     expect(intelWriteErrorCopy({ code: 'forbidden', error: 'Admin role required' }, 'submit').message).not.toMatch(/Settings/);
   });
+  it('keeps a readable conflict and replaces a raw error code', () => {
+    const explain = (error: string) => intelWriteErrorCopy({ code: 'conflict', reason: 'claim_over', error }, 'send');
+    expect(explain('This moment has ended.').message).toBe('This moment has ended.');
+    expect(explain('claim_over')).toEqual({ message: 'This has changed in the meantime. Open it again to see how it is now.', retryable: false });
+  });
   it('a db_error or a network failure is retryable and says so', () => {
     for (const f of [{ code: 'db_error' }, { error: 'network_error' }, {}]) {
       const c = intelWriteErrorCopy(f, 'record');

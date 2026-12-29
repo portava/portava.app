@@ -2288,7 +2288,7 @@ defects that path actually hits.
   every failed read or write refuses as `unavailable` (still never a passport); the routes answer
   it as a retryable 500 (`artifacts/api-server/src/routes/passport.ts:1899#case "unavailable": sendError(res, "db_error"`).
   Client: `travel-buddy-standalone/src/features/passport/eventPassport.ts:91#export function isOutageStatus(`,
-  the card's retry state (`travel-buddy-standalone/src/features/passport/EventPassportShareCard.tsx:123#Couldn't check your event Passport.`)
+  the card's retry state (`travel-buddy-standalone/src/features/passport/EventPassportShareCard.tsx:124#Couldn't check your event Passport.`)
   and the screen's (`travel-buddy-standalone/src/features/passport/EventPassportScreen.tsx:87#if (!res.ok && res.outage) { setState({ kind: 'failed' }); return; }`).
 - P169's citation into `EventPassportService.ts` moved from line 423 to line 436 with the code it
   names; the row's text and verdict are unchanged.

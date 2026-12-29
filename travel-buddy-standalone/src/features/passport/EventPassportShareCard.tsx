@@ -21,6 +21,7 @@
  * are sharing and how long for; every resolve is re-checked server-side.
  */
 import React from 'react';
+import { errorCopy } from '../../lib/errorCopy.ts';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { QrCode as QrIcon, Clock, Ban } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -87,7 +88,7 @@ export function EventPassportShareCard({
       setError('Could not share right now. Try again.');
       return;
     }
-    if (!res.ok && res.stopped) { setShare(null); setError(res.message); return; }
+    if (!res.ok && res.stopped) { setShare(null); setError(errorCopy(res.message, 'Sharing has stopped. Open the Passport again to share it.')); return; }
     if (!res.ok || !res.data) {
       // A refusal (not attending, event over) hides the affordance rather than
       // inviting a retry that would be refused identically.
