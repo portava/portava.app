@@ -1882,3 +1882,23 @@ describe("T366 — PIN for the reviewed snapshotCacheUtils and deviceTiming modu
     assert.doesNotMatch(mod, /export (const|let|function) covers\b/, "nobody outside reads the list");
   });
 });
+
+describe("T366 — the restored viewer clears only its login attempt", () => {
+  it("accepts a viewer ID and navigation callback and cannot park conversation data", () => {
+    const read = (name: string) => stripComments(readFileSync(join(CLIENT, name), "utf8"));
+    const mod = read("src/lib/postAuthRedirect.ts");
+    const units = codeUnits(mod);
+    assert.deepEqual(w5mb.moduleStateBindings(units).sort(), ["login", "pending"]);
+    const viewer = units.find((u) => u.declares.includes("routeSignedInViewer"));
+    assert.ok(viewer);
+    assert.match(mod, /type SignInRoute = \{ userId: string; onboarding: boolean \};/);
+    assert.equal(w5mb.unitWritesState(viewer, ["pending"]), false);
+    assert.equal(w5mb.unitWritesState(viewer, ["login"]), true);
+    assert.match(viewer.code, /if \(!mounted \|\| login !== attempt\) return;\s*login = null;/);
+    assert.equal((viewer.code.match(/\blogin\b/g) ?? []).length, 3, "only capture, compare and clear the attempt");
+    assert.equal((viewer.code.match(/\battempt\b/g) ?? []).length, 4, "only read the current attempt and wait for its decision");
+    for (const screen of ["app/(auth)/sign-in.tsx", "app/(tabs)/_layout.tsx"]) {
+      assert.deepEqual(callArguments(read(screen), "routeSignedInViewer"), [["userId", "path => router.replace(path as any)"]]);
+    }
+  });
+});

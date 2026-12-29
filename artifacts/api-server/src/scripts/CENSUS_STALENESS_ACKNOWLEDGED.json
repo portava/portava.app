@@ -1114,7 +1114,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "8ca34b4c5ebb835c96ddd152c15e0b99d6c7765b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "21e88760561dda47b7c1b5efebf1eafa0730f18e",
-        "artifacts/api-server/package.json": "f488b34d9c86e4a1f61005e86078b61385968d23",
+        "artifacts/api-server/package.json": "ca5ce88f21237e6b6890607956dac129281a29f4",
         "travel-buddy-standalone/app/search.tsx": "9177d1e3e0dd4bdc6c5df3f8dfea06942da70e84",
         "artifacts/api-server/src/routes/compass.ts": "8867d3b97465b863b72e227f1e05b86610c7e8d5",
         "artifacts/api-server/src/routes/discovery.ts": "4d5b82a346e8abea07d659e8aa4a2ca9775be57f",
@@ -1257,7 +1257,7 @@
         "docs/discovery/query-paths.md": "6d77ba39f0e5f90dee72b3c7a96c29b029923f14",
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "377d1f91039930af94acd06abb7a334ee072a73f"
+        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1397,7 +1397,10 @@
       "review20261229SourceChanges": "Count timing and the account checks change presentation and eligibility. The route changes protect existing trip items and return timers. They leave the search ranking contract and the distinction between measured zero and unknown intact. The Discovery decision register now cites the refund eligibility handler at its current line. Its 501 response and the recorded decision are unchanged.",
       "review20261229SavedCountsCitation": "QP-05 now cites the osm_id filter in the saved-count lookup. Only the reference changed. The query, ranking inputs and visibility rules are unchanged.",
       "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place.",
-      "review20261229AppLinks": "Graph reads filter telemetry before grouping. Slot logging batches writes. Visible first pages can retry a transient failure within the original deadline, and background counts still respect viewer changes. Traveler lists request a restricted identity projection. The decision register now points to the moved call. The four additional Discovery SQL files remain outside the release inventory."
+      "review20261229AppLinks": "Graph reads filter telemetry before grouping. Slot logging batches writes. Visible first pages can retry a transient failure within the original deadline, and background counts still respect viewer changes. Traveler lists request a restricted identity projection. The decision register now points to the moved call. The four additional Discovery SQL files remain outside the release inventory.",
+      "reviewDec29BuddyRegistration": "Keep the Buddy availability and stamp style checks in the API run. The combined registration preserves both suites and the Discovery checks.",
+      "reviewDec29Registration": "The API test command adds the five unregistered timing, score batch, read limit, Supabase load and traveler list suites. Discovery coverage and existing registrations are preserved.",
+      "reviewDec29FeedSlotAllocator": "The eight analytics columns are explicit on the rank_events insert. Feed ordering, batch limits and retry conditions are unchanged. A private-data-free warning records a rejected batch or an uncertain result. Neither warning causes a retry."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2474,7 +2477,7 @@
         "artifacts/api-server/src/compass/CompassSenseEngine.ts": "b28ccd868bbec4117f6b529fc94c6a172e5ba23b",
         "artifacts/api-server/src/compass/CompassTools.ts": "775c0577f631214e9695290d3e8df61367040e3d",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
-        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "7f8150ae2edb085b527c139b5987a48915ada8f3",
+        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "bed525062f2c826b2f9cb365f8a98e4760ba4a0f",
         "artifacts/api-server/src/domain/telegraph/services/telegraphObservability.ts": "62124095ed9921207a9766c991346af533296ba7",
         "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts": "c6839d1483d80222445c14e23d3cd198ea487ae5",
         "artifacts/api-server/src/lib/accountStateGate.ts": "814ffc08225a9fbcaf8be13454ca655404d5e584",
@@ -2541,7 +2544,7 @@
         "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "af172e11c561102b06a537ac7b380c9ef5002ceb",
         "artifacts/api-server/src/test/silentSchemaErrorCatches.test.ts": "5d28b2604d1b42fb71a1d6fffe6309a11b3c342a",
         "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
-        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "c0e88bf905b05c775c71383b397d8bf4bfb5f5fc",
+        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "a571227dcc78444c738bd2d78c14f594257f51e4",
         "artifacts/api-server/src/test/telegraphEventAttendance.test.ts": "2c723dbe667ab5c5dac6aff5ea822fa6baac4c03",
         "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "b01ee90fcf8e063c8bf3bafe9825e635f787b3d7",
         "artifacts/api-server/src/test/telegraphMemory.test.ts": "da650dfeb10d90ec921fcc8aa7ec0a40da88ae08",
@@ -2652,7 +2655,7 @@
         "artifacts/api-server/src/domain/telegraph/invariants/adversarialFixtures.ts": "b9b9858218975f73cabc36674a5323ae610ba7cb",
         "artifacts/api-server/src/domain/telegraph/invariants/rlsAuthorizationMatrix.ts": "e52351ad6f3e22ccdbdff9ec856563977e028de7",
         "artifacts/api-server/src/scripts/TELEGRAPH_CERTIFICATION_BASELINE.json": "948ba460f8858a697f43dafb33fa7b0a5e0403d9",
-        "artifacts/api-server/src/scripts/auditLiveVsCanonical.ts": "9b2756930f9076bbe45965f74e7e119088cebc07",
+        "artifacts/api-server/src/scripts/auditLiveVsCanonical.ts": "d1b19a3d061aaed90af76433d14e3c66576a031d",
         "artifacts/api-server/src/test/telegraphAdversarialFixtures.test.ts": "c22fddf55db7632e11a35faa8569d25bef5596c8",
         "artifacts/api-server/src/test/telegraphDiscoverTogether.test.ts": "b22cfdb477016f3f95b19983f78368a579819d1d",
         "artifacts/api-server/src/test/telegraphFanoutBounds.test.ts": "fbda9eeab883fb95a168956f96d4f69eac6bfe41",
@@ -2804,7 +2807,9 @@
       "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate.",
       "reviewDec29LocalAudit": "Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners. The read-only inverse audit now checks exact restrictive permissions, commands and roles for eight SQL sources.",
       "review20261229AppLinks": "The Passport aggregate and the identity-only variant share the disclosure check. Shared web pages render visible prints only. No new message writer, delivery mechanism or thread membership rule follows from these changes.",
-      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for telegraph."
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for telegraph.",
+      "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact.",
+      "reviewDec29Viewer": "The restored viewer clears the current login attempt. The added T366 pin checks both call sites, the navigation decision and the null-only write. No message payload is stored."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3148,7 +3153,7 @@
         "artifacts/api-server/src/compass/CompassSocialEngine.ts": "d5a5f1c701e1fc9c3a4a89d7d6b94dd0fce06dd2",
         "artifacts/api-server/src/compass/CompassNoticeProducer.ts": "436c33a07a37aa099a97fafd9781420a3cda30d5",
         "artifacts/api-server/src/routes/plan.ts": "84cd4749022e6f57f162e31c1ef0854b88e0e40b",
-        "artifacts/api-server/src/compass/CompassScoringEngine.ts": "2d46e10397e4570169358bcd45bf3a93d1d6fea6",
+        "artifacts/api-server/src/compass/CompassScoringEngine.ts": "1900cff12d4f04bded0985d5d9907e8a7f09ca3f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -3224,7 +3229,8 @@
       "review20261228MemoryTag": "Only the response to a tag approval racing removal changes. Compass still requires an approved tag to count someone as present.",
       "review20261228Through4484": "Trip recommendations check for a prior proposal before calling the kernel. Memory tools check the item ID and keep owner visibility checks. No new verification of the Compass rankings follows. Existing grades still describe the recorded census revision.",
       "review20261229SourceChanges": "Confirmation and notice recovery use existing trip and Buddy permissions. Shared trip, chat, layover and flag checks change how the server handles repeats or a missing function. They do not give a recommendation permission to execute a new action.",
-      "review20261229AppLinks": "Traveler lists limit concurrent eligibility checks, preserve order and request identity only. The graph excludes slot telemetry before paging. The pipeline batches score logs per run. These changes concern list disclosure, read limits and logging, while ranking and authorization remain separate decisions."
+      "review20261229AppLinks": "Traveler lists limit concurrent eligibility checks, preserve order and request identity only. The graph excludes slot telemetry before paging. The pipeline batches score logs per run. These changes concern list disclosure, read limits and logging, while ranking and authorization remain separate decisions.",
+      "reviewDec29CompassScoringEngine": "The six score log columns are explicit on each insert. The scoring formula, request limit and no-retry policy are unchanged. A private-data-free warning records a rejected batch or an uncertain result. Neither warning causes a retry."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4414,7 +4420,7 @@
         "artifacts/api-server/src/routes/messageMediaTransport.ts": "5f3b7d0852d51ac3ae939d63c848d2138c8b102c",
         "artifacts/api-server/src/test/messageMediaTransport.test.ts": "0105b11b13fd19c730629f98780f9623167eb363",
         "artifacts/api-server/src/test/mediaImageOrphanCleanup.test.ts": "cf6e3df451710662710d28da8d77d0d2c30ab4fb",
-        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "377d1f91039930af94acd06abb7a334ee072a73f"
+        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4626,7 +4632,8 @@
       "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision. The media request insertion now names its ledger payload explicitly, distinct from the opt-in record. The written values and request ID are unchanged.",
       "review20261229SourceChanges": "A repeated upload has to find the original and an owner retry has to identify the original object. Changes to profile cleanup, request ordering, editor state and transport preserve the publication and location restrictions. The test doubles model these paths without establishing storage durability.",
       "reviewDec29LocalAudit": "The cleanup test waits for a real lock deadline. It requires one failed candidate, no removal and no cancellation.",
-      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted."
+      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted.",
+      "reviewDec29FeedSlotAllocator": "The eight analytics columns are explicit on the rank_events insert. Feed ordering, batch limits and retry conditions are unchanged. A private-data-free warning records a rejected batch or an uncertain result. Neither warning causes a retry."
     },
     {
       "census": "census-sensing.md",
@@ -6621,14 +6628,14 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "72e47d01a04a2218e39dd9db88a8c3b033d4ef45",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "abaada685a2df969ffb9ddc84f79aa283420bf23",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "56e80f150c215db592a437021fd4d29d1e7a7a0f",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "314770f70b1e061468a4b69f4370db4058b6febb",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "5fe23722f5720dfe9d37c7bdf18f97e19aa5aee1",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "8b34d1ef940d266dde720706247d45fec9509089",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "620485b89925b8a9506f61082d682ddbc76113dc",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "a974b96b25d5474cef54de76357258763db77791",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "7e7f0643cdc7429827c536954e35cc69cf84905d",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
-        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "6eb79dfbe7c9f9d54170e78a655cbdd1cfb5e975",
+        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "b05b3f21b88664764a830a3b9be3006156ce9664",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "9fb82779e0f5180acb1c923c656b0809fde46892",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "75d11fbb011c253cf153bbbb8fd41f6cae286b40",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "3ed749c348ab0d350936db76ad53fde2835cce6e",
@@ -7060,7 +7067,7 @@
         "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "4caf9bf0b94e757b97248dba3d4bc1b5afe954c7",
         "artifacts/api-server/src/test/db/friendRequestDecisions.db.test.ts": "39502510152016d47a03874a29f284d2c083dff6",
         "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "74ada635739e8aed7eddf31e81f9794faddfb58c",
-        "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "248f548e5d5aca828ea05a72218782540bc9d84e",
+        "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "237695979cc89cdd1e089fdbcecd2224cd150713",
         "artifacts/api-server/src/test/db/postMediaTriggerHistory.ts": "225187e4c2181acecbf44855ff8c78360c34bac7",
         "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "3ffac57a0f3a4f066f408376d31b3152f7ce4862",
         "artifacts/api-server/src/test/db/rabRepeatedHourSlots.db.test.ts": "29eb7cd8b81272f80ab6741f73bacaae11841eb4",
@@ -7372,7 +7379,10 @@
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
       "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
       "review20261229StampCatalog": "The target catalog tests now check the stamp save grant, column and service permissions, and the Discovery item index. Each test rolls its change back. The trip handover and earlier booking checks are unchanged. All 42 tests passed on PostgreSQL 16 and 17.",
-      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for trips."
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for trips.",
+      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
+      "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required.",
+      "reviewDec29QueueOrder": "The urgency and paging test measures all 33 fixture ages from one instant. It still requires the same order and no missing alerts after a competing claim."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9683,7 +9693,7 @@
         "artifacts/api-server/src/routes/memories.ts": "1e25a7f22288860692e48440edb040194c08ff18",
         "artifacts/api-server/src/routes/passportStamps.ts": "1d88283cbbb4855865df3776f646629ef0978258",
         "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
-        "artifacts/api-server/src/routes/stamps.ts": "0d8eddbb72b72c86baeba2c59d6900a34c879ff8",
+        "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
         "artifacts/api-server/src/routes/trips.ts": "0193807c8efdc1593eb3f85cd6e6048ce205ed31",
         "artifacts/api-server/src/routes/wellKnownShare.ts": "4c604881057bb138dd5cc63fc1c5fea5e82616b3",
@@ -9864,7 +9874,8 @@
       "review20261229IntegrationSources": "The post release milestone and safe return start paths call awardStamp with their own source identifiers. The updated inventory includes both callers. The basis for the H4 assessment remains the criteria and guards for each award.",
       "review20261229SourceChanges": "The revised read inventory includes the award source lookup. Owner checks, plan retries, anonymous links and upload recovery leave the publication and tagging permissions in place. The historical evidence for the award basis still applies.",
       "review20261229AppLinks": "Public stamp and postcard readers recheck award visibility and presence. Artwork receives the filtered place. The reader inventory includes the style editor and public prints. Traveler lists omit denied profiles. These are sharing and identity changes, with no new permission to read a memory.",
-      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for highlights memories."
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for highlights memories.",
+      "reviewDec29stamps": "An unavailable stamp style function returns 503 after the existing ownership and presence checks. Reads, audience decisions and award history are unchanged."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

@@ -456,3 +456,35 @@ describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
     });
   }
 });
+
+describe("current receipt checks retain their drift protection", { skip: !HAVE_DB || !pr827Root }, () => {
+  for (const [id, signature] of [
+    ["4460","trail_departure_facts(uuid,uuid,uuid,uuid)"],
+    ["4467","rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)"],
+    ["4467","rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)"],
+    ["4471","trip_kernel_execute(jsonb)"],
+    ["4491","rab_check_coordinated_charge()"],
+    ["4491","rab_check_appointment_charge()"],
+  ]) {
+    it(id + " detects a body-only change to " + signature, () => {
+      const file = installedRepoFiles.find(f => f.startsWith(id + "_"))!;
+      const guard = amendedPostconditions(file).find(text => text.includes(signature))!;
+      assert.ok(guard);
+      // Keep the OID, ACL and identity constant. All mutations roll back.
+      const change = `DO $test$
+      DECLARE target regprocedure := 'public.${signature}'::regprocedure;
+        old text := (SELECT prosrc FROM pg_proc WHERE oid=target);
+      BEGIN
+        EXECUTE replace(pg_get_functiondef(target),old,old || E'\\n-- changed for verification');
+      END $test$;`;
+      const clean = run(guard);
+      assert.equal(clean.status,0,clean.stderr);
+      const mutation = run(change);
+      assert.equal(mutation.status,0,mutation.stderr);
+      const drift = run(change + "\n" + guard);
+      assert.notEqual(drift.status,0);
+      assert.match(drift.stderr,new RegExp("ERROR:  (POSTCONDITION FAILED \\(" + id + "\\)|4491: unexpected booking payment guards)"));
+      assert.equal(run(guard).status,0);
+    });
+  }
+});

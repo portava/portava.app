@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { logger } from "../lib/logger.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreItem, writeScoreLogs, type ScoreLogRow } from "../compass/CompassScoringEngine.js";
 import type { CompassItem, CompassProfile, CompassContext } from "../compass/types.js";
@@ -36,9 +37,13 @@ test("one audit row per score, with identical ranking and log fields", async () 
   await writeScoreLogs(db, batch);
   assert.deepEqual(requests.map(r => r.length), [1,100,40]);
   assert.deepEqual(requests.slice(1).flat(), batch);
+  const local = { ...batch[0], localOnly: true };
+  await writeScoreLogs(db, [local]);
+  assert.deepEqual(requests[3], [batch[0]]);
 });
 
-test("separate runs, no empty writes, sequential inserts and no replay on rejection", async () => {
+test("separate runs, no empty writes, sequential inserts and no replay on rejection", async t => {
+  const warn = t.mock.method(logger, "warn", () => {});
   const ids: string[] = [];
   let active = 0, maxActive = 0;
   const db = recorder(async rows => {
@@ -58,6 +63,11 @@ test("separate runs, no empty writes, sequential inserts and no replay on reject
   await writeScoreLogs(db, first);
   assert.equal(maxActive, 1);
   assert.deepEqual(ids, ["0","100","200"]);
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments), [
+    ["Compass score log insert outcome unknown"],
+    ["Compass score log insert failed"],
+    ["Compass score log insert failed"],
+  ]);
   assert.equal(other.length, 1);
   assert.equal(other[0].viewer_id, "viewer2");
   await writeScoreLogs(db, other);

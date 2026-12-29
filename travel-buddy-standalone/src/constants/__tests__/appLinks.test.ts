@@ -11,6 +11,7 @@ import { legacySharedPostId } from '../postReference.ts';
 import { makeWebFallback } from '../../services/passportShareUtils.ts';
 import { makeStampShareLinks } from '../../services/stampShareUtils.ts';
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { createRequire } from 'node:module';
 import { redirectSystemPath } from '../../../app/+native-intent.ts';
 

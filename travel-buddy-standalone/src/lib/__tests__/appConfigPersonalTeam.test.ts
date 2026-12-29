@@ -11,6 +11,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import type { ExpoConfig } from 'expo/config';
 import appConfig, { isPersonalTeamBuild, withPersonalTeam, PERSONAL_TEAM_ENTITLEMENTS_DROPPED } from '../../../app.config.ts';
 

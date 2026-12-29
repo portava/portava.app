@@ -820,6 +820,11 @@ router.patch("/stamps/:userStampId/style", async (req, res) => {
   const { data: revision, error: failed } = await sc.rpc("save_passport_stamp_style", {
     p_user_stamp_id: row.id, p_owner_id: auth.user.id, p_expected_revision: expectedVersion, p_style: personalStyle,
   });
+  // A newer editor may reach a server before the optional style RPC is installed.
+  if (failed?.code === "PGRST202" || failed?.code === "42883") {
+    res.status(503).json({ error: "feature_not_available", message: "Stamp editing is temporarily unavailable." });
+    return;
+  }
   if (failed) { sendError(res, "db_error"); return; }
   if (revision === -1) { sendError(res, "not_found", "Stamp not found"); return; }
   if (revision === 0) { sendError(res, "conflict", "Stamp changed. Refresh before saving."); return; }

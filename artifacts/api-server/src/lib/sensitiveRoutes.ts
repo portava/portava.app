@@ -512,6 +512,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PATCH /shared-moments/:id",
     // stamps.ts
     "PATCH /stamps/:userStampId/display",
+    "PATCH /stamps/:userStampId/style",
     "PATCH /stamps/:userStampId/visibility",
     // tags.ts
     "GET /me/tag-permission",

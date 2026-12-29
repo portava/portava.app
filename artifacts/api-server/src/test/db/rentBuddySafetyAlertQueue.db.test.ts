@@ -176,10 +176,10 @@ async function until<T>(read: () => T, ok: (v: T) => boolean): Promise<T> {
   return v;
 }
 const forUs = (list: Row[]) => list.filter((n) => [traveler, buddy, stranger, adminA, adminB, adminBuddy].includes(n.user_id));
-function store(type: string, ageSeconds: number, at = booking, actor = traveler): string {
+function store(type: string, ageSeconds: number, at = booking, actor = traveler, reference?: Date): string {
   const id = randomUUID();
   exec(`INSERT INTO public.rent_buddy_safety_events(id,booking_id,actor_user_id,target_user_id,event_type,event_status,created_at)
-    VALUES('${id}','${at}','${actor}','${buddy}','${type}','open',now()-interval '${ageSeconds} seconds');`);
+    VALUES('${id}','${at}','${actor}','${buddy}','${type}','open',${reference ? `'${reference.toISOString()}'::timestamptz` : "now()"}-interval '${ageSeconds} seconds');`);
   return id;
 }
 async function withFault<T>(fault: Parameters<Bridge["faults"]["push"]>[0], run: () => Promise<T>): Promise<T> {
@@ -251,10 +251,13 @@ describe("what an administrator reads", { skip }, () => {
   });
 
   it("the most urgent kind is first, then the newest, and a page loses nothing when a colleague takes an alert", async () => {
-    const low = store("venue_scam_complaint", 1);
-    const oldUrgent = store("feel_unsafe", 500);
-    const middle = Array.from({ length: 30 }, (_, n) => store("end_early", 10 + n));
-    const newUrgent = store("emergency_phrase_triggered", 5);
+    // Separate database calls can take longer than the one-second gap between ages.
+    const reference = new Date();
+    const alert = (kind: string, age: number) => store(kind, age, booking, traveler, reference);
+    const low = alert("venue_scam_complaint", 1);
+    const oldUrgent = alert("feel_unsafe", 500);
+    const middle = Array.from({ length: 30 }, (_, n) => alert("end_early", 10 + n));
+    const newUrgent = alert("emergency_phrase_triggered", 5);
     const mine = new Set([low, oldUrgent, newUrgent, ...middle]);
     const order = (await all(adminA)).map((e) => e.id).filter((id) => mine.has(id));
     assert.deepEqual(order, [newUrgent, oldUrgent, ...middle, low]);
