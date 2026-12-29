@@ -181,7 +181,10 @@ INSERT INTO public.plan_geofences (id, trip_id, trigger_type, created_by) VALUES
 INSERT INTO public.route_plans (id, owner_user_id, trip_id) VALUES ('${I.path}', '${P.stranger}', '${I.trip}');
 INSERT INTO public.event_invites (id, event_id, inviter_id, invitee_id) VALUES ('${I.invite}', '${I.inviteOnly}', '${P.hidden}', '${P.hidden}');
 INSERT INTO public.event_activity_log (event_id, actor_id, action, metadata) VALUES ('${I.inviteOnly}', '${P.hidden}', 'user_invited', '{"inviteeId": "${P.hidden}"}');
-INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${P.member}', '${P.owner}'), ('${P.stranger}', '${P.member}'), ('${P.blocked}', '${P.owner}'), ('${P.suspended}', '${P.member}');
+INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${P.member}', '${P.owner}'), ('${P.stranger}', '${P.member}'), ('${P.suspended}', '${P.member}');
+SET LOCAL session_replication_role = replica; -- a follow across a block can no longer be made, but the row rules have to hide one that is there
+INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${P.blocked}', '${P.owner}');
+SET LOCAL session_replication_role = origin;
 `;
 
 /** What only the API may read or write, one statement each. */

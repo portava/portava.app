@@ -4020,10 +4020,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/stay-connected", async (req, res)
   if (!isTraveler && !isBuddy) return res.status(403).json({ error: "forbidden" });
 
   // Persist opt-in to DB so it survives server restarts and works across instances.
-  const column = isTraveler ? "stay_connected_traveler" : "stay_connected_buddy";
   { const { error: refused } = await serviceClient
     .from("rent_buddy_bookings")
-    .update({ [column]: true, updated_at: new Date().toISOString() })
+    .update(isTraveler ? { stay_connected_traveler: true, updated_at: new Date().toISOString() } : { stay_connected_buddy: true, updated_at: new Date().toISOString() })
     .eq("id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true, optedIn: true });
@@ -6071,7 +6070,7 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
   if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes == null ? null : Number(bufferMinutes);
   if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay == null ? null : Number(maxBookingsPerDay);
 
-  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: object) => serviceClient.from("rent_buddy_profiles").update({ ...patch, ...more }).eq("id", (bp as any).id);
+  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update(more.available_now ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
     const { error } = availableNow ? await switchOnAvailableNow(write) : await write({}); // on and the other settings: both or neither
     if (error) return sendError(res, "db_error", error.message);
     // Invalidate the suggested-city cache when available_now changes
@@ -6229,7 +6228,7 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
     }
   }
 
-  const write=await changePackage(patch, (more) => serviceClient.from("rent_buddy_packages").update({ ...patch, ...more }).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id)); // more than four people: looked at again
+  const write=await changePackage(patch, (more) => serviceClient.from("rent_buddy_packages").update(more.admin_review_status ? { ...patch, admin_review_status: more.admin_review_status } : patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id)); // more than four people: looked at again
   if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
   if (!write.data) return res.status(404).json({ error: "not_found" }); return res.json({ ok: true, ...(write.data.admin_review_status && write.data.admin_review_status !== "approved" ? { adminReviewStatus: write.data.admin_review_status } : {}) }); // what is stored, so that a repeat says it too
 });
@@ -6452,14 +6451,13 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
       });
     }
   }
-
   // An approval opens a page that waits or was rejected. A page that somebody suspended or put on hold stays as it is.
   const finished = status === "approved" && req.body?.seenStatus !== "approved" ? await approvalOnRecord(serviceClient, appId, app) : null, page = status === "approved" ? await readBuddyPage(serviceClient, (app as any).user_id) : null; if (finished?.error) return sendError(res, "db_error", finished.error.message);
   if (page?.error) return sendError(res, "db_error", page.error.message);
   const closed = page?.row ? pageClosedBy(page.row) : null, chosen = namedCategories(approvedCategories), standing = (app as any).status === "approved" && isStanding(page?.row) ? page!.row.categories ?? [] : null;
   if (closed && closed !== "paused") {
     return sendError(res, "conflict", `This Buddy's page is ${closed}, so nothing was changed. If it should be open, use Reactivate under Buddies.`);
-  } if (late && standing && chosen && !sameList(standing, chosen)) return sendError(res, "conflict", APPROVED_OTHERWISE); if (finished && rejectedSince(page?.row, app, finished.found)) return sendError(res, "conflict", REJECTED_SINCE);
+  } if (late && standing && chosen && !sameList(standing, chosen)) return sendError(res, "conflict", APPROVED_OTHERWISE); if (finished && rejectedSince(page?.row, app, finished.found)) return sendError(res, "conflict", REJECTED_SINCE); if (status === "approved" && noneTicked(approvedCategories, standing, app)) return sendError(res, "invalid_payload", NO_CATEGORY);
   // The same decision again is one decision, with one record.
   const decidedAt = new Date().toISOString(), again = (app as any).status === status; let changed = !again || (!late && reviewNotes != null && reviewNotes !== (app as any).review_notes);
   let newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
@@ -10293,7 +10291,9 @@ export async function recordDecision(
     if (error || data?.[0]?.action === record.action) return { error };
   }
   const id = recordId(record, at);
-  const { error } = await client.from("rent_buddy_admin_actions").insert({ ...(id ? { id } : {}), ...record });
+  const { error } = await client.from("rent_buddy_admin_actions").insert({
+    ...(id ? { id } : {}), admin_id: record.admin_id, target_type: record.target_type, target_id: record.target_id, action: record.action, notes: record.notes,
+  });
   return { error: error?.code === "23505" ? null : error ?? null };
 }
 function recordId(record: { target_type: string; target_id: string; action: string }, at: string | null | undefined): string | null {
@@ -10341,7 +10341,15 @@ const LIMITS_BUSY = { message: "The limits of this person change at this moment.
 export async function saveUserLimits(
   client: any, userId: string, limits: Record<string, unknown>, opts: { reason?: string | null; adminId?: string; onlyExisting?: boolean } = {},
 ): Promise<{ data: any | null; error: { message: string } | null }> {
-  const named = Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined));
+  const named: Record<string, unknown> = {}; // each limit by its name, so that no other column can be written here
+  if (limits.rent_buddy_disabled !== undefined)          named.rent_buddy_disabled          = limits.rent_buddy_disabled;
+  if (limits.buddy_disabled !== undefined)               named.buddy_disabled               = limits.buddy_disabled;
+  if (limits.traveler_booking_disabled !== undefined)    named.traveler_booking_disabled    = limits.traveler_booking_disabled;
+  if (limits.nightlife_disabled !== undefined)           named.nightlife_disabled           = limits.nightlife_disabled;
+  if (limits.cash_balance_disabled !== undefined)        named.cash_balance_disabled        = limits.cash_balance_disabled;
+  if (limits.max_booking_duration_minutes !== undefined) named.max_booking_duration_minutes = limits.max_booking_duration_minutes;
+  if (limits.public_meetup_required !== undefined)       named.public_meetup_required       = limits.public_meetup_required;
+  if (limits.full_in_app_payment_required !== undefined) named.full_in_app_payment_required = limits.full_in_app_payment_required;
   if (opts.adminId) named.created_by_admin_id = opts.adminId;
   for (let tries = 0; tries < 5; tries += 1) {
     const { data: row, error: unread } = await readLimits(client, userId);
@@ -10440,7 +10448,10 @@ export async function saveCityRestriction(svc: any, row: {
   };
   const changed = await change();
   if (changed.error || affectedRows(changed.data) > 0) return { error: changed.error };
-  const { error } = await svc.from("rent_buddy_city_restrictions").insert(row);
+  const { error } = await svc.from("rent_buddy_city_restrictions").insert({
+    city: row.city, category: row.category, disable_deposit_cash: row.disable_deposit_cash, require_public_meetup: row.require_public_meetup,
+    require_full_in_app: row.require_full_in_app, reason: row.reason, created_by: row.created_by,
+  });
   return { error: error?.code === "23505" ? (await change()).error : error }; // a colleague saved the first one at this moment
 }
 
@@ -10530,3 +10541,7 @@ async function tipOnce(client: any, bookingId: string, travelerId: string, amoun
   if (!Number.isFinite(total)) return null;
   return { totalTipUsd: total, atomic: true, ...(data.outcome === "already" ? { repeated: "same" as const } : data.outcome === "other_tip" ? { repeated: "other_amount" as const } : {}) };
 }
+
+const NO_CATEGORY = "No category was chosen, so nothing was changed. Open the application and choose at least one category before you approve it.";
+/** Every category was unticked. That never means "all of them", as a request without the field does. A page that is open keeps the ones it has. */
+const noneTicked = (sent: unknown, standing: unknown, app: any): boolean => Array.isArray(sent) && sent.length === 0 && !standing && (app.categories ?? []).length > 0;

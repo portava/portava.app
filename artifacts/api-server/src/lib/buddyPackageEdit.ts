@@ -9,9 +9,11 @@ const LARGEST_GROUP_WITHOUT_REVIEW = 4;
 
 /**
  * For how many people, as the database will read it. It takes a text like "2_0" for 20, which is no number here and passes
- * every comparison with a limit. So only a number is a group size, as the app sends it.
+ * every comparison with a limit. So only a number is a group size, as the app sends it. LARGEST_STORED is no rule about
+ * groups: the column (integer) holds no more.
  */
-export const isGroupSize = (size: unknown): size is number => Number.isInteger(size) && (size as number) >= 1;
+const LARGEST_STORED = 2147483647;
+export const isGroupSize = (size: unknown): size is number => Number.isInteger(size) && (size as number) >= 1 && (size as number) <= LARGEST_STORED;
 export const NO_GROUP_SIZE = "maxGroup must be a whole number of at least 1.";
 /** The same for a booking. */
 export const NO_PARTY_SIZE = "groupSize must be a whole number of at least 1.";

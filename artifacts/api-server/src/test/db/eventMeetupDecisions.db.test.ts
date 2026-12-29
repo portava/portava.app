@@ -109,8 +109,6 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   useDatabase(urlOf(copy));
   if (withMigration !== installed()) run(withMigration ? MIGRATION() : ROLLBACK());
   exec(FLAGS.map((flag) => `INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`).join("\n"));
-  // A fresh replay may lack this flag. Only the gem case switches it on in this copy.
-  exec("INSERT INTO feature_flags(flag,enabled) VALUES('hidden_gems_enabled',false) ON CONFLICT (flag) DO NOTHING");
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
   bridge = makeBridge(engine, { url: "https://event-decisions.invalid", tokens: () => signedIn });
   globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
@@ -154,9 +152,11 @@ const got = (a: Answer) => `${a.status} ${JSON.stringify(a.body)}`;
 const count = (sql: string) => Number(scalar(`SELECT count(*) FROM ${sql}`));
 /** Runs `what` with a switch on or off, and leaves the switch as the database had it. */
 async function switched(flag: string, on: boolean, what: () => Promise<void>): Promise<void> {
-  const had = scalar(`SELECT enabled FROM feature_flags WHERE flag='${flag}'`), set = (v: unknown) => { exec(`UPDATE feature_flags SET enabled=${v} WHERE flag='${flag}'`); invalidateFlagsCache(); };
-  assert.ok(had, `${flag} is not in the database`);
-  try { set(on); await what(); } finally { set(had.startsWith("t")); }
+  const had = scalar(`SELECT enabled FROM feature_flags WHERE flag='${flag}'`);
+  const set = (v: boolean) => { exec(`INSERT INTO feature_flags(flag, enabled) VALUES ('${flag}', ${v}) ON CONFLICT (flag) DO UPDATE SET enabled=${v}`); invalidateFlagsCache(); };
+  try { set(on); await what(); } finally {
+    if (had) set(had.startsWith("t")); else { exec(`DELETE FROM feature_flags WHERE flag='${flag}'`); invalidateFlagsCache(); }
+  }
 }
 const inDays = (days: number, hour = 18) => { const d = new Date(Date.now() + days * 86400_000); d.setUTCHours(hour, 0, 0, 0); return d.toISOString(); };
 

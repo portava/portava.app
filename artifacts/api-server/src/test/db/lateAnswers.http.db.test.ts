@@ -1004,11 +1004,12 @@ function application() {
     stored: () => one<Row>(`SELECT status::text,(SELECT status::text FROM rent_buddy_profiles WHERE user_id='${user}') AS page FROM rent_buddy_applications WHERE id='${id}'`),
     told: (n: number) => counted(() => Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${user}'`)), n) };
 }
+const decides = /UPDATE public\."rent_buddy_applications"|"rab_decide_application"\([^]*"p_decision"/; // with 4485 one statement stores the whole decision
 const trust = (user: string) => Number(scalar(`SELECT count(*) FROM trust_events WHERE user_id='${user}'`));
 function administrators() {
   it("an application that was refused is not approved by an answer that comes later", async () => {
     const a = application();
-    const [late, first] = await during(wrote("rent_buddy_applications"), () => a.decide("approved"), () => a.decide("rejected", admin2));
+    const [late, first] = await during(decides, () => a.decide("approved"), () => a.decide("rejected", admin2));
     assert.equal(first.status, 200, got(first));
     assert.deepEqual(a.stored(), { status: "rejected", page: null });
     assert.deepEqual([late.status, late.body.error], [409, "conflict"], got(late));
@@ -1019,7 +1020,7 @@ function administrators() {
   });
   it("two administrators who refuse an application at once tell the applicant once", async () => {
     const a = application();
-    const [late, first] = await during(wrote("rent_buddy_applications"), () => a.decide("rejected"), () => a.decide("rejected", admin2));
+    const [late, first] = await during(decides, () => a.decide("rejected"), () => a.decide("rejected", admin2));
     assert.deepEqual([first.status, late.status, a.stored().status], [200, 200, "rejected"], got(late));
     await a.told(1);
   });

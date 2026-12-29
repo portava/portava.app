@@ -1736,7 +1736,7 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
   // one: raised above four people the package waits for
   // a review, as a new one does (lib/buddyPackageEdit.ts).
 
-  const { data, error } = await changePackage(patch, (more) => svc.from("rent_buddy_packages").update({ ...patch, ...more }).eq("id", packageId).eq("buddy_id", buddyProfile.id));
+  const { data, error } = await changePackage(patch, (more) => svc.from("rent_buddy_packages").update(more.admin_review_status ? { ...patch, admin_review_status: more.admin_review_status } : patch).eq("id", packageId).eq("buddy_id", buddyProfile.id));
   if (error) return sendError(res, 'db_error', error.message);
 
   if (!data) return sendError(res, 'not_found', "Package not found.");
@@ -1907,7 +1907,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
       deposit_reason: depositResult.depositReason,
       is_group_booking: groupSize > 1,
       expires_at: expiresAt.toISOString(),
-      status: "pending", ...asked.columns,
+      status: "pending", ...(asked.columns.rab_open_key ? { rab_open_key: asked.columns.rab_open_key, rab_open_digest: asked.columns.rab_open_digest } : {}),
     })
     .select()
     .single();

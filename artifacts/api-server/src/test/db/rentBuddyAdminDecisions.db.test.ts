@@ -366,6 +366,22 @@ function applications() {
     ok(await b.admin("reactivate", admin, { riskHold: true }), await a.decide({ status: "approved", seenStatus: "approved" }));
     assert.deepEqual([b.stored(), approved()], [["active", "active", false], 1]);
   });
+  it("approving with every category unticked does not approve all of them", async () => {
+    const none = { status: "approved", approvedCategories: [] }, a = application(undefined, "pending", undefined, ["city", "food"]);
+    for (const seen of [{}, { seenStatus: "pending" }]) {
+      const no = await a.decide({ ...none, ...seen });
+      assert.deepEqual([no.status, no.body.error], [400, "invalid_payload"], got(no)); assert.match(String(no.body.message), /at least one/);
+      assert.deepEqual([a.stored().status, a.page(), actions(a.id), a.told()], ["pending", null, 0, 0]);
+    }
+    assert.equal((await refusing(saved("rent_buddy_profiles"), () => a.decide({ status: "approved", approvedCategories: ["city"] }))).status, 500);
+    assert.equal((await a.decide(none)).status, 400, "nor when an approval is finished whose page could not be saved"); assert.equal(a.page(), null);
+    ok(await a.decide({ status: "approved", approvedCategories: ["city"] }), await a.decide(none)); assert.deepEqual(a.page()!.categories, ["city"], "of an open page it changes nothing");
+    ok(await a.apply({ categories: ["city", "food", "museums"] })); assert.equal((await a.decide(none)).status, 400); assert.deepEqual(a.page()!.categories, ["city"], "somebody who applies for more");
+    for (const status of ["under_review", "rejected"]) ok(await a.decide({ status, approvedCategories: [] }));
+    const b = application(undefined, "pending", undefined, ["city", "food"]); ok(await b.decide({ status: "approved" })); assert.deepEqual(b.page()!.categories, ["city", "food"], "not named is as they were asked for");
+    ok(await call(admin2, "POST", `/rent-a-buddy/admin/buddies/${b.page()!.id}/reject`, {})); conflict(await b.decide({ ...none, seenStatus: "pending" }), /Reactivate/);
+    const c = application(); exec(`UPDATE rent_buddy_applications SET categories='{}' WHERE id='${c.id}'`); ok(await c.decide(none)); assert.deepEqual(c.page()!.categories, [], "none were asked for");
+  });
   it("approving somebody who is closed for Rent a Buddy says so", async () => {
     const a = application(); ok(await call(admin, "POST", `/rent-a-buddy/admin/users/${a.user}/limits`, { rentBuddyDisabled: true }));
     const said = await a.decide({ status: "approved" });

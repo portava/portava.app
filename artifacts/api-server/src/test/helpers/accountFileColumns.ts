@@ -48,7 +48,7 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     rent_buddy_applications.availability_blocks rent_buddy_bookings.rab_experience_receipt rent_buddy_bookings.rab_gap_receipt
     rent_buddy_bookings.rab_party_fence rent_buddy_bookings.rab_pilot_rescue_terms rent_buddy_bookings.rab_settlement_terms
     rent_buddy_launch_audit_logs.metadata rent_buddy_marketplace_analytics_events.metadata rent_buddy_offers.rab_gap_plan
-    rent_buddy_packages.rab_studio_content rent_buddy_profiles.category_approvals roam_admission_receipts.command roam_admission_receipts.outcome
+    rent_buddy_packages.rab_studio_content rent_buddy_profiles.category_approvals rent_buddy_tips.applied_operations roam_admission_receipts.command roam_admission_receipts.outcome
     roam_assistance_grants.release_result roam_assisted_offers.file_result roam_coord_operations.receipt roam_core_jobs.receipt
     roam_media_search_slates.terms roam_occurrences.activity roam_occurrences.creation_terms roam_trip_links.receipt roam_watch_slates.scope
     route_plan_completed_quotes.binding route_plan_completed_quotes.terms route_plan_quote_requests.binding route_plans.end_location

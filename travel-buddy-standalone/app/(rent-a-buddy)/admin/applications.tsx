@@ -119,12 +119,12 @@ export default function AdminApplicationsScreen() {
   const [selected, setSelected] = useState<AdminApplication | null>(null);
   const [notes, setNotes] = useState('');
   const [actionTarget, setActionTarget] = useState<{ id: string; action: 'approved' | 'rejected' | 'under_review'; seen?: AdminApplication } | null>(null);
-  const [approvedCategories, setApprovedCategories] = useState<string[]>([]);
+  const [approvedCategories, setApprovedCategories] = useState<string[] | undefined>(); // undefined: the form did not show them, so nothing is said about them
   const [saving, setSaving] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [failed, setFailed] = useState(false);
   const [suspending, setSuspending] = useState(false);
-  const unanswered = useRef(new Map<string, { notes: string; categories: string[] }>()); // of every decision that got no answer: what was sent, for the next try of that decision
+  const unanswered = useRef(new Map<string, { notes: string; categories?: string[] }>()); // of every decision that got no answer: what was sent, for the next try of that decision
 
   const load = useCallback(async (p = 1, append = false) => {
     try {
@@ -166,12 +166,13 @@ export default function AdminApplicationsScreen() {
     const again = unanswered.current.get(action + id);
     unanswered.current.delete(action + id);
     setNotes(again?.notes ?? '');
-    setApprovedCategories(again?.categories ?? selected?.categories ?? []);
+    setApprovedCategories(again?.categories ?? selected?.categories);
     setActionTarget({ id, action, seen: selected ?? items.find((one) => one.id === id) }); // what the decision is about
   }
 
   async function confirmAction() {
     if (!actionTarget) return;
+    if (actionTarget.action === 'approved' && selected?.categories?.length && !approvedCategories?.length) { Alert.alert('No category chosen', 'Choose at least one category before you approve this application.'); return; }
     setSaving(true);
     const cats = actionTarget.action === 'approved' ? approvedCategories : undefined;
     const res = await reviewApplication(actionTarget.id, actionTarget.action, notes || undefined, cats, actionTarget.seen?.status, actionTarget.seen?.updatedAt);
@@ -187,7 +188,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories} saved={actionTarget.action === 'approved' && selected ? selected.categories ?? [] : approvedCategories /* not shown */} /><KeyboardSafeScrollView>
+    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories ?? []} saved={actionTarget.action === 'approved' && selected ? selected.categories ?? [] : approvedCategories ?? [] /* not shown */} /><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>
@@ -199,11 +200,11 @@ export default function AdminApplicationsScreen() {
               <Text style={[modal.label, { marginBottom: 4 }]}>Approved categories (tap to toggle):</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
                 {selected?.categories.map(cat => {
-                  const on = approvedCategories.includes(cat);
+                  const on = !!approvedCategories?.includes(cat);
                   return (
                     <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} key={cat}
                       style={[modal.catChip, on && modal.catChipOn]}
-                      onPress={() => setApprovedCategories(prev =>
+                      onPress={() => setApprovedCategories((prev = []) =>
                         on ? prev.filter(c => c !== cat) : [...prev, cat]
                       )}>
                       <Text style={[modal.catChipText, on && modal.catChipTextOn]}>{cat}</Text>

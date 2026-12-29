@@ -7,9 +7,9 @@
  * arranged. Once that is over it can be asked for again: then the key is made of the earlier booking as well, so that two
  * taps are one booking again.
  *
- * A request that names no day is for today. With an `operationId` its repeat is the same request on the next day too. Without
- * one it is another request then: nothing tells a repeat from somebody who wants today, and yesterday's booking is no answer
- * to that.
+ * A request that names no day is for today, and is stored with that day. With an `operationId` its repeat is the same request
+ * on the next day too: then "today" is the day on which the first one was made. Without one it is another request then:
+ * nothing tells a repeat from somebody who wants today, and yesterday's booking is no answer to that.
  */
 import { createHash } from "node:crypto";
 import { answerWindowOpen } from "../../lib/rentBuddyAnswerWindow.js";
@@ -29,7 +29,7 @@ export type PackageRequestState =
 
 export async function packageRequestState(db: any, asked: PackageRequest): Promise<PackageRequestState> {
   if (asked.operationId !== undefined && (typeof asked.operationId !== "string" || !OPERATION.test(asked.operationId))) return { kind: "invalid" };
-  const digest = digestOf(["package", asked.packageId, asked.operationId ? asked.sentDay ?? null : asked.day, asked.groupSize ?? 1, asked.notes ?? null, asked.paymentMode ?? null]);
+  const digestFor = (day: unknown) => digestOf(["package", asked.packageId, day, asked.groupSize ?? 1, asked.notes ?? null, asked.paymentMode ?? null]), digest = digestFor(asked.day);
   const mine = db.from("rent_buddy_bookings").select("*").eq("traveler_id", asked.traveler);
   const { data, error } = await (asked.operationId ? mine.eq("rab_open_key", `package:${asked.operationId}`) : mine.eq("rab_open_digest", digest))
     .order("created_at", { ascending: false }).limit(1);
@@ -37,10 +37,17 @@ export async function packageRequestState(db: any, asked: PackageRequest): Promi
   const earlier = data?.[0];
   if (asked.operationId) {
     if (!earlier) return { kind: "new", columns: { rab_open_key: `package:${asked.operationId}`, rab_open_digest: digest } };
-    return earlier.rab_open_digest === digest ? { kind: "booked", booking: earlier } : { kind: "other_terms" };
+    const days = asked.sentDay == null ? daysOfRequest(earlier.created_at) : [asked.sentDay];
+    return days.some((day) => digestFor(day) === earlier.rab_open_digest) ? { kind: "booked", booking: earlier } : { kind: "other_terms" };
   }
   if (earlier && (ARRANGED.includes(earlier.status) || (WAITING.includes(earlier.status) && answerWindowOpen(earlier, Date.now())))) return { kind: "booked", booking: earlier };
   return { kind: "new", columns: { rab_open_key: `package:${earlier ? digestOf([digest, earlier.id]) : digest}`, rab_open_digest: digest } };
+}
+
+/** What was "today" when this booking was asked for. Around midnight the server and the database can be on two days. */
+function daysOfRequest(createdAt: string): string[] {
+  const at = Date.parse(createdAt);
+  return Number.isNaN(at) ? [] : [at, at - 300_000, at + 300_000].map((moment) => new Date(moment).toISOString().slice(0, 10));
 }
 
 /** What the traveler reads of their own booking: what they asked for, what it costs, and what GET /rent-a-buddy/bookings/:id says. */

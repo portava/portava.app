@@ -3902,7 +3902,10 @@ import { derivedUuid } from "../services/memory/memoryIdentity.js";
 async function storeComment(sc: SupabaseClient, row: { post_id: string; user_id: string; body: string; parent_comment_id?: string }, key: string | undefined): Promise<{ data: any; error: { message: string } | null; repeated: boolean }> {
   const columns = "id, post_id, user_id, body, created_at, updated_at, parent_comment_id";
   const id = key && key.length <= 200 ? derivedUuid("post-comment-v1", JSON.stringify([row.user_id, row.post_id.toLowerCase(), row.parent_comment_id?.toLowerCase() ?? null, key, row.body])) : null;
-  const made = await sc.from("posts_comments").insert({ ...row, ...(id ? { id } : {}) }).select(columns).single();
+  const comment: Record<string, unknown> = { post_id: row.post_id, user_id: row.user_id, body: row.body };
+  if (row.parent_comment_id !== undefined) comment["parent_comment_id"] = row.parent_comment_id;
+  if (id) comment["id"] = id;
+  const made = await sc.from("posts_comments").insert(comment).select(columns).single();
   if (!id || (made.error as { code?: string } | null)?.code !== "23505") return { data: made.data, error: made.error, repeated: false };
   const stored = await sc.from("posts_comments").select(columns).eq("id", id).is("deleted_at", null).maybeSingle();
   return { data: stored.data, error: stored.error, repeated: true };

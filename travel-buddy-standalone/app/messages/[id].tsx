@@ -17,7 +17,7 @@ import {
   Animated,
   Share,
   Switch,
-  TextInput, Platform,
+  TextInput, Platform, type NativeScrollEvent,
 } from 'react-native';
 import { Modal } from '../../src/components/ui/Modal.tsx';
 import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
@@ -1197,10 +1197,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
   const layeredNow = useRef(layeredIds); layeredNow.current = layeredIds; const inTheStrip = (messageId: string) => layeredNow.current.has(messageId); // drawn above the list, not in it
   const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
-    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { place.current = null; if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
   // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
   const openedResult = useRef<string | null>(null);
-  const shownFromCopy = useRef<string | null>(null);
+  // Where the reader is to stay, or be taken back to, until the server has answered for it: read again, the conversation brings only its end.
+  // `link`: what becomes of it is told, else the way back is silent. `anew`: the list was built anew and nobody has moved it since. `at`: where the list stands as long as the reader leaves it alone.
+  const place = useRef<{ id: string; link: boolean; anew: boolean; at: Stand | null } | null>(null), stood = useRef(AT_ITS_TOP);
+  useEffect(() => () => { place.current = null; showSent.current = false; }, [id]);
   const [looking, setLooking] = useState(false);
   const [lookAgain, setLookAgain] = useState(0);
   const linked = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
@@ -1210,41 +1213,29 @@ function ThreadContent({ params, userId, sessionRevision }: {
   /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
   const openDrawerMessage = (messageId: string) => {
     const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
-    openedResult.current = shown ? messageId : null;
-    shownFromCopy.current = null; comeBackTo.current = null;
+    openedResult.current = shown ? messageId : null; place.current = shown && !fetched ? { id: messageId, link: true, anew: false, at: stood.current } : null;
     setChosen({ messageId, thread: id, linked });
     setLookAgain(n => n + 1); // ends a search that is still running
     if (shown) jump.open(messageId);
   };
-  // Reading the conversation again brings only its end. Who was further up is taken back to the same place, without a word.
-  const comeBackTo = useRef<string | null>(null); useEffect(() => () => { comeBackTo.current = null; showSent.current = false; }, [id]);
+  // Who goes elsewhere, or writes, is not fetched back once the server answers; for what is sent another way see `readAgain`.
+  const goesOn = () => { if (!fetched) place.current = null; else if (place.current) place.current.anew = false; jump.stop(); };
+  const scrolled = (e: NativeScrollEvent) => { // a scroll bar, a key or a screen reader moves the list, and nothing but the scroll tells of it
+    const here = place.current, now = stood.current = standOf(e); if (!here?.at) return;
+    const at = jump.moving() ? now : leftAlone(here.at, now); if (at) here.at = at; else goesOn();
+  };
   readAgain.current = (gone?: string, near?: string) => { // `near`: where the reader is while no message is seen well enough to count, as in one taller than the screen
-    const going = jump.stop() ?? comeBackTo.current, seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
+    const was = place.current, going = jump.stop() ?? was?.id, seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
     const places = !showSent.current && (viewport.away || going) && (!target || openedResult.current === target) ? [going, seen[seen.length >> 1], near, rowBefore(currentRows.current, gone)] : [];
-    comeBackTo.current = places.find(place => place && place !== gone) ?? null; if (showSent.current) viewport.jumpToLatest(); void readThread();
+    const back = places.find(rowId => rowId && rowId !== gone);
+    place.current = back ? { id: back, link: !!was?.link && was.id === back, anew: true, at: null } : null; if (showSent.current) viewport.jumpToLatest(); void readThread();
   };
   useFocusEffect(useCallback(() => {
-    if (!id || loading || error) return; showSent.current = false;
-    if (target && openedResult.current !== target) comeBackTo.current = null; // a new link goes before the way back
-    const back = comeBackTo.current;
-    if (back) {
-      let here = true;
-      const arrive = (result: MessageSeek) => {
-        if (!here) return; // still wanted on returning to this screen
-        comeBackTo.current = null; // also after 'left': given up while the reader is here, it must not pull them up later
-        if (result === 'found') jump.open(back, true); else viewport.jumpToLatest(); // the list was built anew, and stands at its top
-      };
-      void seekMessage(back, () => here && activeRoute.current).then(arrive, () => arrive('failed'));
-      return () => { here = false; };
-    }
-    if (!target || openedResult.current === target) return;
-    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
-    if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
-    if (shown && shownFromCopy.current === target) {
-      if (fetched) openedResult.current = target; // still there, and the reader may have moved on
-      return;
-    }
-    let active = true;
+    if (error && !currentRows.current.length) { jump.stop(); if (place.current?.link) openedResult.current = null; place.current = null; viewport.jumpToLatest(); } /* refused, nothing is shown: let in again, it opens at its end, or looks for the link it had not found yet */ if (!id || loading || error) return; showSent.current = false;
+    if (target && openedResult.current !== target) place.current = null; // a new link goes before the way back
+    const back = place.current, there = !!back && currentRows.current.find(row => row._t === 'msg' && row.data.id === back.id);
+    if (back) back.at ??= stood.current = AT_ITS_TOP; // a list built anew stands at its top
+    if (back && !fetched) { if (back.anew && there && there._t === 'msg' && !there.data.deleted) jump.open(back.id, true); return; } // in the stored copy for now; looked for once the server has answered
     const again = (title: string, text: string, stay: string, go: string) => Alert.alert(title, text, [
       { text: stay, style: 'cancel' },
       { text: go, onPress: () => {
@@ -1253,24 +1244,45 @@ function ThreadContent({ params, userId, sessionRevision }: {
         setLookAgain(n => n + 1);
       } },
     ]);
-    const finish = (result: MessageSeek) => {
-      if (!active) return;
-      setLooking(false);
-      if (result === 'left') return;
-      if (fetched) openedResult.current = target; else shownFromCopy.current = target;
-      if (result === 'found') jump.open(target, true);
+    const tellOfLink = (result: MessageSeek) => {
+      if (result === 'left') openedResult.current = null; // cut short, as by a refusal: not opened yet
       else if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
       else if (result === 'failed') again('Message not opened', 'We could not look for this message. Check your connection and try again.', 'Not now', 'Try again');
       else unavailable();
     };
+    if (back) {
+      if (!back.anew && there) { place.current = null; return; } // still in the list the reader has it in: there is nothing to go back to
+      let here = true; if (back.link) setLooking(true);
+      jump.stop(); // one begun in the copy would call the message missing
+      const arrive = (result: MessageSeek) => {
+        if (!here || place.current !== back) return; // still wanted on returning to this screen
+        setLooking(false); place.current = null; // also after 'left': given up while the reader is here, it must not pull them up later
+        if (result === 'found') jump.open(back.id, true); else if (back.anew) viewport.jumpToLatest();
+        if (back.link && result !== 'found') tellOfLink(result);
+      };
+      void seekMessage(back.id, () => here && activeRoute.current).then(arrive, () => arrive('failed'));
+      return () => { here = false; setLooking(false); };
+    }
+    if (!target || openedResult.current === target) return;
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
+    if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
+    let active = true;
+    const finish = (result: MessageSeek) => {
+      if (!active) return;
+      setLooking(false);
+      if (result === 'left') return;
+      openedResult.current = target; if (!fetched) place.current = { id: target, link: true, anew: false, at: stood.current };
+      if (result === 'found') jump.open(target, true);
+      else tellOfLink(result);
+    };
     if (shown) {
       finish('found');
     } else {
-      setLooking(true);
+      setLooking(true); jump.stop();
       void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish('failed'));
     }
     return () => { active = false; setLooking(false); };
-  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, viewport.jumpToLatest]));
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, jump.stop, viewport.jumpToLatest]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1449,7 +1461,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     }
 
     // ── Text send path ────────────────────────────────────────────────────
-    if (!text || sending) return;
+    if (!text || sending) return; goesOn();
     notifyTyping(false);
     setInput('');
     setLastSentMessage(text);
@@ -1823,7 +1835,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
-        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={jump.stop} onScrollToTop={jump.stop} {...(Platform.OS === 'web' ? { onWheel: jump.stop, onTouchMove: jump.stop } : null)} /* a browser tells of no drag */
+        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={goesOn} onScrollToTop={goesOn} {...(Platform.OS === 'web' ? { onWheel: goesOn, onTouchMove: goesOn } : null)} /* a browser tells of no drag */
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -1835,7 +1847,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }
         onScroll={(e) => {
           const { contentOffset } = e.nativeEvent;
-          viewport.onScroll(e);
+          viewport.onScroll(e); scrolled(e.nativeEvent);
           setRailCollapsed(shouldCollapseOnScroll(contentOffset.y));
         }}
         scrollEventThrottle={120}
@@ -1986,7 +1998,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {showJumpFab && (
         <Pressable
           style={styles.jumpFab}
-          onPress={() => { jump.stop(); viewport.jumpToLatest(); }}
+          onPress={() => { goesOn(); viewport.jumpToLatest(); }}
           accessibilityRole="button"
           accessibilityLabel={viewport.newMessageCount ? `${viewport.newMessageCount} new messages. Jump to latest` : 'Jump to latest message'}
           testID="chat-new-messages"
@@ -2789,4 +2801,23 @@ function rowBefore(rows: readonly ({ _t: 'day' } | { _t: 'msg'; data: Message })
     if (row._t === 'msg' && !row.data.deleted) return row.data.id;
   }
   return null;
+}
+
+/** Where a list stands: `most` is as far as it can scroll. `end`: it is at its end, and keeps it by itself. */
+type Stand = { y: number; most: number; content: number; end: boolean };
+const AT_ITS_TOP: Stand = { y: 0, most: 0, content: 0, end: false };
+function standOf({ contentOffset: { y }, contentSize, layoutMeasurement }: NativeScrollEvent): Stand {
+  const most = contentSize.height - layoutMeasurement.height;
+  return { y, most, content: contentSize.height, end: most - y <= 40 };
+}
+/**
+ * Where the list stands now, or null when the reader moved it there. A list nobody touches moves too, as when the keyboard
+ * opens or a row gets higher: at its end it goes further down, to the new end; elsewhere it goes up when it can no longer
+ * scroll that far, and a browser moves it by as much as the rows above it have grown. Any other scroll is the reader's.
+ */
+function leftAlone(from: Stand, now: Stand): Stand | null {
+  const up = Math.min(from.y, now.most) - now.y, grown = now.content - from.content;
+  if ((from.end ? up : Math.min(Math.abs(up), Math.abs(now.y - from.y - grown))) > 40) return null;
+  const resized = now.most !== from.most || grown !== 0;
+  return resized || now.end ? { ...now, end: from.end || now.end } : from; // small moves of the reader's add up
 }
