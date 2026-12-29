@@ -36,6 +36,9 @@ test("one audit row per score, with identical ranking and log fields", async () 
   await writeScoreLogs(db, batch);
   assert.deepEqual(requests.map(r => r.length), [1,100,40]);
   assert.deepEqual(requests.slice(1).flat(), batch);
+  const local = { ...batch[0], localOnly: true };
+  await writeScoreLogs(db, [local]);
+  assert.deepEqual(requests[3], [batch[0]]);
 });
 
 test("separate runs, no empty writes, sequential inserts and no replay on rejection", async () => {

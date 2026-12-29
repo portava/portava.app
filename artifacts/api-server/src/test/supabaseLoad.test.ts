@@ -24,6 +24,9 @@ test("Discovery emits one analytics row per slot in bounded, sequential requests
   assert.deepEqual(batches.flat().map(r => r.item_id), feed.map(r => r.itemId));
   assert.ok(batches.flat().every(r => r.outcome === "analytics" && r.user_id === "viewer"));
   assert.equal(batches[0][6].event_type, "ranking_item_exploration_selected");
+  assert.deepEqual(Object.keys(batches[0][0]).sort(), [
+    "content_type", "event_type", "item_id", "outcome", "served_at", "session_id", "surface", "user_id",
+  ]);
 });
 
 test("a rejected slot does not silence its valid neighbors", async () => {

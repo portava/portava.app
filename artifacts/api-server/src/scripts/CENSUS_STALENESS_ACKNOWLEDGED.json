@@ -1257,7 +1257,7 @@
         "docs/discovery/query-paths.md": "6d77ba39f0e5f90dee72b3c7a96c29b029923f14",
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "377d1f91039930af94acd06abb7a334ee072a73f"
+        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "3a93091c1f5914eaf6421573c39ee45a63b1f709"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1399,7 +1399,8 @@
       "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place.",
       "review20261229AppLinks": "Graph reads filter telemetry before grouping. Slot logging batches writes. Visible first pages can retry a transient failure within the original deadline, and background counts still respect viewer changes. Traveler lists request a restricted identity projection. The decision register now points to the moved call. The four additional Discovery SQL files remain outside the release inventory.",
       "reviewDec29BuddyRegistration": "Keep the Buddy availability and stamp style checks in the API run. The combined registration preserves both suites and the Discovery checks.",
-      "reviewDec29Registration": "The API test command adds the five unregistered timing, score batch, read limit, Supabase load and traveler list suites. Discovery coverage and existing registrations are preserved."
+      "reviewDec29Registration": "The API test command adds the five unregistered timing, score batch, read limit, Supabase load and traveler list suites. Discovery coverage and existing registrations are preserved.",
+      "reviewDec29FeedSlotAllocator": "The eight analytics columns are explicit on the rank_events insert. Feed ordering, batch limits and retry conditions are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3150,7 +3151,7 @@
         "artifacts/api-server/src/compass/CompassSocialEngine.ts": "d5a5f1c701e1fc9c3a4a89d7d6b94dd0fce06dd2",
         "artifacts/api-server/src/compass/CompassNoticeProducer.ts": "436c33a07a37aa099a97fafd9781420a3cda30d5",
         "artifacts/api-server/src/routes/plan.ts": "84cd4749022e6f57f162e31c1ef0854b88e0e40b",
-        "artifacts/api-server/src/compass/CompassScoringEngine.ts": "2d46e10397e4570169358bcd45bf3a93d1d6fea6",
+        "artifacts/api-server/src/compass/CompassScoringEngine.ts": "6832b1c27fef288f7c49665670582439c0b2a5b6",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -3226,7 +3227,8 @@
       "review20261228MemoryTag": "Only the response to a tag approval racing removal changes. Compass still requires an approved tag to count someone as present.",
       "review20261228Through4484": "Trip recommendations check for a prior proposal before calling the kernel. Memory tools check the item ID and keep owner visibility checks. No new verification of the Compass rankings follows. Existing grades still describe the recorded census revision.",
       "review20261229SourceChanges": "Confirmation and notice recovery use existing trip and Buddy permissions. Shared trip, chat, layover and flag checks change how the server handles repeats or a missing function. They do not give a recommendation permission to execute a new action.",
-      "review20261229AppLinks": "Traveler lists limit concurrent eligibility checks, preserve order and request identity only. The graph excludes slot telemetry before paging. The pipeline batches score logs per run. These changes concern list disclosure, read limits and logging, while ranking and authorization remain separate decisions."
+      "review20261229AppLinks": "Traveler lists limit concurrent eligibility checks, preserve order and request identity only. The graph excludes slot telemetry before paging. The pipeline batches score logs per run. These changes concern list disclosure, read limits and logging, while ranking and authorization remain separate decisions.",
+      "reviewDec29CompassScoringEngine": "The six score log columns are explicit on each insert. The scoring formula, request limit and no-retry policy are unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4416,7 +4418,7 @@
         "artifacts/api-server/src/routes/messageMediaTransport.ts": "5f3b7d0852d51ac3ae939d63c848d2138c8b102c",
         "artifacts/api-server/src/test/messageMediaTransport.test.ts": "0105b11b13fd19c730629f98780f9623167eb363",
         "artifacts/api-server/src/test/mediaImageOrphanCleanup.test.ts": "cf6e3df451710662710d28da8d77d0d2c30ab4fb",
-        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "377d1f91039930af94acd06abb7a334ee072a73f"
+        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "3a93091c1f5914eaf6421573c39ee45a63b1f709"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4628,7 +4630,8 @@
       "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision. The media request insertion now names its ledger payload explicitly, distinct from the opt-in record. The written values and request ID are unchanged.",
       "review20261229SourceChanges": "A repeated upload has to find the original and an owner retry has to identify the original object. Changes to profile cleanup, request ordering, editor state and transport preserve the publication and location restrictions. The test doubles model these paths without establishing storage durability.",
       "reviewDec29LocalAudit": "The cleanup test waits for a real lock deadline. It requires one failed candidate, no removal and no cancellation.",
-      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted."
+      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted.",
+      "reviewDec29FeedSlotAllocator": "The eight analytics columns are explicit on the rank_events insert. Feed ordering, batch limits and retry conditions are unchanged."
     },
     {
       "census": "census-sensing.md",
@@ -9683,7 +9686,7 @@
         "artifacts/api-server/src/routes/memories.ts": "1e25a7f22288860692e48440edb040194c08ff18",
         "artifacts/api-server/src/routes/passportStamps.ts": "1d88283cbbb4855865df3776f646629ef0978258",
         "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
-        "artifacts/api-server/src/routes/stamps.ts": "0d8eddbb72b72c86baeba2c59d6900a34c879ff8",
+        "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
         "artifacts/api-server/src/routes/trips.ts": "0193807c8efdc1593eb3f85cd6e6048ce205ed31",
         "artifacts/api-server/src/routes/wellKnownShare.ts": "4c604881057bb138dd5cc63fc1c5fea5e82616b3",
@@ -9863,7 +9866,8 @@
       "review20261228Through4484": "Tag approval still rejects a later removal. The trip memory kernel has a single creation path and item filtering follows item IDs. The visibility and photo changes require separate withdrawal tests on devices. Existing grades still describe the recorded census revision. The revocation report now identifies the story link cleared by the delete route.",
       "review20261229IntegrationSources": "The post release milestone and safe return start paths call awardStamp with their own source identifiers. The updated inventory includes both callers. The basis for the H4 assessment remains the criteria and guards for each award.",
       "review20261229SourceChanges": "The revised read inventory includes the award source lookup. Owner checks, plan retries, anonymous links and upload recovery leave the publication and tagging permissions in place. The historical evidence for the award basis still applies.",
-      "review20261229AppLinks": "Public stamp and postcard readers recheck award visibility and presence. Artwork receives the filtered place. The reader inventory includes the style editor and public prints. Traveler lists omit denied profiles. These are sharing and identity changes, with no new permission to read a memory."
+      "review20261229AppLinks": "Public stamp and postcard readers recheck award visibility and presence. Artwork receives the filtered place. The reader inventory includes the style editor and public prints. Traveler lists omit denied profiles. These are sharing and identity changes, with no new permission to read a memory.",
+      "reviewDec29stamps": "An unavailable stamp style function returns 503 after the existing ownership and presence checks. Reads, audience decisions and award history are unchanged."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

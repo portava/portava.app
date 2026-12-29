@@ -70,7 +70,16 @@ type SlotEvent = {
 async function writeSlotAnalytics(db: SupabaseClient, rows: SlotEvent[]): Promise<void> {
   async function insert(batch: SlotEvent[]): Promise<void> {
     try {
-      const { error } = await db.from("rank_events").insert(batch);
+      const { error } = await db.from("rank_events").insert(batch.map((row): SlotEvent => ({
+        event_type: row.event_type,
+        item_id: row.item_id,
+        content_type: row.content_type,
+        surface: row.surface,
+        user_id: row.user_id,
+        session_id: row.session_id,
+        served_at: row.served_at,
+        outcome: row.outcome,
+      })));
       // Only a definite data/constraint rejection makes it safe to split.
       // Do not replay an ambiguous timeout or connection loss.
       if (error && batch.length > 1 && /^(22|23)/.test(error.code)) {

@@ -500,7 +500,15 @@ export async function writeScoreLogs(db: SupabaseClient | null, rows: ScoreLogRo
   const limit = 100;
   for (let start = 0; start < rows.length; start += limit) {
     try {
-      await db.from("compass_recommendation_scores").insert(rows.slice(start, start + limit));
+      // Keep the wire columns explicit, even if a caller adds local metadata.
+      await db.from("compass_recommendation_scores").insert(rows.slice(start, start + limit).map((row): ScoreLogRow => ({
+        viewer_id: row.viewer_id,
+        item_id: row.item_id,
+        item_type: row.item_type,
+        final_score: row.final_score,
+        score_components: row.score_components,
+        context_state: row.context_state,
+      })));
     } catch {
       // Best effort. Never replay a request with an unknown commit outcome.
     }
