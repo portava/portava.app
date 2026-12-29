@@ -48,6 +48,8 @@ export interface SharedContextRailProps {
   threadId: string;
   /** §11.2 row 4 — true once the message list has scrolled past the threshold. */
   scrolled?: boolean;
+  /** Not shown for now, while the keyboard needs the room. It stays mounted and keeps what it knows. */
+  hidden?: boolean;
   /** Tapping a card hands the object to whoever owns it; the rail never mutates. */
   onOpenObject?: (item: SharedContextItem) => void;
   onSeeAll?: (projection: TelegraphSharedContextProjection) => void;
@@ -89,6 +91,7 @@ export function SharedContextRail(props: SharedContextRailProps) {
 function ScopedSharedContextRail({
   threadId,
   scrolled = false,
+  hidden = false,
   onOpenObject,
   onSeeAll,
   initialResponse = null,
@@ -168,7 +171,7 @@ function ScopedSharedContextRail({
 
   if (loading && !response) {
     return (
-      <View style={styles.loadingWrap} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared context">
+      <View style={[styles.loadingWrap, hidden && styles.hidden]} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared context">
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
     );
@@ -190,7 +193,7 @@ function ScopedSharedContextRail({
   const change = presentation.promotedChange;
 
   return (
-    <View style={styles.wrap} testID="telegraph-shared-context-rail">
+    <View style={[styles.wrap, hidden && styles.hidden]} testID="telegraph-shared-context-rail">
       {change ? (
         <View
           testID="telegraph-rail-change-card"
@@ -345,6 +348,7 @@ function prettyAction(a: string): string {
 
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
+    hidden: { display: 'none' },
     wrap: {
       backgroundColor: p.surfaceRaised,
       borderBottomWidth: StyleSheet.hairlineWidth,

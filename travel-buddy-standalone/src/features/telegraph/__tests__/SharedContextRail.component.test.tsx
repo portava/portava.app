@@ -226,3 +226,18 @@ describe('SharedContextRail', () => {
     expect(screen.getByRole('button', { name: 'Today: Beach' })).toBeTruthy();
   });
 });
+
+describe('while the keyboard needs the room', () => {
+  it('the rail is not shown, stays mounted, and is back without a new read', async () => {
+    const r = response({ railMode: 'EXPANDED_NOW', sharedContext: { ...response().sharedContext, now: [item('n', 'HAPPENING_NOW')] } });
+    const view = await render(<SharedContextRail threadId="thread-1" initialResponse={r} />);
+    expect(screen.getByTestId('telegraph-shared-context-rail')).toBeTruthy();
+    const reads = mockedFetch.mock.calls.length;
+    await view.rerender(<SharedContextRail threadId="thread-1" initialResponse={r} hidden />);
+    expect(screen.queryByTestId('telegraph-shared-context-rail', { includeHiddenElements: false })).toBeNull();
+    expect(screen.getByTestId('telegraph-shared-context-rail', { includeHiddenElements: true })).toBeTruthy();
+    await view.rerender(<SharedContextRail threadId="thread-1" initialResponse={r} />);
+    expect(screen.getByTestId('telegraph-shared-context-rail', { includeHiddenElements: false })).toBeTruthy();
+    expect(mockedFetch.mock.calls.length).toBe(reads);
+  });
+});
