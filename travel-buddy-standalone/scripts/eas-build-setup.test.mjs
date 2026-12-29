@@ -61,3 +61,23 @@ test('the app and the repository name the same package manager', () => {
   assert.match(root, /^pnpm@\d+\.\d+\.\d+$/);
   assert.equal(json(join(app, 'package.json')).packageManager, root);
 });
+
+test('an app that reports crashes never loses the upload silently when its three settings are missing', () => {
+  for (const dsn of ['https://key@crash.example/5', ' HTTPS://key@crash.example/5\n']) {
+    const run = configure({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_SENTRY_DSN: dsn });
+    assert.deepEqual([run.status, run.passedOn], [0, ''], dsn); // the upload stays on, and its own step fails the build
+    assert.match(run.output, /SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are missing/);
+    assert.doesNotMatch(run.output, /No crash service|will NOT be uploaded/);
+    assert.ok(!run.output.includes('key@'), 'the address itself is not printed');
+  }
+  const chosen = configure({ EAS_BUILD: 'true', EXPO_PUBLIC_SENTRY_DSN: 'https://key@crash.example/5', SENTRY_DISABLE_AUTO_UPLOAD: 'true' });
+  assert.deepEqual([chosen.status, chosen.passedOn, chosen.output], [0, '', '']); // a choice made on purpose
+});
+
+test('an app that reports none still builds: no address, an empty one, and what the beta profiles say', () => {
+  const { beta, 'beta-store': store } = json(join(app, 'eas.json')).build;
+  for (const env of [{}, { EXPO_PUBLIC_SENTRY_DSN: '' }, beta.env, store.env]) {
+    const run = configure({ ...env, EAS_BUILD: 'true' });
+    assert.deepEqual([run.status, run.passedOn], [0, 'SENTRY_DISABLE_AUTO_UPLOAD=true']);
+  }
+});

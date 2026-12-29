@@ -707,5 +707,8 @@ disable uploads. Keep this local preview setting out of store-release configurat
 
 On EAS, `scripts/eas-configure-sentry.sh` (run by the `eas-build-post-install` hook) sets the same
 switch by itself, but only while none of `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` is
-set. Such a build succeeds, and its crash reports show no source lines. Once one of the three is
-set, the upload is attempted and a wrong setting fails the build.
+set and `EXPO_PUBLIC_SENTRY_DSN` holds no address (it is absent, or `none` as in the beta profiles).
+Such a build succeeds, and its app reports no crashes. Once one of the three is set, or the app has an
+address to report to, the upload is attempted and a missing or wrong setting fails the release build.
+To ship an app whose crash reports show no source lines, set `SENTRY_DISABLE_AUTO_UPLOAD=true` for that
+build on purpose.
