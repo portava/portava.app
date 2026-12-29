@@ -2,6 +2,7 @@
   "name": "travel-buddy-standalone",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@10.26.1",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
@@ -26,7 +27,7 @@
     "lint:bare-image": "node scripts/check-bare-image.mjs",
     "lint:avatar-icon-sizing": "node scripts/check-avatar-icon-sizing.mjs",
     "test:avatar-icon-sizing-guard": "node scripts/check-avatar-icon-sizing.test.mjs",
-    "test:native-config": "node --test plugins/withPortavaSceneLifecycle.test.cjs scripts/check-native-package-config.test.mjs",
+    "test:native-config": "node --test plugins/withPortavaSceneLifecycle.test.cjs scripts/check-native-package-config.test.mjs scripts/eas-build-setup.test.mjs",
     "test:offline-meeting-card": "node --import tsx/esm ../docs/qualification/rab/replay_offline_card.mjs",
     "lint:ksv": "node scripts/check-ksv-inner-scroll.mjs",
     "lint:mocks": "node scripts/check-test-mocks.mjs",
@@ -35,7 +36,7 @@
     "lint:dev-proxy-not-shipped": "node scripts/check-dev-proxy-not-shipped.mjs",
     "check:all": "bash scripts/run-all-checks.sh",
     "check:native-config": "node scripts/check-native-package-config.mjs",
-    "eas-build-post-install": "node scripts/check-native-package-config.mjs",
+    "eas-build-post-install": "node scripts/check-native-package-config.mjs && bash scripts/eas-configure-sentry.sh",
     "test:system-quality": "jest --runInBand --forceExit --testPathPattern='(generation.transport|ImageUnderstandingSheet|imageUnderstanding.transport|PostDetail.ownerDelete|WritingAssistControl|inputTransportPrivacy|deviceLocator|CaptionAsrSheet|captions.transport|batchSignMedia.privacy|DisplayMediaImage|mediaUrl.hook|PostcardComposer|create.structuredValues|create.locationAssistance|create.taskOutcome|passport\\.|PassportQuickLinks|useStamp.races|useWatchStamp.unreadCount|serviceRequest|surfaceResponseIntegrity|ownedApiRequest|eventsNearbyContract|eventsFeedIsSavedUnknown|eventReminderMapping|highlights\\.|highlightDetail|trips.readFailure|tripCommands.routeRefusal|WallMomentsStrip|wallApi.degradedLanes|wallCacheRevalidation|mapPrivacy|mapLocationPrivacyUnreadable|mapCompassCommands|discovery.placeDeadline|tripDraft.transport|StampButton.unreadCount|GridTile.videoUrl|tabsLayout.wallEntry|profilePartialSave).*component.test'"
   },
   "dependencies": {
