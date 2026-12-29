@@ -35,6 +35,25 @@ it('an approval that got no answer is retried with the same key, so the member c
   expect(approve.mock.calls[0][2]).toBe(approve.mock.calls[1][2]);
 });
 
+it('an approval that was refused is a new one when it is pressed again, and one that may be stored keeps its key', async () => {
+  const load = jest.fn().mockResolvedValue({ state: 'ok', data: [req('r1', 't1', '2026-09-01')] });
+  const approve = jest.fn().mockResolvedValueOnce({ state: 'unavailable', detail: 'service unavailable' })
+    .mockResolvedValueOnce({ state: 'refused', status: 409, reason: 'invalid_state_transition', detail: 'This request changed. Please try again.' })
+    .mockResolvedValue({ state: 'done', data: {}, status: 200 });
+  await render(<JoinRequestsList tripId="t1" load={load} approve={approve} />);
+  await waitFor(() => screen.getByTestId('join-request-approve-r1'));
+  await fireEvent.press(screen.getByTestId('join-request-approve-r1'));
+  await waitFor(() => screen.getByText('Try approving again'));
+  await fireEvent.press(screen.getByTestId('join-request-approve-r1'));
+  await waitFor(() => screen.getByText('This request changed. Please try again.'));
+  await fireEvent.press(screen.getByTestId('join-request-approve-r1'));
+  await waitFor(() => screen.getByTestId('join-request-approved-r1'));
+  const keys = approve.mock.calls.map((c) => c[2]);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).toMatch(/^join-approve:r1:/);
+  expect(keys[2]).not.toBe(keys[1]);
+});
+
 it('a refusal is said and the request can still be answered, but not one that was answered or withdrawn before', async () => {
   const load = jest.fn().mockResolvedValue({ state: 'ok', data: [req('r1', 't1', '2026-09-01')] });
   const decline = jest.fn().mockResolvedValueOnce({ state: 'refused', status: 409, reason: 'invalid_state_transition', detail: 'Someone is answering it right now' })

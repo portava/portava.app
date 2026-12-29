@@ -2713,7 +2713,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 422,
+      "line": 429,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -2722,7 +2722,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -2731,7 +2731,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2740,7 +2740,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -15007,7 +15007,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 422,
+      "line": 429,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15016,7 +15016,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "filter",
       "method": "not",
@@ -15025,7 +15025,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -15034,7 +15034,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "kind": "filter",
       "method": "not",
@@ -23775,7 +23775,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 422,
+      "line": 429,
       "via": null,
       "table": "airport_profiles",
       "variants": [
@@ -23784,7 +23784,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "table": "layover_sessions",
       "variants": [
@@ -23793,7 +23793,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "via": null,
       "table": "layover_sessions",
       "variants": [
@@ -25678,7 +25678,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "table": "layover_sessions",
       "column": "status",
       "literal": "active",
@@ -25686,7 +25686,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "table": "layover_sessions",
       "column": "status",
       "literal": "returning",
@@ -25694,7 +25694,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "table": "layover_sessions",
       "column": "status",
       "literal": "active",
@@ -25702,7 +25702,7 @@
     },
     {
       "file": "src/services/airport/LayoverFlightStatus.ts",
-      "line": 682,
+      "line": 689,
       "table": "layover_sessions",
       "column": "status",
       "literal": "returning",

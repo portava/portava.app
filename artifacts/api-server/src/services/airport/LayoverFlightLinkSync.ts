@@ -37,7 +37,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { bestKnownArrival, bestKnownDeparture, type FlightSegment } from "../../domain/trips/services/TripFlightSegments.js";
 import { afterTheAnswer, layoversFollowFlights, LINKED_LIMIT, othersOnFlight, tellOthersOfChange, tellOthersOfRemoval, type FlightSide, type OthersLayover } from "./LayoverFlightNotice.js";
-import { flightChanges, recalculateLinkedSessions, timersFollow, type ApplyOptions, type SegmentOutcome } from "./LayoverFlightStatus.js";
+import { flightChanges, layoverMayBeBehind, recalculateLinkedSessions, timersFollow, type ApplyOptions, type SegmentOutcome } from "./LayoverFlightStatus.js";
 import { emitLayoverEvent, LAYOVER_LIVE_SESSION_STATUSES } from "./LayoverSessionService.js";
 
 const logger = rootLogger.child({ service: "LayoverFlightLinkSync" });
@@ -128,7 +128,7 @@ async function moveOwnLayovers(db: SupabaseClient, a: FlightChange, opts: Pick<A
     const followed = new Set(outcome.sessions.filter((s) => s.synced).map((s) => s.sessionId));
     const layovers = { updated: followed.size, notUpdated: concerned.filter((r) => !followed.has(String(r.id)) && disagrees(r, after)).length };
     const had = concerned.filter((r) => running(r) && !rows.includes(r) && !disagrees(r, after)); // the same change sent again
-    return !await timersFollow(db, had, opts.nowMs) || outcome.sessions.some((s) => s.safeReturnTimer) ? { ok: false, reason: "layovers_unreadable", layovers } : { ok: true, layovers };
+    return !await timersFollow(db, had, opts.nowMs) || layoverMayBeBehind(outcome) || outcome.sessions.some((s) => s.safeReturnTimer) ? { ok: false, reason: "layovers_unreadable", layovers } : { ok: true, layovers };
   } catch (err) {
     logger.warn({ err, segmentId: after.id }, "following a changed flight threw — the flight is saved, its layovers may still have the old times");
     return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };

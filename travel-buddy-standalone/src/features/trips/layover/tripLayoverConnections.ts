@@ -732,10 +732,10 @@ export async function reportFlightDeparture(tripId: string, segmentId: string, d
   } finally { clearTimeout(timer); }
 }
 
-/** What is said when the layover has the new time, and the trip has not or may have not. Null: both have it. */
+/** What is said when the layover has the new time, and the trip has not or may have not, or has it and its Safe Return timer may not. Null: all is done. */
 export function departureReportWords(name: string | null, w: ApiWrite<unknown>): string | null {
   const flight = name ?? 'your next flight';
-  return w.state === 'done' ? null
+  return w.state === 'done' ? w.warning ? errorCopy(w.warning, 'Your trip has the new time. Your Safe Return timer could not be checked against it, so go by the return time of your layover.') : null
     : mayBeStored(w) ? `This layover has the new time. We could not confirm it for your trip, where ${flight} may still have the old one.`
     : `This layover has the new time. In your trip ${flight} still has the old one.`;
 }

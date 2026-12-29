@@ -44,7 +44,7 @@ import { readFlightSegmentsByIds, type FlightObservation, FLIGHT_STATUSES } from
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import { detectFromTrip, startConnectionSession, type StartConnectionRefusal, type TripConnectionView } from "../services/airport/LayoverConnectionDetection.js";
 import { readTripNesting, type Placement } from "../services/airport/LayoverJourney.js";
-import { applyFlightStatusUpdate } from "../services/airport/LayoverFlightStatus.js";
+import { applyFlightStatusUpdate, layoverMayBeBehind } from "../services/airport/LayoverFlightStatus.js";
 import { lookupByIata } from "../services/airport/AirportProfileService.js";
 import { wallTimeToUtc } from "../services/airport/AirportTime.js";
 import { mirrorSessionToTrip, remirrorSyncedSessions } from "./airport.js";
@@ -226,6 +226,10 @@ router.post("/trips/:tripId/flight-segments/:segmentId/status", asyncHandler(asy
   }
   // The caller's own layover followed the flight; its line in the trip's plan follows the layover.
   await remirrorSyncedSessions(sc, outcome);
+  if (layoverMayBeBehind(outcome)) { // sent again, the layover is given the time again
+    res.status(503).json({ ok: false, error: "degraded_unavailable", retryable: true, message: "This flight is saved. We could not check your layover on it. If you have one, its return time and its Safe Return timer may be too late. Send this again in a moment.", outcome });
+    return;
+  }
   if (outcome.sessions.some((s) => s.safeReturnTimer)) { // sent again, the timer is tried again
     res.status(503).json({ ok: false, error: "degraded_unavailable", retryable: true, message: "This flight is saved. Your Safe Return timer could not be checked against it. If one is running, it may end too late. Go by the return time of your layover, and send this again in a moment.", outcome });
     return;

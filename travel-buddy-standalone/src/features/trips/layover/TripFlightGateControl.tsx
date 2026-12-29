@@ -13,6 +13,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts';
 import { writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
 import { gateEntryProblem, recordTripFlightGate, type TripFlight } from './tripLayoverConnections.ts';
 
@@ -42,7 +43,7 @@ export function TripFlightGateControl({ tripId, flight, record = recordTripFligh
     setSaving(false);
     setResult(w);
     if (w.state === 'done') {
-      setGate('');
+      if (!w.warning) setGate(''); // else it stays, to be sent again
       onRecorded?.();
     }
   }
@@ -70,6 +71,7 @@ export function TripFlightGateControl({ tripId, flight, record = recordTripFligh
       {problem ? <Text style={s.problem} testID={`trip-flight-gate-problem-${id}`}>{problem}</Text> : null}
       {result && result.state !== 'done' ? <Text style={s.problem} testID={`trip-flight-gate-not-saved-${id}`}>{writeFailureText(result)}</Text> : null}
       {result && result.state === 'done' ? <Text style={s.detail} testID={`trip-flight-gate-saved-${id}`}>Gate saved. Departure boards change: check it again before you head back.</Text> : null}
+      {result && result.state === 'done' && result.warning ? <Text style={s.problem} accessibilityRole="alert" testID={`trip-flight-gate-warning-${id}`}>{errorCopy(result.warning, 'Your Safe Return timer could not be checked against this flight. Go by the return time of your layover.')}</Text> : null}
     </View>
   );
 }

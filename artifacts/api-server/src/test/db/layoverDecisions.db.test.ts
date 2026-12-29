@@ -413,6 +413,71 @@ function flights() {
       assert.ok(ends() < before && ends() <= deadline, "sent again, it moves the timer");
     });
   }
+  /** The airports cannot be read from the moment the flight is stored: before that, the request itself needs one for the time zone. */
+  async function airportsUnreadable(send: () => Promise<Answer>): Promise<Answer> {
+    meeting = { at: /public\."trip_kernel_execute"/, go: async () => { refusal = { at: /FROM public\."airport_profiles"/, left: 99, code: "57014" }; } };
+    try {
+      const answer = await send();
+      await settled();
+      assert.ok(refusal && refusal.left < 99, `no airport was read: ${got(answer)}`);
+      return answer;
+    } finally { meeting = null; refusal = null; }
+  }
+  for (const move of ["leaves", "changed"] as const) for (const known of ["by its row", "by its code alone"]) {
+    it(`a linked flight that moves while the airport, known ${known}, cannot be read does not say that all is well, and tries again when it is sent again: ${move === "leaves" ? "reported" : "edited in the trip"}`, async () => {
+      const c = await connection(), key = randomUUID();
+      assert.equal((await call(c.who, "POST", `/airport/sessions/${c.id}/checkpoints`, { type: "LANDSIDE_EXIT", operationId: randomUUID() })).status, 201);
+      const made = await call(c.who, "POST", "/me/safe-return/sessions", { layoverSessionId: c.id, timerMinutes: 480 }), timer = made.body["session"].id as string;
+      assert.equal((await call(c.who, "POST", `/me/safe-return/sessions/${timer}/start`, {})).status, 200);
+      if (known === "by its code alone") exec(`UPDATE layover_sessions SET airport_id=NULL,manual_iata='LHR' WHERE id='${c.id}'`);
+      const ends = () => Date.parse(one(`SELECT timer_end_at FROM safe_return_sessions WHERE id='${timer}'`)["timer_end_at"]), before = ends();
+      // An edit is also sent again by an app that did not get the answer, and by the person.
+      const ways = move === "leaves" ? [() => c.leaves(5), () => c.leaves(5)] : [() => c.changed(5, key), () => c.changed(5, key), () => c.changed(5)];
+      for (const send of ways) {
+        const moved = await airportsUnreadable(send);
+        assert.deepEqual([minute(c.stored()["departure_time"]), ends()], [minute(at(5)), before], `the layover has the new time, the timer has not: ${got(moved)}`);
+        if (move === "leaves") {
+          assert.deepEqual([moved.status, moved.body["ok"], moved.body["retryable"], moved.body["outcome"]?.recorded], [503, false, true, true], got(moved));
+          assert.match(moved.body["message"], /Safe Return timer/);
+        } else assert.deepEqual([moved.status, moved.body["degraded"], moved.body["degradedReasons"]], [200, true, ["layovers_unreadable"]], got(moved));
+      }
+      const again = await ways.at(-1)!();
+      assert.deepEqual([again.status, again.body["ok"], again.body["degraded"]], [200, true, undefined], got(again));
+      await settled();
+      assert.ok(ends() < before, "sent again, it moves the timer");
+    });
+  }
+  /** The layover itself cannot be read, or cannot be given the new time, once the flight is stored. */
+  const LAYOVER_FAILS = { "cannot be read": /^(?!.*UPDATE).*FROM public\."layover_sessions"/is, "cannot be given the new time": /UPDATE public\."layover_sessions"/ };
+  for (const move of ["leaves", "changed"] as const) for (const [what, statement] of Object.entries(LAYOVER_FAILS)) {
+    it(`a linked flight that moves while its layover ${what} does not say that all is well, and ${move === "leaves" ? "the layover follows when it is reported again" : "sent again, the edit says that the layover has another time"}`, async () => {
+      const c = await connection();
+      assert.equal((await call(c.who, "POST", `/airport/sessions/${c.id}/checkpoints`, { type: "LANDSIDE_EXIT", operationId: randomUUID() })).status, 201);
+      const made = await call(c.who, "POST", "/me/safe-return/sessions", { layoverSessionId: c.id, timerMinutes: 480 }), timer = made.body["session"].id as string;
+      assert.equal((await call(c.who, "POST", `/me/safe-return/sessions/${timer}/start`, {})).status, 200);
+      const ends = () => Date.parse(one(`SELECT timer_end_at FROM safe_return_sessions WHERE id='${timer}'`)["timer_end_at"]), before = ends();
+      meeting = { at: /public\."trip_kernel_execute"/, go: async () => { refusal = { at: statement, left: 99, code: "57014" }; } };
+      let moved: Answer;
+      try { moved = await c[move](5); await settled(); assert.ok(refusal && refusal.left < 99, `nothing was refused: ${got(moved)}`); } finally { meeting = null; refusal = null; }
+      if (move === "leaves") assert.deepEqual([moved.status, moved.body["ok"], moved.body["retryable"], moved.body["outcome"]?.recorded], [503, false, true, true], got(moved));
+      else assert.deepEqual([moved.status, moved.body["degraded"], moved.body["degradedReasons"]], [200, true, ["layovers_unreadable"]], got(moved));
+      const again = await c[move](5);
+      assert.deepEqual([again.status, again.body["ok"], again.body["degraded"]], [200, true, undefined], got(again));
+      await settled();
+      // An edit leaves a layover with a time of its own alone and says so: the person can take the flight's times over there.
+      if (move === "changed") { assert.equal(again.body["layovers"]?.notUpdated, 1, got(again)); return; }
+      assert.equal(minute(c.stored()["departure_time"]), minute(at(5)), "sent again, the layover has the flight's time");
+      assert.ok(ends() < before, "and its timer the new deadline");
+    });
+  }
+  for (const move of ["leaves", "changed"] as const) it(`a linked flight of a layover whose airport is not known moves it as before, and is not answered as a failure: ${move === "leaves" ? "reported" : "edited in the trip"}`, async () => {
+    const c = await connection();
+    exec(`UPDATE layover_sessions SET airport_id=NULL,manual_iata=NULL WHERE id='${c.id}'`);
+    for (let times = 0; times < 2; times += 1) {
+      const moved = await c[move](5);
+      assert.deepEqual([moved.status, moved.body["ok"], moved.body["degraded"], minute(c.stored()["departure_time"])], [200, true, undefined, minute(at(5))], got(moved));
+    }
+  });
   it("a flight that is edited in the trip moves a layover on its way back", async () => {
     const c = await connection();
     assert.equal((await c.goBack()).status, 200);

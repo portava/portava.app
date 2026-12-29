@@ -8,9 +8,9 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LAYOVER_STATE_WORDS, airportClock, airportClockToday, airportHour, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, fetchLayoverConnections,
+  LAYOVER_STATE_WORDS, airportClock, airportClockToday, airportHour, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, departureReportWords, fetchLayoverConnections,
   fetchLayoverJourney, flightEntryProblem, flightNews, flightRemovedWords, flightTimesChange, gapWords, isChosen, layoverTitle, legChoices, legName, legSaveWords,
-  letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, removeTripFlight, riskWords, saveLeg, stateWords, takeLayoverOutOfTrip, tieLayoverToFlights, timesApart,
+  letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, recordTripFlightGate, removeTripFlight, reportFlightDeparture, riskWords, saveLeg, stateWords, takeLayoverOutOfTrip, tieLayoverToFlights, timesApart,
   timesSavedWords, unknownWords, type LayoverJourney, type Placement, type TripFlight, type TripLeg,
 } from '../tripLayoverConnections.ts';
 import { _setTestToken } from '../../shared/auth.ts';
@@ -339,6 +339,24 @@ describe('on the wire', () => {
     const [older, newer] = r.data.running!;
     assert.deepEqual([older!.arrivalFlight, older!.departureFlight], [undefined, undefined], 'an older server does not say, which is not "no flight"');
     assert.deepEqual([newer!.arrivalFlight, newer!.departureFlight?.designator, newer!.departureFlight?.bestKnownDeparture.at], [null, 'BA1442', 'x']);
+  });
+
+  it('a flight that is stored while the Safe Return timer could not be checked is in the trip, and the server says what is left to do', async () => {
+    const message = 'This flight is saved. Your Safe Return timer could not be checked against it. If one is running, it may end too late. Go by the return time of your layover, and send this again in a moment.';
+    const report = async () => { const w = await reportFlightDeparture('t1', 'out', '2027-06-02T14:50:00Z', 'Europe/London'); return [w.state, departureReportWords('BA1442', w)]; };
+    const refused = { ok: false, error: 'degraded_unavailable', retryable: true, message };
+    respond = () => json({ ...refused, outcome: { recorded: true, sessions: [{ safeReturnTimer: 'not_tightened' }] } }, 503);
+    assert.deepEqual(await report(), ['done', message]);
+    assert.equal((await recordTripFlightGate('t1', 'out', { departureGate: 'B4' })).state, 'done');
+    respond = () => json({ ...refused, message: 'flight_unavailable', outcome: { recorded: true } }, 503);
+    assert.deepEqual(await report(), ['done', 'Your trip has the new time. Your Safe Return timer could not be checked against it, so go by the return time of your layover.'], 'a code is not shown');
+    // Only the server's word that it is stored makes it stored.
+    for (const outcome of [undefined, { recorded: false }]) {
+      respond = () => json({ ...refused, outcome }, 503);
+      assert.deepEqual(await report(), ['unavailable', 'This layover has the new time. We could not confirm it for your trip, where BA1442 may still have the old one.']);
+    }
+    respond = () => json({ ok: true, outcome: { recorded: true } });
+    assert.deepEqual(await report(), ['done', null]);
   });
 
   it('legs that could not be read are not a trip without legs, and not an airport that could not be read', async () => {
