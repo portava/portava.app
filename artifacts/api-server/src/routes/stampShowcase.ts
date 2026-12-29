@@ -149,7 +149,7 @@ router.put("/stamps/showcase", asyncHandler(async (req, res) => {
   }
 
   // The set is replaced as a whole in one step of the database (4484).
-  const held = seen === undefined ? null : await callDecision(sc, "replace_stamp_showcase", { p_user_id: user.id, p_stamp_ids: ids, p_asked_at: askedAt, p_seen: seen });
+  if (seen === undefined) { sendError(res, "db_error", "Your showcase could not be read. Nothing was changed."); return; } const held = await callDecision(sc, "replace_stamp_showcase", { p_user_id: user.id, p_stamp_ids: ids, p_asked_at: askedAt, p_seen: seen });
   if (held) { answerSaved(res, held, ids.length); return; }
   // Without that step: wipe then insert.
   const { error: delErr } = await sc

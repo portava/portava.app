@@ -244,6 +244,48 @@ describe("Stamp showcase routes", () => {
     assert.deepEqual(await shown(BOB, "/api/users/alice/stamp-showcase"), [S_PUB]);
   });
 
+  it("PUT beaten by another save says what is stored, and says so when that cannot be read", async () => {
+    const beaten = async (stored: { data: any; error: any }) => {
+      const client = makeClient(db, ALICE), from = client.from;
+      client.from = (table: string) => {
+        const api = from(table);
+        if (table !== "user_stamp_showcase") return api;
+        api.insert = async () => ({ data: null, error: { code: "23505", message: "duplicate key" } });
+        const select = api.select;
+        api.select = (columns: string) => { select(); if (columns.includes("rank")) api.then = (resolve: any) => resolve(stored); return api; };
+        return api;
+      };
+      _setTestClient(client, true);
+      _setTestServiceClient(client);
+      return req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    };
+    const rows = (...ids: string[]) => ({ data: ids.map((user_stamp_id, rank) => ({ user_stamp_id, rank })), error: null });
+
+    const same = await beaten(rows(S_PRIV, S_PUB));
+    assert.deepEqual([same.status, same.body.saved, same.body.count], [200, true, 2]);
+    const other = await beaten(rows(S_PUB));
+    assert.deepEqual([other.status, other.body.error], [409, "conflict"]);
+    const unread = await beaten({ data: null, error: { code: "57014", message: "statement timeout" } });
+    assert.deepEqual([unread.status, unread.body.error], [500, "db_error"], "nobody knows that another device changed it");
+  });
+
+  it("PUT changes nothing while nobody can read what is there now", async () => {
+    const client = makeClient(db, ALICE), from = client.from, wrote: string[] = [];
+    client.from = (table: string) => {
+      const api = from(table);
+      if (table !== "user_stamp_showcase") return api;
+      const select = api.select, erase = api.delete, insert = api.insert;
+      api.select = (columns: string) => { select(); if (columns === "created_at") api.maybeSingle = async () => ({ data: null, error: { code: "57014", message: "statement timeout" } }); return api; };
+      api.delete = (...a: any[]) => { wrote.push("delete"); return erase(...a); };
+      api.insert = (...a: any[]) => { wrote.push("insert"); return insert(...a); };
+      return api;
+    };
+    _setTestClient(client, true);
+    _setTestServiceClient(client);
+    const { status, body } = await req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    assert.deepEqual([status, body.error, wrote], [500, "db_error", []]);
+  });
+
   it("public view 404s for unknown usernames", async () => {
     useClient(BOB);
     const { body } = await req(server, "GET", "/api/users/nobody/stamp-showcase");
