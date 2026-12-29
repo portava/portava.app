@@ -20,7 +20,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
+import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js"; import { findTripActivityByKey } from "../../domain/trips/events/tripActivityLog.js";
 import { gemItemClosedTo, gemsUndecided, planItemVisibility, redactWithheldPlanItem, WITHHELD_PLAN_TITLE, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js"; import { mayCopyGem } from "../../services/hiddenGems/gemPlanItems.js";
 import {
   planScopeChangeRefusal, privacyScopeRefusal, PLAN_AUDIENCE_AUTHOR_ONLY_REASON, type TripPlanPrivacyScope,
@@ -211,15 +211,15 @@ export async function decidePlanPatchScope(
 /** The 503 body when a selection could not be saved after its plan was written, or null when there was none to save / it saved. */
 export async function finishAudienceWrite(
   sc: SupabaseClient, itemId: string, authorId: string, memberIds: string[] | null, row: Record<string, unknown> | null,
-  log?: { error?: (o: unknown, m: string) => void },
+  log?: { error?: (o: unknown, m: string) => void }, written?: AudienceWrite,
 ): Promise<Record<string, unknown> | null> {
   if (!memberIds) return null;
-  const w = await replacePlanItemAudience(sc, itemId, authorId, memberIds);
+  const w = written ?? await replacePlanItemAudience(sc, itemId, authorId, memberIds);
   if (w.ok) return null;
   log?.error?.({ itemId, reason: w.reason }, "plan item: selection not saved; the plan stays its author's alone");
   return {
     error: "degraded_unavailable", reason: "TRIP_PLAN_AUDIENCE_NOT_SAVED", detail: w.reason, itemId,
-    message: row?.privacy_scope === "selected_participants"
+    message: w.reason === "TRIP_PLAN_AUDIENCE_MEMBERSHIP_CHANGED" ? "Your plan is saved. Sharing it with the people you chose did not go through. Please check who is on the trip and choose them again." : row?.privacy_scope === "selected_participants"
       ? "Your plan is saved, visible only to you. Sharing it with the people you chose did not go through — please try again."
       : "Sharing this plan with the people you chose did not go through — please try again.",
   };
@@ -347,4 +347,55 @@ async function newChoiceRefusal(sc: SupabaseClient, authorId: string, memberIds:
   if (!blocks.ok) return unread;
   if (!added.some((id) => isExcluded(blocks, id))) return null;
   return { ok: false, status: 403, body: { error: "forbidden", reason: "TRIP_PLAN_AUDIENCE_NOT_ALLOWED", message: "You can't share this plan with one of the people you chose." } };
+}
+
+// ── The selection of one request ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Saves the people that one request has chosen, as of the moment at which the request changed the plan. The request can
+ * arrive again after its author has chosen other people, or has closed the plan: `newer`, nothing is written, and the
+ * answer names what is stored now. Migration 4474 decides that with the plan locked. `failed` is the body to refuse with,
+ * as in finishAudienceWrite: a request whose plan was saved and whose people were not can still finish.
+ *
+ * The people of a newer choice can all be gone, so a request that is done is noted as `settled`. Without 4474 the request
+ * and the selection are looked at before the people are written, and the note follows them.
+ */
+export async function saveChosenPeople(
+  sc: SupabaseClient, chosen: { itemId: string; authorId: string; memberIds: string[] | null; key: string; again: boolean },
+  row: Record<string, unknown> | null, log?: { error?: (o: unknown, m: string) => void },
+): Promise<{ failed: Record<string, unknown> | null; newer: boolean }> {
+  const { itemId, authorId, memberIds, key } = chosen;
+  if (!memberIds) return { failed: null, newer: false };
+  const { data, error } = await sc.rpc("trip_plan_item_audience_decided", { p_item_id: itemId, p_actor_id: authorId, p_member_ids: [...memberIds], p_idempotency_key: key });
+  let written: AudienceWrite | undefined;
+  if (!error) {
+    if (data === "newer") return { failed: null, newer: true };
+    written = data === "saved" ? { ok: true, count: memberIds.length } : { ok: false, reason: "TRIP_PLAN_AUDIENCE_MEMBERSHIP_CHANGED" };
+  } else if (error.code !== "PGRST202" && error.code !== "42883" && (chosen.again || !/AUDIENCE_REQUEST_UNKNOWN/.test(String(error.message)))) { // an edit without a trace is saved as before
+    written = { ok: false, reason: /TRIP_PLAN_AUDIENCE_[A-Z_]+/.exec(String(error.message ?? ""))?.[0] ?? "TRIP_PLAN_AUDIENCE_NOT_SAVED" };
+  } else {
+    const request = await requestOf(sc, String(row?.trip_id), itemId, authorId, key);
+    if (chosen.again) {
+      const later = request ? await sc.from("trip_plan_item_audience").select("member_id").eq("plan_item_id", itemId).gte("added_at", request.at).limit(1) : null;
+      if (!later || later.error) written = { ok: false, reason: "TRIP_PLAN_AUDIENCE_NOT_SAVED" };
+      else if (request!.settled || later.data.length > 0) return { failed: null, newer: true };
+    }
+    written ??= await replacePlanItemAudience(sc, itemId, authorId, memberIds);
+    if (chosen.again && !written.ok && written.reason === "TRIP_PLAN_AUDIENCE_SCOPE_MISMATCH") return { failed: null, newer: true };
+    if (written.ok) await request?.settle();
+  }
+  return { failed: await finishAudienceWrite(sc, itemId, authorId, memberIds, row, log, written), newer: false };
+}
+
+/** The record of the request with this key, as 4474 reads and notes it: its receipt, or the activity log. Null: there is none, or it is not known. */
+async function requestOf(sc: SupabaseClient, tripId: string, itemId: string, authorId: string, key: string): Promise<{ at: string; settled: boolean; settle: () => PromiseLike<unknown> } | null> {
+  const receipt = await sc.from("trip_command_receipts").select("created_at, result_json").eq("trip_id", tripId).eq("idempotency_key", key).eq("actor_user_id", authorId).maybeSingle();
+  if (receipt.error) return null;
+  if (receipt.data) {
+    const { created_at: at, result_json: result } = receipt.data;
+    return { at, settled: result?.settled === true, settle: () => sc.from("trip_command_receipts").update({ result_json: { ...result, settled: true } }).eq("trip_id", tripId).eq("idempotency_key", key) };
+  }
+  const row = await findTripActivityByKey(sc, tripId, "plan_item_updated", key), metadata: Record<string, unknown> = row?.metadata ?? {};
+  if (!row?.created_at || metadata["item_id"] !== itemId) return null;
+  return { at: row.created_at, settled: metadata["settled"] === true, settle: () => sc.from("trip_activity_log").update({ metadata: { ...metadata, settled: true } }).eq("id", row.id) };
 }

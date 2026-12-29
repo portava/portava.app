@@ -13,7 +13,7 @@ const logger = rootLogger.child({ service: "TripOwnArrivals" });
 /** PostgREST answers at most this many rows without saying that it cut the list. */
 const PAGE = 1000;
 /** A plan item in one of these states is not going on any more. Its written hours decide nothing here. */
-const OVER = new Set(["done", "moved", "cancelled", "skipped"]);
+const OVER = new Set(["done", "cancelled", "skipped"]); // not "moved": that one has a new time, and whoever is there is there
 
 export async function readOwnArrivals(db: SupabaseClient, tripId: string, userIds: string[], nowMs: number): Promise<Map<string, OwnArrival> | null> {
   const found = new Map<string, OwnArrival>();

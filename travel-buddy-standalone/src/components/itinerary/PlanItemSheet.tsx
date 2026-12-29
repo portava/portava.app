@@ -16,7 +16,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { intentKey } from '../../features/trips/shared/tripApi.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -46,7 +46,7 @@ const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
   confirmed: { bg: '#E3F1EA', fg: color.success },
   tentative: { bg: '#F5F0E8', fg: '#8B6914' },
   done:      { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FCE9E4', fg: '#B0291A' },
+  cancelled: { bg: '#FCE9E4', fg: '#B0291A' }, moved: { bg: '#FFF0D0', fg: '#B07000' },
 };
 
 const WARN_LABEL: Record<string, string> = {
@@ -98,7 +98,7 @@ function EditForm({
   const [lockType, setLockType] = useState<TripPlanLockType>(resume?.lockType ?? item.lockType ?? 'flexible');
   const [notes, setNotes] = useState(resume?.notes ?? item.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''); const save = React.useRef<{ body: string; key: string } | null>(null); /* the last one that was sent, for the same one again */ const newer = React.useRef<TripPlanItem | null>(null), leave = () => (newer.current ? onSaved(newer.current) : onCancel()); // the plan as somebody else left it after that save
 
   const mounted = React.useRef(false);
   React.useLayoutEffect(() => {
@@ -141,13 +141,13 @@ function EditForm({
       put('lockType', lockType, item.lockType ?? 'flexible');
     }
     put('notes', notes.trim() || null, item.notes?.trim() || null);
-    if (Object.keys(patch).length === 0) { onCancel(); return; }
+    if (Object.keys(patch).length === 0) { leave(); return; }
     Object.keys(patch).forEach((field) => sent.add(field));
-    setErr('');
+    setErr(''); const body = JSON.stringify(patch); if (save.current?.body !== body) save.current = { body, key: intentKey('plan-edit') };
     setSubmitting(true);
     try {
-      const updated = await updatePlanItem(tripId, item.id, patch);
-      if (mounted.current) onSaved(updated);
+      const updated = await updatePlanItem(tripId, item.id, patch, save.current.key);
+      if (updated.changedSince) { newer.current = updated; save.current = null; setErr('This plan was changed after your save. Save again to use what is here, or cancel to keep the plan as it is now.'); } else if (mounted.current) onSaved(updated);
     } catch (e: any) {
       setErr(errorCopy(e, 'Could not save'));
     } finally {
@@ -159,7 +159,7 @@ function EditForm({
     <View style={ef.wrap}>
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={13}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={leave} hitSlop={13}>
           <X size={18} color={color.mute} />
         </Pressable>
       </View>

@@ -32,7 +32,7 @@ export const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
   confirmed: { bg: '#E3F1EA', fg: color.success },
   tentative: { bg: '#F5F0E8', fg: '#8B6914' },
   done:      { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FCE9E4', fg: '#B0291A' },
+  cancelled: { bg: '#FCE9E4', fg: '#B0291A' }, moved: { bg: '#FFF0D0', fg: '#B07000' },
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

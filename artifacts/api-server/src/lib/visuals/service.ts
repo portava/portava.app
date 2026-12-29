@@ -571,7 +571,7 @@ async function finalizeVisual(sc: any, job: any, args: FinalizeArgs): Promise<vo
 }
 
 /** Puts a ready visual on its item: by itself only where there is no cover, and over any cover once a person accepted it (`chosenAt`). */
-export async function placeVisual(sc: any, job: any, how: PlaceHow): Promise<Placement> {
+export async function placeVisual(sc: any, job: any, how: PlaceHow, looks = 5): Promise<Placement> {
   const item = await coverOpenTo(sc, job, how), heroUrl = how.url, now = how.chosenAt ?? new Date().toISOString();
   if (typeof item === "string" || !heroUrl) return typeof item === "string" ? item : "kept";
   if (job.entity_type === "event") {
@@ -616,7 +616,7 @@ export async function placeVisual(sc: any, job: any, how: PlaceHow): Promise<Pla
         type: "SET_TRIP_COVER",
         payload: cover,
       });
-      if (!r.ok) {
+      if (!r.ok) { if (r.reason === "TRIP_VERSION_CONFLICT" && looks > 1) return placeVisual(sc, job, how, looks - 1); // anything in the trip changed: whether the cover is still open is asked again
         emitVisualEvent("visual_generation_failed", {
           entity_type: "trip", entity_id: job.entity_id, purpose: job.purpose, style: job.style,
           status: "kernel_rejected", visual_id: job.id, provider: job.provider, reason: r.reason,

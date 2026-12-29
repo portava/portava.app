@@ -128,10 +128,10 @@ export async function createPlanItem(
 export async function updatePlanItem(
   tripId: string,
   itemId: string,
-  patch: UpdatePlanItemPayload,
+  patch: UpdatePlanItemPayload, idempotencyKey?: string, // one for each save: sent again after a lost reply, it is the same save
 ): Promise<TripPlanItem> {
   const res = await authedFetch(planUrl(tripId, 'items', itemId), {
-    method: 'PATCH',
+    method: 'PATCH', ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
     body: JSON.stringify(patch),
   });
   if (!res.ok) {

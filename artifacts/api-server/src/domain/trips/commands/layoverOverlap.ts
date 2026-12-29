@@ -9,7 +9,7 @@
  * the command again with the override only when none of them is.
  *
  * WHAT IS IN THE WAY is found exactly as the database finds it. The refusal names only the first plan and an override
- * silences all of them, so every one is read. For a changed plan the same override would silence a commitment too, so the
+ * silences all of them, so every one is read. One that somebody has kept to themselves is passed over (toldOf). For a changed plan the same override would silence a commitment too, so the
  * commitments are compared as well, by the database's own rule.
  *
  * WHEN THE TRIP CHANGES IN BETWEEN. The version of the trip is read before the plans and sent as the expected one. A plan
@@ -105,8 +105,8 @@ async function nothingInTheWay(sc: any, { trip_id: tripId, type, payload }: Enve
   const plan = type === "ADD_PLAN" ? newPlan(payload) : await changedPlan(sc, tripId, payload);
   const [startMs, endMs] = [storedMs(plan?.starts_at), storedMs(plan?.ends_at)];
   if (!plan || startMs === null || endMs === null || endMs <= startMs) return false; // without a length it overlaps no plan: something else refused it
-  const rows = await plansInTheWay(sc, tripId, plan);
-  if (rows.length === 0 || !rows.every(isLayoverRow)) return false;
+  const all = await plansInTheWay(sc, tripId, plan), rows = await toldOf(sc, tripId, person, all);
+  if (all.length === 0 || !rows.every(isLayoverRow)) return false;
   if (type !== "ADD_PLAN" && (await commitmentInTheWay(sc, tripId, { startMs, endMs }))) return false; // for a new plan the database compares none
   if (!rows.some((row) => isOwnLayover(row, person))) return true;
   const span = await momentsOf(sc, tripId, plan, { startMs, endMs });
@@ -134,7 +134,7 @@ async function changedPlan(sc: any, tripId: string, payload: Record<string, any>
  * that ends as it starts or, in an old row, before that, is an empty range there and in nobody's way.
  */
 async function plansInTheWay(sc: any, tripId: string, plan: PlanTimeRow): Promise<PlanRowForLayover[]> {
-  let query = sc.from("trip_plan_items").select("id, source_type, creator_id, status, starts_at, ends_at")
+  let query = sc.from("trip_plan_items").select("id, source_type, creator_id, status, starts_at, ends_at, privacy_scope")
     .eq("trip_id", tripId).is("removed_at", null).in("status", ["confirmed", "in_progress"])
     .lt("starts_at", plan.ends_at).gt("ends_at", plan.starts_at);
   if (plan.id) query = query.neq("id", plan.id);
@@ -200,10 +200,26 @@ export async function onlyLayoversInTheWay(sc: any, tripId: string, person: stri
   const endMs = exactly(time.end) ?? (time.endKind === "moment" ? end : null);
   try {
     const rows = await plansInTheWay(sc, tripId, plan);
-    return rows.length > 0 && rows.every((row) => isLayoverRow(row)
+    return rows.length > 0 && (await toldOf(sc, tripId, person, rows)).every((row) => isLayoverRow(row)
       && (startMs === null || endMs === null || !layoverStandsInTheWay(row, person, { startMs, endMs })));
   } catch (err) {
     log.warn({ err, tripId }, "what keeps the plan of a booking out could not be read — the refusal stands");
     return false;
   }
+}
+
+/** The scopes that name who may know of a plan. Every other one is known to the crew, or not understood here. */
+const KEPT_TO_SOME: ReadonlySet<unknown> = new Set(["private", "selected_participants"]);
+
+/**
+ * Of the plans that the database finds in the way, those that this person may know of. A plan that somebody has kept to
+ * themselves does not appear in anybody else's plan, so it cannot be avoided, and the refusal alone would tell when that
+ * person is busy. A slot whose place is hidden is seen by the crew and stays in the way. What cannot be read stays too.
+ */
+async function toldOf(sc: any, tripId: string, person: string, rows: PlanRowForLayover[]): Promise<PlanRowForLayover[]> {
+  const kept = (row: Record<string, any>) => typeof row.creator_id === "string" && row.creator_id !== person && KEPT_TO_SOME.has(row.privacy_scope);
+  if (!rows.some(kept)) return rows;
+  const [{ planItemAccessFor }, { planScopeAdmitsViewer }] = await Promise.all([import("../../../server/trips/privateAnchorShares.js"), import("../policies/privateAnchorAccess.js")]); // only here, as in momentsOf
+  const access = await planItemAccessFor(sc, tripId, person);
+  return rows.filter((row: Record<string, any>) => !kept(row) || planScopeAdmitsViewer(access, row) || (row.privacy_scope !== "private" && access.selectionUnread !== undefined));
 }

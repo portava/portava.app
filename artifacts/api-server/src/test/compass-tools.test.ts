@@ -962,7 +962,7 @@ describe("H. Proposal confirmation flow", () => {
     assert.equal(items[0].source_type, "place");
 
     const second = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
-    assert.equal(second.status, 409, "double-confirm must be rejected");
+    assert.equal(second.body.status, "confirmed", "the same tap again gets the same answer");
     assert.equal(client._getInserts()["trip_plan_items"].length, 1, "no second write");
   });
 

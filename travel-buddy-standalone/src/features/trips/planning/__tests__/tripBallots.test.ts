@@ -82,6 +82,11 @@ describe('ballots', () => {
     assert.equal(mod.proposalTitle(proposal({ rationale: 'The museum runs late' }) as any), 'Move dinner to 8pm', 'a title still wins');
   });
 
+  it('a proposal about a plan that is over says that, not a code', async () => {
+    answer = () => ({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_PLAN_INVALID_TRANSITION', detail: null, currentVersion: null, expectedVersion: null });
+    assert.deepEqual(await mod.decideProposal('t1', 'p1', 'accept', 'k'), { state: 'refused', reason: 'TRIP_PLAN_INVALID_TRANSITION', detail: 'this plan is already done, skipped or cancelled' });
+  });
+
   it('a vote or a decision after the time was over says so: nobody has decided it', async () => {
     answer = () => ({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'expired', currentVersion: null, expectedVersion: null });
     for (const late of [mod.castBallot('t1', 'p1', 'no', 'k'), mod.decideProposal('t1', 'p1', 'accept', 'k')]) assert.deepEqual(await late, { state: 'refused', reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'the time for this vote is over' });

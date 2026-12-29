@@ -72,7 +72,7 @@ it('sends only the title when only the title was changed', async () => {
   await open(item(meetup), true);
   await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Late dinner'); });
   await save();
-  expect(mockUpdate.mock.calls).toEqual([['t1', 'i1', { title: 'Late dinner' }]]);
+  expect(mockUpdate.mock.calls.map((call) => call.slice(0, 3))).toEqual([['t1', 'i1', { title: 'Late dinner' }]]);
 });
 
 it('writes nothing when nothing was changed', async () => {
@@ -88,7 +88,7 @@ it('does not put back what somebody else changed while the form was open', async
   await view.rerender(sheet(item({ notes: 'Table 4, ask for Ana', startsAt: '2031-05-10T20:00:00+00:00', status: 'confirmed' })));
   await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Late dinner'); });
   await save();
-  expect(mockUpdate.mock.calls).toEqual([['t1', 'i1', { title: 'Late dinner' }]]);
+  expect(mockUpdate.mock.calls.map((call) => call.slice(0, 3))).toEqual([['t1', 'i1', { title: 'Late dinner' }]]);
 });
 
 it('sends a field again after a save that was not answered, also when it is put back as it was', async () => {
@@ -118,7 +118,7 @@ it.each<[string, Partial<TripPlanItem>, object]>([
   await view.rerender(sheet(draft));
   expect(mockPickers.time!.value!.getHours()).toBe(20);
   await save();
-  expect(mockUpdate.mock.calls).toEqual([['t1', 'i1', sent]]);
+  expect(mockUpdate.mock.calls.map((call) => call.slice(0, 3))).toEqual([['t1', 'i1', sent]]);
 });
 
 it('a day chosen before the page was left is still in the form after it; and a form that is closed or cancelled is given up', async () => {
@@ -135,6 +135,18 @@ it('a day chosen before the page was left is still in the form after it; and a f
   expect([onDiscard.mock.calls.length, onClose.mock.calls]).toEqual([1, [[false]]]);
   await act(async () => { fireEvent.press(screen.getByLabelText('Cancel item editing')); });
   expect(onDiscard).toHaveBeenCalledTimes(2);
+});
+
+it('sends the same save again with the same key, and another one with a new key', async () => {
+  mockUpdate.mockRejectedValueOnce(new Error('Network request failed')).mockRejectedValueOnce(new Error('Network request failed'));
+  await open(item({ notes: 'Window table' }), true);
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Notes'), 'No nuts'); });
+  await save(); await save();
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Notes'), 'No milk'); });
+  await save();
+  const keys = mockUpdate.mock.calls.map((call) => call[3]);
+  expect(keys[0]).toMatch(/^plan-edit:/);
+  expect([keys[1] === keys[0], keys[2] === keys[0]]).toEqual([true, false]);
 });
 
 it('takes back an hour that may have been saved for an item without one', async () => {
@@ -220,7 +232,7 @@ describe('a slot whose title and place are withheld', () => {
     await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));
     await act(async () => { fireEvent.press(screen.getByText('Confirmed')); });
     await save();
-    expect(mockUpdate.mock.calls).toEqual([['t1', 'i1', { dayDate: '2031-05-10', startsAt: '2031-05-10T20:15:00', status: 'confirmed' }]]);
+    expect(mockUpdate.mock.calls.map((call) => call.slice(0, 3))).toEqual([['t1', 'i1', { dayDate: '2031-05-10', startsAt: '2031-05-10T20:15:00', status: 'confirmed' }]]);
     expect(mockUpdated).toHaveBeenCalledTimes(1);
   });
 
@@ -266,4 +278,28 @@ describe('removing an item', () => {
     expect(onClose.mock.calls).toEqual([[true], [false]]);
     expect(onRemoved).not.toHaveBeenCalled();
   });
+});
+
+it('a save that is repeated after somebody else changed the plan does not close as saved', async () => {
+  const newer = { ...item({ title: 'Short walk' }), changedSince: true };
+  mockUpdate.mockRejectedValueOnce(new Error('Network request failed')).mockResolvedValueOnce(newer);
+  await open(item({ title: 'Walk' }), true);
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Long walk'); });
+  await save(); await save();
+  expect(mockUpdated).not.toHaveBeenCalled();
+  expect(screen.getByText(/changed after your save/)).toBeTruthy();
+  await save();
+  const [first, second, third] = mockUpdate.mock.calls;
+  expect([second[3] === first[3], third[3] === first[3], third[2]]).toEqual([true, false, { title: 'Long walk' }]);
+  expect(mockUpdated).toHaveBeenCalledTimes(1);
+});
+
+it('leaving the form after such a save shows the plan as it is now', async () => {
+  const newer = { ...item({ title: 'Short walk' }), changedSince: true };
+  mockUpdate.mockResolvedValueOnce(newer);
+  await open(item({ title: 'Walk' }), true);
+  await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Long walk'); });
+  await save();
+  await act(async () => { fireEvent.press(screen.getByLabelText('Cancel item editing')); });
+  expect(mockUpdated).toHaveBeenCalledWith(newer);
 });

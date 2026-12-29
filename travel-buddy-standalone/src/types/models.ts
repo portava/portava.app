@@ -1039,7 +1039,7 @@ export type TripPlanItemStatus =
   | 'confirmed'
   | 'tentative'
   | 'done'
-  | 'cancelled';
+  | 'cancelled' | 'moved'; // written by the server alone: a confirmed plan was given a new time
 
 export type TripPlanSourceType =
   | 'manual'
@@ -1092,7 +1092,7 @@ export interface TripPlanItem {
   /** How Autopilot may treat this item. Server default is 'flexible'. */
   lockType?: TripPlanLockType;
   /** Advisory warnings computed server-side. Does not block mutations. */
-  warnings: PlanItemWarning[];
+  warnings: PlanItemWarning[]; /** Only in the answer to a save that arrived again: something it had written was changed after it. */ changedSince?: boolean;
   createdAt: ISODate;
   updatedAt: ISODate;
 }

@@ -132,7 +132,7 @@ describe("the crew map", () => {
     ["more than four hours, although the plan item goes on", world([checkIn({ checked_in_at: at(-4 * HOUR - 1), updated_at: at(-4 * HOUR - 1) })], withItem({ ends_at: at(9 * HOUR) })), "not_shared"],
     ["the check-in opens later than it was made", world([checkIn()], { plan_geofences: [{ id: "point-1", trip_id: TRIP, plan_item_id: null, check_in_window_start: at(24 * HOUR) }] }), "not_shared"],
     ["the plan item was removed", world([checkIn()], withItem({ removed_at: at(-MIN) })), "not_shared"],
-    ...["done", "moved", "cancelled", "skipped"].map((status): [string, CrewStore, string] => [`the plan item is ${status}`, world([checkIn()], withItem({ status })), "not_shared"]),
+    ["the plan item was given a new time", world([checkIn()], withItem({ status: "moved" })), "arrived"], ...["done", "cancelled", "skipped"].map((status): [string, CrewStore, string] => [`the plan item is ${status}`, world([checkIn()], withItem({ status })), "not_shared"]),
     ["the plan item is not there", world([checkIn()], { ...withItem({}), trip_plan_items: [] }), "not_shared"],
     ["the meeting point is not there", world([checkIn()], { plan_geofences: [] }), "not_shared"],
   ];

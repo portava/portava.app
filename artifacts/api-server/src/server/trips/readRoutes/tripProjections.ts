@@ -424,8 +424,8 @@ router.get("/trips/:tripId/opportunities", asyncHandler(async (req, res) => {
 //
 // An accepted opportunity is a plan item in the window it was compiled for,
 // written the only way a plan item is written (§4.1): ADD_PLAN, with
-// source_type 'opportunity' and source_id the experience id (and the gem it copies, to close with it: opportunityCopyId), under an
-// idempotency key made of the experience id so a double tap is one plan.
+// source_type 'opportunity' and source_id the experience id (and the gem it copies, to close with it: opportunityCopyId). A
+// double tap is one plan, and an idea that was taken off can be added again: addIdea.
 // §21.1 opportunity_accepted_total counts the first acceptance.
 
 router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(async (req, res) => {
@@ -451,16 +451,16 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     sendError(res, "not_found", "No such opportunity in the current portfolio"); return;
   }
   const copy = await copyToAdd(res, sc, experience.placeId); if (!copy) return; const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
-  const result = await executeTripCommand(sc, {
-    commandId: randomUUID(), tripId, actorUserId: user.id, actorRole: "user",
-    idempotencyKey: `opportunity:accept:${experienceId}`, type: "ADD_PLAN",
-    payload: {
+  const added = await addIdea(sc, {
+    tripId, userId: user.id, experienceId, source: opportunityCopyId(experienceId, copy.copyOf), besides: opportunityCopyId(ideaBesides(experienceId, user.id), copy.copyOf),
+    plan: {
       title: experience.name, category: "activity", status: "tentative", day_date: dayDate,
       starts_at: experience.arriveAt, ends_at: experience.leaveBy, location_name: experience.name,
-      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: "Added from the ideas for your free time.",
+      source_type: "opportunity", notes: "Added from the ideas for your free time.",
     },
-    clientObservedAt: new Date().toISOString(),
-  });
+  }, (command) => executeTripCommand(sc, { ...command, type: "ADD_PLAN" }));
+  if (added === "unread") { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; }
+  if ("there" in added) { res.json({ ok: true, duplicate: true, version: built.projection.sourceTripVersion, eventId: null, planItem: withSentId(added.there), experienceId }); return; } const { result } = added;
   if (!result.ok) { res.status(result.reason === "TRIP_KERNEL_UNAVAILABLE" ? 503 : 409).json({ ok: false, reason: result.reason, detail: (result as any).detail ?? null }); return; }
   if (!result.duplicate) incrementTripMetric("opportunity_accepted_total", { trip: tripId, primitive: experience.primitive });
   res.status(result.duplicate ? 200 : 201).json({ ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, planItem: withSentId(result.result), experienceId });
@@ -646,13 +646,13 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
   let declared: { ok: boolean; disruptionId: string | null; duplicate: boolean; reason: string | null; skipped: string | null } = { ok: false, disruptionId: null, duplicate: false, reason: null, skipped: null };
   if (!(await isFlagEnabled(ctx.sc, "trip_kernel_enabled"))) declared.skipped = "trip_kernel_enabled is false";
   else {
-    const r = await executeTripCommand(ctx.sc, {
-      commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
-      idempotencyKey: `rescue:${problem}:${now.toISOString().slice(0, 13)}`, type: "DECLARE_DISRUPTION",
+    const r = await noteProblem(ctx.sc, {
+      tripId: ctx.tripId, userId: ctx.userId, problem, now,
       payload: { kind: plan.declare.kind, severity: plan.declare.severity, note: plan.declare.note, affected: [next?.c.id, lodging?.id, transport?.id].filter(Boolean) },
-      clientObservedAt: now.toISOString(),
-    });
-    declared = r.ok ? { ok: true, disruptionId: String((r.result as any)?.id ?? ""), duplicate: r.duplicate, reason: null, skipped: null } : { ok: false, disruptionId: null, duplicate: false, reason: r.reason, skipped: null };
+    }, (command) => executeTripCommand(ctx.sc, { ...command, type: "DECLARE_DISRUPTION" }));
+    // `duplicate`: this person or another one has noted it already, and it is not solved yet.
+    declared = r.ok ? { ok: true, disruptionId: r.id, duplicate: r.duplicate, reason: null, skipped: null }
+      : { ok: false, disruptionId: null, duplicate: false, reason: r.reason, skipped: null };
   }
   res.status(201).json({ tripId: ctx.tripId, unread: loaded.unread, plan, declared });
 }));
@@ -971,4 +971,79 @@ async function copyToAdd(res: Response, sc: Parameters<typeof crewCopyOf>[0], pl
   else if (copy === "unread") sendError(res, "degraded_unavailable", "We could not check this place right now. Nothing was added; please try again shortly.");
   else return copy;
   return null;
+}
+import { canSeePlanItemLocation, gemsUndecided } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { ideaBesides } from "../../../services/hiddenGems/gemPlanItems.js";
+
+/** How often a command that met another one is looked into again. */
+const LOOKS = 3;
+type SendCommand = (command: Omit<Parameters<typeof executeTripCommand>[1], "type">) => ReturnType<typeof executeTripCommand>;
+
+/**
+ * Adds an idea for free time to the plan, once. Whether it is on the plan is asked of the plan, not of the receipts: one
+ * that was taken off again is offered again, and can be added again.
+ *
+ * `there`: the item that is on the plan already and that this person may see. What somebody else holds as a private place
+ * is not named to them (lead ruling D-65), and does not keep them from an item of their own beside it (`besides`): a trip
+ * holds one live item per source. The key names the last item that was taken off, so a repetition counts once.
+ */
+async function addIdea(sc: any, idea: { tripId: string; userId: string; experienceId: string; source: string; besides: string; plan: Record<string, unknown> }, send: SendCommand): Promise<
+  { there: Record<string, unknown> } | { result: Awaited<ReturnType<SendCommand>> } | "unread"
+> {
+  const { tripId, userId, experienceId } = idea;
+  let result!: Awaited<ReturnType<SendCommand>>;
+  for (let look = 0; look < LOOKS; look++) {
+    const { data, error } = await sc.from("trip_plan_items").select("*").eq("trip_id", tripId).eq("source_type", "opportunity")
+      .in("source_id", [experienceId, idea.source, idea.besides]).order("created_at", { ascending: false }).limit(200);
+    if (error) return "unread";
+    const items = (data ?? []) as Array<Record<string, any>>, live = items.filter((item) => !item.removed_at);
+    if (live.length > 0) {
+      const access = await planItemAccessFor(sc, tripId, userId), there = live.find((item) => canSeePlanItemLocation(access, item));
+      if (there) return { there };
+      if (gemsUndecided(access, live)) return "unread"; // it may be theirs to see
+    }
+    const source_id = live.some((item) => item.source_id !== idea.besides) ? idea.besides : idea.source, removed = items.find((item) => item.removed_at)?.id;
+    const key = `opportunity:accept:${experienceId}${source_id === idea.besides ? `:${userId}` : ""}${removed ? `:after:${removed}` : ""}`;
+    result = await send({
+      commandId: randomUUID(), tripId, actorUserId: userId, actorRole: "user", payload: { ...idea.plan, source_id },
+      idempotencyKey: key.length > 200 ? `opportunity:accept:${createHash("sha256").update(key).digest("hex")}` : key, clientObservedAt: new Date().toISOString(),
+    });
+    // Another request has put it there meanwhile, or the receipt is of an item that was taken off since: it is looked at once more.
+    const met = result.ok ? result.duplicate && (await takenOff(sc, tripId, (result.result as any)?.id)) : result.reason === "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN" || result.code === "23505";
+    if (!met) break;
+  }
+  return { result };
+}
+/** Is this item, of which the kernel gave the receipt, off the plan again? */
+async function takenOff(sc: any, tripId: string, id: unknown): Promise<boolean> {
+  if (typeof id !== "string") return false;
+  const { data } = await sc.from("trip_plan_items").select("removed_at").eq("id", id).eq("trip_id", tripId).maybeSingle();
+  return !!data?.removed_at;
+}
+
+/** A problem that was noted this long ago is not taken for the one that somebody reports now. */
+const SAME_PROBLEM_MS = 60 * 60_000;
+
+/**
+ * Notes a problem on the trip, once while it is there. The same one that somebody has noted a short time ago and nobody
+ * has solved is that one; `kind` alone would take an emergency for somebody who lost the crew, so its words are compared
+ * too. The key names the last one like it: two reports at the same moment are one, and one after it was solved is new.
+ * One that is critical is noted for each person who reports it: two people can be in need, and help for one may be under way.
+ */
+async function noteProblem(sc: any, report: { tripId: string; userId: string; problem: string; now: Date; payload: { kind: string; severity: string; note: string; affected: unknown[] } }, send: SendCommand): Promise<{ ok: true; id: string; duplicate: boolean } | { ok: false; reason: string }> {
+  const { tripId, payload } = report, each = payload.severity === "critical";
+  for (let look = 1; ; look++) {
+    const alike = sc.from("trip_disruptions").select("id, state, declared_at").eq("trip_id", tripId).eq("kind", payload.kind).eq("severity", payload.severity).eq("note", payload.note);
+    const { data, error } = await (each ? alike.eq("declared_by", report.userId) : alike)
+      .order("declared_at", { ascending: false }).limit(1);
+    const latest = error ? null : ((data ?? [])[0] ?? null);
+    if (latest?.state === "active" && report.now.getTime() - Date.parse(latest.declared_at) < SAME_PROBLEM_MS) return { ok: true, id: String(latest.id), duplicate: true };
+    const own = error || look === LOOKS; // what cannot be read or settled is rather noted twice than not at all
+    const r = await send({
+      commandId: randomUUID(), tripId, actorUserId: report.userId, actorRole: "user", payload, clientObservedAt: report.now.toISOString(),
+      idempotencyKey: `rescue:${report.problem}:${each ? `${report.userId}:` : ""}${own ? randomUUID() : latest?.id ?? "first"}`,
+    });
+    if (r.ok && !r.duplicate) return { ok: true, id: String((r.result as any)?.id ?? ""), duplicate: false };
+    if (!r.ok && r.reason !== "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN") return { ok: false, reason: r.reason };
+    if (look === LOOKS) return r.ok ? { ok: true, id: String((r.result as any)?.id ?? ""), duplicate: true } : { ok: false, reason: r.reason };
+  }
 }

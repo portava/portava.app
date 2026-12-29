@@ -58,7 +58,7 @@ const withMark = (id: string): string => (isMarked(id) ? id : `${GEM_COPY_MARK}$
  */
 export const opportunityCopyId = (experienceId: string, copyOf: string | null): string => `${experienceId}:${copyOf ? `${GEM_COPY_MARK}${gemIdOf(copyOf)}` : NO_GEM}`;
 const NO_GEM = "no_gem";
-const OF_OPPORTUNITY = /^(.+):(?:no_gem|hidden_gem:[0-9a-f-]{36})$/i;
+const OF_OPPORTUNITY = /^(.+?)(?::besides:[0-9a-f-]{36})?:(?:no_gem|hidden_gem:[0-9a-f-]{36})$/i; /** The same idea for a second person, beside an item that they may not see: a trip holds one live item per source. */ export const ideaBesides = (experienceId: string, userId: string): string => `${experienceId}:besides:${userId}`;
 /** The id as the app sent it, or as it knows the opportunity. */
 export const sentCopyId = <T>(id: T): T =>
   (typeof id !== "string" ? id : id.startsWith(GEM_COPY_MARK) && gemIdOf(id) ? id.slice(GEM_COPY_MARK.length) : OF_OPPORTUNITY.exec(id)?.[1] ?? id) as T;

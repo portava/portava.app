@@ -114,6 +114,13 @@ it('saves the selected lock type via updatePlanItem', async () => {
   expect(onUpdated.mock.calls[0][0].lockType).toBe('fixed');
 });
 
+it('a plan with a new time that waits for a confirmation is named in words, and can be confirmed', async () => {
+  const view = await render(<PlanItemSheet item={{ ...baseItem(), status: 'moved' }} tripId="trip-1" currentUserId="user-1" isOwner canEdit onClose={() => {}} onUpdated={() => {}} onRemoved={() => {}} />);
+  expect(view.getByText('Moved, confirm again')).toBeTruthy();
+  expect(view.getByText('Mark Confirmed')).toBeTruthy();
+  expect(view.queryByText('Mark Moved, confirm again')).toBeNull();
+});
+
 it('a status that could not be changed is said, and nothing is reported as changed', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   (updatePlanItem as jest.Mock).mockRejectedValueOnce(new Error('Network request failed'));

@@ -3177,7 +3177,7 @@ router.get("/trips/:tripId/activity", async (req, res) => {
     .limit(limit);
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ activity: data ?? [] });
+  res.json({ activity: (data ?? []).map((row: any) => { if (!row.metadata || !("settled" in row.metadata)) return row; const { settled: _settled, ...metadata } = row.metadata; return { ...row, metadata }; }) }); // that the author chose who sees a plan (4474) is not for the host
 });
 
 // ---------------------------------------------------------------------------

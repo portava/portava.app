@@ -1541,16 +1541,16 @@ export async function toolCreateProposal(sc: SupabaseClient, userId: string, arg
   if (!proposalType) return { proposal: null, info: "proposalType is required" };
   const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? (args.change as Record<string, unknown>) : null;
   if (!change) return { proposal: null, info: "change must be an object" }; if (namesSafeReturn([proposalType, change, args.affectedObjects, args.rationale, args.impactSummary])) return { proposal: null, info: SAFE_RETURN_IN_PROPOSAL_INFO };
-  const rule = ["host", "majority", "unanimous", "anyone"].includes(String(args.decisionRule)) ? String(args.decisionRule) : "host";
+  const rule = ["host", "majority", "unanimous", "anyone"].includes(String(args.decisionRule)) ? String(args.decisionRule) : "host"; if (typeof args.expiresAt === "string" && Date.parse(args.expiresAt) <= Date.now()) return { proposal: null, info: "expiresAt is over already, so nobody could answer the proposal and nothing was proposed. Use a later time, or leave it out." };
   if (!(await isKernelFlagEnabled(sc, "trip_kernel_enabled"))) return { proposal: null, info: "Proposals go through the Trip Kernel, which is not enabled for this deployment (trip_kernel_enabled is false). Describe the change to the user instead." };
   // census-trust TRV2-08 / OD-TRUST-5: a hosting restriction ("You cannot host
   // group trips") refuses a proposal to a group trip this person hosts, and an
   // unreadable state refuses retryably (compass/CompassRestrictionGate.ts).
   const restriction = await checkCompassActionRestriction(sc, userId, t.id, "create_proposal");
   if (!restriction.allowed) return { proposal: null, info: compassRestrictionToolInfo(restriction) };
-  const r = await executeTripCommand(sc, {
-    commandId: newCommandId(), tripId: t.id, actorUserId: userId, actorRole: "user",
-    idempotencyKey: `compass:proposal:${userId}:${proposalType}:${JSON.stringify(change).slice(0, 120)}`, type: "CREATE_PROPOSAL",
+  const { r, standing } = await proposeOnce(sc, (after) => executeTripCommand(sc, {
+    commandId: newCommandId(), tripId: t.id, actorUserId: userId, actorRole: "user", type: "CREATE_PROPOSAL", // the key names all that makes it another proposal
+    idempotencyKey: `compass:proposal:${userId}:${proposalType}:${createHash("sha256").update(JSON.stringify([change, rule, args.expiresAt ?? null, after])).digest("hex")}`,
     // §9.3's contract fields go under the keys TripProposalContract defines
     // (census-trips TR153). The tool's own description already tells the model
     // to "use simulate_plan first and pass its verdict as the rationale" — and
@@ -1571,9 +1571,9 @@ export async function toolCreateProposal(sc: SupabaseClient, userId: string, arg
       }),
     },
     clientObservedAt: new Date().toISOString(),
-  });
+  }));
   if (!r.ok) return { proposal: null, info: `The kernel refused the proposal: ${r.reason}${(r as any).detail ? ` — ${(r as any).detail}` : ""}` };
-  return { proposal: { id: String((r.result as any)?.id ?? r.eventId), tripId: t.id, proposalType, decisionRule: rule, status: "pending", duplicate: r.duplicate, version: r.version }, info: "Proposed to the crew; nothing has changed until the rule is met." };
+  return { proposal: { id: String((r.result as any)?.id ?? r.eventId), tripId: t.id, proposalType, decisionRule: rule, status: standing, duplicate: r.duplicate, version: r.version }, info: !r.duplicate ? "Proposed to the crew; nothing has changed until the rule is met." : standing === "pending" ? "The same proposal is already with the crew and still open; nothing was added. Nothing changes until the rule is met." : "The same proposal was already made, and nothing was added. What the crew made of it could not be read." };
 }
 
 /** §17.3 — the rescue plan for a typed problem, read-only. */
@@ -2606,3 +2606,20 @@ async function onlyPublicMeetups(sc: SupabaseClient, userId: string): Promise<bo
   const choices = await choicesForRecommendations(sc, userId);
   return choices.publicMeetupsOnly || choices.safety === "very_safe";
 }
+
+/**
+ * Sends a proposal, and says what stands. The receipt of an earlier one is the answer to the same call sent again while
+ * that one is open. One that the crew has decided, or that has expired, is not open: it is proposed anew (`after` it).
+ */
+async function proposeOnce(sc: SupabaseClient, send: (after: string | null) => ReturnType<typeof executeTripCommand>): Promise<{ r: Awaited<ReturnType<typeof executeTripCommand>>; standing: "pending" | "unknown" }> {
+  let after: string | null = null, r = await send(after);
+  for (let earlier = 0; r.ok && r.duplicate; earlier++) {
+    const id: string = String((r.result as any)?.id ?? "");
+    const { data, error } = await sc.from("trip_proposals").select("status, expires_at").eq("id", id).maybeSingle();
+    if (error || !data || earlier === 20) return { r, standing: "unknown" };
+    if (data.status === "pending" && !(data.expires_at && Date.parse(data.expires_at) <= Date.now())) break;
+    r = await send((after = id));
+  }
+  return { r, standing: "pending" };
+}
+import { createHash } from "node:crypto";

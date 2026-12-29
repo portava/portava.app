@@ -42,7 +42,7 @@ describe('TripCloseoutCard', () => {
     const { findByTestId, getByText } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
     fireEvent.press(await findByTestId('trip-closeout-answer-p1-skipped'));
     await findByTestId('trip-closeout-recorded-p1');
-    expect(record).toHaveBeenCalledWith(TRIP_ID, 'p1', 'skipped');
+    expect(record).toHaveBeenCalledWith(TRIP_ID, 'p1', 'skipped', { idempotencyKey: expect.stringMatching(/^closeout:/) });
     expect(getByText('No, skipped it — recorded')).toBeTruthy();
   });
   it('a refusal by name is "Not recorded" in the traveller\'s words — never a tick, never the code', async () => {
@@ -64,6 +64,32 @@ describe('TripCloseoutCard', () => {
     await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
     await findByTestId('trip-closeout-recorded-p1');
     expect(getByText('Yes, made it — recorded (already was)')).toBeTruthy();
+    const [first, again] = record.mock.calls.map((call) => (call as unknown[])[3]);
+    expect(again).toEqual(first); // the same tap, so that the server finds the first one
+  });
+  it('another answer after a lost reply is a new one', async () => {
+    const record = recorder({ state: 'unavailable', detail: 'fetch failed' });
+    const { findByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
+    for (const word of ['completed', 'skipped', 'completed']) { await fireEvent.press(await findByTestId(`trip-closeout-answer-p1-${word}`)); await findByTestId('trip-closeout-unconfirmed-p1'); }
+    expect(new Set(record.mock.calls.map((call) => ((call as unknown[])[3] as { idempotencyKey: string }).idempotencyKey)).size).toBe(3);
+  });
+  it('a newer answer from another device is shown as the one that stands, and can be changed with a new tap', async () => {
+    const record = jest.fn(async (): Promise<AnswerResult> => ({ state: 'recorded', planId: 'p1', answer: 'completed', duplicate: false }))
+      .mockResolvedValueOnce({ state: 'unavailable', detail: 'fetch failed' })
+      .mockResolvedValueOnce({ state: 'recorded', planId: 'p1', answer: 'skipped', duplicate: true });
+    const { findByTestId, getByText, queryByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
+    const yes = async () => fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
+    await yes();
+    await findByTestId('trip-closeout-unconfirmed-p1');
+    await yes();
+    await findByTestId('trip-closeout-newer-p1');
+    expect(getByText('You have since answered “No, skipped it”, so we kept that. You can still change it.')).toBeTruthy();
+    expect(queryByTestId('trip-closeout-recorded-p1')).toBeNull();
+    await yes();
+    await findByTestId('trip-closeout-recorded-p1');
+    const [first, again, changed] = record.mock.calls.map((call) => ((call as unknown[])[3] as { idempotencyKey: string }).idempotencyKey);
+    expect(again).toBe(first);
+    expect(changed).not.toBe(first); // the kept key would bring the older answer back
   });
   it('an answer that was never sent is "Not recorded", and can be given again', async () => {
     const record = recorder({ state: 'unavailable', detail: 'not signed in', sent: false });

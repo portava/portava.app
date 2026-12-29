@@ -10,7 +10,7 @@
  * answer came, it may be recorded: the card says that it does not know and
  * asks again. It never marks a question answered on its own authority.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { CheckCircle2, CloudOff, HelpCircle } from 'lucide-react-native';
 
@@ -18,7 +18,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import {
   fetchTripCloseout, answerCloseoutQuestion, closeoutSummary, ANSWER_LABEL,
   type CloseoutRead, type CloseoutAnswer, type AnswerResult,
-} from './tripCloseout.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
+} from './tripCloseout.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { intentKey } from '../shared/tripApi.ts';
 
 interface Props {
   tripId: string;
@@ -46,9 +46,10 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
   }, [tripId, load]);
   useEffect(() => { if (kernelOn) void run(); }, [run, kernelOn]);
 
-  const answer = useCallback(async (planId: string, a: CloseoutAnswer) => {
+  const tap = useRef<Record<string, { answer: CloseoutAnswer; key: string } | undefined>>({}); // the same answer sent again after a lost reply is one answer
+  const answer = useCallback(async (planId: string, a: CloseoutAnswer) => { const last = tap.current[planId]; const key = last?.answer === a ? last.key : intentKey('closeout'); tap.current[planId] = { answer: a, key };
     setOutcomes((o) => ({ ...o, [planId]: 'pending' }));
-    const result = await record(tripId, planId, a);
+    const result = await record(tripId, planId, a, { idempotencyKey: key }); if (result.state !== 'unavailable') tap.current[planId] = undefined;
     setOutcomes((o) => ({ ...o, [planId]: { answer: a, result } }));
   }, [tripId, record]);
 
@@ -83,11 +84,11 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
       </View>
       {c.questions.map((q) => {
         const o = outcomes[q.planId];
-        const noReply = o !== undefined && o !== 'pending' && o.result.state === 'unavailable';
+        const noReply = o !== undefined && o !== 'pending' && o.result.state === 'unavailable'; const newer = o !== undefined && o !== 'pending' && o.result.state === 'recorded' && o.result.answer !== o.answer ? o.result.answer : null;
         return (
           <View key={q.planId} style={s.question} testID={`trip-closeout-question-${q.planId}`}>
             <Text style={s.questionText}>{q.question}</Text>
-            {o === undefined || noReply ? (
+            {o === undefined || noReply || newer ? (
               <View style={s.buttons}>
                 {q.answers.map((a) => (
                   <Pressable key={a} onPress={() => void answer(q.planId, a)} style={s.button} testID={`trip-closeout-answer-${q.planId}-${a}`} accessibilityRole="button">
@@ -101,6 +102,10 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
             ) : o.result.state === 'unavailable' && o.result.sent !== false ? (
               <Text accessibilityRole="alert" style={s.detail} testID={`trip-closeout-unconfirmed-${q.planId}`}>
                 We could not confirm that your answer was recorded. You can answer again.
+              </Text>
+            ) : newer ? (
+              <Text accessibilityRole="alert" style={s.detail} testID={`trip-closeout-newer-${q.planId}`}>
+                You have since answered “{ANSWER_LABEL[newer]}”, so we kept that. You can still change it.
               </Text>
             ) : o.result.state === 'recorded' ? (
               <View style={s.recorded} testID={`trip-closeout-recorded-${q.planId}`}>

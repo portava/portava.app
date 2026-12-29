@@ -10,7 +10,7 @@
  * the card says that the answer could not be recorded — never that it was. Any
  * other 5xx is `unavailable`: the answer may be stored and only its reply lost,
  * and the same 503 and reason come back for that. Answering again is safe: the
- * server keys an answer by plan and answer.
+ * same answer as a person's newest one is that one. The card keeps the key of a tap until its reply has come.
  */
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 
@@ -57,7 +57,7 @@ export async function fetchTripCloseout(tripId: string): Promise<CloseoutRead> {
 }
 
 export type AnswerResult =
-  | { state: 'recorded'; planId: string; answer: CloseoutAnswer; duplicate: boolean }
+  | { state: 'recorded'; planId: string; answer: CloseoutAnswer; duplicate: boolean } // `answer`: the one that stands, which can be a newer one from another device
   /** The server refused by name. `TRIP_KERNEL_UNAVAILABLE` means answers are not recorded on this deployment. */
   | { state: 'refused'; reason: string; detail: string }
   /** No answer that counts. It may be recorded, unless `sent` is false: then no request was made. */
@@ -73,10 +73,10 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, answer, ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) }),
     });
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; recorded?: boolean; detail?: string; message?: string; kernel?: { duplicate?: boolean } } | null;
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; recorded?: boolean; detail?: string; message?: string; answer?: string; kernel?: { duplicate?: boolean } } | null;
     if (res.status >= 500 && body?.recorded !== false) return { state: 'unavailable', detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
     if (!res.ok) return { state: 'refused', reason: body?.reason ?? `HTTP_${res.status}`, detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
-    return { state: 'recorded', planId, answer, duplicate: body?.kernel?.duplicate === true };
+    return { state: 'recorded', planId, answer: body?.answer === 'completed' || body?.answer === 'skipped' ? body.answer : answer, duplicate: body?.kernel?.duplicate === true };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
   }

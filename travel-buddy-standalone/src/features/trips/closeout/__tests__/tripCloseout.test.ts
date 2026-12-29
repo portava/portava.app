@@ -47,6 +47,8 @@ describe('fetchTripCloseout / answerCloseoutQuestion', () => {
     respond = () => new Response(JSON.stringify({ ok: true, planId: 'p1', answer: 'completed', kernel: { version: 3, eventId: 'e1', duplicate: false } }), { status: 201 });
     const r = await mod.answerCloseoutQuestion('trip-1', 'p1', 'completed');
     assert.deepEqual(r, { state: 'recorded', planId: 'p1', answer: 'completed', duplicate: false });
+    respond = () => new Response(JSON.stringify({ ok: true, planId: 'p1', answer: 'skipped', kernel: { version: 4, eventId: 'e1', duplicate: true } }), { status: 201 });
+    assert.deepEqual(await mod.answerCloseoutQuestion('trip-1', 'p1', 'completed'), { state: 'recorded', planId: 'p1', answer: 'skipped', duplicate: true }, 'the answer that stands');
     assert.equal(calls[0]!.url, 'http://api.test/api/trips/trip-1/closeout/answers');
     assert.equal(calls[0]!.init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), { planId: 'p1', answer: 'completed' });

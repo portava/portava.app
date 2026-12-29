@@ -48,7 +48,7 @@ export type BallotResult =
 
 const REFUSAL_TEXT: Record<string, string> = {
   TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided', 'TRIP_PROPOSAL_NOT_PENDING expired': 'the time for this vote is over',
-  TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
+  TRIP_PLAN_INVALID_TRANSITION: 'this plan is already done, skipped or cancelled', TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
   TRIP_AUTH_NOT_CREW: 'only the trip crew can vote',
   TRIP_AUTH_NOT_HOST: 'only the host can decide this one',
   TRIP_PROPOSAL_VOTE_NOT_MET: 'the vote has not carried yet',

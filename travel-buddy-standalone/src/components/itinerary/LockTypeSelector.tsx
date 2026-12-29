@@ -9,7 +9,7 @@ export const STATUS_LABEL: Record<TripPlanItemStatus, string> = {
   confirmed: 'Confirmed',
   tentative: 'Tentative',
   done:      'Done',
-  cancelled: 'Cancelled',
+  cancelled: 'Cancelled', moved: 'Moved, confirm again',
 };
 
 export const LOCK_LABEL: Record<TripPlanLockType, string> = {

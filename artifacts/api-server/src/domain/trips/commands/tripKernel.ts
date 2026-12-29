@@ -631,7 +631,7 @@ export function planCommandTypeForPatch(patch: {
   endsAt?: string | null;
 }): TripCommandType {
   if (patch.status !== undefined) {
-    if (patch.status === "confirmed") return "CONFIRM_PLAN";
+    if (patch.status === "confirmed") return patch.startsAt !== undefined || patch.endsAt !== undefined ? "UPDATE_PLAN" : "CONFIRM_PLAN"; // with a time: only UPDATE_PLAN compares it with the other confirmed plans and the commitments, and it sets the status too
     if (patch.status === "cancelled") return "CANCEL_PLAN";
     if (patch.status === "done") return "COMPLETE_ACTIVITY";
     return "UPDATE_PLAN"; // -> tentative: §3.3 has no command for un-confirming
@@ -799,7 +799,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
       version: Number(data.version),
       eventId: String(data.event_id),
       sequence: data.sequence == null ? null : Number(data.sequence),
-      result: data.result,
+      result: withoutNote(data.result),
       contractVersion,
     };
   }
@@ -970,4 +970,11 @@ export async function acceptedCommands(sc: any, tripId: string, keys: string[]):
 export function refusedPlace(error: { code?: string; message?: string } | null | undefined): Extract<TripKernelResult, { ok: false }> | null {
   const reason = error?.code !== "P0001" ? null : error.message === "trip_ended" ? "TRIP_LIFECYCLE_ENDED" : error.message === "trip_place_refused" ? "TRIP_AUTH_NOT_INVITED" : null;
   return reason ? { ok: false, reason, contractVersion: null } : null;
+}
+
+/** The receipt of a request whose people are settled carries a note of that (4474). It is not a part of the plan. */
+function withoutNote(result: any): any {
+  if (result?.settled !== true) return result;
+  const { settled: _settled, ...made } = result;
+  return made;
 }
