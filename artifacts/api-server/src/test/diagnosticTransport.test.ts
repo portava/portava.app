@@ -4,7 +4,7 @@ import { test } from "node:test";
 import * as Sentry from "@sentry/node";
 
 // Exercise the installed SDK's request integration and final serialized body.
-// There is deliberately no HTTP transport, even for the unfiltered control.
+// Use an in-memory transport only.
 async function collect() {
   const bodies: string[] = [];
   const client = Sentry.init({
@@ -19,6 +19,8 @@ async function collect() {
     }),
   });
   assert.ok(client);
+  assert.equal(client.getOptions().tracesSampleRate, 0);
+  assert.deepEqual(client.getOptions().tracePropagationTargets, []);
   const url = "https://example.invalid/api/invite/PRIVATE_LINK/accept?q=PRIVATE_QUERY";
   const scope = new Sentry.Scope();
   scope.setSDKProcessingMetadata({normalizedRequest: {
@@ -39,16 +41,20 @@ async function collect() {
   return bodies;
 }
 
-const result = collect();
-for (const [i, type] of ["event","transaction"].entries()) {
-  test("capture useful " + type + " diagnostics without request, exception or breadcrumb content", async () => {
-    const bodies = await result;
-    assert.equal(bodies.length,2);
-    const body = bodies.find(value => value.includes('"type":"' + type + '"'));
+test("send only a redacted crash, even with tracing requested and a transaction submitted directly", async () => {
+  const previous = process.env["SENTRY_TRACES_SAMPLE_RATE"];
+  process.env["SENTRY_TRACES_SAMPLE_RATE"] = "1";
+  try {
+    const bodies = await collect();
+    assert.equal(bodies.length, 1);
+    const [body] = bodies;
     assert.ok(body);
-    assert.match(body, i === 0 ? /TypeError/ : /http.client/);
-    assert.match(body, /POST/);
-    assert.match(body, /409/);
-    assert.deepEqual([...new Set(body.match(/PRIVATE_[A-Z]+/g))], []);
-  });
-}
+    assert.match(body, /"type":"event"/);
+    assert.match(body, /TypeError/);
+    assert.match(body, /Error details removed for input privacy/);
+    assert.doesNotMatch(body, /PRIVATE_|"type":"transaction"|"start_timestamp"|"spans"/);
+  } finally {
+    if (previous === undefined) delete process.env["SENTRY_TRACES_SAMPLE_RATE"];
+    else process.env["SENTRY_TRACES_SAMPLE_RATE"] = previous;
+  }
+});

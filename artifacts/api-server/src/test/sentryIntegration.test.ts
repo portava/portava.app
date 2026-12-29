@@ -13,6 +13,7 @@
  */
 
 import { describe, it, before } from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 describe("Sentry integration", () => {
@@ -50,3 +51,34 @@ describe("Sentry integration", () => {
     });
   });
 });
+
+// Module initialization is process-global. Exercise each entry point in a fresh
+// process, with an unreachable loopback DSN and no emitted events.
+for (const preload of [true, false]) {
+  it(`keeps transactions off with ${preload ? "preload and fallback" : "fallback only"}`, () => {
+    const check = `
+      import assert from "node:assert/strict";
+      import { getClient } from "@sentry/node";
+      if (${preload}) await import("./src/sentry-preload.ts");
+      const early = getClient();
+      assert.equal(Boolean(early), ${preload});
+      await import("./src/lib/sentry.ts");
+      const client = getClient();
+      assert.ok(client);
+      if (early) assert.equal(early, client);
+      const options = client.getOptions();
+      assert.equal(options.tracesSampleRate, 0);
+      assert.equal(options.tracesSampler, undefined);
+      assert.equal(options.sendDefaultPii, false);
+      assert.equal(options.beforeSendTransaction({ type: "transaction", start_timestamp: 1, timestamp: 2 }), null);
+      await client.close(1000);
+    `;
+    const result = spawnSync(process.execPath, ["--import", "tsx/esm", "--input-type=module", "-e", check], {
+      cwd: new URL("../../", import.meta.url),
+      env: { PATH: process.env.PATH, NODE_ENV: "production", SENTRY_DSN: "http://synthetic@127.0.0.1:9/1", SENTRY_TRACES_SAMPLE_RATE: "1" },
+      timeout: 15000,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+  });
+}
