@@ -168,6 +168,11 @@ function makeClient(state: { loc: Row | null }) {
     { id: PHONE_A, user_id: USER },
     { id: PHONE_B, user_id: USER },
   ];
+  const wrote = (some: boolean) => {
+    const answer: any = { eq: () => answer, or: () => answer, select: () => answer,
+      then: (f: any, r: any) => Promise.resolve({ data: some ? [{ user_id: USER }] : [], error: null }).then(f, r) };
+    return answer;
+  };
   return {
     auth: {
       getUser: async (token: string) =>
@@ -191,9 +196,16 @@ function makeClient(state: { loc: Row | null }) {
           return { data: null, error: null }; // feature_flags: no stop configured
         },
         single: async () => ({ data: null, error: null }),
-        upsert: (patch: Row) => {
-          if (table === "user_location_state") state.loc = { ...(state.loc ?? {}), ...patch };
-          return { then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) };
+        // A position updates the row that is there, and is inserted where there is none; the route asks which row it wrote.
+        update: (patch: Row) => {
+          const there = table === "user_location_state" && state.loc !== null;
+          if (there) state.loc = { ...state.loc, ...patch };
+          return wrote(there);
+        },
+        upsert: (patch: Row, opts?: { ignoreDuplicates?: boolean }) => {
+          const writes = table === "user_location_state" && !(opts?.ignoreDuplicates && state.loc !== null);
+          if (writes) state.loc = { ...(state.loc ?? {}), ...patch };
+          return wrote(writes);
         },
         insert: () => ({ then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }),
         then: (f: any, r: any) => Promise.resolve({ data: [], error: null }).then(f, r),

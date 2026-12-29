@@ -10549,7 +10549,7 @@ const NO_CATEGORY = "No category was chosen, so nothing was changed. Open the ap
 const REJECTED_WAITING = "The page was rejected under Buddies, so nothing was changed. If it should be open, use Reactivate under Buddies, and then approve the application.";
 const REJECTED_MEANWHILE = "A colleague rejected the page meanwhile, so nothing was changed. Look at it under Buddies before you decide.";
 const OPENED_OTHERWISE = "A colleague gave the page other categories meanwhile, so nothing was changed. Look at it under Buddies before you decide.";
-const CATEGORIES_UNKNOWN = "This application was approved before, but nothing is on record about it, and the page has other categories than were asked for. Nobody can tell from here which ones were approved, so nothing was changed. Look at the page under Buddies: if its categories are right, nothing more is needed, and otherwise set them there.";
+const CATEGORIES_UNKNOWN = "This application was approved before, but it is not known for which categories, and the page has other ones than were asked for. Nothing was changed. Look at the page under Buddies: if its categories are right, nothing more is needed, and otherwise set them there.";
 const PAGE_BUSY = "The application or the page changes at this moment, so nothing was changed. Please try again.";
 
 /** Every category was unticked. That never means "all of them", as a request without the field does. A page that is open keeps the ones it has. */

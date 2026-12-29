@@ -34,7 +34,6 @@ import { interruptionHarness } from "../helpers/accountDeletionInterruption.js";
 import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
-import type { PressedDb } from "./pressedLayoverDb.js";
 import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostgres.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -663,7 +662,7 @@ function cases(migrated: boolean) {
   });
 
   it("an account with several restrictions of one kind can be deleted", async () => {
-    const db = { client: bridge.client, query: (sql: string) => engine.query(sql), exec: async (sql: string) => exec(sql), seedUser: async (label: string) => ({ id: person(label) }) } as unknown as PressedDb;
+    const db = { client: bridge.client, query: (sql: string) => engine.query(sql), exec: async (sql: string) => exec(sql), seedUser: async (label: string) => ({ id: person(label) }) } as unknown as Parameters<typeof interruptionHarness>[0];
     const h = interruptionHarness(db, admin), s = await h.requested();
     for (const reason of ["Spam", "Threats", "Scam"]) assert.equal((await call(admin, "POST", `/admin/trust/users/${s.user}/restrict`, { restrictionType: "messaging", reason, expiresAt: null })).status, 201);
     const ids = rows<Row>(`SELECT id FROM trust_restrictions WHERE user_id='${s.user}'`).map((r) => `'${r.id}'`).join(",");
