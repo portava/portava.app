@@ -215,12 +215,12 @@ function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode
 
 // ── Background-sync merge ──────────────────────────────────────────────────────
 
-// Cheap per-item equality: `updatedAt` changes on any server-side field edit,
-// `sortOrder` covers reorders, and warnings are advisory and recomputed per fetch.
+// Cheap per-item equality: `updatedAt` changes on any server-side field edit, `sortOrder` covers reorders, and the warnings
+// and the signs of a moved event (status, movedTo) are recomputed per fetch: they change without `updatedAt`.
 function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
   return (
     a.id === b.id &&
-    a.updatedAt === b.updatedAt &&
+    a.updatedAt === b.updatedAt && a.status === b.status && JSON.stringify(a.movedTo) === JSON.stringify(b.movedTo) &&
     a.locationIsPrivate === b.locationIsPrivate && (a.privacyScope ?? null) === (b.privacyScope ?? null) && a.mayChange === b.mayChange &&
     a.locationName === b.locationName && a.lat === b.lat && a.lng === b.lng &&
     a.title === b.title && a.notes === b.notes &&
@@ -606,7 +606,7 @@ export function TripPlanSection({
 
   const handleMapPress = useCallback((item: TripPlanItem) => {
     suggestion.current = null;
-    setDetailItem(item);
+    setDetailItem(itemsRef.current.find((row) => row.id === item.id) ?? item); // the shared map has neither its warnings nor its signs
   }, []);
 
   const handleEditPress = useCallback((item: TripPlanItem) => {
@@ -787,7 +787,7 @@ export function TripPlanSection({
           firstWarnedId={firstWarnedId}
           warnedItemRef={warnedItemRef}
           showWarningsOnly={showWarningsOnly}
-          totalItemsCount={items.length}
+          totalItemsCount={items.length} tripZones={tripZones}
         />
       )}
 

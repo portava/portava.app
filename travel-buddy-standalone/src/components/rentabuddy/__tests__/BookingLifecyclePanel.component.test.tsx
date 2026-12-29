@@ -234,6 +234,7 @@ describe('BookingLifecyclePanel', () => {
   it.each([
     ['accept', 'request_expired', 422, /time to answer this booking request is over/, 2], ['decline', 'invalid_transition', 409, /can't be changed any more/, 2],
     ['accept', 'buddy_unavailable', 409, /doesn't take bookings on that day/, 1], ['accept', 'precondition_unavailable', 503, /try again in a few minutes/, 1],
+    ['accept', 'booking_party_unavailable', 409, /can't be changed at the moment.*You can still cancel it/, 1],
   ] as const)('L4 an answer (%s) that is refused with %s is told in words, and read again where the booking is over', async (decision, error, httpStatus, words, reads) => {
     mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'requested', changeRequests: [{
       id: 'cr-6', changeField: 'date', currentValue: { date: '2026-10-10' }, proposedValue: { date: '2026-10-11' },

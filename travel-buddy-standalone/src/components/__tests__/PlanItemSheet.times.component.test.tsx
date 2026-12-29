@@ -206,6 +206,87 @@ it('names the zone in which a new hour of an event is read before it is saved, a
   expect(mockUpdate.mock.calls[0][2]).toEqual({ dayDate: '2031-05-11', startsAt: '2031-05-11T20:15:00', readIn: 'Asia/Tokyo' });
 });
 
+describe('an event that its host moved', () => {
+  const seen = (...words: Array<string | RegExp>) => words.map((word) => screen.queryAllByText(word).length);
+  const zones = { base: HANOI, stages: [] };
+  const moved = (over: Partial<TripPlanItem> = {}) => item({ ...event, status: 'moved', movedTo: { startsAt: '2031-05-12T11:00:00+00:00', endsAt: '2031-05-12T15:00:00+00:00' }, ...over });
+  const now = 'The event is now on Mon, May 12, 2031, 06:00 PM · Ho Chi Minh time.'; // on every phone: the hour of the plan beside it can be on another clock
+
+  it('shows its present hour beside the one of the plan, and asks for the new time: to confirm the old one changes nothing', async () => {
+    await open(moved(), false, zones);
+    expect(seen('Moved', now, `Sun, May 11, 2031, 01:30 AM${elsewhere}`, 'Moved, confirm again', 'Mark Confirmed')).toEqual([1, 1, 1, 0, 0]);
+    await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(seen(now, 'This hour is read in Ho Chi Minh time.')).toEqual([1, 1]);
+    await save();
+    expect(mockUpdate.mock.calls[0][2]).toEqual({ dayDate: '2031-05-12', startsAt: '2031-05-12T18:00:00', readIn: HANOI, endsAt: '2031-05-12T15:00:00+00:00' });
+  });
+
+  it('sends the end of the event only with its own hour, and keeps an hour as written where the plan does', async () => {
+    await open(moved(), false, zones);
+    await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
+    await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));
+    await save();
+    await screen.unmount();
+    await open(moved({ sourceType: 'meetup', timeKind: 'written' }), false, zones);
+    await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
+    await save();
+    expect(mockUpdate.mock.calls.map((c) => c[2])).toEqual([{ dayDate: '2031-05-12', startsAt: '2031-05-12T20:15:00', readIn: HANOI }, { dayDate: '2031-05-12', startsAt: '2031-05-12T18:00:00' }]);
+  });
+
+  it('sends the end of the event also when somebody chooses its hour in an ordinary edit', async () => {
+    await open(moved(), true, zones);
+    await act(async () => mockPickers.day!.onChange(new Date(2031, 4, 12, 12)));
+    await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 18, 0)));
+    await save();
+    expect(mockUpdate.mock.calls[0][2]).toEqual({ dayDate: '2031-05-12', startsAt: '2031-05-12T18:00:00', readIn: HANOI, endsAt: '2031-05-12T15:00:00+00:00' });
+  });
+
+  it('says the new hour on the clock that the trip has then, the one on which the form fills it in', async () => {
+    const change = Date.parse('2031-05-11T12:00:00Z'), LA = 'America/Los_Angeles';
+    const cities = { base: LA, stages: [{ zone: LA, from: null, to: change }, { zone: 'Asia/Tokyo', from: change, to: null }] };
+    const there = 'The event is now on Tue, May 13, 2031, 01:15 AM · Tokyo time.';
+    await open(moved({ timeZone: LA, effectiveDay: '2031-05-10', movedTo: { startsAt: '2031-05-12T16:15:00Z', endsAt: null } }), false, cities);
+    expect(seen(there)).toEqual([1]);
+    await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
+    expect(seen(there, 'This hour is read in Tokyo time.')).toEqual([1, 1]);
+    expect([mockPickers.day!.value!.getDate(), mockPickers.time!.value]).toEqual([13, new Date(2000, 0, 1, 1, 15)]);
+  });
+
+  it('fills in nothing where the clock of the trip is not settled, and nothing for an ordinary edit', async () => {
+    await open(moved(), false, null);
+    await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
+    expect(mockPickers.time!.value).toEqual(new Date(2000, 0, 1, 1, 30));
+    await screen.unmount();
+    await open(moved(), false, zones);
+    await act(async () => { fireEvent.press(screen.getByText('Edit')); });
+    expect(mockPickers.time!.value).toEqual(new Date(2000, 0, 1, 1, 30));
+  });
+
+  it('without a new hour it says so, and still asks for no confirmation', async () => {
+    await open(moved({ movedTo: null }), false, zones);
+    expect(seen('Moved', 'The event was moved or postponed. We cannot show its new time.', 'Mark Confirmed', 'Set the new time')).toEqual([1, 1, 0, 0]);
+  });
+
+  it('an item without an hour of its own can be confirmed again, and so can one that was moved in the plan itself', async () => {
+    await open(moved({ startsAt: null, effectiveDay: null }), false, zones);
+    expect(seen('Moved, confirm again', 'Mark Confirmed', now)).toEqual([1, 1, 1]);
+    await screen.unmount();
+    await open(moved({ movedTo: undefined }), false, zones);
+    expect(seen('Moved, confirm again', 'Mark Confirmed', /The event/)).toEqual([1, 1, 0]);
+  });
+
+  it('whoever may not change the item is told, and asked for nothing', async () => {
+    await render(<PlanItemSheet item={moved({ creatorId: 'other' })} tripId="t1" currentUserId="me" isOwner={false} canEdit={false} onClose={() => {}} onUpdated={() => {}} onRemoved={() => {}} />);
+    expect(seen(now, 'Set the new time')).toEqual([1, 0]);
+  });
+});
+
+it.each([['cancelled_source', /was cancelled/], ['missing_location', /No location/], ['unmapped_location', /map/]] as const)('says %s in words', async (warning, words) => {
+  await open(item({ warnings: [warning] }));
+  expect([warning, words].map((word) => screen.queryAllByText(word).length)).toEqual([0, 1]);
+});
+
 it('asks for a day instead of dropping the hour', async () => {
   await open(item({ dayDate: null, startsAt: null, endsAt: null, effectiveDay: null }), true);
   await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));

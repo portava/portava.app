@@ -23,8 +23,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { withVerifiedBookingParties } from "./helpers/verifiedBookingParties.js";
 
 const BUDDY_USER_ID = "aaaaaaaa-0000-0000-0000-0000000000a1";
+const OTHER_USER_ID = "aaaaaaaa-0000-0000-0000-0000000000a2";
 const BP_ID = "cccccccc-0000-0000-0000-0000000000c1";
 
 function trackingBuilder(singleData: any): any {
@@ -32,7 +34,7 @@ function trackingBuilder(singleData: any): any {
   const b: any = {
     select: () => b, insert: () => b, update: () => b, upsert: () => b, delete: () => b,
     eq: () => b, neq: () => b, in: () => { hasIn = true; return b; }, is: () => b, not: () => b,
-    gte: () => b, lte: () => b, order: () => b, limit: () => b, range: () => b,
+    gte: () => b, lte: () => b, or: () => b, ilike: () => b, order: () => b, limit: () => b, range: () => b,
     single: () => Promise.resolve({ data: singleData, error: null }),
     maybeSingle: () => Promise.resolve({ data: singleData, error: null }),
     then: (resolve: (r: any) => any) =>
@@ -123,14 +125,28 @@ describe("atomic add-on checkout", () => {
     const { default: router } = await import("../routes/rentABuddyMarketplace.js");
     const { _setTestServiceClient } = await import("../lib/supabase.js");
     const calls: unknown[] = [], events: any[] = [];
-    const client = {
+    // What is read to see whether the booking may cost more: an open city, a Buddy with a live page, and two checked adults.
+    const reads: Record<string, unknown> = {
+      profiles: { id: BUDDY_USER_ID, account_status: "active" },
+      rent_buddy_bookings: { traveler_id: BUDDY_USER_ID, buddy_id: BP_ID, status: "requested", city: "Lisbon", country_code: "PT", category: "city", duration_h: 2, total_usd: 40 },
+      rent_buddy_profiles: { id: BP_ID, user_id: OTHER_USER_ID, status: "active", admin_status: "active" },
+      rent_buddy_city_rollouts: { id: "rollout", city: "Lisbon", status: "public_mvp" },
+      rent_buddy_global_controls: null, rent_buddy_user_limits: null, rent_buddy_launch_controls: null, rent_buddy_city_restrictions: null, blocks: null, user_account_states: null, account_deletion_requests: null,
+      identity_verifications: null, trust_restrictions: null, rent_buddy_addons: null,
+    };
+    const client = withVerifiedBookingParties({
       ...makeClient(BUDDY_USER_ID, {}),
       from(table: string) {
-        if (table === "feature_flags") return trackingBuilder({ enabled: true });
-        if (table === "profiles") return trackingBuilder({ id: BUDDY_USER_ID, account_status: "active" });
-        if (table === "rent_buddy_bookings") {
-          const b = trackingBuilder({ traveler_id: BUDDY_USER_ID, status: "requested" });
-          delete b.update;
+        if (table === "feature_flags") {
+          let flag: unknown;
+          const b = trackingBuilder(null);
+          b.eq = (column: string, value: unknown) => { if (column === "flag") flag = value; return b; };
+          b.maybeSingle = async () => ({ data: { flag, enabled: flag === "rent_buddy_enabled" }, error: null });
+          return b;
+        }
+        if (table in reads) {
+          const b = trackingBuilder(reads[table]);
+          for (const write of ["insert", "update", "upsert", "delete"]) delete b[write];
           return b;
         }
         if (table === "rent_buddy_marketplace_analytics_events")
@@ -138,7 +154,7 @@ describe("atomic add-on checkout", () => {
         throw Error("Unexpected separate write or read " + table);
       },
       async rpc(name: string, args: unknown) { calls.push([name, args]); return reply; },
-    };
+    }, [BUDDY_USER_ID, OTHER_USER_ID]);
     _setTestClient(client as any, true);
     _setTestServiceClient(client as any);
     try {

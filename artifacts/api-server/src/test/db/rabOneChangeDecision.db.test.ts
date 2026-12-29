@@ -117,10 +117,20 @@ const waiting = (n: number) => until(`${n} answer(s) wait for a lock`, async () 
 
 // ── People, bookings and requests ────────────────────────────────────────────
 
+/** An adult whose identity and payment account are checked, which a booking needs. */
+function person(label: string): string {
+  const id = seedUser(label);
+  exec(`UPDATE profiles SET date_of_birth='1990-01-01',verification_level='id_verified',phone_verified_at=now() WHERE id='${id}';
+    INSERT INTO identity_verifications(user_id,provider,provider_session_id,provider_mode,status,is_over_18,document_country,verified_at) VALUES('${id}','stripe','vs_${id}','live','verified',true,'PT',now());
+    INSERT INTO payment_parties(kind,profile_id) VALUES('user','${id}') ON CONFLICT DO NOTHING;
+    INSERT INTO rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled,provider_updated_at)
+      SELECT id,'fake','acct_${id.slice(0, 8)}','US','USD','verified',true,true,now() FROM payment_parties WHERE profile_id='${id}'`);
+  return id;
+}
 interface World { traveler: string; buddy: string; profile: string; package: string; id: string }
 /** A booking of a new traveler with a new Buddy, a week from now. `over` is written past the guards. */
 function world(status = "scheduled", over = ""): World {
-  const w = { traveler: seedUser("changetraveler"), buddy: seedUser("changebuddy"), profile: randomUUID(), package: randomUUID(), id: randomUUID() };
+  const w = { traveler: person("changetraveler"), buddy: person("changebuddy"), profile: randomUUID(), package: randomUUID(), id: randomUUID() };
   exec(`INSERT INTO rent_buddy_profiles(id,user_id,display_name,city,country,status,admin_status,hourly_rate_usd,verified) VALUES('${w.profile}','${w.buddy}','Synthetic Buddy','Lisbon','PT','active','active',40,true);
     INSERT INTO rent_buddy_packages(id,buddy_id,title,category,duration_h,price_usd,admin_review_status) VALUES('${w.package}','${w.profile}','Synthetic walk','city',2,80,'approved');
     INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,total_usd,status,expires_at,rab_meeting_label)
@@ -145,6 +155,13 @@ async function asked(w: World, field = "start_time", value?: Row): Promise<strin
 }
 const suggest = (w: World, body: Row, who = w.traveler) => call(who, `/bookings/${w.id}/suggest`, body);
 const answer = (w: World, id: string, decision: Decision, who = w.buddy) => call(who, `/bookings/${w.id}/respond-change-request`, { changeRequestId: id, decision });
+const addTime = (w: World, hours: number, who = w.traveler) => call(who, `/bookings/${w.id}/add-time`, { hours });
+/** An extra of the Buddy for 15 USD, which the traveler adds to the booking. */
+function extras(w: World, who = w.traveler, category = "") {
+  const id = randomUUID();
+  exec(`INSERT INTO rent_buddy_addons(id,buddy_id,title,price_usd,category) VALUES('${id}','${w.profile}','Synthetic extra',15,NULLIF('${category}',''))`);
+  return call(who, `/bookings/${w.id}/addons`, { addonIds: [id] });
+}
 const list = async (w: World, who = w.buddy) => (await call(who, `/bookings/${w.id}/change-requests`)).body.changeRequests as Row[];
 const booking = (w: World) => rows<Row>(`SELECT * FROM rent_buddy_bookings WHERE id='${w.id}'`)[0]!;
 const request = (id: string) => rows<Row>(`SELECT * FROM buddy_booking_change_requests WHERE id='${id}'`)[0]!;
@@ -225,11 +242,12 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     await layoverDb.setFlags({ rent_buddy_enabled: true, RENT_BUDDY_ADMIN_ONLY_MODE: false, RENT_BUDDY_MVP_MODE: false, layover_buddy_specialist_enabled: true,
       layover_decision_persistence_enabled: true, layover_canonical_snapshot_enabled: true });
     layoverApp = await startPressedLayoverApp(layoverDb);
+    exec("DELETE FROM rent_buddy_city_rollouts WHERE city='Lisbon'; INSERT INTO rent_buddy_city_rollouts(city,country,status) VALUES('Lisbon','PT','public_mvp')");
     _setTestServiceClient(client);
     _setTestClient(client, true);
     const app = express();
     app.use(express.json(), (req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error() {} }; next(); });
-    app.use("/api", (await import("../../routes/rentABuddy.js")).default);
+    app.use("/api", (await import("../../routes/rentABuddy.js")).default, (await import("../../routes/rentABuddyMarketplace.js")).default, (await import("../../routes/rentABuddySpec.js")).default);
     server = await new Promise<Server>((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/rent-a-buddy`;
   });
@@ -713,9 +731,23 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     await told(w, byBuddy(w, "accept"));
   });
 
+  it("a turnover that PostgreSQL ends because a change is accepted at the same moment is saved after it", async () => {
+    const w = world(), id = await asked(w), admin = seedUser("changeadmin"), wall = await session(`SELECT 1 FROM rent_buddy_bookings WHERE id='${w.id}' FOR UPDATE`);
+    exec(`UPDATE profiles SET role='admin' WHERE id='${admin}'`);
+    await countDeadlocks();
+    const sent = answer(w, id, "accept"); await waiting(1); // it has the profile
+    const turnover = call(admin, "/admin/turnover-policy", { buddyId: w.profile, sourceVersion: 1, beforeSeconds: 600, afterSeconds: 900 });
+    await waiting(2); // it has the schedule, and wants the profile. It waits longer than the acceptance will, so it is the one that is ended
+    await wall.commit();
+    assert.deepEqual([said(await sent), await turnover], [[200, "accept"], { status: 200, body: { sourceVersion: 1 } }]);
+    await deadlocks();
+    assert.equal(scalar(`SELECT rab_turnover_seconds FROM rent_buddy_profiles WHERE id='${w.profile}'`), "900");
+    assert.deepEqual([booking(w).start_time, request(id).status], ["11:30:00", "approved"]);
+  });
+
   it("ended every time, or stopped by a limit on the wait, nothing is changed and it may be sent again", async () => {
     exec("CREATE SEQUENCE fixture_tries; GRANT USAGE ON fixture_tries TO service_role");
-    for (const [code, tries] of [["40P01", 2], ["55P03", 1], ["57014", 1]] as const) {
+    for (const [code, tries] of [["40P01", 3], ["55P03", 1], ["57014", 1]] as const) {
       const w = world(), id = await asked(w), was = [booking(w), request(id)];
       exec(`ALTER SEQUENCE fixture_tries RESTART; CREATE FUNCTION fixture_answer_ends() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('public.fixture_tries'); RAISE EXCEPTION USING ERRCODE='${code}', MESSAGE='fixture'; END $$;
         CREATE TRIGGER fixture_answer_ends BEFORE UPDATE ON buddy_booking_change_requests FOR EACH ROW EXECUTE FUNCTION fixture_answer_ends()`);
@@ -725,6 +757,341 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       await told(w, null);
     }
     exec("DROP SEQUENCE fixture_tries");
+  });
+
+  describe("what an administrator has closed is closed for a change as it is for a booking", () => {
+    const limit = (who: (w: World) => string, set: string) => (w: World) => exec(`INSERT INTO rent_buddy_user_limits(user_id) VALUES('${who(w)}') ON CONFLICT DO NOTHING; UPDATE rent_buddy_user_limits SET ${set} WHERE user_id='${who(w)}'`);
+    const page = (set: string) => (w: World) => exec(`UPDATE rent_buddy_profiles SET ${set} WHERE id='${w.profile}'`);
+    const lisbon = (status: string) => exec(`UPDATE rent_buddy_city_rollouts SET status='${status}' WHERE city='Lisbon'`);
+    const traveler = (w: World) => w.traveler, buddy = (w: World) => w.buddy;
+    const NOT_NOW = [409, "booking_party_unavailable"], LIMITED = [403, "access_limited"];
+    /**
+     * Who is refused how: the traveler, and the Buddy. Nobody is told what an administrator has decided about the other one.
+     * Never with buddy_unavailable: for a change that is a day the Buddy has blocked, and the app advises another day.
+     */
+    const CLOSED: [string, (w: World) => unknown, unknown[], unknown[], (() => void)?][] = [
+      ["the page is suspended", page("status='suspended',admin_status='disabled'"), NOT_NOW, [403, "forbidden"]],
+      ["the page is on hold after a report", page("risk_hold=true,admin_status='disabled'"), NOT_NOW, [403, "forbidden"]],
+      ["the Buddy is suspended for risk", limit(buddy, "rent_buddy_disabled=true"), NOT_NOW, LIMITED],
+      ["the Buddy may not work", limit(buddy, "buddy_disabled=true"), NOT_NOW, LIMITED],
+      ["the identity check of the Buddy does not hold any more", (w) => exec(`UPDATE identity_verifications SET status='canceled' WHERE user_id='${w.buddy}'`), NOT_NOW, NOT_NOW],
+      ["Rent a Buddy is closed for the traveler", limit(traveler, "rent_buddy_disabled=true"), LIMITED, NOT_NOW],
+      ["the traveler may not book", limit(traveler, "traveler_booking_disabled=true"), LIMITED, NOT_NOW],
+      ["the city is closed", () => lisbon("suspended"), [403, "city_not_available"], [403, "city_not_available"], () => lisbon("public_mvp")],
+      ["the category is closed in the city", () => exec("INSERT INTO rent_buddy_launch_controls(country_code,city,category,enabled) VALUES('PT','Lisbon','city',false)"),
+        [403, "location_unavailable"], [403, "location_unavailable"], () => exec("DELETE FROM rent_buddy_launch_controls")],
+    ];
+    for (const [what, close, forTraveler, forBuddy, open_] of CLOSED) it(`${what}: no change is asked for, suggested or accepted; less of it, and a refusal, stay possible`, async () => {
+      const w = world(), theirs = await asked(w, "duration_h", { duration_h: 3 }), moved = stored(w, "date", { date: day(9) }), was = booking(w);
+      const price = (await raise(w, "price_usd", { price_usd: 200 }, w.buddy)).body.changeRequest.id as string;
+      close(w);
+      // What is closed is said first, also about a day that the Buddy has blocked: another day would not help.
+      exec(`INSERT INTO buddy_availability_exceptions(buddy_id,exception_date,end_date,exception_type) VALUES('${w.profile}',current_date+8,current_date+10,'vacation')`);
+      try {
+        for (const [who, no] of [[w.traveler, forTraveler], [w.buddy, forBuddy]] as const) {
+          assert.deepEqual(said(await raise(w, "start_time", { start_time: "11:30" }, who)), no, "asked for");
+          assert.deepEqual(said(await suggest(w, { proposedDurationH: 10, message: "The whole day." }, who)), no, "suggested");
+          assert.deepEqual([said(await suggest(w, { proposedDate: day(9) }, who)), said(await suggest(w, { proposedDate: day(12) }, who))], [no, no], "another day");
+          assert.deepEqual(said(await raise(w, "date", { date: day(9) }, who)), no, "another day asked for");
+          // An hour later is not less, also when it comes with a shorter time.
+          assert.deepEqual(said(await suggest(w, { proposedTime: "12:00", proposedDurationH: 1 }, who)), no, "suggested with less");
+          assert.deepEqual(said(await addTime(w, 1, who)), no, "time added");
+        }
+        assert.deepEqual(said(await extras(w)), forTraveler, "an extra added");
+        assert.deepEqual([said(await answer(w, theirs, "accept")), said(await answer(w, moved, "accept")), said(await answer(w, price, "accept", w.traveler))], [forBuddy, forBuddy, forTraveler], "accepted");
+        assert.deepEqual([booking(w), open(w).sort()], [was, [theirs, moved, price].sort()]);
+        assert.deepEqual([notices(w, w.buddy, "raised"), notices(w, w.traveler, "raised")], [1, 1], "only the two from before");
+        assert.deepEqual([said(await answer(w, theirs, "decline")), said(await answer(w, price, "decline", w.traveler))], [[200, "decline"], [200, "decline"]]);
+        for (const [who, other_] of [[w.traveler, w.buddy], [w.buddy, w.traveler]] as const) {
+          const less = who === w.traveler ? ["duration_h", { duration_h: 1.5 }] as const : ["price_usd", { price_usd: 30 }] as const;
+          const r = await raise(w, less[0], less[1], who);
+          assert.equal(r.status, 201, JSON.stringify(r.body));
+          assert.deepEqual(said(await answer(w, r.body.changeRequest.id, "accept", other_)), [200, "accept"]);
+        }
+        assert.deepEqual([booking(w).duration_h, booking(w).total_usd], [1.5, 30]);
+      } finally { open_?.(); }
+    });
+
+    it("the longest booking of an account holds for the length that the change leads to", async () => {
+      const w = world(), long = await asked(w, "duration_h", { duration_h: 8 }), no = "Max booking duration for your account is 120 minutes.";
+      limit(traveler, "max_booking_duration_minutes=120")(w);
+      const refused = await raise(w, "duration_h", { duration_h: 8 });
+      assert.deepEqual([...said(refused), refused.body.message], [...LIMITED, no]);
+      assert.deepEqual([said(await suggest(w, { proposedDurationH: 8 })), said(await suggest(w, { proposedDurationH: 8 }, w.buddy))], [LIMITED, NOT_NOW]);
+      const byTheBuddy = await answer(w, long, "accept");
+      assert.deepEqual(said(byTheBuddy), NOT_NOW);
+      assert.doesNotMatch(JSON.stringify(byTheBuddy.body), /120|limit|account/, "the limit of the traveler is not told to the Buddy");
+      assert.equal(booking(w).duration_h, 2);
+      assert.equal((await raise(w, "start_time", { start_time: "11:30" })).status, 201, "two hours at another time are within it");
+    });
+
+    it("a length or a price that the server cannot read as a number is taken by no door: the database reads \"1_0\" as 10", async () => {
+      const w = world(), was = booking(w);
+      for (const limited of [false, true]) {
+        if (limited) limit(traveler, "max_booking_duration_minutes=180")(w);
+        for (const [field, value] of [["duration_h", "1_0"], ["duration_h", "+0x10"], ["price_usd", "1_0"], ["price_usd", "2_00"]] as const) {
+          const terms = { [field]: value };
+          for (const who of [w.traveler, w.buddy]) assert.deepEqual([...said(await raise(w, field, terms, who)), open(w)], [409, "change_not_possible", []], `${field} ${value}`);
+          const id = stored(w, field, terms);
+          assert.deepEqual([...said(await answer(w, id, "accept")), request(id).status, booking(w)], [409, "change_request_unusable", "pending", was], `${field} ${value}`);
+          assert.deepEqual(said(await answer(w, id, "decline")), [200, "decline"]);
+        }
+      }
+      const id = await asked(w, "duration_h", { duration_h: "2.5" });
+      assert.deepEqual([said(await answer(w, id, "accept")), booking(w).duration_h], [[200, "accept"], 2.5], "a text that both read alike is taken");
+    });
+
+    it("nor does a new booking, or one that is made again, take such a length", async () => {
+      const w = world("completed"), made = () => Number(scalar(`SELECT count(*) FROM rent_buddy_bookings WHERE traveler_id='${w.traveler}'`));
+      const fresh = (durationH: unknown) => call(w.traveler, "/bookings", { buddyId: w.profile, bookingDate: day(15), startTime: "10:00", durationH, city: "Lisbon", category: "city", paymentMode: "full_in_app" });
+      const again = (durationH: unknown) => call(w.traveler, `/bookings/${w.id}/rebook`, { bookingDate: day(12), durationH });
+      limit(traveler, "max_booking_duration_minutes=120")(w);
+      for (const book of [fresh, again]) for (const length of ["1_0", "+0x10", "long"]) assert.deepEqual([...said(await book(length)), made()], [400, "invalid_payload", 1], length);
+      for (const book of [fresh, again]) { assert.deepEqual(said(await book("10")), LIMITED); const r = await book(2); assert.equal(r.status, 201, JSON.stringify(r.body)); }
+      assert.equal(made(), 3);
+    });
+
+    for (const status of ["scheduled", "confirmed", "in_progress"]) it(`time that is added goes no further than a change would: ${status}`, async () => {
+      const w = world(status), was = booking(w);
+      limit(traveler, "max_booking_duration_minutes=180")(w);
+      const refused = await addTime(w, 6), byTheBuddy = await addTime(w, 6, w.buddy);
+      assert.deepEqual([...said(refused), refused.body.message], [...LIMITED, "Max booking duration for your account is 180 minutes."]);
+      assert.deepEqual(said(byTheBuddy), NOT_NOW);
+      assert.doesNotMatch(JSON.stringify(byTheBuddy.body), /180|limit|account/, "the limit of the traveler is not told to the Buddy");
+      page("status='suspended',admin_status='disabled'")(w);
+      assert.deepEqual([said(await addTime(w, 1, w.buddy)), said(await addTime(w, 1)), booking(w)], [[403, "forbidden"], NOT_NOW, was]);
+      page("status='active',admin_status='active'")(w);
+      const added = await addTime(w, 1);
+      assert.deepEqual([added.status, added.body, booking(w).duration_h], [200, { ok: true, newDurationH: 3 }, 3], "three hours are within the limit");
+    });
+
+    it("the limits of an account hold for a booking that is made again, and for a package", async () => {
+      const w = world("completed"), again = (durationH?: number) => call(w.traveler, `/bookings/${w.id}/rebook`, { bookingDate: day(12), durationH }), pack = () => call(w.traveler, `/packages/${w.package}/book`, { bookingDate: day(14) });
+      await layoverDb.setFlags({ RENT_BUDDY_PACKAGES_ENABLED: true });
+      const made = () => Number(scalar(`SELECT count(*) FROM rent_buddy_bookings WHERE traveler_id='${w.traveler}'`));
+      limit(traveler, "max_booking_duration_minutes=90")(w);
+      for (const r of [await again(8), await again(), await pack()]) assert.deepEqual([...said(r), r.body.message], [...LIMITED, "Max booking duration for your account is 90 minutes."]);
+      limit(traveler, "max_booking_duration_minutes=120")(w);
+      assert.equal(made(), 1);
+      for (const r of [await again(), await pack()]) assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal(made(), 3);
+    });
+
+    it("a service counts with its own category: nightlife that is closed for the traveler does not come in as a package", async () => {
+      const w = world();
+      exec(`UPDATE rent_buddy_packages SET category='nightlife' WHERE id='${w.package}'`);
+      await layoverDb.setFlags({ RENT_BUDDY_NIGHTLIFE_ENABLED: true });
+      const filed = stored(w, "service", { service_id: w.package });
+      limit(traveler, "nightlife_disabled=true")(w);
+      const refused = await raise(w, "service", { service_id: w.package });
+      assert.deepEqual([...said(refused), refused.body.message], [...LIMITED, "Nightlife bookings are not available for your account."]);
+      assert.deepEqual([said(await answer(w, filed, "accept")), booking(w).package_id], [NOT_NOW, null]);
+      // The account is open again: what the Buddy is approved for holds as well, and that is said to both.
+      limit(traveler, "nightlife_disabled=false")(w);
+      assert.deepEqual([said(await raise(w, "service", { service_id: w.package })), said(await answer(w, filed, "accept"))], [[403, "category_not_approved"], [403, "category_not_approved"]]);
+    });
+
+    it("a layover package does not come onto an ordinary booking: that needs the check of the return deadline", async () => {
+      const w = world(), was = booking(w);
+      page(`category_approvals='{"layover":true}',verification_status='verified'`)(w);
+      exec(`UPDATE rent_buddy_packages SET category='layover' WHERE id='${w.package}'`);
+      const refused = await raise(w, "service", { service_id: w.package }), filed = stored(w, "service", { service_id: w.package }), accepted = await answer(w, filed, "accept");
+      assert.deepEqual([said(refused), accepted.status, booking(w)], [[409, "layover_checkout_required"], 409, was], JSON.stringify(accepted.body));
+      assert.deepEqual(said(await answer(w, await asked(w, "date", { date: day(9) }), "accept")), [200, "accept"], "another day is still possible");
+    });
+
+    /** This Buddy may work at night and at any place, and both people are checked for it. The package is a night out. */
+    async function nightOut(w: World) {
+      page(`new_buddy_public_only=false,category_approvals='{"nightlife":true}',nightlife_admin_approved=true,verification_status='verified'`)(w);
+      exec(`UPDATE rent_buddy_packages SET category='nightlife' WHERE id='${w.package}';
+        INSERT INTO rent_buddy_profiles(id,user_id,display_name,city,country,status,verification_status) VALUES('${randomUUID()}','${w.traveler}','Synthetic traveler','Lisbon','PT','pending','verified')`);
+      await layoverDb.setFlags({ RENT_BUDDY_NIGHTLIFE_ENABLED: true });
+    }
+    const HOME = "My apartment, room 12", PRIVATE = [400, "invalid_location"];
+    const fresh = (w: World, over: Row = {}) => call(w.traveler, "/bookings", { buddyId: w.profile, bookingDate: day(15), startTime: "10:00", durationH: 2, city: "Lisbon", category: "city", ...over });
+    const short = (w: World, over: Row = {}) => call(w.traveler, `/buddies/${w.profile}/request`, { bookingDate: day(16), startTime: "10:00", durationH: 2, city: "Lisbon", category: "city", ...over });
+
+    it("nightlife does not come to a private home as another service or as an extra, and the day and the length still change there", async () => {
+      const w = world("scheduled", `rab_meeting_label='${HOME}'`);
+      await nightOut(w);
+      const was = booking(w), service = { service_id: w.package };
+      assert.deepEqual(said(await fresh(w, { category: "nightlife", meetupLocation: HOME })), PRIVATE, "a new booking");
+      const extra = [await extras(w, w.traveler, "nightlife"), await extras(w, w.traveler, " Nightlife")], asks = [await raise(w, "service", service), await raise(w, "service", service, w.buddy)];
+      const filed = open(w)[0] ?? stored(w, "service", service), accepted = await answer(w, filed, "accept");
+      assert.deepEqual({ extra: extra.map(said), asked: asks.map(said), accepted: said(accepted) }, { extra: [PRIVATE, PRIVATE], asked: [PRIVATE, PRIVATE], accepted: PRIVATE });
+      assert.deepEqual([booking(w), request(filed).status], [was, "pending"]);
+      // This place was allowed when the booking was made. It is not asked about again, also where a new booking could not have it.
+      page("new_buddy_public_only=true")(w);
+      for (const [field, value] of [["date", { date: day(9) }], ["duration_h", { duration_h: 3 }]] as const) assert.deepEqual(said(await answer(w, await asked(w, field, value), "accept")), [200, "accept"], field);
+      assert.equal((await addTime(w, 1)).status, 200);
+      for (const label of ["", "transport"]) { const r = await extras(w, w.traveler, label); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+      page("new_buddy_public_only=false")(w);
+      // At a public place the night out is possible, for the same request.
+      const moved = await suggest(w, { proposedLocation: "Rossio square" });
+      assert.equal(moved.status, 201, JSON.stringify(moved.body));
+      assert.deepEqual(said(await answer(w, open(w).find((id) => id !== filed)!, "accept")), [200, "accept"]);
+      assert.deepEqual(said(await answer(w, filed, "accept")), [200, "accept"]);
+      assert.deepEqual([booking(w).rab_meeting_label, booking(w).package_id], ["Rossio square", w.package]);
+      assert.equal((await extras(w, w.traveler, "nightlife")).status, 200);
+    });
+
+    it("an extra counts with its own category where it is nightlife, and one that cannot be read is not taken for harmless", async () => {
+      const w = world(), was = booking(w);
+      await nightOut(w);
+      limit(traveler, "nightlife_disabled=true")(w);
+      const refused = await extras(w, w.traveler, "nightlife");
+      assert.deepEqual([...said(refused), refused.body.message], [...LIMITED, "Nightlife bookings are not available for your account."]);
+      const unread = await without((at) => at.pathname === "/rent_buddy_addons", false, () => extras(w));
+      assert.deepEqual([...said(unread), booking(w)], [503, "precondition_unavailable", was]);
+    });
+
+    it("a length is looked at as it will be stored, with one decimal, at every door", async () => {
+      const w = world(), over = "Max booking duration for your account is 183 minutes.";
+      page("new_buddy_max_hours=12")(w);
+      // 3.05 hours are 183 minutes, and 186 as they are stored.
+      limit(traveler, "max_booking_duration_minutes=183")(w);
+      const again = (durationH: unknown) => call(w.traveler, `/bookings/${w.id}/rebook`, { bookingDate: day(12), durationH });
+      const doors: [string, () => Promise<{ status: number; body: Row }>][] = [
+        ["a change", () => raise(w, "duration_h", { duration_h: 3.05 })], ["a suggestion", () => suggest(w, { proposedDurationH: 3.05 })], ["added time", () => addTime(w, 1.05)],
+        ["a new booking", () => fresh(w, { durationH: 3.05 })], ["the short request", () => short(w, { durationH: "3.05" })],
+      ];
+      const answers: Row = {};
+      for (const [door, send] of doors) { const r = await send(); answers[door] = [...said(r), r.body.message]; }
+      assert.deepEqual(answers, Object.fromEntries(doors.map(([door]) => [door, [...LIMITED, over]])));
+      const old = stored(w, "duration_h", { duration_h: 3.05 });
+      assert.deepEqual([said(await answer(w, old, "accept")), booking(w).duration_h], [NOT_NOW, 2], "an older request");
+      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET status='completed' WHERE id='${w.id}'; COMMIT`);
+      assert.deepEqual(said(await again(3.05)), LIMITED, "made again");
+      // What is stored is three hours, and that is what is priced.
+      for (const send of [() => fresh(w, { durationH: 3.04 }), () => short(w, { durationH: 3.04 }), () => again(3.04)]) { const r = await send(); assert.equal(r.status, 201, JSON.stringify(r.body)); }
+      assert.deepEqual(rows<Row>(`SELECT duration_h,total_usd FROM rent_buddy_bookings WHERE traveler_id='${w.traveler}' AND id<>'${w.id}'`), Array(3).fill({ duration_h: 3, total_usd: 120 }));
+      page("new_buddy_max_hours=2")(w);
+      for (const book of [fresh, short]) {
+        assert.deepEqual(said(await book(w, { durationH: 2.05 })), [400, "duration_exceeded"]);
+        for (const none of [0.04, -3]) assert.deepEqual(said(await book(w, { durationH: none })), [400, "invalid_payload"], String(none));
+      }
+      assert.deepEqual(said(await again(-3)), [400, "invalid_payload"]);
+      // 8.3 hours are 498 minutes, which a computer multiplies to a little more.
+      page("new_buddy_max_hours=12")(w); limit(traveler, "max_booking_duration_minutes=498")(w);
+      assert.equal((await fresh(w, { durationH: 8.3 })).status, 201);
+    });
+
+    it("time that is added is stored with one decimal, and as nothing it is not added", async () => {
+      const w = world();
+      assert.deepEqual([said(await addTime(w, 0.04)), booking(w).duration_h], [[400, "invalid_payload"], 2]);
+      assert.deepEqual([(await addTime(w, 1.05)).body, booking(w).duration_h], [{ ok: true, newDurationH: 3.1 }, 3.1]);
+      assert.equal((await suggest(w, { proposedDurationH: 4.05 })).status, 201);
+      assert.deepEqual(request(open(w)[0]!).proposed_value, { duration_h: 4.1 });
+    });
+
+    it("the short request takes no booking that the checkout refuses, and says the same", async () => {
+      const cash = { paymentMode: "deposit_plus_cash" }, night = { category: "nightlife" };
+      const CASES: [string, (w: World) => unknown, Row, unknown[]][] = [
+        ["cash is closed for the account", limit(traveler, "cash_balance_disabled=true"), cash, LIMITED],
+        ["the account pays in the app", limit(traveler, "full_in_app_payment_required=true"), cash, LIMITED],
+        ["cash is paused everywhere", () => controls("cash_balance_paused=true"), cash, [503, "cash_balance_paused"]],
+        ["everybody pays in the app", () => controls("force_full_in_app=true"), cash, [403, "full_payment_required"]],
+        ["everybody meets at a public place", () => controls("force_public_meetup=true"), { meetupLocation: { type: "private" } }, [403, "private_meetup_unavailable"]],
+        ["nightlife is closed for the account", async (w) => { await nightOut(w); limit(traveler, "nightlife_disabled=true")(w); }, night, LIMITED],
+        ["the longest booking of the account", limit(traveler, "max_booking_duration_minutes=90"), {}, LIMITED],
+        ["a length that is no number", () => {}, { durationH: "1_0" }, [400, "invalid_payload"]],
+        ["the longest booking of a new Buddy", () => {}, { durationH: 5 }, [400, "duration_exceeded"]],
+        ["a room in place of the city", () => {}, { city: "Private hotel room" }, PRIVATE],
+        ["the Buddy is not approved for nightlife", () => {}, night, [403, "category_not_approved"]],
+        ["nor by an administrator", async (w) => { await nightOut(w); page("nightlife_admin_approved=false")(w); }, night, [403, "nightlife_not_approved"]],
+        ["the traveler is not checked for nightlife", async (w) => { await nightOut(w); exec(`DELETE FROM rent_buddy_profiles WHERE user_id='${w.traveler}'`); }, night, [403, "verification_required"]],
+        ["nightlife at a private home", nightOut, { ...night, meetupLocation: HOME }, PRIVATE],
+        ["words that the policy does not allow", () => {}, { notes: "Pay outside, please." }, [400, "policy_violation"]],
+      ];
+      const { invalidateGcCache } = await import("../../routes/rentABuddyRollout.js"); // the server keeps these for half a minute
+      const controls = (set: string) => { exec(`INSERT INTO rent_buddy_global_controls(id) VALUES(1) ON CONFLICT DO NOTHING; UPDATE rent_buddy_global_controls SET ${set}`); invalidateGcCache(); };
+      exec("INSERT INTO rent_buddy_city_rollouts(city,country,status) VALUES('Private hotel room','PT','public_mvp')");
+      const wrong: unknown[] = [];
+      for (const [what, close, over, no] of CASES) {
+        const w = world();
+        await close(w);
+        const made = () => Number(scalar(`SELECT count(*) FROM rent_buddy_bookings WHERE traveler_id='${w.traveler}'`));
+        // Each door has its own person, because words that are not allowed also limit the account.
+        const v = what.startsWith("words") ? world() : w;
+        const checkout = await fresh(v, over), taken = made(), other = await short(w, over);
+        controls("cash_balance_paused=false,force_full_in_app=false,force_public_meetup=false");
+        assert.deepEqual([...said(checkout), taken], [...no, 1], `the checkout: ${what}`);
+        if (JSON.stringify([...said(other), other.body.message, made()]) !== JSON.stringify([...no, checkout.body.message, 1])) wrong.push([what, ...said(other), other.body.message]);
+      }
+      assert.deepEqual(wrong, []);
+    });
+
+    it("a booking of the short request has the price, the way to pay and the start that were chosen, and the Buddy is told", async () => {
+      const w = world(), r = await short(w, { paymentMode: "deposit_plus_cash", meetupLocation: "Rossio", notes: "See you there." });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const row = rows<Row>(`SELECT * FROM rent_buddy_bookings WHERE id='${r.body.booking.id}'`)[0]!;
+      assert.deepEqual([row.total_usd, row.deposit_usd, row.cash_balance_usd, row.payment_mode, row.start_time, row.rab_meeting_label], [80, 0, 80, "deposit_plus_cash", "10:00:00", "Rossio"]);
+      assert.equal(scalar(`SELECT count(*) FROM notifications WHERE user_id='${w.buddy}' AND event_type='rent_buddy.booking_requested' AND action_url LIKE '%/${row.id}'`), "1");
+      await until("the request is in the history", () => scalar(`SELECT count(*) FROM buddy_booking_events WHERE booking_id='${row.id}' AND event='request_created' AND to_status='pending'`) === "1");
+      const paid = await short(w, { bookingDate: day(17) });
+      assert.deepEqual([paid.body.booking.total_usd, paid.body.booking.deposit_usd, paid.body.booking.cash_balance_usd, paid.body.booking.payment_mode], [80, 80, 0, "full_in_app"]);
+      const layover = await short(w, { category: "layover", meetupLocation: "Rossio", bookingDate: day(18) });
+      assert.deepEqual(said(layover), [409, "layover_checkout_required"]);
+    });
+
+    it("a page that the Buddy paused stops new bookings, and not what the two arrange about this one", async () => {
+      const w = world();
+      page("status='paused'")(w);
+      assert.deepEqual(said(await answer(w, await asked(w), "accept")), [200, "accept"]);
+      assert.equal((await suggest(w, { proposedTime: "15:00" }, w.buddy)).status, 201);
+    });
+
+    it("what cannot be read is not taken for open", async () => {
+      const w = world(), id = await asked(w), was = booking(w);
+      for (const table of ["/rent_buddy_bookings", "/rent_buddy_packages"]) {
+        exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET package_id='${w.package}' WHERE id='${w.id}'; COMMIT`);
+        const r = await without((at) => at.pathname === table && (at.searchParams.get("select") ?? "").includes(table === "/rent_buddy_packages" ? "category" : "payment_mode"), false, () => answer(w, id, "accept"));
+        assert.deepEqual([...said(r), r.body.retryable], [503, "precondition_unavailable", true], table);
+      }
+      assert.deepEqual([booking(w).start_time, request(id).status], [was.start_time, "pending"]);
+    });
+  });
+
+  describe("where one of the two has blocked the other", () => {
+    const block = (from: string, to: string) => exec(`INSERT INTO blocks(blocker_id,blocked_id) VALUES('${from}','${to}')`);
+    for (const blocker of ["traveler", "buddy"] as const) it(`the ${blocker} blocked: nobody writes to the other through a change, and declining and cancelling stay possible`, async () => {
+      const w = world(), ofTraveler = await asked(w), ofBuddy = (await raise(w, "duration_h", { duration_h: 3 }, w.buddy)).body.changeRequest.id as string;
+      const less = (await raise(w, "price_usd", { price_usd: 30 }, w.buddy)).body.changeRequest.id as string, was = booking(w), words = "please talk to me", before = history(w).length;
+      block(w[blocker], blocker === "traveler" ? w.buddy : w.traveler);
+      const counts = () => [notices(w, w.buddy, "raised"), notices(w, w.traveler, "raised")], told_ = counts();
+      for (const who of [w.traveler, w.buddy]) {
+        for (const r of [
+          await suggest(w, { proposedTime: "15:00", message: words }, who),
+          await suggest(w, { proposedLocation: words }, who),
+          await call(who, `/bookings/${w.id}/change-request`, { changeField: "start_time", proposedValue: { start_time: "15:00", note: words }, reason: words }),
+          await call(who, `/bookings/${w.id}/change-request`, { changeField: "price_usd", proposedValue: { price_usd: 20 }, reason: words }),
+        ]) assert.deepEqual([...said(r), r.body.message], [403, "forbidden", "You cannot message this user"]);
+      }
+      assert.deepEqual([open(w).length, history(w).length, counts()], [3, before, told_], "nothing is filed, and nobody is told");
+      // The plan of the day has words too, and time that is added is told in their chat.
+      const stops = [{ name: "Rossio", notes: words }], { rab_agenda_revision: revision, rab_generation: generation } = was;
+      for (const who of [w.traveler, w.buddy]) for (const [path, body] of [["route-change", { newStops: stops, reason: words }], ["agenda", { action: "propose", revision, generation, stops }]] as const) {
+        const r = await call(who, `/bookings/${w.id}/${path}`, body);
+        assert.deepEqual([...said(r), r.body.message], [403, "forbidden", "You cannot message this user"], path);
+      }
+      // Before a booking is accepted the Buddy writes the first plan of the day.
+      const waits = world("requested"), planned = booking(waits);
+      block(waits[blocker], blocker === "traveler" ? waits.buddy : waits.traveler);
+      const route = await call(waits.buddy, `/bookings/${waits.id}/route`, { stops });
+      assert.deepEqual([...said(route), route.body.message, booking(waits)], [403, "forbidden", "You cannot message this user", planned], "route");
+      assert.deepEqual([(await call(w.traveler, `/bookings/${w.id}/agenda`, { action: "read" })).status, scalar(`SELECT count(*) FROM rent_buddy_route_change_requests WHERE booking_id='${w.id}'`)], [200, "0"]);
+      assert.deepEqual([said(await addTime(w, 1)), said(await addTime(w, 1, w.buddy)), said(await extras(w))], [[403, "blocked"], [409, "booking_party_unavailable"], [403, "blocked"]]);
+      // More is not agreed on any more, as no booking is.
+      assert.deepEqual([(await answer(w, ofTraveler, "accept")).status, (await answer(w, ofBuddy, "accept", w.traveler)).status, booking(w)], [409, 403, was]);
+      // An answer goes on, without what was written to it.
+      const note = (id: string, decision: Decision, who: string) => call(who, `/bookings/${w.id}/respond-change-request`, { changeRequestId: id, decision, responseNote: words });
+      for (const r of [await note(ofTraveler, "decline", w.buddy), await note(ofBuddy, "decline", w.traveler), await note(less, "accept", w.traveler)]) assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual([ofTraveler, ofBuddy, less].map((id) => [request(id).status, request(id).response_note]), [["declined", null], ["declined", null], ["approved", null]]);
+      assert.equal(scalar(`SELECT count(*) FROM (SELECT to_jsonb(n)::text AS t FROM notifications n UNION ALL SELECT to_jsonb(e)::text FROM buddy_booking_events e UNION ALL SELECT to_jsonb(c)::text FROM buddy_booking_change_requests c) x WHERE t LIKE '%${words}%'`), "0");
+      const cancelled = await call(w[blocker], `/bookings/${w.id}/cancel`, { reason: "Not any more." });
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+      assert.match(booking(w).status, /^cancelled/);
+    });
   });
 
   describe("the deadline of a request", () => {
@@ -918,7 +1285,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     });
 
     it("a suggestion records the value that the booking has when it is stored, and can then be accepted", async () => {
-      const w = world(), kept = (keep = { match: (at: URL) => at.pathname === "/rent_buddy_bookings" && /rab_meeting_label/.test(at.searchParams.get("select") ?? ""), held: [] as (() => void)[] });
+      const w = world(), kept = (keep = { match: (at: URL) => at.pathname === "/rent_buddy_bookings" && /^id,.*rab_meeting_label/.test(at.searchParams.get("select") ?? ""), held: [] as (() => void)[] });
       const id = await asked(w), hours = await asked(w, "duration_h"), date = await asked(w, "date");
       const sent = suggest(w, { proposedTime: "13:00", proposedDurationH: 4, proposedDate: day(10) }, w.buddy);
       await until("the suggestion has read the booking", () => kept.held.length === 1); keep = null;
@@ -1083,6 +1450,32 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
       await added.run; await deadlocks();
       assert.equal(Number(booking(w).total_usd), Number(before) + 10);
       await told(w, byBuddy(w, "accept"));
+    });
+
+    it("no time is added to it: a longer visit is checked out again, as for a change", async () => {
+      const w = await layover(), was = [booking(w), link(w)];
+      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET status='scheduled' WHERE id='${w.id}'; COMMIT;`);
+      for (const who of [w.traveler, w.buddy]) for (const r of [await addTime(w, 1, who), await raise(w, "duration_h", { duration_h: was[0]!.duration_h + 1 }, who)]) assert.deepEqual(said(r), [409, "layover_checkout_required"], JSON.stringify(r.body));
+      assert.deepEqual([booking(w), link(w)], [{ ...was[0], status: "scheduled" }, was[1]]);
+    });
+
+    it("an answer to a quote that PostgreSQL ends because a change is accepted at the same moment is made after it", async () => {
+      const w = await layover(), id = await half(w), quoted = { ...w, id: randomUUID() }, actionKey = `quote-${quoted.id}`;
+      // Only a booking that is arranged takes the lock on the schedule.
+      exec(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_bookings SET status='scheduled' WHERE id='${w.id}';
+        INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,total_usd,status,expires_at,rab_meeting_label,rab_quote_version,rab_starts_at,rab_zone)
+        VALUES('${quoted.id}','${w.profile}','${w.traveler}','Singapore','city',current_date+20,'10:00',2,40,'requested',now()+interval '40 hours','Raffles Place',1,(current_date+20+time '02:00') AT TIME ZONE 'UTC','Asia/Singapore'); COMMIT;`);
+      const wall = await session(`SELECT 1 FROM rent_buddy_bookings WHERE id='${w.id}' FOR UPDATE`);
+      await countDeadlocks();
+      const sent = answer(w, id, "accept"); await waiting(1); // it has the profile
+      const quote = call(w.buddy, `/bookings/${quoted.id}/appointment-actions`, { action: "withdraw", buddyId: w.profile, quoteVersion: 1, generation: 0, actionKey });
+      await waiting(2); // it has the schedule, and wants the profile. It waits longer than the acceptance will, so it is the one that is ended
+      await wall.commit();
+      const [change, withdrawn] = [await sent, await quote];
+      assert.deepEqual([said(change), withdrawn.status, withdrawn.body.receipt?.action], [[200, "accept"], 200, "withdraw"], JSON.stringify(withdrawn.body));
+      await deadlocks();
+      assert.deepEqual([booking(w).duration_h, booking(quoted).status], [0.5, "declined"]);
+      assert.equal(scalar(`SELECT count(*) FROM rab_action_receipts WHERE booking_id='${quoted.id}'`), "1");
     });
 
     it("another place is written where the checkout put it, and needs no new certificate", async () => {
