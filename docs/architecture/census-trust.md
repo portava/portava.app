@@ -5770,7 +5770,7 @@ It runs only on a pass that could reopen: going < max, state full or waitlist.
 - Flag on otherwise: `promoteNextWaitlisted`. Promoted or contended counts as reserved; an empty or stranded queue
   reopens as before; a failed read or write HOLDS the seat (`freedSeatAfterPromotion`, :7318).
 
-One offer is made at a time, never two for one seat, so a capacity raise of N is offered a seat at a time. The three
+One offer is made at a time while an event stays full or waitlisted, so there a capacity raise of N is offered a seat at a time. (Since 2026-12-29: a full or waitlisted event whose limit is taken away opens first, and with the waitlist flag on the eligible people in its queue are then offered a place one after the other. With the flag on, and when a limit is saved and the event is open afterwards, as many places are offered as are free (`artifacts/api-server/src/routes/events.ts:8521#async function offerEachPlace(`). Such a run stops early when a read or a write fails, and after 500 steps. That no seat is offered twice, also by two passes in the same instant, is certain only where migration 3906 is installed, as the correction on the waitlist race below says. No row verdict changes.) The three
 leave doors still make their own offer and pass `"offered"`, so their sync never offers the same seat twice.
 
 Every seat-freeing path is now covered:

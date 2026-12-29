@@ -705,7 +705,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L169 | `LayoverSessionService.detectFromTrip(userId, tripId)` | N | Nothing detects a connection. The trip screen shows a manual banner that opens the creation sheet (`app/trip/[id].tsx:688-694, 774`). |
 | L170 | `LayoverSessionService.createManual(input)` | C | `createSession` (`services/airport/LayoverSessionService.ts:154-191`) behind `POST /api/airport/sessions` (`routes/airport.ts:315-491`), with airport resolution, airport-local wall-time conversion, a refusal when the timezone is unknown (`:355-361`), ordering/duration/past-departure validation (`:382-406`) and a `session_created` event. |
 | L171 | `LayoverSessionService.getActive(userId)` | C | `getActiveSession` (`LayoverSessionService.ts:283-298`) behind `GET /api/airport/sessions/active` (`routes/airport.ts:2160#router.get("/airport/sessions/active", async (req, res) => {`), which expires stale sessions first (`routes/airport.ts:2175#const swept = await expireOldSessions(sc);`). |
-| L172 | `LayoverSessionService.updateConstraint(sessionId, patch)` | W | `updateSession` (`LayoverSessionService.ts:197-236`) patches session fields under an `.eq("status","active")` guard (`:226`) — but there is no constraint entity to patch (L22), so terminals, baggage mode, entry state, mobility profile and buffer profile are unreachable by construction. |
+| L172 | `LayoverSessionService.updateConstraint(sessionId, patch)` | W | `updateSession` (`LayoverSessionService.ts:197-236`) patches the fields of a session only while it is `active`, or also `returning` when a disruption report calls it with `live: true` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:281#.in("status", how.live`; corrected 2026-12-28) — but there is no constraint entity to patch (L22), so terminals, baggage mode, entry state, mobility profile and buffer profile are unreachable by construction. |
 | L173 | `LayoverSessionService.recordCheckpoint(sessionId, checkpoint)` | N | (L30) |
 | L174 | `LayoverSessionService.close(sessionId, **outcome**)` | W | `endSession` exists (`LayoverSessionService.ts:239-262`) but the outcome argument has nowhere to go — `layover_outcomes` is absent (L32) — and the only caller passes the literal `"cancelled"` (`routes/airport.ts:2091#travelers = ((profiles ?? []) as any[]).map((p) => ({`), so a successfully completed layover is recorded as a cancellation. |
 | L175 | `LayoverFeasibilityService.evaluate(sessionId)` | W | The computation exists (`computeWindow` + `adviseLeaving`) and is invoked per session at `routes/airport.ts:1054-1055`, but there is no service, no session-scoped `evaluate`, and the result is a response body rather than a certified, stored evaluation. |
@@ -842,7 +842,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L261 | **Snapshot growth** — immutable snapshots with bounded retention/compaction | N | (L25) |
 | L262 | **Live feed outages** — explicit fallback ladder + confidence reduction | W | The ladder is explicit and three-deep (DB row → static dataset → generic profile, `AirportProfileService.ts:70-90` and `routes/airport.ts:99-152`). There is no confidence reduction, and on main a *failed read* is indistinguishable from a missing row — `routes/airport.ts:101-139` destructures `{ data }` and drops `error`, then falls through to generic buffers. **[463]** |
 | L263 | **Duplicate events** — unique dedup key / source event id | N | (L194) |
-| L264 | **Race conditions** — version/compare-and-swap the active snapshot; reject stale writes | W | A CAS-flavoured guard exists and is applied consistently: `updateSession`, `endSession`, `setShareStatus` and `setReturnReminder` all filter `.eq("status","active")` (`LayoverSessionService.ts:226, 208, 294, 319`), so a write to a closed session is rejected rather than resurrecting it. But there is no snapshot to version and no stale-engine-result rejection. |
+| L264 | **Race conditions** — version/compare-and-swap the active snapshot; reject stale writes | W | A CAS-flavoured guard exists, but it is not one filter any more (corrected 2026-12-28): ending (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:306`), the return reminder (`:558`) and turning sharing off (`:533`) accept `active` and `returning`, turning sharing on accepts `active` only, and `updateSession` (`:281`) accepts `active`, and `returning` too for a disruption report. An edit of times is stored only while the session still has the times it was checked against. So a write to a closed session is rejected rather than resurrecting it. But there is no snapshot to version and no stale-engine-result rejection. |
 | L265 | **Notification storm** — material-change threshold + suppression/debounce | W | Debounce is real: the client cancels the previously scheduled notification before scheduling a new one, explicitly *"never stack them"* (`app/layover/[id].tsx:171-173`). There is no material-change threshold, because nothing detects change. |
 | L266 | **AI outage** — core flight/return/map/route remains functional without Compass | C | Three independent layers: `answerLayoverQuestion` catches the model failure and returns a deterministic answer built from the engine's own numbers (`LayoverCompassService.ts:92-112`); Compass sits behind its own separate flag (`layover_compass_enabled`, `routes/airport.ts:650-649`); and the dashboard's whole window/advice/plan/map path never calls Compass at all (`:1039-1108`). |
 
@@ -2921,9 +2921,9 @@ mutation it fails 2.
 - **The message carries no trip context object.** It is the client's composed
   sentence, stored as `msg_type: "text"` with `subtype: "layover_suggestion"`.
   Anything richer is a Telegraph message-contract question, not a layover one.
-- **There is no idempotency key.** Two taps in quick succession post twice. The
-  screen has no double-press ref on this control the way the Safe Return card
-  does (L146), and adding one belongs with that control, not here.
+- **There is an idempotency key now (corrected 2026-12-28).** The app sends one with each question, and while the switch for repeat-safe sending is on, a question sent again with the same key is in the chat once; an older app sends none. The
+  screen now has a double-press ref on this control, as the Safe Return card
+  does (L146): a press while the first is still unanswered does nothing.
 - **A DIVERGENCE FOUND AND NOT FIXED, recorded so it is not lost**: inside
   `artifacts/api-server/src/routes/messaging.ts` the TEXT send path publishes
   `message.created` with `messageId` and no body, while the MEDIA path publishes
@@ -4823,16 +4823,16 @@ the certified record and nothing else" true, which is what that ratchet
 protects. **The named list does not mention `/buddies`; whoever owns that file
 may want it to.**
 
-**WHY L273 DOES NOT MOVE.** Its second gap is *"no layover-specialist category
-filter"*, and there is no `layover` member in `rent_buddy_profiles.categories`
-anywhere in this repository — the vocabulary is city / language / arrival /
-shopping / content, plus nightlife / group / concierge / packages
-(`artifacts/api-server/src/routes/rentABuddyRollout.ts:42#MVP_ALLOWED_CATEGORIES`).
-What shipped is a COMPATIBILITY filter over the vocabulary that exists: a
-profile that positively declares an unrelated service is removed, a profile that
-declares nothing is kept and marked `layoverCompatible: false`. Filtering on a
-value no profile can hold and no admin surface can grant would be an empty list
-wearing the name of a boundary.
+**WHY L273 DOES NOT MOVE.** Its second gap was *"no layover-specialist category
+filter"*. Corrected 2026-12-28: the Buddy category `layover` exists now
+(`artifacts/api-server/src/routes/rentABuddyRollout.ts:42#MVP_ALLOWED_CATEGORIES`), and a booking in it
+needs the traveller's active layover (`artifacts/api-server/src/routes/rentABuddy.ts:1827#layover_checkout_required`).
+A missing category is therefore no longer a reason that holds this row; its verdict is not changed by this note.
+What shipped in this pass was a COMPATIBILITY filter over the vocabulary of that time: a
+profile that positively declared an unrelated service was removed, a profile that
+declared nothing was kept and marked `layoverCompatible: false`. Today the list keeps
+only a profile that declares `layover`
+(`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:259#export function filterLayoverCompatible`).
 
 **WHY L254 DOES NOT MOVE.** Only one of its two arms shipped. High risk is read
 off the engine's own words, and the deterministic arm is `verdict === "tight"`.
@@ -5724,7 +5724,7 @@ statement is this one.
 | **ID** | **was** | **now** | why |
 | --- | --- | --- | --- |
 | L294 | W | W | Two more swallow sites closed on `/buddies` (23.1). The fourth half of C2 — degraded confidence that a handler cannot skip — is unchanged, and this pass is the evidence that §21.6's site-by-site proof does not hold itself up. |
-| L273 | W | W | Evidence disproved (23.4 item 2), verdict unchanged for §19.4's stated reason: `rent_buddy_profiles.categories` still has no `layover` member, so the shipped filter is a COMPATIBILITY filter and not a specialist credential. |
+| L273 | W | W | Evidence disproved (23.4 item 2), verdict unchanged. The reason stated here and in §19.4, that the Buddy categories have no `layover` member, no longer holds: the category exists now (`artifacts/api-server/src/routes/rentABuddyRollout.ts:42#MVP_ALLOWED_CATEGORIES`; corrected 2026-12-28). |
 | L254 | W | W | Evidence disproved (23.4 item 3), verdict unchanged for §19.4's stated reason: only the `tight`-verdict arm shipped; the night-layover arm is still blocked on a fixture in another lane's file. |
 | L9 | C | C | Re-read because this pass measures the disclosure it certified. It holds as §17.4 stated it — and 23.5 measures what it resolves to in production, which is a different question and is not a verdict. |
 | L243 | W | W | Unchanged. 23.5 supplies the measurement, and deliberately does NOT take the owner decision the row rests on. |
@@ -5790,8 +5790,8 @@ on a store, a provider or a feed that no amount of work in
    `artifacts/api-server/src/routes/airport.ts:3642#const { safetyGate, trustRequirement } = layoverBuddyDecision(airport, session`.
    A compatibility filter also runs
    (`artifacts/api-server/src/routes/airport.ts:3754#rows = filterLayoverCompatible(rows);`).
-   The third clause — a *specialist* category filter — is still true, which is
-   why the verdict does not move. §19.4 argued all three in prose; the parseable
+   The third clause — a *specialist* category filter — was still true at that HEAD, which is
+   why the verdict did not move; it is no longer true (corrected 2026-12-28: the filter keeps only a profile that declares `layover`, §19.4). §19.4 argued all three in prose; the parseable
    row never carried the correction, so the dump has been serving the stale
    sentence since.
 
@@ -6100,7 +6100,7 @@ Read against HEAD, not carried forward. None of these was moved.
 | L196 | `N` | presence/crew tables with expiration JOBS | Neither table exists (2700/2740/2860 unapplied), and `expireOldSessions` is called inline from two GET handlers rather than scheduled. |
 | L215 | `N` | metric `stale_fallback_rate` | The metric IS defined and computed (`artifacts/api-server/src/services/airport/layoverObservability.ts:121#LAYOVER_METRICS`), over `DecisionRecord`s from `layover_certified_computations` — a table **with no writer**. And there is no metrics exporter in this repository to emit it to. |
 | L247 | `W` | calibration / p90 coverage | Measures only. No model is calibrated and there are no outcomes. |
-| L264 | `W` | CAS the active snapshot, reject stale writes | The `.eq("status","active")` guard is applied consistently. There is **no snapshot to version** — `layover_snapshots` does not exist. |
+| L264 | `W` | CAS the active snapshot, reject stale writes | A write to a closed session is still refused, but the guard is not one filter any more (corrected 2026-12-28): ending, the return reminder and turning sharing off accept `active` and `returning`, turning sharing on accepts `active` only, and an edit of times is stored only while the session still has the times it was checked against. There is **no snapshot to version** — `layover_snapshots` does not exist. |
 | L199 | `W` | migration postconditions + authorization-contract coverage | Closing it means editing `0127_layover_system.sql`. Migrations are the coordinator's. |
 | L236 / L295 | `W` | database tests against a real CI schema | **No CI database carries a layover schema.** Migrations 2893–2970 are unapplied to portava-ci. |
 | L239 | `N` | E2E detection → … → completion | Four of the six stages have no implementation to test. |
@@ -8513,7 +8513,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
 - **L203 stays N.** The membership half is enforced in application code. The location half still has no
   grant store (§28.2), and that is an owner consent decision.
 - **L254, L273 and L294 stay W.** The client half of §23.8 is closed (48.1 items 2, 3 and 5). §19.4's
-  night arm, the `layover` category credential and C2's handler-unskippable degraded confidence are
+  night arm, the `layover` category credential (missing at that time; the category exists now, corrected 2026-12-28, §19.4) and C2's handler-unskippable degraded confidence are
   untouched.
 - **L267 stays W.** The trip link is real (48.1 item 4). Passing flight segments into session creation
   is L169's detection, which is unbuilt.
@@ -10085,7 +10085,7 @@ Tests cover both sides of each edge: 22:00 and 06:00 local, half-open (`artifact
 ### §65.4 Recorded, not moved
 
 - **L295 stays `W`.** The fixture half is closed for the two doubles the row names. The other half asks for a layover test on a real CI schema, and that turns on the U-1 grading call about `layoverClientBoundary.db.test.ts`, which is the lead's to make. `failClosedSupabase`, `schemaStrictSupabase` and `fakeMapDb` are not yet behind the embed guard.
-- **L273 is untouched.** It still lacks a `layover` category credential.
+- **L273 is untouched.** The `layover` category that it lacked exists now (corrected 2026-12-28, §19.4), so the missing category no longer holds the row.
 
 ### §65.5 Headline
 
@@ -10439,8 +10439,8 @@ ledger that filters by the columns each read names
 
 ### §69.3 Recorded limits (they do not block L99 under its wording; they are stated, not moved)
 
-- **The PATCH window edit is the only path to step 8.** `POST /airport/sessions/:id/disruption` moves the departure
-  (`artifacts/api-server/src/routes/airport.ts:1567#const edited = await updateSession(sc, session.id, user.id, {`) with
+- **Two edits of the traveller reach step 8 and its notice (corrected 2026-12-28):** the PATCH window edit, and linking a layover to its flights when that moves its times (`artifacts/api-server/src/routes/layoverJourney.ts:171#return { replan: await replanAfterSessionEdit(`). A reported disruption still does not: `POST /airport/sessions/:id/disruption` moves the departure
+  (`artifacts/api-server/src/routes/airport.ts:1567#const edited = await updateSessionTimes(sc, session, user.id, {`) with
   no replan and no step 8. A disruption the traveller reports can change the required action with no warning and no
   ledger row.
 - **External events do not notify.** `layover_event_ingest_enabled` (2981) is seeded FALSE and is absent from the
@@ -13405,7 +13405,7 @@ production's 2026-10-23 flag state (`artifacts/api-server/src/test/db/layoverLif
 | CHECKPOINT | the owner, live session only | I1 (a stranger's check-in is 404 and writes nothing) | — | unreadable re-entry: recommendations still serve landside and say they could not check (the pinned design), while the crew-location door withholds: **two answers, BLOCKED (B7)** | `layover_checkpoints` (service only); **never deleted on production** (3950 FALSE; B4) | L43, L44, L95, L159 (W) |
 | COMMUNICATION | the owner; trip thread only for an accepted trip member; abort notices `tellCrewOfAbortAuthorized` | owner-only (I1) | abort notice: blocks always win; trip chat follows trip-thread rules | — | `layover_events` (pseudonymised after 30 days only where the flag is ON — it is OFF, held; B5) | L100, L102, L271 (C) (W; signed-in check) |
 | LOCATION / SAFETY | the sharer, from the crew's own live session; viewing: live members of the crew, through the session they joined from (A1) | A1, I2 | shares withheld across a block and for a banned / deactivated sharer (A5) | sharer prefs or re-entry unknown → withheld | `layover_crew_location_grants` (lat/lng; service only; purged on leave, disband, expiry) | L132, L137, L153, L272 (W) |
-| EXIT | the owner (`DELETE /:id`, live only) | I1 | — | — | ending does not leave the crew; since A1 an ended session reads no crew and no share | L275 (C), L44 (W) |
+| EXIT | the owner (`DELETE /:id`; a live layover, or the same end sent again, which is accepted and finishes what was left; corrected 2026-12-28) | I1 | — | — | ending also leaves the crew that was joined from this layover, and closes the crew that the traveller founded with it (corrected 2026-12-28); if that write fails the end still stands, and since A1 an ended session reads no crew and no share | L275 (C), L44 (W) |
 | ARCHIVE / RETENTION | the sweeps (presence and crew: 3952 TRUE, only the owner's OFF stops them; check-ins: 3950 FALSE) and account deletion | — | moderation does not delete; A5 stops publication | presence/crew: unknown flag deletes (retention not expanded); check-ins: unknown never deletes | `layover_sessions` have **no retention sweep** (B4) | L159, L196, L24, L261 (N) (W; OD-1012-LAY-3) |
 
 ### 85.3 Defects fixed here (server; each with a negative PostgreSQL case and a mutant)
