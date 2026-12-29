@@ -271,10 +271,11 @@ describe("4396: trip invite links and trip ownership", { skip: !HAVE_DB }, () =>
       const claim = (guest: string) => `SELECT claim_invite_link_slot_for_user('${ids.claim}','${guest}');`;
       const repair = `SELECT count(*) FROM reconcile_invite_link_slots(5);`;
       const revoke = `UPDATE trip_invite_links SET revoked_at=now() WHERE id='${ids.revoke}';`;
-      /** Nobody was picked to end a deadlock. A repair that finds a slot may fail for a reason of its own. */
+      /** Nobody was picked to end a deadlock. Before 4487 a repair that finds a slot fails for a reason of its own. */
+      const repairs = scalar("SELECT md5(prosrc)<>'acf7d2ea31a9aadf7d52f3fe6e0f2aca' FROM pg_proc WHERE oid='public.reconcile_invite_link_slots(integer)'::regprocedure") === "t";
       const fine = (who: string, r: { status: number | null; stderr: string }) => {
         assert.doesNotMatch(r.stderr, /deadlock|lock timeout/, who);
-        if (who !== "repair") assert.equal(r.status, 0, `${who}: ${r.stderr}`);
+        if (who !== "repair" || repairs) assert.equal(r.status, 0, `${who}: ${r.stderr}`);
       };
 
       // A transaction somebody left open on trips. The file gives up, and trips answer all the while.

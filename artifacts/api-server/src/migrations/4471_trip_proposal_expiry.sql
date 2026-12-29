@@ -7,7 +7,9 @@
 -- routes/tripDecisions.ts shows such a proposal as expired. What was accepted earlier stays accepted.
 --
 -- Two passages are added to the function and nothing else in it changes: lateAnswersMigrations.db.test.ts compares the
--- texts line by line. It refuses any other text than the one 4440 left. A second run changes nothing. No row changes.
+-- texts line by line. It refuses any other text than the one 4440 left. A second run changes nothing, but only while no
+-- newer update of the same function is installed: after 4473 or 4474 it refuses the text it finds, and changes nothing
+-- then either. Whoever installs the files again by hand leaves this one out. No row changes.
 -- The earlier server works on with it: it knows this refusal already.
 -- Rollback: db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql restores the function exactly. Applied nowhere.
 BEGIN;
