@@ -37,7 +37,7 @@ test("Discovery snapshot IDs localize new writes, preserve old IDs and keep upse
         INSERT INTO ${table} (k,computed_at,x) VALUES (0,0,1),(1,1,1)
         ON CONFLICT (k,computed_at) DO UPDATE SET x=excluded.x RETURNING id::text`);
       assert.deepEqual(replay.rows.map(r => r.id), [v4, ids[0]]);
-      assert.equal((await db.query(`SELECT relrowsecurity FROM pg_class WHERE oid='${table}'::regclass`)).rows[0]?.relrowsecurity, true);
+      assert.equal((await db.query<{ relrowsecurity: boolean }>(`SELECT relrowsecurity FROM pg_class WHERE oid='${table}'::regclass`)).rows[0]?.relrowsecurity, true);
     }
   } finally {
     await db.close();
