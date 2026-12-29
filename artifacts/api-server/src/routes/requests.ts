@@ -19,7 +19,7 @@ import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.j
 import { readTripAcceptanceHost } from "../lib/tripTrustGate.js";
 import { isTripOwner, canInviteParticipant } from "../domain/trips/policies/tripPolicy.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
 import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided, sameAnswerAgain, answeredMeanwhile } from "../lib/friendRequestAnswer.js";
@@ -298,9 +298,9 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid request id"); return; }
 
-  const { data: fr } = await sc.from("friend_requests")
+  const { data: fr, error: frErr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
   if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may accept this request"); return; }
 
@@ -354,9 +354,9 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid request id"); return; }
 
-  const { data: fr } = await sc.from("friend_requests")
+  const { data: fr, error: frErr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
   if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may decline this request"); return; }
 
@@ -409,9 +409,9 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid request id"); return; }
 
-  const { data: fr } = await sc.from("friend_requests")
+  const { data: fr, error: frErr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
   if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.requester_id !== user.id) { sendError(res, "forbidden", "Only the requester may cancel this request"); return; }
 
@@ -711,3 +711,9 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
 });
 
 export default router;
+
+/** A friend request could not be read: try again, never "there is no such request". */
+function requestUnreadable(req: Request, res: Response, err: unknown): void {
+  req.log.error({ err, requestId: req.params.id }, "friend request unreadable");
+  sendError(res, "degraded_unavailable", "We could not look up that friend request right now. Please try again shortly.");
+}

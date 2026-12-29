@@ -852,7 +852,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     const { data: updated, error } = await sc
       .from("hidden_gems")
       .update({ status: newStatus })
-      .eq("id", id)
+      .eq("id", id).neq("status", "merged") // it lives on in another gem, and the list was from before that
       .select("id");
 
     if (error) { sendError(res, "db_error", error.message); return; }

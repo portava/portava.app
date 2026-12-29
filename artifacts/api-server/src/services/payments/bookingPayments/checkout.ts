@@ -252,6 +252,7 @@ async function openCheckout(deps: PaymentSliceDeps, req: StartCheckoutRequest): 
 
   let record: BookingPaymentRecord;
   if (open) {
+    if (open.state !== "processing" && !atAgreedPrice(open, booking)) return anotherPrice(deps, open);
     if (open.amount.amountMinor !== quote.amount.amountMinor || open.amount.currency !== quote.amount.currency ||
         open.recipientPartyId !== recipient.partyId || open.components.tipMinor !== quote.components.tipMinor ||
         open.components.taxMinor !== quote.components.taxMinor || open.components.serviceMinor !== quote.components.serviceMinor) {
@@ -401,13 +402,39 @@ export async function answerIntent(
 export type LookAgain = (deps: PaymentSliceDeps, record: BookingPaymentRecord) => Promise<SliceOutcome | null>;
 async function lookAgain(deps: PaymentSliceDeps, record: BookingPaymentRecord): Promise<SliceOutcome | null> {
   const b = await deps.store.loadBooking(record.bookingId), all = await deps.store.listPaymentsForBooking(record.bookingId);
-  if (!b.ok || !b.value || !all.ok) return READ_FAILED();
+  const agreed = deps.agreedServiceMinor ? await deps.agreedServiceMinor(record.bookingId) : null;
+  if (!b.ok || !b.value || !all.ok || (agreed && !agreed.ok)) return READ_FAILED();
   const own = all.value.find((p) => p.id === record.id);
   if (!own) return READ_FAILED();
   if (own.amountCapturedMinor > 0) return awaitingReconciliation(own.id);
   const paid = all.value.some((p) => p.id !== own.id && (p.amountCapturedMinor > 0 || PAID_STATES.includes(p.state)));
-  if (payableNow(b.value) && b.value.paymentMode === "full_in_app" && !paid && !own.providerCancelOwed && OPEN_STATES.includes(own.state)) return null;
+  if (payableNow(b.value) && b.value.paymentMode === "full_in_app" && !paid && !own.providerCancelOwed && OPEN_STATES.includes(own.state)) {
+    // A new price and the payment row wait for each other at the booking, and no price is accepted once the row is there. So
+    // the price read here, after the row, is the one that stands: the quote may be from before it.
+    const booking = { ...b.value, serviceMinor: agreed?.value ?? b.value.serviceMinor };
+    if (booking.serviceMinor === null) return READ_FAILED();
+    return atAgreedPrice(own, booking) ? null : endSuperseded(deps, own);
+  }
   return (await endOpenAttempts(deps, [own], "abandoned")).length > 0 ? END_OWED() : NOT_PAYABLE();
+}
+
+const atAgreedPrice = (p: BookingPaymentRecord, booking: BookingForPayment): boolean =>
+  p.components.serviceMinor === booking.serviceMinor && p.amount.currency === booking.currency;
+const PRICE_CHANGED = (): SliceOutcome => refusal(409, "price_revision_superseded", CHECKOUT_REFUSALS["price_revision_superseded"]!);
+/** End an attempt at a price that is no longer agreed, and say so. */
+const endSuperseded = async (deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<SliceOutcome> =>
+  (await endOpenAttempts(deps, [p], "abandoned")).length > 0 ? END_OWED() : PRICE_CHANGED();
+/**
+ * The open attempt is at another price than this request has read. That reading can be the outdated one: a new price was
+ * accepted since, and another press opened this attempt for it. So the price is read again, after the attempt was seen, and
+ * the attempt is ended only when it differs from that. Either way the payer reviews the new price.
+ */
+async function anotherPrice(deps: PaymentSliceDeps, open: BookingPaymentRecord): Promise<SliceOutcome> {
+  const b = await deps.store.loadBooking(open.bookingId), agreed = deps.agreedServiceMinor ? await deps.agreedServiceMinor(open.bookingId) : null;
+  if (!b.ok || !b.value || (agreed && !agreed.ok)) return READ_FAILED();
+  const booking = { ...b.value, serviceMinor: agreed?.value ?? b.value.serviceMinor };
+  if (booking.serviceMinor === null) return READ_FAILED();
+  return atAgreedPrice(open, booking) ? PRICE_CHANGED() : endSuperseded(deps, open);
 }
 
 /**
@@ -464,10 +491,7 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : NOT_IN_APP();
   }
   if (loaded.booking.serviceMinor === null) return READ_FAILED();
-  if (open.components.serviceMinor !== loaded.booking.serviceMinor || open.amount.currency !== loaded.booking.currency) {
-    if ((await endOpenAttempts(deps, [open], "abandoned")).length > 0) return END_OWED();
-    return refusal(409, "price_revision_superseded", CHECKOUT_REFUSALS["price_revision_superseded"]!);
-  }
+  if (!atAgreedPrice(open, loaded.booking)) return anotherPrice(deps, open);
   // Somebody asked to end it. It is ended, and not paid.
   if (open.providerCancelOwed) return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
   if (deps.clearFirstCapture) {

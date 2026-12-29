@@ -100,25 +100,36 @@ for (const scenario of ["commit", "death-after-write", "accept-wins", "decline-w
       else assert.equal(reply.status,scenario === "commit" ? 200 : 400);
       await status(other,false);
       const expected = scenario === "accept-wins" ? "accepted" : scenario === "decline-wins" ? "declined" : "cancelled";
-      assert.equal((await w.gw.rows("message_requests",{id:REQUEST}))[0]?.status, expected);
-      assert.equal((await cancel(other)).status,400);
-      if (!audience) {
-        assert.deepEqual(notices(w),[]);
-        return;
+      const stored = await w.gw.rows("message_requests",{id:REQUEST});
+      assert.deepEqual(stored.map(r=>r.status),[expected]);
+      // The first worker publishes after it has answered. This message waits for that turn of its loop.
+      if (!after) await first.advance(0);
+      const told = notices(w), written = () => w.gw.ops.filter(op=>op.write).length, writes = written();
+      assert.equal(told.length,audience ? 1 : 0);
+      // The app sends a cancel again when its answer was lost, and either worker can get it.
+      for (const worker of after ? [other] : [first,other]) {
+        const again = await cancel(worker);
+        if (expected === "cancelled") assert.deepEqual(again,{status:200,body:{status:"cancelled",requestId:REQUEST}});
+        else assert.equal(again.status,400);
+        await worker.advance(0);
       }
+      assert.deepEqual(await w.gw.rows("message_requests",{id:REQUEST}),stored,"a repeat leaves the row as it is");
+      assert.equal(written(),writes,"a repeat does not try to write");
       const events = notices(w);
-      assert.equal(events.length,1);
+      assert.deepEqual(events,told,"a repeat tells nobody a second time");
+      if (!audience) return;
       const [event] = events;
       assert.deepEqual(event.to,[ANA]);
       assert.deepEqual(event.payload,{requestId:REQUEST});
       assert.equal(event.threadId,null);
       const ts = new Date().toISOString();
       const frame = {type:event.type, payload:event.payload, ts};
-      publishToUsersLocal(event.to, frame);
+      for (const sent of events) publishToUsersLocal(sent.to, {type:sent.type, payload:sent.payload, ts});
       // A later frame marks the end of the observation without sleeping.
-      publishToUsersLocal([BEN,CLEO], {type:"stream.resumed",ts});
+      publishToUsersLocal([ANA,BEN,CLEO], {type:"stream.resumed",ts});
       for (const read of [audience.sender,audience.otherSender]) assert.deepEqual(await read(),frame);
-      for (const read of [audience.recipient,audience.unrelated]) assert.equal((await read()).type,"stream.resumed");
+      for (const read of [audience.sender,audience.otherSender,audience.recipient,audience.unrelated])
+        assert.equal((await read()).type,"stream.resumed");
     } finally {
       held.open();
       audience?.close();

@@ -2960,7 +2960,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   const ownerId = (memory as any).owner_id;
 
   const [coverRow, likeCount, likedByMe, ownerProfile] = await Promise.all([
-    sc.from("memory_items").select("id, media_url, media_type").eq("memory_id", memoryId).eq("position", 0).maybeSingle(),
+    sc.from("memory_items").select("id, media_url, media_type").eq("memory_id", memoryId).eq("position", 0).order("created_at").order("id"), // several photos can stand first: "Save to a Memory" puts the first photo of every post there
     sc.from("memory_likes").select("memory_id", { count: "exact", head: true }).eq("memory_id", memoryId),
     sc.from("memory_likes").select("memory_id").eq("memory_id", memoryId).eq("user_id", user.id).maybeSingle(),
     sc.from("profiles").select("id, name, handle, avatar_url").eq("id", ownerId).maybeSingle(),
@@ -2968,9 +2968,9 @@ router.get("/trips/:tripId/memory", async (req, res) => {
 
   // §28.11, the same rule this file applies on GET /memories/:id and inside
   // `enrichMemories`: a failed `memory_items` read is never served as "this
-  // Memory has no photograph". `coverRow.data` is null both when the read
+  // Memory has no photograph". `coverRow.data` is empty both when the read
   // failed and when the Memory genuinely has no position-0 item, and the
-  // `coverRow.data ? ... : null` below cannot tell those apart.
+  // cover below cannot tell those apart.
   if (coverRow.error) {
     req.log.error({ err: coverRow.error, memoryId, table: "memory_items" },
       "trip-memory: memory_items read failed — refusing rather than reporting a Memory with no photograph");
@@ -2989,7 +2989,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
     }
   }
 
-  const ownerNameAllowed = ownerId === user.id || await nameVisibleFor(sc, ownerId); const coverHidden = ownerId === user.id ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, [memoryId]); if (!coverHidden.ok) { req.log.error({ memoryId, detail: coverHidden.detail }, "trip-memory: memory_items visibility read failed — refusing rather than serving a cover whose audience could not be checked"); sendError(res, "degraded_unavailable", "Could not load this memory. Please try again."); return; } // §AM (3672)
+  const ownerNameAllowed = ownerId === user.id || await nameVisibleFor(sc, ownerId); const coverHidden = ownerId === user.id ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, [memoryId]); if (!coverHidden.ok) { req.log.error({ memoryId, detail: coverHidden.detail }, "trip-memory: memory_items visibility read failed — refusing rather than serving a cover whose audience could not be checked"); sendError(res, "degraded_unavailable", "Could not load this memory. Please try again."); return; } const cover = ((coverRow.data ?? []) as any[]).find((item) => !coverHidden.keys.has(itemKey(item.id))); // §AM (3672): the first one that this person may see
 
   // Location protection (fail-closed) — the stricter of the Hidden-Gem ceiling
   // and the owner's §10 precision rung, for non-owner reads.
@@ -3001,7 +3001,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
       ...mapMemory(safeTripMemory, user.id),
       likeCount: likeCount.count ?? 0,
       likedByMe: Boolean(likedByMe.data),
-      cover: coverRow.data && !coverHidden.keys.has(itemKey((coverRow.data as any).id)) ? { mediaUrl: (coverRow.data as any).media_url, mediaType: (coverRow.data as any).media_type } : null,
+      cover: cover ? { mediaUrl: cover.media_url, mediaType: cover.media_type } : null,
       owner: ownerProfile.data ? {
         id: (ownerProfile.data as any).id,
         name: ownerNameAllowed ? (ownerProfile.data as any).name : null,
