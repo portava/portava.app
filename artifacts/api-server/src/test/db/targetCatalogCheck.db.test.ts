@@ -323,3 +323,23 @@ describe("the receipt check of a target, on the four functions that hand a Roam 
       assert.deepEqual(added(`REVOKE EXECUTE ${on} FROM service_role;`), line("object missing", "service_role"));
     });
 });
+
+describe("4475 memory tag decisions", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
+  it("detects loss of the removal guard with the migration receipt intact", () => {
+    const run = inside(`DO $test$
+    DECLARE
+      original text := pg_get_functiondef('public.memory_kernel_execute(jsonb)'::regprocedure);
+      changed text := replace(original, 'AND (v_status = ''removed'' OR status <> ''removed'')', '');
+    BEGIN
+      IF original = changed THEN RAISE EXCEPTION '4475 approval condition missing'; END IF;
+      EXECUTE changed;
+    END $test$;`);
+    stops(run, [/^STOP \| body differs \| public\.memory_kernel_execute\(jsonb\) \(row 393\): /]);
+  });
+
+  it("keeps the 4475 trip memory writer restricted to the service", () => {
+    stops(inside("GRANT EXECUTE ON FUNCTION public.insert_trip_memory_once(jsonb) TO authenticated;"), [
+      /^STOP \| unexpected grant to authenticated \| public\.insert_trip_memory_once\(jsonb\) \(row 393\): found EXECUTE$/,
+    ]);
+  });
+});

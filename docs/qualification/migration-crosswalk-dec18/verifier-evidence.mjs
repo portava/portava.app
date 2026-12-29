@@ -111,6 +111,7 @@ export const followupControls = new Map([
   ['4470', triggerGone('trip_members', 'trip_members_open_link_guard')],
   ['4471', fnGone('trip_kernel_execute(jsonb)')],
   ['4472', fnGone('rab_set_public_rating(uuid)')],
+  ['4475', fnGone('memory_kernel_execute(jsonb)')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

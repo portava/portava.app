@@ -322,7 +322,7 @@ for this spec (there are none).
 
 | id | Requirement | Bucket | Evidence / divergence | Attr |
 |---|---|---|---|---|
-| H1 | Canonical Memory facts independent of viewer layout and AI narrative | NB | `memories` rows are read and serialized straight to the client (`artifacts/api-server/src/routes/memories.ts:3258#function mapMemory`, the one serialization point every Memory response spreads); there is no fact layer beneath a projection | |
+| H1 | Canonical Memory facts independent of viewer layout and AI narrative | NB | `memories` rows are read and serialized straight to the client (`artifacts/api-server/src/routes/memories.ts:3266#function mapMemory`, the one serialization point every Memory response spreads); there is no fact layer beneath a projection | |
 | H2 | Automatic Memories private-first; publishing always a separate projection decision | BBW | `routes/stories.ts:585-620` — "save to Highlight" hard-codes `visibility: "public"` regardless of the source Story's audience (close-friends, allow-lists). Publishing is not a decision; it is a side effect | pre |
 | H3 | AI may summarize supported evidence but may not manufacture historical facts | NB | No AI path over Memories exists; no guard exists either | |
 | H4 | Planned/saved/nearby never represented as "experienced" without occurrence evidence or user confirmation | **BAC** | `routes/geofence.ts:836-888` (a stamp requires an actual check-in, then only a *suggested* memory) and `routes/location.ts:416-456` (GPS city stamp → *suggested* memory). Suggestions are inert until explicit acceptance (`services/passport/PassportMemoryService.ts:150`). Matches §6's "GPS proximity: weak alone; typically candidate-level only" | pre |
@@ -1364,7 +1364,7 @@ stated reasons.
 | H163 | MemoryTimelineProjection — owner private timeline | BBW | Defined in the registry and unreachable. What ships is `travel-buddy-standalone/src/lib/memoryTimeline.ts:2#memoryTimeline`, a pure CLIENT-side month grouping over `passport_memories` that declares itself Passport §15 — not a server projection and not over Memories |
 | H164 | PassportMemoryProjection | BBW | Defined in the registry. The shipped artifact is `artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:19#Discovery`, which projects Passport artefacts to four consumers, not Memories |
 | H165 | ProfileHighlightProjection — audience-specific profile | BBW | Defined, with a viewer-aware filter and a seven-field whitelist. `routes/highlights.ts` still returns raw highlight rows filtered by viewer permission; no audience-specific narrowing |
-| H166 | TripMemoryProjection — trip recap | **BAC** | Defined and scoped by `trip_id`, and **consumed since section J** by `artifacts/api-server/src/routes/memories.ts:3058#router.get` — §23's ladder runs per row BEFORE the builder, §10's person ladder narrows `people` before the builder sees a tag, and the eight-field whitelist is what keeps `caption` and the coordinate off the wire. (The row's old evidence, *"`GET /trips/:tripId/memory` returns a raw list"*, was falsified in §H.7 — that route returns a single `{ memory }` and always did.) **CEILING: the recap is built per request and NOT registered**, (H174; this local source check does not establish migration 2730's deployment status), so there is no registration to revoke and `sourceVersion` travels on the response instead of being stored |
+| H166 | TripMemoryProjection — trip recap | **BAC** | Defined and scoped by `trip_id`, and **consumed since section J** by `artifacts/api-server/src/routes/memories.ts:3066#router.get` — §23's ladder runs per row BEFORE the builder, §10's person ladder narrows `people` before the builder sees a tag, and the eight-field whitelist is what keeps `caption` and the coordinate off the wire. (The row's old evidence, *"`GET /trips/:tripId/memory` returns a raw list"*, was falsified in §H.7 — that route returns a single `{ memory }` and always did.) **CEILING: the recap is built per request and NOT registered**, (H174; this local source check does not establish migration 2730's deployment status), so there is no registration to revoke and `sourceVersion` travels on the response instead of being stored |
 | H167 | PlaceMemoryProjection — owner's history at a place | BBW | Defined, and it computes `visit_index`. §25's `ENTITY_MERGE_AFTER_MEMORY_CREATION` now exercises it across a canonical-place merge. Unreachable |
 | H168 | PeopleMemoryProjection — shared-history view | BBW | Defined, and it requires an APPROVED tag: a pending or removed tag is not a shared experience. Unreachable |
 | H169 | CompassMemoryProjection — minimal authorized retrieval facts | BBW | Defined at `artifacts/api-server/src/services/memoryProjections/projectionRegistry.ts:392#id`, structure and identity only, every row carrying a historical qualifier. No Compass tool reads it |
@@ -2305,7 +2305,7 @@ Three more things a Compass reader should know:
 
 **Two citations in `census-telegraph.md` were REPOINTED, and nothing else in that document was
 read or changed.** Both named line 1712 of `routes/memories.ts` with the anchor `state`; this pass's edits to that
-file moved it to `artifacts/api-server/src/routes/memories.ts:3968#state`, and
+file moved it to `artifacts/api-server/src/routes/memories.ts:3976#state`, and
 `check:doc-citations` named both. (The stale number is written out in words here rather than in
 citation form: reproducing a broken `path:line#anchor` inside a note about it is itself a broken
 citation, which this section learned by doing it.) The claim they carry — "applies
@@ -3443,7 +3443,7 @@ and was never re-asserted.
 
 | what | where | why it is there and not somewhere else |
 |---|---|---|
-| Location protection moved INTO the list serializer | `artifacts/api-server/src/routes/memories.ts:3313#async function enrichMemories` and `artifacts/api-server/src/routes/memories.ts:3323#const safeRows` | It was the CALLER's job and one caller did not know. Every list response on this surface goes through this one function, so a fifth list read cannot omit the protection without omitting the serializer. It cannot be applied twice by accident either: coarsening is a grid snap, not an idempotent clamp, so `GET /memories` stopped pre-protecting in the same change |
+| Location protection moved INTO the list serializer | `artifacts/api-server/src/routes/memories.ts:3321#async function enrichMemories` and `artifacts/api-server/src/routes/memories.ts:3331#const safeRows` | It was the CALLER's job and one caller did not know. Every list response on this surface goes through this one function, so a fifth list read cannot omit the protection without omitting the serializer. It cannot be applied twice by accident either: coarsening is a grid snap, not an idempotent clamp, so `GET /memories` stopped pre-protecting in the same change |
 | §10 clamp on the third Highlight read | `artifacts/api-server/src/routes/highlights.ts:1341#applyLocationPrecision` | Matches the two existing call sites exactly. **No owner bypass was introduced**, because neither existing call site has one — `GET /highlights/active` clamps the viewer's own Highlights — while the Memory sibling `protectMemoryRow` does bypass. Matching what exists can only narrow disclosure; inventing a bypass on one of three routes would widen it |
 | `readProjectionPolicies(null, …)` answers `unreadable` | `artifacts/api-server/src/services/highlights/highlightProjectionPolicy.ts:381#no service client is configured` | `getServiceClient()` can return null and the profile read tolerates that for its author lookup. `absent` means "this deployment has no such control"; a missing client means "there IS a control and we cannot see it". Deciding it in the function rather than at each call site is what stops the third caller picking the other one |
 | Field preconditions on the existing command writer | The local 4042 candidate compares typed original field values under the Memory row lock (`artifacts/api-server/src/migrations/4042_memory_field_conflicts.sql:85#SELECT * INTO v_edit_base`) and returns a field conflict (`artifacts/api-server/src/migrations/4042_memory_field_conflicts.sql:90#RETURN jsonb_build_object`). | The earlier state-only route compare-and-swap has been retired locally. Edited fields, state and related audience/location/time fields carry their original values; independent edits can merge. Corrections, canonical fields, event, outbox and receipt commit together. Local verification is recorded in HM-004; rollout is still pending. |
@@ -3559,7 +3559,7 @@ test, which is why the "after" count is 8 and not 6.
 | id | was | now | the correction |
 |---|---|---|---|
 | H241 | C | **C** | The row's evidence names one importer, `routes/highlights.ts`, and one module. The invariant now holds on four reads across both surfaces; the two that were not enforcing it are named in H.1. Verdict unchanged and the reason is in H.4 |
-| H166 | W | **W** | The row reads *"`GET /trips/:tripId/memory` returns a raw list"*. It does not and did not: `artifacts/api-server/src/routes/memories.ts:3000#memory: {` returns a single `{ memory }` object for the canonical trip Memory, scoped to the trip OWNER. At this historical pass the separate gap was an unconsumed `TripMemoryProjection`; section J subsequently added the local recap consumer at `artifacts/api-server/src/routes/memories.ts:3058#router.get("/trips/:tripId/memories/recap"`. This W/W row records the earlier correction, not a current absence claim or a new deployment/readiness grade |
+| H166 | W | **W** | The row reads *"`GET /trips/:tripId/memory` returns a raw list"*. It does not and did not: `artifacts/api-server/src/routes/memories.ts:3008#memory: {` returns a single `{ memory }` object for the canonical trip Memory, scoped to the trip OWNER. At this historical pass the separate gap was an unconsumed `TripMemoryProjection`; section J subsequently added the local recap consumer at `artifacts/api-server/src/routes/memories.ts:3066#router.get("/trips/:tripId/memories/recap"`. This W/W row records the earlier correction, not a current absence claim or a new deployment/readiness grade |
 | H165 | W | **W** | E.5 declined this row on the ground that *"nothing in this repository can tell you which clients read those shapes"*. That is too strong and the next lane should not inherit it. travel-buddy-standalone/src/services/highlights.ts line 172, `fetchUserHighlights`, calls `GET /api/users/${userId}/highlights` and maps `location_name` / `location_city` / `location_country`; travel-buddy-standalone/src/services/memories.ts line 270 calls `GET /api/users/${userId}/memories`. (Client paths are given in words for the same scope-coverage reason as H.6 item 5: this census grades the API server, and citing the client would claim otherwise.) ONE client is in this tree and is measurable — the repository's own convention is to measure it, which is how `memoryCommandBus.ts` established that `updateMemory` has zero production callers. What is NOT measurable is the mobile client: `docs/architecture/mobile-reachability-ledger.md` is pinned to `22ab17151b98adcaf81b5bc976cf1502043f535f` and must not track HEAD. **The honest blocker is "one of two clients is readable", not "no client is"** |
 
 ### H.8 Files changed outside this lane, named loudly
@@ -3712,14 +3712,14 @@ about the world made out of a failure to look at it. Far worse, an unreadable `t
 `members === null`, `crewIds === []`, and **the handler went on to write** a `visibility: 'trip_crew'`
 Memory with an empty crew. §22 forbids fabricating participant links; an empty crew the server never
 managed to read is exactly that, and it is durable. Both reads are now bound at
-`artifacts/api-server/src/routes/memories.ts:2780#if (tripErr) {` and
-`artifacts/api-server/src/routes/memories.ts:2799#if (membersErr || !Array.isArray(members)) {`, each refusing with
+`artifacts/api-server/src/routes/memories.ts:2788#if (tripErr) {` and
+`artifacts/api-server/src/routes/memories.ts:2807#if (membersErr || !Array.isArray(members)) {`, each refusing with
 `degraded_unavailable` — this codebase's established answer for *"the check could not be
 performed"*, as distinct from *"the check was performed and failed"*. **Nothing is written on either
 arm**, so a retry yields one Memory and not a second.
 
 **(b) `GET /trips/:tripId/memory` had the same 404-from-a-failure on its own `trips` read**, bound at
-`artifacts/api-server/src/routes/memories.ts:2923#"trip-memory: trips read failed — refusing rather than answering not_found");`.
+`artifacts/api-server/src/routes/memories.ts:2931#"trip-memory: trips read failed — refusing rather than answering not_found");`.
 
 **(c) `DELETE /memories/:id/items/:itemId` discarded a storage failure into a `try/catch` that never
 ran.** supabase-storage-js resolves with `{ data: null, error }` rather than throwing, so the catch
@@ -3738,9 +3738,9 @@ would be a lie in the other direction.
 six Memory-writing routes all read the envelope. It now dispatches through the same path as
 `POST /memories` — kernel when `memory_kernel_enabled` is on, the byte-identical direct write when it
 is off, an audit line either way — at
-`artifacts/api-server/src/routes/memories.ts:2837#const created = await dispatchMemoryCommand<any>({`,
+`artifacts/api-server/src/routes/memories.ts:2845#const created = await dispatchMemoryCommand<any>({`,
 with `requireIdempotencyKey` read before any database access at
-`artifacts/api-server/src/routes/memories.ts:2755#const idempotencyKey = requireIdempotencyKey(req, res);`
+`artifacts/api-server/src/routes/memories.ts:2763#const idempotencyKey = requireIdempotencyKey(req, res);`
 so a malformed key is refused without the server having looked at anything.
 
 The crew tagging is guarded by `!created.duplicate` for the reason `POST /memories` already skips it:
@@ -3888,7 +3888,7 @@ when the owner gave one and by `created_at` when they did not — a RECORDING ti
 carries `momentsOnRecordedTime` so a day bucket built from upload timestamps is never presented as a
 day of someone's life. `occurred_timezone` does not exist either, so `timezoneBasis` is `"utc"`.
 
-**4. §18's registry, consumed.** `artifacts/api-server/src/routes/memories.ts:3058#router.get`
+**4. §18's registry, consumed.** `artifacts/api-server/src/routes/memories.ts:3066#router.get`
 (`GET /trips/:tripId/memories/recap`) serves `TripMemoryProjection`.
 
 A NEW route, deliberately: `GET /trips/:tripId/memory` returns a single `{ memory }` that a shipped
@@ -3918,7 +3918,7 @@ is a row it silently does not read.*
 
 | id | was | now | why |
 |---|---|---|---|
-| H166 | BBW | **BAC** | `TripMemoryProjection` is consumed by `artifacts/api-server/src/routes/memories.ts:3058#router.get`. §18's blanket reason for the whole block — nothing outside tests imports the registry — is false as of this section, and the preamble is corrected above. **§E.5 declined this row as "risk-blocked", on the ground that it "changes a live response shape" and "nothing in this repository can tell you which clients read those shapes". That objection is answered rather than ignored: no shipped shape changes here.** `GET /trips/:tripId/memory` is byte-identical; the recap is a NEW path, and §H.7 has since measured that the one readable client calls `/api/users/:id/memories` and `/api/users/:id/highlights` and neither of those moves either. **Ceiling, stated rather than implied:** the recap is built per request and NOT registered, because H174's table is 2730 |
+| H166 | BBW | **BAC** | `TripMemoryProjection` is consumed by `artifacts/api-server/src/routes/memories.ts:3066#router.get`. §18's blanket reason for the whole block — nothing outside tests imports the registry — is false as of this section, and the preamble is corrected above. **§E.5 declined this row as "risk-blocked", on the ground that it "changes a live response shape" and "nothing in this repository can tell you which clients read those shapes". That objection is answered rather than ignored: no shipped shape changes here.** `GET /trips/:tripId/memory` is byte-identical; the recap is a NEW path, and §H.7 has since measured that the one readable client calls `/api/users/:id/memories` and `/api/users/:id/highlights` and neither of those moves either. **Ceiling, stated rather than implied:** the recap is built per request and NOT registered, because H174's table is 2730 |
 | H105 | BBW | **BBW** | **NOT MOVED, and the refusal is inherited rather than re-argued.** The build is real — `deriveChapterThemes` is the theme producer `buildLifeChapters` never had, without which the LIFE_CHAPTER level could only ever be empty — and `GET /memories/graph` reaches it. But §E.5 filed H104/H105 **product-blocked** with the sentence *"Inventing an endpoint to move two rows is scoring"*, and that objection applies to this endpoint exactly as written. The endpoint is offered, the evidence is corrected, and the verdict is left where a previous pass put it. **Owner decision: does the product want a §13 compression surface?** If yes, this row is a re-read away from C; if no, the code should not exist |
 | H104 | BBW | **BBW** | Two reasons now, not one. §E.5's product block above, and a rung: `EPISODE` is structurally empty at this tree because no moment carries an `episode_id` (`memory_episodes` is not deployed, H8), and fabricating episodes from proximity inside a route would be the detector §7 already specifies, built in the wrong place. DAY, TRIP and SEASON are real |
 | H189 | W | **W** | **HALF CLOSED, and it is the half §D.4 and §E.5 both named.** `compass_feed_cache` IS now invalidated on a Memory visibility change and on a delete, by `artifacts/api-server/src/services/memory/memoryAudienceRevocation.ts:305#revokeMemoryAudienceCaches`. §E.5 said in advance that *"closing the cache half alone does not move the row"*; it does not, and it is not moved. W stands because narrowing a `public` Memory has a losing audience nobody can enumerate, and because the Compass GRAPH derivative is still revoked only on the daily rebuild |
@@ -4391,7 +4391,7 @@ sections and is the most useful number in this document.
 4. **`docs/architecture/mobile-reachability-ledger.json`, entry for `/api/users/:userId/memories`:**
    its `"handler"` names artifacts/api-server/src/routes/memories.ts at line 1407. That line WAS `  }` inside the
    `PATCH /memories/:id` handler before this section and is `  }` inside it after. The handler it
-   names is at `artifacts/api-server/src/routes/memories.ts:3203#router.get`. **This citation was
+   names is at `artifacts/api-server/src/routes/memories.ts:3211#router.get`. **This citation was
    wrong before this lane touched anything** — it resolved, and it resolved onto real-but-wrong
    code. The ledger is pinned per §H.7 and is not this lane's file; the exact repoint is handed
    over in M.7.
@@ -4471,9 +4471,9 @@ unreadable table and the `?? []` beneath turned that into a 200 saying the Memor
 photographs and that nobody was there.
 
 **The sibling path in the same file already refused.** The trip recap binds both errors and answers
-`degraded_unavailable` — `artifacts/api-server/src/routes/memories.ts:3128#memory_items` reads
+`degraded_unavailable` — `artifacts/api-server/src/routes/memories.ts:3136#memory_items` reads
 *"refusing rather than reporting a trip with no photographs"* and
-`artifacts/api-server/src/routes/memories.ts:3133#memory_tags` reads *"refusing rather than
+`artifacts/api-server/src/routes/memories.ts:3141#memory_tags` reads *"refusing rather than
 reporting a trip nobody shared"*. Same two tables, same question, and the single read answered it
 with a confident empty list. The guard is now at
 `artifacts/api-server/src/routes/memories.ts:1810#items.error`.
@@ -4520,10 +4520,10 @@ error**: the six `blocks` reads in `routes/highlights.ts` and `routes/memories.t
 `readResurfacingSuppressionsForOwners`, `resolveRevocationTargets` and `readProjectionSources`.
 §D, §F, §H and §J did that work. At this section's historical pass, the reads still discarding an error were
 **content** reads. This inventory is retained as history; §O.4 subsequently repaired the Memory cover failures:
-`routes/memories.ts:855#userCols` and `:865#savedItems` (`isSaved` reads as false), `routes/memories.ts:2963#media_url` (the trip
-Memory cover read; now refused on failure at `routes/memories.ts:2974#if (coverRow.error)`), `routes/memories.ts:3328#coverRows` (the feed's cover, owner and
+`routes/memories.ts:855#userCols` and `:865#savedItems` (`isSaved` reads as false), `routes/memories.ts:2971#media_url` (the trip
+Memory cover read; now refused on failure at `routes/memories.ts:2982#if (coverRow.error)`), `routes/memories.ts:3336#coverRows` (the feed's cover, owner and
 like reads), `routes/highlights.ts:1307#viewedRows`, `:1325#avatar_url`, `:1590#profileRows` (view/like counts and the author profile).
-These were content-degradation findings, not privacy leaks. Current Memory cover failures refuse (`routes/memories.ts:3352#if (coverRows.error)`); the engagement fields still degrade with a logged error. No grade is changed by this citation repair.
+These were content-degradation findings, not privacy leaks. Current Memory cover failures refuse (`routes/memories.ts:3360#if (coverRows.error)`); the engagement fields still degrade with a logged error. No grade is changed by this citation repair.
 
 ### M.7 Files changed outside this lane, and one request handed over
 
@@ -4531,7 +4531,7 @@ These were content-degradation findings, not privacy leaks. Current Memory cover
 
 - `docs/architecture/census-telegraph.md` — TWO citations, at its lines 1897 and 1935, both
   pointing at line 2762 of `routes/memories.ts` with the anchor `#state`, repointed to
-  `routes/memories.ts:3968#published`. The superseded value is written out in words rather than in
+  `routes/memories.ts:3976#published`. The superseded value is written out in words rather than in
   the parseable `file:NNN#anchor` form, because `check:doc-citations` reads a quoted stale citation
   as a live one and fails on it — a document that records what it repointed must not re-assert it. This is a POINTER, not a judgement: the
   line they name, `(q as any) = (q as any).eq("state", "published");`, occurs exactly ONCE in the
@@ -4555,7 +4555,7 @@ These were content-degradation findings, not privacy leaks. Current Memory cover
   behalf: both of telegraph's citations into this file land on `GET /memories`'s public-feed state
   filter, and the change is a guard inside `GET /memories/:id`, a different handler.
 - `docs/architecture/mobile-reachability-ledger.json` — the `/api/users/:userId/memories` entry's
-  `"handler"` should read `artifacts/api-server/src/routes/memories.ts:3203#router.get`, not line 1407. It was
+  `"handler"` should read `artifacts/api-server/src/routes/memories.ts:3211#router.get`, not line 1407. It was
   wrong before this lane touched the file and it is wrong by ~1,300 lines, not by this section's 35.
 
 ### M.8 What would turn this red
@@ -4611,7 +4611,7 @@ change is in place. The second request proposed moving the handler recorded for
 to line 2958 of the Memories route file. The reviewer had found a closing brace
 in the PATCH handler and the GET route at line 2765 in a different revision.
 **That request was refused.** The ledger refers to the pinned revision below.
-For the current route see `artifacts/api-server/src/routes/memories.ts:3203#router.get("/users/:userId/memories"`.
+For the current route see `artifacts/api-server/src/routes/memories.ts:3211#router.get("/users/:userId/memories"`.
 
 ### N.1 The entry is right, and it is right at the commit it is pinned to
 
@@ -4898,12 +4898,12 @@ table is read by three other handlers in the same file and none of them bound it
   `isSaved: false` and **nothing anywhere recorded it** — neither the response nor the log.
 
 The fix keeps ONE rule for `memory_items` across all four read paths in the file.
-`artifacts/api-server/src/routes/memories.ts:3352#if (coverRows.error)` and
-`artifacts/api-server/src/routes/memories.ts:2974#if (coverRow.error)` refuse with
+`artifacts/api-server/src/routes/memories.ts:3360#if (coverRows.error)` and
+`artifacts/api-server/src/routes/memories.ts:2982#if (coverRow.error)` refuse with
 `degraded_unavailable`; the refusal is returned to the CALLER rather than sent from the helper,
 because `enrichMemories` holds no `res` and a helper that could only log would leave both handlers
 unable to tell an empty page from a broken one — which is the defect, not the fix. The result type
-is at `artifacts/api-server/src/routes/memories.ts:3288#type EnrichedMemories`. The engagement and
+is at `artifacts/api-server/src/routes/memories.ts:3296#type EnrichedMemories`. The engagement and
 identity reads degrade, bound and logged, and the `collections` read now binds both errors AND its
 `catch` (`artifacts/api-server/src/routes/memories.ts:855#error: colErr`).
 
@@ -6322,11 +6322,11 @@ Every piece is controlled evidence: component and route tests on fakes, never pr
 
 - **`POST /memories/:id/share`** answered `{ok:true}` for any id and did nothing.
   - It is now the share **gate**, with the save route's readability rule: owner, block check, §23 `canReadMemory` "single". It answers the Telegraph §5 `MEMORY` reference. Nothing is written.
-  - The line change is neutral at `artifacts/api-server/src/routes/memories.ts:2735#answerMemoryShare`, and the body sits at the foot, `artifacts/api-server/src/routes/memories.ts:3597#answerMemoryShare`.
+  - The line change is neutral at `artifacts/api-server/src/routes/memories.ts:2743#answerMemoryShare`, and the body sits at the foot, `artifacts/api-server/src/routes/memories.ts:3605#answerMemoryShare`.
   - A refusal is the same `not_found` as a missing Memory, so the gate is not an oracle.
 - **`GET /me/stories`**, at `artifacts/api-server/src/routes/stories.ts:1044#router.get`, lists the owner's own live stories (see the ops doc).
 - **From `95e208dbe`:**
-  - `GET /me/saved-memories`, at `artifacts/api-server/src/routes/memories.ts:3523#router.get`;
+  - `GET /me/saved-memories`, at `artifacts/api-server/src/routes/memories.ts:3531#router.get`;
   - the Shared Moment participation reads, at `artifacts/api-server/src/routes/sharedMoments.ts:420#router.get`;
   - tag notifications that land on `/memory/<id>`.
 
@@ -6507,7 +6507,7 @@ faked network), not production.
 
 1. **A trip Memory could be created twice** (Memories from trips, server).
    - With the kernel flag off, §19's idempotency key dedupes nothing (H175). A retry after a dropped response wrote a second trip-crew Memory and tagged the whole crew again.
-   - `POST /trips/:tripId/memory` now answers the owner's existing live trip Memory (`200`, `existing: true`, `taggedCount: 0`). The call is line-neutral at `artifacts/api-server/src/routes/memories.ts:2816#answerExistingTripMemory`. The guard is at the foot, at `artifacts/api-server/src/routes/memories.ts:3646#async function answerExistingTripMemory`.
+   - `POST /trips/:tripId/memory` now answers the owner's existing live trip Memory (`200`, `existing: true`, `taggedCount: 0`). The call is line-neutral at `artifacts/api-server/src/routes/memories.ts:2824#answerExistingTripMemory`. The guard is at the foot, at `artifacts/api-server/src/routes/memories.ts:3654#async function answerExistingTripMemory`.
    - An unreadable pre-read refuses `degraded_unavailable` before any write. A deleted Memory does not count.
 2. **The trip screen read every failure as "no Memory"** (Memories from trips, client).
    - A 503 or a dropped connection showed the owner "Create a memory from this trip", and everybody else "No memory for this trip yet".
@@ -7281,7 +7281,7 @@ Same branch and rules as §AF. One migration was WRITTEN and applied to no datab
   - The recap-suppressing controls are DO_NOT_INCLUDE_IN_RECAPS and KEEP_PRIVATE_FOREVER (`artifacts/api-server/src/services/memoryProjections/projectionRegistry.ts:802#export const RECAP_SUPPRESSING_CONTROLS`). That is `CONTROL_EFFECTS`'s own list; DO_NOT_RESURFACE does not suppress a recap.
   - The controls are read by `readProjectionSources`, and the source version folds them in, so a control change makes the registration STALE (`artifacts/api-server/src/services/memoryProjections/projectionRegistry.ts:567#if (controls?.state === "unreadable") per["controls"]`). With no control set, the version is byte-identical to what it was before.
   - The live route reads the same controls.
-- **Unreadable controls REFUSE the recap.** The route answers 503 (`artifacts/api-server/src/routes/memories.ts:3176#if (recapControls.state === "unreadable")`). A derivation returns `source_unavailable` (`artifacts/api-server/src/services/memoryProjections/derivativeRegistry.ts:213#if (def.id === "TripMemoryProjection" && sources.value.memoryControls`). A recap never carries a Memory its owner may have kept out, and it is never an empty answer standing in for a failed read.
+- **Unreadable controls REFUSE the recap.** The route answers 503 (`artifacts/api-server/src/routes/memories.ts:3184#if (recapControls.state === "unreadable")`). A derivation returns `source_unavailable` (`artifacts/api-server/src/services/memoryProjections/derivativeRegistry.ts:213#if (def.id === "TripMemoryProjection" && sources.value.memoryControls`). A recap never carries a Memory its owner may have kept out, and it is never an empty answer standing in for a failed read.
 - **The §5 recaps and On This Day are unchanged, by design.** They resurface no scrapbook Memory at all: `passport:memory` is in neither resurfaceable set, under §5's fail-closed valence rule. A pin test fails if `passport:memory` is added there before the controls are honoured. The "What Portava Remembers" listing is the owner's explicit view, and `CONTROL_EFFECTS.DO_NOT_RESURFACE` leaves explicit retrieval unaffected.
 - **The tests:** `artifacts/api-server/src/test/memoryResurfacingControls.test.ts:251#GET /trips/:tripId/memories/recap leaves out`, `artifacts/api-server/src/test/memoryResurfacingControls.test.ts:264#unreadable controls: the recap is REFUSED`, `artifacts/api-server/src/test/memoryResurfacingControls.test.ts:277#the registered TripMemoryProjection` and `artifacts/api-server/src/test/memoryResurfacingControls.test.ts:300#a Memory carrying DO_NOT_RESURFACE`. 9 of 9 mutants were killed.
 - **The Compass memory tools are lane L's** (`MemoryCompassTools.ts`), and this lane did not touch them. They must honour DO_NOT_RESURFACE (no proactive mention) and RETAIN_BUT_DO_NOT_PERSONALIZE (not used to personalize), and must treat unreadable controls as both, through `readMemoryControls`.
@@ -7331,7 +7331,7 @@ Where this section and §AF to §AK disagree, this section is the later statemen
 4. **Place, venue and event ids follow the owner's rung** (lane L's finding, the same class as H2-2).
    - Every non-owner read in `routes/memories.ts` runs through `protectMemoryRow`. It now nulls `place_id`, `canonical_location_id` and `event_id` unless the effective ceiling is the venue tier: the rung is exact or venue, and no Hidden-Gem ceiling is coarser (`artifacts/api-server/src/routes/memories.ts:192#ceiling === "place" ? {}`).
    - An unreadable gate gives no id, and so does a missing or off-ladder rung, because each clamps to 'hidden'.
-   - The trip recap runs the same protection (`artifacts/api-server/src/routes/memories.ts:3823#async function protectRecapRows`).
+   - The trip recap runs the same protection (`artifacts/api-server/src/routes/memories.ts:3831#async function protectRecapRows`).
    - The shared crew build carries a place id only at exact or venue (`artifacts/api-server/src/services/memoryProjections/projectionRegistry.ts:857#export function venueIdFor(`). The registry reads no rung, so in practice a crew derivative carries no place id at all: fail closed.
    - With the flag off, the status quo before 2338 stands, as it does for coordinates.
    - The tests start at `artifacts/api-server/src/test/memoryLocationPrecision.test.ts:667#§AL — place, venue and event ids`. They cover every rung on the detail read and five non-owner sites; each site has a control that must serve the id, over a fake that drops an unselected `location_precision`.
@@ -7359,8 +7359,8 @@ Same branch and rules as §AF. The lead assigned this as a privacy fix ahead of 
   - In the same file, the public-read policy is re-created so that an `only_me` photo is not publicly readable (`artifacts/api-server/src/migrations/3672_memory_item_visibility.sql:65#CREATE POLICY memory_items_public_read`).
 - **Server readers fail closed.** The hidden set is a separate read (`artifacts/api-server/src/services/memory/memoryItemVisibility.ts:41#export async function hiddenItemKeys(`). A missing column means none can be hidden, which is true. Any other failure refuses the read.
   - The detail read drops a hidden photo for a non-owner (`artifacts/api-server/src/routes/memories.ts:1818#const hiddenItems = memory.owner_id === user.id`).
-  - The trip Memory cover withholds one (`artifacts/api-server/src/routes/memories.ts:2992#const coverHidden =`).
-  - The list covers withhold one: the feed, the profile lists and the saved shelf (`artifacts/api-server/src/routes/memories.ts:3379#const hiddenCovers =`).
+  - The trip Memory cover withholds one (`artifacts/api-server/src/routes/memories.ts:3000#const coverHidden =`).
+  - The list covers withhold one: the feed, the profile lists and the saved shelf (`artifacts/api-server/src/routes/memories.ts:3387#const hiddenCovers =`).
   - The owner sees every photo.
 - **The owner's switch:** `artifacts/api-server/src/routes/memoryItemVisibility.ts:17#router.put("/memories/:id/items/:itemId/visibility"`.
 - **The tests:** `artifacts/api-server/src/test/memoryItemVisibility.test.ts:147#a non-owner gets neither its URL nor its caption`, `artifacts/api-server/src/test/memoryItemVisibility.test.ts:162#FAIL CLOSED: the hidden-set read fails` and `artifacts/api-server/src/test/memoryItemVisibility.test.ts:184#the private cover is withheld from a non-owner`. Each cover site has a control that must serve the cover. 10 of 10 mutants were killed.
@@ -7642,9 +7642,9 @@ Same branch and rules as §AF. Where this section and §AF to §AP disagree, thi
    - It runs BEFORE `protectMemoryRow`, so the owner's rung can still withhold the corrected id.
 2. **Every non-owner read in `routes/memories.ts`** calls it, and answers 503 when it fails:
    - the detail (`artifacts/api-server/src/routes/memories.ts:1845#const placedMemory = await placesForViewer(sc, [memory], user.id, new Date());`);
-   - the trip Memory (`artifacts/api-server/src/routes/memories.ts:2996#const placedTripMemory = await placesForViewer(`);
-   - every list a non-owner reads — `GET /memories`, `GET /users/:userId/memories`, the saved shelf — through `enrichMemories` (`artifacts/api-server/src/routes/memories.ts:3322#const placedRows = await placesForViewer(sc, rows, viewerId, new Date());`);
-   - the crew's trip recap (`artifacts/api-server/src/routes/memories.ts:3836#const placed = await placesForViewer(sc, withRung, viewerId, new Date());`, refused at `artifacts/api-server/src/routes/memories.ts:3176#const protectedRecap = await protectRecapRows(sc, readable, user.id);`).
+   - the trip Memory (`artifacts/api-server/src/routes/memories.ts:3004#const placedTripMemory = await placesForViewer(`);
+   - every list a non-owner reads — `GET /memories`, `GET /users/:userId/memories`, the saved shelf — through `enrichMemories` (`artifacts/api-server/src/routes/memories.ts:3330#const placedRows = await placesForViewer(sc, rows, viewerId, new Date());`);
+   - the crew's trip recap (`artifacts/api-server/src/routes/memories.ts:3844#const placed = await placesForViewer(sc, withRung, viewerId, new Date());`, refused at `artifacts/api-server/src/routes/memories.ts:3184#const protectedRecap = await protectRecapRows(sc, readable, user.id);`).
 3. **The registry.** Every projection whose whitelist carries `place_id` or `canonical_location_id` now reads places through the corrections, on both the derive side and the staleness side (`artifacts/api-server/src/services/memoryProjections/derivativeRegistry.ts:681#def.field_whitelist.includes("place_id")`). That is the Timeline, Trip, Compass, Place and MapTrail projections. The Public, People and ProfileHighlight projections carry no place at all.
 4. **The tests:**
    - a rejected place is never shown to a viewer on the detail, the feed or the trip Memory, while the owner's own detail shows the stored row (`artifacts/api-server/src/test/memoryCorrections.test.ts:771#a REJECTED place is never shown to a viewer`);
@@ -8591,10 +8591,10 @@ Branch `claude/b58-mem-canon`. Two migrations were WRITTEN and applied to no dat
 4. **The writers.**
    - **POST /memories** carries the owner's type in its insert (`artifacts/api-server/src/routes/memories.ts:502#memory_type: memoryTypeForWrite(canonGates.memoryType, d.memoryType)`).
    - **PATCH** sets or clears the type (`artifacts/api-server/src/routes/memories.ts:1989#patch.memory_type = d.memoryType`). It sends occurrence text ONLY with a new place (`artifacts/api-server/src/routes/memories.ts:1989#const patchOccurrenceName = d.placeId !== undefined`).
-   - **Create-from-trip** writes TRIP when the type column is enabled (`artifacts/api-server/src/routes/memories.ts:2828#memory_type: memoryTypeForWrite(tripCanonGates.memoryType, TRIP_MEMORY_TYPE)`).
+   - **Create-from-trip** writes TRIP when the type column is enabled (`artifacts/api-server/src/routes/memories.ts:2836#memory_type: memoryTypeForWrite(tripCanonGates.memoryType, TRIP_MEMORY_TYPE)`).
    - **A kept candidate** is written EPISODE (`artifacts/api-server/src/services/memory/episodeCandidates.ts:736#memory_type: memoryTypeForWrite(keepCanonGates.memoryType, CANDIDATE_MEMORY_TYPE)`).
    - **Text sources.** A provider pick's text comes from the client. Through the API, a catalog place's name comes from the trigger, never from the client (`artifacts/api-server/src/services/memory/memoryCanonicalFields.ts:155#export function occurrenceNameForWrite`). An owner writing their own row straight through PostgREST can set any text (item 5's ceiling).
-   - **The kernel path.** The local PATCH candidate requires the atomic kernel and writes canonical fields there, returning its committed row (`artifacts/api-server/src/routes/memories.ts:2016#atomicEdit: true,`, `artifacts/api-server/src/routes/memories.ts:2060#res.json({ memory: mapMemory(withCanonicalPayload`). PATCH no longer runs a second reconciliation write. Create and create-from-trip retain their existing reconciliation (`artifacts/api-server/src/routes/memories.ts:590#const createdCanon = await reconcileCanonicalFields`, `artifacts/api-server/src/routes/memories.ts:2892#const tripCanon = await reconcileCanonicalFields`). This describes the local candidate, not a completed rollout.
+   - **The kernel path.** The local PATCH candidate requires the atomic kernel and writes canonical fields there, returning its committed row (`artifacts/api-server/src/routes/memories.ts:2016#atomicEdit: true,`, `artifacts/api-server/src/routes/memories.ts:2060#res.json({ memory: mapMemory(withCanonicalPayload`). PATCH no longer runs a second reconciliation write. Create and create-from-trip retain their existing reconciliation (`artifacts/api-server/src/routes/memories.ts:590#const createdCanon = await reconcileCanonicalFields`, `artifacts/api-server/src/routes/memories.ts:2900#const tripCanon = await reconcileCanonicalFields`). This describes the local candidate, not a completed rollout.
 5. **The readers.**
    - **GET /memories/:id** reads both fields (`artifacts/api-server/src/routes/memories.ts:1846#const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead)`). A failed read is a 503.
    - **The H71 / H-16 / H-17 rule** (`artifacts/api-server/src/services/memory/memoryCanonicalFields.ts:244#export function occurrenceNameFor(`). The owner sees the stored text. Anyone else sees it only while the row they are served still carries the SAME non-empty stored place reference: after `placesForViewer` (the owner's corrections) and after `protectMemoryRow` (the §10 rung, the Hidden-Gem ceiling). A rejected or withheld place takes its name with it.
@@ -8976,7 +8976,7 @@ Branch `claude/b58-mem-metrics` (PR #725, including verifier fix round 1). No mi
   - `memory_tags_tagged_update` checks only `tagged_user_id` (`artifacts/api-server/baseline/20260819_baseline_structure.sql:29205#CREATE POLICY memory_tags_tagged_update`), so the tagged person writes every other column, `memory_id` included. A row re-pointed at another Memory makes its writer "tagged" there.
   - `memory_tags_owner_insert` and `memory_items_via_memory` check only that the caller owns the Memory (`artifacts/api-server/baseline/20260819_baseline_structure.sql:29187#CREATE POLICY memory_tags_owner_insert`, `artifacts/api-server/baseline/20260819_baseline_structure.sql:29128#CREATE POLICY memory_items_via_memory`): an owner tags anyone at any status, and attaches any URL as a photo.
 - **What the API applies and PostgREST did not.**
-  - Like and save read the Memory, check blocks and `canReadMemory`, and answer `not_found` for an invisible Memory and a missing one alike (`artifacts/api-server/src/routes/memories.ts:2573#router.post("/memories/:id/like"`, `artifacts/api-server/src/routes/memories.ts:2658#router.post("/memories/:id/save"`).
+  - Like and save read the Memory, check blocks and `canReadMemory`, and answer `not_found` for an invisible Memory and a missing one alike (`artifacts/api-server/src/routes/memories.ts:2581#router.post("/memories/:id/like"`, `artifacts/api-server/src/routes/memories.ts:2666#router.post("/memories/:id/save"`).
   - `GET /memories/:id/tags` skips `canReadMemory` for a tagged caller (`artifacts/api-server/src/routes/memories.ts:2432#const isTagged = !isOwner`). Correct for an honest tag row; a re-pointed one turns it into a read of a private Memory's participants.
   - `POST /memories/:id/items` refuses another user's storage object before the §17 command (`artifacts/api-server/src/routes/memories.ts:2220#if (origin.verdict === "foreign_storage")`).
 - **Executed** (PGlite, PostgreSQL 16.4, over the baseline's DDL, grants and policies for `memories` and the four tables, 3672 applied; four states: 2490 on and off, 3813 on and off). Before 3814, through the PostgREST role and JWT settings, each of these succeeded:
@@ -9430,7 +9430,7 @@ Measured on branch `claude/wave4-build-20261017` on 2026-10-17, against the work
 | row | was | now | evidence |
 | --- | --- | --- | --- |
 | H4 | W | **W** | **Both halves §W5.2 left open are now built, and the reader read finds one open reader and one residual.** (1) **The generic endpoints.** `POST /admin/stamps/award` and the internal `POST /stamps/award` hand the engine only what `decidePresenceAward` returns (`artifacts/api-server/src/services/passport/presenceAwardEvidence.ts:91#export async function decidePresenceAward(`, called at `artifacts/api-server/src/routes/adminStamps.ts:206#const decided = await decidePresenceAward(sc,` and `artifacts/api-server/src/routes/stamps.ts:822#const decided = await decidePresenceAward(sc, awardInput, evidence);`). On a presence slug, coordinates are refused, and a city or country is refused unless `evidence` names a check-in on a trip or a GPS stamp-eligible postcard, read for THIS person. With evidence, the place written is the evidence's own and the stamp's source becomes the evidence. Unreadable evidence is 503 and nothing is written. The award ratchet now pins both endpoints to the gate (`artifacts/api-server/src/test/stampAwardCallSites.test.ts:485#a caller-slug award endpoint passes its place through the presence evidence gate`). (2) **The readers.** Every non-test read of `user_stamps` is enumerated and classified: 48 reads in 23 files, and every file that names the table (30) is pinned with its literal count, so a dynamic `.from(table)` is caught too (`artifacts/api-server/src/test/stampReaderCallSites.test.ts:63#const REGISTRY: readonly ReadSite[] = [`). One rule, in one module, decides what a reader may say: a stamp's place is named, counted, pinned or used to key a feed only for a presence stamp whose own source's occurrence evidence is read and holds (`artifacts/api-server/src/services/passport/stampPresenceView.ts:180#export async function readStampPresenceView(`). 22 reads apply it: the Passport's Countries/Cities, shared cities, journeys, the unified shelf, every `routes/stamps.ts` list and single stamp, the showcase, the admire notification, the public share page, the crawler preview, Compass's visited edges and its AI context, the criteria engine's been-there metrics, and the post-trip projection. A read for someone other than the owner also drops a presence stamp whose evidence does not hold (`artifacts/api-server/src/services/passport/stampPresenceView.ts:155#presenceClaimHolds: (row) =>`). **What still stops C.** (a) **One open reader, another lane's file:** the Telegraph STAMP share card prints `[city, country]` without the rule (its entry in the reader registry, stampReaderCallSites.test.ts, then read `verdict: "open"`; closed the same day, see the correction at the end of this file). The change it needs is written into the registry. (b) **The historical rows (OD-1012-STAMP-4).** The owner's own row-offset-paged list (`GET /stamps/me`) still shows the NAME of a completion stamp minted for a trip nobody took. Its place is withheld. Three head counts (Stamps Earned, profile insights, the `/stamps/me` total) still count those rows. Removing them is the data repair, which this lane does not do |
-| H182 | W | **W** | **The two gaps §W5.2 named are closed, and one premise is corrected.** (1) **List covers** select renditions the way `GET /memories/:id` does, through the one list serializer, so `GET /memories`, `GET /users/:id/memories` and `GET /me/saved-memories` all get them (`artifacts/api-server/src/routes/memories.ts:3383#const coverRenditions = await withMemoryCoverRenditions(`, `artifacts/api-server/src/services/memory/memoryItemRenditions.ts:168#export async function withMemoryCoverRenditions`). The original `mediaUrl` always stays. (2) **The enqueue where a Memory photo is stored.** `POST /memories/:id/items` and `POST /memories/:id/items/from-post` enqueue the ladder for the stored photo (`artifacts/api-server/src/routes/memories.ts:2266#void enqueueMemoryItemRenditions(`, `artifacts/api-server/src/services/memory/memoryItemRenditions.ts:241#export async function enqueueMemoryItemRenditions(`). It sits behind the reader's own gates: the environment switch first, with nothing read when it is off; then a canonical `post-media` object of the Memory owner's own; then 3980's two flags through the ladder's `access.enabled`, before any further read; then the bridge's own re-check. It is idempotent per asset generation, and it never fails the attach. **Correction to §W5.2 and census-media §54.3:** the ladder already had a production producer. `POST /api/media/upload` runs `runMediaVendorIngest` (`artifacts/api-server/src/routes/posts.ts:328#runMediaVendorIngest(sc,`), and that calls `enqueueConfiguredImageVariants` for an image whose source generation is approved (`artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:184#await enqueueConfiguredImageVariants(sc`). The attach enqueue covers what that misses: an upload made while the ladder was off, a post photo copied in by MD385, and an upload whose fire-and-forget enqueue failed. **Why still W:** the switch is off by default and 3980 is applied nowhere, so no rendition is published in any environment. The relay is private and no-store, which is not the signed per-tier renditions §20 names |
+| H182 | W | **W** | **The two gaps §W5.2 named are closed, and one premise is corrected.** (1) **List covers** select renditions the way `GET /memories/:id` does, through the one list serializer, so `GET /memories`, `GET /users/:id/memories` and `GET /me/saved-memories` all get them (`artifacts/api-server/src/routes/memories.ts:3391#const coverRenditions = await withMemoryCoverRenditions(`, `artifacts/api-server/src/services/memory/memoryItemRenditions.ts:168#export async function withMemoryCoverRenditions`). The original `mediaUrl` always stays. (2) **The enqueue where a Memory photo is stored.** `POST /memories/:id/items` and `POST /memories/:id/items/from-post` enqueue the ladder for the stored photo (`artifacts/api-server/src/routes/memories.ts:2266#void enqueueMemoryItemRenditions(`, `artifacts/api-server/src/services/memory/memoryItemRenditions.ts:241#export async function enqueueMemoryItemRenditions(`). It sits behind the reader's own gates: the environment switch first, with nothing read when it is off; then a canonical `post-media` object of the Memory owner's own; then 3980's two flags through the ladder's `access.enabled`, before any further read; then the bridge's own re-check. It is idempotent per asset generation, and it never fails the attach. **Correction to §W5.2 and census-media §54.3:** the ladder already had a production producer. `POST /api/media/upload` runs `runMediaVendorIngest` (`artifacts/api-server/src/routes/posts.ts:328#runMediaVendorIngest(sc,`), and that calls `enqueueConfiguredImageVariants` for an image whose source generation is approved (`artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:184#await enqueueConfiguredImageVariants(sc`). The attach enqueue covers what that misses: an upload made while the ladder was off, a post photo copied in by MD385, and an upload whose fire-and-forget enqueue failed. **Why still W:** the switch is off by default and 3980 is applied nowhere, so no rendition is published in any environment. The relay is private and no-store, which is not the signed per-tier renditions §20 names |
 
 ### §W5F.2 The per-reader verdicts (the registry is the source; this is its reading)
 
@@ -9828,7 +9828,7 @@ No verdict in this table changes.
 **Found, not fixed here (batch 2): the §17 boundary has holes now that the kernel is ON.** Each is a canonical write
 outside `memory_kernel_execute`, so it lands with no receipt, no event and no outbox row:
 - `routes/telegraphMemory.ts` creates a Memory draft by a direct insert (`artifacts/api-server/src/routes/telegraphMemory.ts:162#.insert(row)`), never CREATE_MEMORY (H130, H147, H160).
-- `POST /memories` and `POST /trips/:tripId/memory` insert the tagged people after the kernel's transaction (`artifacts/api-server/src/routes/memories.ts:573#const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);`, `artifacts/api-server/src/routes/memories.ts:2879#const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);`) — 2711's CREATE takes no participants (H138, H160).
+- `POST /memories` and `POST /trips/:tripId/memory` insert the tagged people after the kernel's transaction (`artifacts/api-server/src/routes/memories.ts:573#const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);`, `artifacts/api-server/src/routes/memories.ts:2887#const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);`) — 2711's CREATE takes no participants (H138, H160).
 - A Memory's type and its occurrence-time place name are written after the kernel by a direct update (`artifacts/api-server/src/services/memory/memoryCanonicalFields.ts:360#.from("memories")`), because 2711's INSERT and UPDATE do not read those keys (H40, H149, H160).
 
 These rows are unchanged here; batch 2 closes the writes (one migration in 3911–3919 redefining
@@ -9892,7 +9892,7 @@ With `memory_kernel_enabled` ON in production (§CA.1), four canonical writes st
 | write | before | now |
 | --- | --- | --- |
 | Telegraph §10.2 save-to-Memory | a direct `memories` insert | CREATE_MEMORY through the kernel (`artifacts/api-server/src/routes/telegraphMemory.ts:160#const drafted = await createDraftThroughKernel(req, client, user.id, row`). The direct insert is now only the flag-off legacy arm |
-| the participants of POST /memories and POST /trips/:tripId/memory | `memory_tags` inserted after the kernel returned | sent to the kernel (`artifacts/api-server/src/routes/memories.ts:531#write: insertRow, tagged_user_ids: d.taggedUserIds,`, `artifacts/api-server/src/routes/memories.ts:2846#write: tripInsertRow, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}),`) and inserted PENDING in the creating transaction (`artifacts/api-server/src/migrations/3911_memory_kernel_create_participants_and_canonical_fields.sql:349#INSERT INTO public.memory_tags (memory_id, tagged_user_id, status)`). The route writes a tag only when the kernel reports it did not (`artifacts/api-server/src/routes/memories.ts:554#const kernelTagged = created.taggedUserIds ?? null;`) |
+| the participants of POST /memories and POST /trips/:tripId/memory | `memory_tags` inserted after the kernel returned | sent to the kernel (`artifacts/api-server/src/routes/memories.ts:531#write: insertRow, tagged_user_ids: d.taggedUserIds,`, `artifacts/api-server/src/routes/memories.ts:2854#write: tripInsertRow, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}),`) and inserted PENDING in the creating transaction (`artifacts/api-server/src/migrations/3911_memory_kernel_create_participants_and_canonical_fields.sql:349#INSERT INTO public.memory_tags (memory_id, tagged_user_id, status)`). The route writes a tag only when the kernel reports it did not (`artifacts/api-server/src/routes/memories.ts:554#const kernelTagged = created.taggedUserIds ?? null;`) |
 | §4 `memory_type` and §9 `place_display_name_at_occurrence` | a direct UPDATE after the kernel (`reconcileCanonicalFields`) | written by CREATE's INSERT (`artifacts/api-server/src/migrations/3911_memory_kernel_create_participants_and_canonical_fields.sql:341#UPDATE public.memories SET memory_type = v_write->>'memory_type'`) and by every edit's UPDATE (`artifacts/api-server/src/migrations/3911_memory_kernel_create_participants_and_canonical_fields.sql:380#memory_type           = CASE WHEN v_patch ? 'memory_type'`). The reconcile remains as a read-back that now finds nothing to write |
 | the source post of POST /memories/:id/items/from-post | a follow-up `memory_items` UPDATE | the kernel's own INSERT, judged there by 3999's own-media guard (`artifacts/api-server/src/migrations/3911_memory_kernel_create_participants_and_canonical_fields.sql:423#(v_write->>'source_post_id')::uuid)`) |
 
@@ -10315,7 +10315,7 @@ Evidence: 37 tests over the real routes and a real client (`artifacts/api-server
 - a Story: `artifacts/api-server/src/routes/stories.ts:192#const closed = (await refusedOwners(`, and once for the whole feed, `artifacts/api-server/src/routes/stories.ts:514#const owners = await askOwners(`;
 - a Memory: `artifacts/api-server/src/services/memory/memoryReadPolicy.ts:104#if (owners ? !owners.isOpen(memory.owner_id)`. The public list, the profile's list, saved Memories, both searches, the previews in a collection, the Shared Experience and the assistant's lists ask for the owners of a page in one read and pass the answer in. The stamp, the page behind a shared link, the Trip Recap and the profile's Highlights of Memories ask for their one owner.
 
-The public list fills a page from behind the closed accounts (`artifacts/api-server/src/routes/memories.ts:4058#async function readFeedOfOpenOwners(`). A page they shortened would otherwise have ended the feed. An owner whose account is not active cannot post an old Story again (`artifacts/api-server/src/routes/storyArchive.ts:405#const account = await resolveAccountRestriction(sc, user.id);`): nobody would see it, and its 24 hours would run out.
+The public list fills a page from behind the closed accounts (`artifacts/api-server/src/routes/memories.ts:4066#async function readFeedOfOpenOwners(`). A page they shortened would otherwise have ended the feed. An owner whose account is not active cannot post an old Story again (`artifacts/api-server/src/routes/storyArchive.ts:405#const account = await resolveAccountRestriction(sc, user.id);`): nobody would see it, and its 24 hours would run out.
 
 An account that cannot be read closes what it decides, and is logged. When the accounts of a list cannot be read, the list answers 503, as it does for its other gates; one account that comes back broken closes only itself; a single Story or Memory is not found; a card, a preview and an assistant's answer leave it out. The owner keeps their own, and no account is read for it. H84 stays W on owner decision D6: this withholds and erases nothing.
 
@@ -10332,7 +10332,7 @@ H91 stays W on the personalization consumers alone, as before.
 
 - Through them it holds at every door behind the two rules: page, lists, saved Memories, search in the trip, Trip Recap, the assistant, likes, views and the file. A public Memory stays open to them, and so does a Highlight through another trip that both are on.
 - The stamp on a `trip_crew` Memory asks the crew of the page (`artifacts/api-server/src/routes/contentStamps.ts:518#const crew = await acceptedCrewOfTrip(sc, mem.trip_id);`); it asked for the reader's row alone, and not whether the owner is on the trip. Its other audiences keep their own shorter copy of the rule.
-- A new Memory of a trip does not tag them (`artifacts/api-server/src/routes/memories.ts:2807#retainedAccessOf(m) !== "retained_record_only"`), and their own Memory cannot be shared with the crew: they are told that nobody would see it.
+- A new Memory of a trip does not tag them (`artifacts/api-server/src/routes/memories.ts:2815#retainedAccessOf(m) !== "retained_record_only"`), and their own Memory cannot be shared with the crew: they are told that nobody would see it.
 - The list of the Highlights of one trip (`?tripId=`) is for the trip's current crew alone: whose public Highlights stand on it says who is on the trip. Anybody else gets the answer of a trip that does not exist (`artifacts/api-server/src/routes/highlights.ts:1392#if (!members.ids.has(user.id)) {`). No page of the app asks for it.
 - Two callers still count them, because leaving them out would show more: the clearing of caches after an audience changed (`artifacts/api-server/src/services/memory/memoryAudienceRevocation.ts:213#{ withRecordHolders: true }`) and the layover count that is withheld beside people known by name (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:297#{ withRecordHolders: true }`).
 

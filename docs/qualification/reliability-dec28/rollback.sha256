@@ -126,3 +126,4 @@ e5d680641dab4bb621f1e20e1ed4bf301721f5765934055b5d949e82653f5d87  2026-12-28-446
 d8fcbef753b048b0fbd8f7ba81c04e2560d0a0c3011fa5b361d3e9744bae0632  2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql
 038c0b17ae17774d60c56c25382681458bedcbf4c7cb17ecf3e90e34f5ad42e2  2026-12-28-4471-trip-proposal-expiry-rollback.sql
 6aec4598c3c34844a2fc2f1278286ab6e8e4b7e9956bc460d76c56b32d45acbe  2026-12-28-4472-rab-review-one-release-rule-rollback.sql
+9e140f135e866cf344953b6c866461834f61add086ba47bbcf218e9204bb3ae9  2026-12-28-4475-memory-highlight-story-decisions-rollback.sql

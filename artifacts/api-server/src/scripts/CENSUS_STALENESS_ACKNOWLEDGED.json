@@ -2481,7 +2481,7 @@
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/meetups.ts": "47b5631cc70f0ea9c4d2cb0aec26802bd1ab5c35",
-        "artifacts/api-server/src/routes/memories.ts": "85fd67db4398a3822727ffba2ec836b755ae61f3",
+        "artifacts/api-server/src/routes/memories.ts": "b09a65123d59368d821feb67276c66772c730df3",
         "artifacts/api-server/src/routes/nearbyReachable.ts": "fd7318a86567b71ceffd4ffb0d30ac1695c550c4",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
         "artifacts/api-server/src/routes/telegraphGroups.ts": "cdb4b4b6c1014af1e0b8466d9669b232ee0f04e9",
@@ -2728,7 +2728,8 @@
       "review20261228CombinedLocal": "a9486f8982. Friend requests, event approvals, invitations, meetups and tag responses now check the stored decision before another notice or write. Failed reads and blocks remain distinct from successful actions. This review does not establish device delivery. The test gateway supplies the stored friend decision and models the missing meetup RPC on older schemas.",
       "review20261228LastChanges": "a00760bc. Both friend acceptance routes send a notice only for a new friendship. The two-door database test preserves an existing friendship while closing the obsolete request silently.",
       "review20261228Reconciliation": "a82a5c120d. The event route counts link use atomically and reconstructs prior approvals. Meetup cancellation sends its system message before invite cleanup. The test harness retains both the friendship and account fixtures.",
-      "review20261228AfterMerge": "6dc4aa1bd2. If another request has already cancelled, completed or archived a trip, the route checks the current state before answering a matching retry. The route does not repeat the transition or publish a second event. The scope checker follows eight more cited files. Its thresholds did not change. Trip and event covers accept an app storage reference or an HTTPS URL. The shared validator rejects foreign HTTP URLs and unrecognized bare paths."
+      "review20261228AfterMerge": "6dc4aa1bd2. If another request has already cancelled, completed or archived a trip, the route checks the current state before answering a matching retry. The route does not repeat the transition or publish a second event. The scope checker follows eight more cited files. Its thresholds did not change. Trip and event covers accept an app storage reference or an HTTPS URL. The shared validator rejects foreign HTTP URLs and unrecognized bare paths.",
+      "review20261228MemoryTag": "The memory tag handler returns a conflict for a late approval. Saving a message as a draft and the published-state filter are unchanged. The references follow the same code."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3040,7 +3041,7 @@
         "artifacts/api-server/src/routes/airport.ts": "b3918746a8abeb52082379f216765ab54b5c5cc5",
         "artifacts/api-server/src/routes/compassHome.ts": "d80021e3154a1eaae7f6e4810452212df90d125c",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
-        "artifacts/api-server/src/routes/memories.ts": "85fd67db4398a3822727ffba2ec836b755ae61f3",
+        "artifacts/api-server/src/routes/memories.ts": "b09a65123d59368d821feb67276c66772c730df3",
         "artifacts/api-server/src/routes/messaging.ts": "00de17505048d13b20bc97a78d78b286ea22fb73",
         "artifacts/api-server/src/routes/trips.ts": "7a16a91aa7b85232ddb69fb437ccd6f5ffb5d0ef",
         "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "157cc4d416b57e91795d41916fd9e7e941259f95",
@@ -3139,7 +3140,8 @@
       "review20261228CombinedLocal": "a9486f8982. A removed Memory tag cannot be reapproved. Responding to friendship requests now checks standing. Neither path changes Compass learning, consent or serving. A pending suggestion is claimed before it changes a plan. An expired ballot is shown as expired. The route tests exercise conflicting responses.",
       "review20261228Clock": "7e36b5dcad. The proposal expiration check now uses the same instant as the recommendation and response timestamp. The stored vote and visibility rules remain unchanged.",
       "review20261228BuddyDependencies": "6876cce318 extends only the rent_buddy_enabled inventory in this script. All four functions also have runtime receipt checks. The 157 capability and prerequisite tests passed. Compass judgments are unchanged.",
-      "review20261228Reconciliation": "a82a5c120d. The confirmation path checks accepted trip command keys and clears pending markers when an operation can be retried. The linked suggestion evidence still concerns the same trip."
+      "review20261228Reconciliation": "a82a5c120d. The confirmation path checks accepted trip command keys and clears pending markers when an operation can be retried. The linked suggestion evidence still concerns the same trip.",
+      "review20261228MemoryTag": "Only the response to a tag approval racing removal changes. Compass still requires an approved tag to count someone as present."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4198,7 +4200,7 @@
         "artifacts/api-server/src/routes/mapSearch.ts": "0ff5e194f711de419af5c012f852e11f62d5361d",
         "artifacts/api-server/src/routes/mediaActions.ts": "d7b9f59f66b6587f41344506e5f11a06d54d340c",
         "artifacts/api-server/src/routes/mediaFile.ts": "26468197eb81fe3d44cdd0413f8d3e8e45b72a61",
-        "artifacts/api-server/src/routes/memories.ts": "85fd67db4398a3822727ffba2ec836b755ae61f3",
+        "artifacts/api-server/src/routes/memories.ts": "b09a65123d59368d821feb67276c66772c730df3",
         "artifacts/api-server/src/routes/passport.ts": "9f718435da18bf2ca80ea5380e837cd75534b3d7",
         "artifacts/api-server/src/routes/postcards.ts": "08ef8fa6ad4d87066f0e3c72da177fdcb70e2e48",
         "artifacts/api-server/src/routes/posts.ts": "7934a186709080ffae9f44d2cf371a74e2a2244f",
@@ -4526,7 +4528,8 @@
       "review20261227": "MD282 and MD284. Both Android modules are in the tree. The rows stay open: resumable upload is off and no run on a real phone is recorded. What changed in each of the 184 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 134 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, mediaCanonicalLayers.test.ts, mediaPeopleLensPopulations.test.ts, mediaVisibility.ts, schemaStrictSupabase.ts, sharedMoments.ts, sharedMoments.ts, smallListsAcrossABlock.test.ts.",
-      "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners."
+      "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners.",
+      "review20261228MemoryTag": "A removed memory tag now stays removed during an overlapping approval. No change to media ownership or the from-post writer. Its citations follow the same lines."
     },
     {
       "census": "census-sensing.md",
@@ -6798,7 +6801,7 @@
         "artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts": "632524fe77f3ccb5e6e543b98f9ebab5d3e014fa",
         "artifacts/api-server/src/test/db/signOutAcrossProcesses.db.test.ts": "bcfc3ab74877eae14afe310718eab6f046c42b5b",
         "artifacts/api-server/src/test/db/signOutApiProcess.ts": "7ab2f510afbcdb2e47c254e644d60ac007d7aa8e",
-        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "7badbfa9ec86fe1de1dc0af259c070f688181cba",
+        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "65acd0b97e0f9da097d770a13ab2315a2439e313",
         "artifacts/api-server/src/test/db/trailDepartureLostDispute.db.test.ts": "f838029e3c0581c504347a1099bae90c5eddc6f5",
         "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "86eb72f9d9b198308b69c494a8923fbdccee02f8",
         "artifacts/api-server/src/test/db/tripChatEveryRole.db.test.ts": "9cc2b32a3877779ced54eddd3f97f69fc7c5854c",
@@ -7192,7 +7195,8 @@
       "review20261228Reconciliation": "a82a5c120d. Reservation retries check for the previously inserted item. The proposal path checks trip command receipts. The new database cases cover late responses, share link counting, blocks and friend requests. Buddy moderation and tag answers check the state read before writing.",
       "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back.",
       "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice.",
-      "review20261228AfterMerge": "6dc4aa1bd2. If another request has already cancelled, completed or archived a trip, the route checks the current state before answering a matching retry. The tests exercise concurrent answers with the trip and memory kernels on and off, both layover question settings, push parity with stamps enabled, and recording visibility after joining. The fixture cleanup also accounts for attachments, stamps and the message outbox. Checkout requests appointment protocol 1 only for a timed booking outside a layover. The server requires a FITS verdict for that protocol."
+      "review20261228AfterMerge": "6dc4aa1bd2. If another request has already cancelled, completed or archived a trip, the route checks the current state before answering a matching retry. The tests exercise concurrent answers with the trip and memory kernels on and off, both layover question settings, push parity with stamps enabled, and recording visibility after joining. The fixture cleanup also accounts for attachments, stamps and the message outbox. Checkout requests appointment protocol 1 only for a timed booking outside a layover. The server requires a FITS verdict for that protocol.",
+      "review20261228MemoryTag": "Catalog tests exercise the memory approval condition and access to the trip memory writer added in 4475. Both tests make their changes inside a transaction that rolls back. The trip membership checks are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9453,7 +9457,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "5250e12a57b6c33627b1a2650bc15142b8fcfe7e",
         "artifacts/api-server/src/routes/location.ts": "861d543569aa22c5ab87591ab6e96c20c45a8f79",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
-        "artifacts/api-server/src/routes/memories.ts": "85fd67db4398a3822727ffba2ec836b755ae61f3",
+        "artifacts/api-server/src/routes/memories.ts": "b09a65123d59368d821feb67276c66772c730df3",
         "artifacts/api-server/src/routes/passportStamps.ts": "66f8c2f3fecc38d8d4329d773e2056e0ebb4fc9b",
         "artifacts/api-server/src/routes/posts.ts": "7934a186709080ffae9f44d2cf371a74e2a2244f",
         "artifacts/api-server/src/routes/stamps.ts": "8eb39b8b1d9ffaafd45128b4d4c344cf28e7ce83",
@@ -9609,7 +9613,8 @@
       "review20261227Names": "docs/qualification/census-review-20261227.md. 53 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
       "review20261228CombinedLocal": "a9486f8982. Tag approval checks removal on the write as well as the read. It cannot restore a withdrawn tag. The audience and storage rules are unchanged.",
-      "review20261228Reconciliation": "a82a5c120d. The trip kernel helper reads idempotency keys for a single trip. It does not change a highlight or a memory audience."
+      "review20261228Reconciliation": "a82a5c120d. The trip kernel helper reads idempotency keys for a single trip. It does not change a highlight or a memory audience.",
+      "review20261228MemoryTag": "Migration 4475 checks the current tag when the kernel writes it. A late approval of a removed tag returns a conflict. The earlier missing-tag response and the direct write condition still apply."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

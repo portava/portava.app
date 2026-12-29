@@ -1,7 +1,6 @@
 // propose-plan.mjs --out <crosswalk-out>      print a release plan for today's files, as a PROPOSAL
 //
-// The approved plan is dec21-plan.csv. This never writes it and never replaces it. The first column of every
-// row says that nobody has approved the row, so a copied line says it too.
+// File-list approval covers the pinned list only. This separate proposal gives no permission to deploy.
 // Order: what the planner found pending on the finished shared-ci replay in <crosswalk-out>.
 // Shape: the planner's own answer for the file as it is now. Digest: the file as it is now.
 // Rollback columns: the recorded rehearsals in evidence/rollback.csv (PostgreSQL 16) and evidence/pg17/ (17).
@@ -12,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration } from '../../../scripts/src/apply-migrations.ts';
 
-export const STATUS = 'proposal of 2026-12-27; approved by nobody';
+export const STATUS = 'deployment proposal of 2026-12-28 (release held)';
 export const HEADER = 'status,position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops';
 const migrations = new URL('../../../artifacts/api-server/src/migrations/', import.meta.url);
 export const recordedRollback = (name) => new Map(readFileSync(new URL('evidence/' + name, import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map((line) => {

@@ -2563,7 +2563,15 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) {
+    // 4475 can observe removal after the route read. A genuinely missing tag still follows the usual 404 path.
+    if ("rejection" in outcome && outcome.rejection.reason === "MEMORY_TAG_NOT_FOUND" && outcome.rejection.detail === "removed") {
+      sendError(res, "conflict", TAG_TAKEN_OUT);
+      return;
+    }
+    sendCommandFailure(req, res, outcome);
+    return;
+  }
 
   res.json({ status: newStatus });
 });

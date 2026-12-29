@@ -131,7 +131,7 @@ test('the replay workflow starts for every file the replay reads outside this di
   for (const f of readdirSync(HERE).filter((f) => f.endsWith('.mjs'))) for (const [, from] of readFileSync(join(HERE, f), 'utf8').matchAll(/from '((?:\.\.\/){3}[^']+)'/g)) assert.ok(covered(from.replace('../../../', '')), `${f} imports ${from}`);
 });
 
-// The two plan files wait for the owner. While they do not fit, their tests are red and the replay still has to run.
+// Keep approval and qualification independent of replay scheduling.
 test('each plan is checked in a job of its own, and every other test before the replay', () => {
   const jobs = readFileSync(join(HERE, '../../../.github/workflows/migration-crosswalk.yml'), 'utf8').split('\njobs:\n')[1];
   const job = Object.fromEntries(jobs.split(/^ {2}(?=\w+:$)/m).slice(1).map((text) => [text.slice(0, text.indexOf(':')), text]));
@@ -139,7 +139,7 @@ test('each plan is checked in a job of its own, and every other test before the 
   const own = ['verify-release-plan', 'propose-plan'], local = 'verify-qualification-plan';
   assert.ok(job.replay.includes(`          shopt -s extglob\n          node --test "$CROSSWALK"/!(${[...own, local].join('|')}).test.mjs\n`));
   assert.ok(job.plan.includes(`        run: node --test ${own.map((f) => `"$CROSSWALK/${f}.test.mjs"`).join(' ')}\n`));
-  // The list that nobody approved is a check beside the approved one. It never replaces it.
+  // Qualification cannot replace approval.
   assert.ok(job.qualification.includes(`        run: node --test "$CROSSWALK/${local}.test.mjs"\n`));
   assert.ok(job.qualification.includes('        run: python3 -B docs/qualification/reliability-dec28/preflight.py\n'));
   assert.doesNotMatch(job.plan, /qualification-plan|preflight/);
@@ -151,8 +151,8 @@ test('each plan is checked in a job of its own, and every other test before the 
 
 test('the rollback rehearsal holds the run to the local list and then to the approved plan', () => {
   const end = readFileSync(join(HERE, 'rehearse-rollback.mjs'), 'utf8').split('// Compare after writing the report')[1];
-  assert.match(end, /\n {2}verifyQualificationPlan\(run, report\);\n[\s\S]*\n {2}verifyReleasePlan\(run, report\);\n/);
-  assert.match(readFileSync(join(HERE, 'verify-release-plan.mjs'), 'utf8'), /export function verifyReleasePlan\(run, rollback, plan = recordedPlan\) \{\n {2}verifyPlan\(run, rollback, plan, 83\);\n\}/);
+  assert.match(end, /\n {2}verifyQualificationPlan\(run, report\);\n {2}verifyReleasePlan\(run, report\);\n/);
+  assert.match(readFileSync(join(HERE, 'verify-release-plan.mjs'), 'utf8'), /export function verifyReleasePlan\(run, rollback, plan = approvedPlan\) \{\n {2}assert\.equal\(createHash\('sha256'\)\.update\(plan\)\.digest\('hex'\), approvedPin, 'Approved file list SHA-256'\);\n {2}verifyPlan\(run, rollback, plan, 130\);\n\}/);
 });
 
 // run-again-and-return.mjs rehearses these lists. A guide that changes its order has to change the rehearsal too.
@@ -176,12 +176,12 @@ test('the recorded rehearsal ran every step of the written orders', () => {
 });
 
 // Whoever has to undo a release reads this section. A file that it does not name is a file without a way back.
-test('the report says for every file from 4395 on what stops its rollback, and in which order the last six come off', () => {
+test('the report says for every file from 4395 on what stops its rollback, and in which order the last seven come off', () => {
   const section = readFileSync(join(HERE, 'README.md'), 'utf8').split('### What stops a rollback on a database in use\n')[1].split('\n### ')[0];
   const files = listMigrationFiles().filter((f) => f >= '4395').map((f) => f.slice(0, 4));
   const named = new Set([...section.matchAll(/\b(4\d{3}) to (4\d{3})\b/g)].flatMap(([, a, b]) => files.filter((f) => f >= a && f <= b)).concat(section.match(/\b4\d{3}\b/g)));
   assert.deepEqual(files.filter((f) => !named.has(f)), []);
-  assert.match(section, /4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
+  assert.match(section, /4475, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
   // The two orders that the scripts themselves enforce: each older script asks for the newer one to be gone.
   for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467']]) {
     assert.ok(readRollback(rollbackOf(older)).includes(`Roll back ${newer} before ${older}`), `${older} asks for ${newer}`);

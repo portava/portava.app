@@ -1,8 +1,5 @@
-// Compare a plan with a completed disposable shared-ci run.
-//   verifyReleasePlan        dec21-plan.csv, the only plan that the owner approved. It fails while a file differs from
-//                            it, and that stays visible until the owner decides.
-//   verifyQualificationPlan  dec28-reconciled.csv, the local record of today's files. Passing it approves nothing.
-// The separate live inventory owns missing_claims. Never infer it from fixtures.
+// Check a completed local rehearsal against the approved file list and the independent
+// qualification record. Neither check reads a live inventory or authorizes a deployment.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,20 +9,27 @@ const header = 'position,migration,sha256,shape,missing_claims,rollback_file,rep
 const here = import.meta.url;
 export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8');
 
-// These describe disposable local runs only. A live run still requires its own inventory and approval.
+// Keep the prior batches as immutable history. The December 21 record contains historical claims.
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
-export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
-const pin = '1309019268921ca907a99987d322b2f462bab2e8062fd4400d32196d9c5ff18f';
+export const reconciledPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
+export const qualificationPlan = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
+const pin = 'c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762';
 
-export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
-  verifyPlan(run, rollback, plan, 83);
+// Approved for this ordered file list only, after the 16.15 and 17.11 rehearsals.
+// Keep approval pinned separately so refreshing a qualification cannot approve its successor.
+export const approvedPlan = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
+const approvedPin = 'c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762';
+
+export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
+  assert.equal(createHash('sha256').update(plan).digest('hex'), approvedPin, 'Approved file list SHA-256');
+  verifyPlan(run, rollback, plan, 130);
 }
 
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
-  verifyPlan(run, rollback, plan, 129);
+  verifyPlan(run, rollback, plan, 130);
 }
 
 function verifyPlan(run, rollback, plan, files) {

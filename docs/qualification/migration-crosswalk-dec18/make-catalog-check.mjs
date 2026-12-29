@@ -13,7 +13,7 @@
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4472';
+const THROUGH = '4475';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -54,6 +54,15 @@ const SCOPE = [
   ['function', 'public.rab_set_public_rating(uuid)', '393', '4472'],
   ['function', 'public.rab_refresh_review_release(uuid)', '393', '4472'],
   ['function', 'public.rab_release_due_reviews()', '393', '4472'],
+  ['function', 'public.memory_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.guard_memory_tag_approval()', '393', '4475'],
+  ['function', 'public.memory_item_source_ready()', '393', '4475'],
+  ['function', 'public.postcard_canonical_lifecycle_ready()', '393', '4475'],
+  ['function', 'public.insert_trip_memory_once(jsonb)', '393', '4475'],
+  ['function', 'public.highlight_create_execute(jsonb)', '393', '4475'],
+  ['function', 'public.highlight_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.memory_graph_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.memory_import_batches_step(uuid, uuid, integer, integer)', '393', '4475'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],
