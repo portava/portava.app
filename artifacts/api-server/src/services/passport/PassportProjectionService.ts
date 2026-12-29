@@ -2087,16 +2087,13 @@ export interface BuildProjectionOptions {
   crewSignal?: CrewSignalSource;
 }
 
-/**
- * Assemble the §29 aggregate for `userId` as seen by `viewerId` (null = public).
- * All privacy filtering is applied here, server-side, before returning.
- */
-export async function buildPassportProjection(
+// Keep the same disclosure decision for full Passports and traveler rows.
+async function readPassportIdentity(
   sc: SupabaseClient,
   userId: string,
   viewerId: string | null,
-  opts: BuildProjectionOptions = {},
-): Promise<PassportProjection | null> {
+  opts: BuildProjectionOptions,
+) {
   // 1. Owner profile.
   let profile = opts.profileRow ?? null;
   if (!profile) {
@@ -2117,16 +2114,46 @@ export async function buildPassportProjection(
     loadOwnerFieldVisibility(sc, userId),
   ]);
   const { context, permissions } = resolution;
-  const isSelf = context === "self";
-  const callerCtx = toCallerContext(context, permissions);
 
   // Name visibility is resolved through the canonical choke point for EVERY
   // consumer of this aggregate, before the identity block is assembled — the
   // restricted/blocked card below is built from the same `identity`.
   const nameAllowed = await nameVisibilitySet(sc, [userId]);
   const identity = buildIdentity(profile, permissions, ownerVisibility, nameAllowed, viewerId);
-  // 3. Blocked / unavailable / not open to this viewer → minimal restricted card (§4/§22/§30).
   const closed = closedReason(permissions, opts.audience);
+  return { profile, context, permissions, identity, ownerVisibility, closed };
+}
+
+/** Traveler lists omit closed subjects entirely and expose just these four fields. */
+export async function buildPassportListIdentity(
+  sc: SupabaseClient,
+  userId: string,
+  viewerId: string | null,
+  opts: BuildProjectionOptions,
+) {
+  const subject = await readPassportIdentity(sc, userId, viewerId, opts);
+  if (!subject || subject.closed) return null;
+  const { name, handle, avatarUrl, verified } = subject.identity;
+  return { identity: { name, handle, avatarUrl, verified } };
+}
+
+/**
+ * Assemble the §29 aggregate for `userId` as seen by `viewerId` (null = public).
+ * All privacy filtering is applied here, server-side, before returning.
+ */
+export async function buildPassportProjection(
+  sc: SupabaseClient,
+  userId: string,
+  viewerId: string | null,
+  opts: BuildProjectionOptions = {},
+): Promise<PassportProjection | null> {
+  const subject = await readPassportIdentity(sc, userId, viewerId, opts);
+  if (!subject) return null;
+  const { profile, context, permissions, identity, ownerVisibility, closed } = subject;
+  const isSelf = context === "self";
+  const callerCtx = toCallerContext(context, permissions);
+
+  // 3. Blocked / unavailable / not open to this viewer → minimal restricted card (§4/§22/§30).
   if (closed) { const pair = permissions.isUnavailable ? await readPairDirections(sc, viewerId ?? "", userId) : null; const nameless = pair ? !pair.ok || pair.aBlockedB || pair.bBlockedA : ["blocks_you", "mutual_block"].includes(permissions.relationshipLabel); // the engine answers "unavailable" before it asks about blocks, so they are read here; unread is not "no block"
     const ownerCaps = buildOwnerCapabilities({
       publicLevel: "new_traveler",
