@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useRef, useMemo, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Alert, ScrollView, Animated, PanResponder,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
@@ -13,7 +13,7 @@ import { planChangeWords } from '../../features/trips/planning/planChangeError.t
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { LOCK_LABEL, LOCK_STYLE, statusLabel } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { movedEventText, planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { movedEventText, planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { tripZoneAt, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -119,7 +119,7 @@ function PlanItemCard({
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
   const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), hasMenu = canAct || !!onEarlier || !!onLater; // "View details" alone is no menu: a tap on the row does that
-  const timeStr = planTimeText(item), moved = movedEventText(item);
+  const timeStr = planTimeText(item), moved = movedEventText(item, tripZoneAt(item.movedTo?.startsAt, useContext(ZonesOfTrip)));
   const hasWarnings = item.warnings && item.warnings.length > 0;
   // A row of the viewer's own layover leads into the layover. Its details stay under Options.
   const layover = ownLayoverOf(item, currentUserId);
@@ -682,12 +682,12 @@ export interface TimelineViewProps {
   showWarningsOnly?: boolean;
   categoryFiltered?: boolean;
   onOrderUncertain?: () => void;
-  totalItemsCount?: number;
+  totalItemsCount?: number; /** The zones of the trip as its plan was sent: a row then says the new hour of its event as the opened stop does. */ tripZones?: TripZones | null;
 }
-
+const ZonesOfTrip = createContext<TripZones | null | undefined>(undefined);
 export function TimelineView({
   buckets, tripStartDate, tripId, currentUserId, isOwner, canEdit, onItemPress, onEditPress, onItemsChanged,
-  firstWarnedId, warnedItemRef, showWarningsOnly, totalItemsCount, categoryFiltered, onOrderUncertain,
+  firstWarnedId, warnedItemRef, showWarningsOnly, totalItemsCount, categoryFiltered, onOrderUncertain, tripZones,
 }: TimelineViewProps) {
   const visibleItemsCount = buckets.reduce((sum, b) => sum + b.items.length, 0);
 
@@ -700,7 +700,7 @@ export function TimelineView({
   }
 
   return (
-    <View style={tv.wrap}>
+    <ZonesOfTrip.Provider value={tripZones}><View style={tv.wrap}>
       {showWarningsOnly && typeof totalItemsCount === 'number' && (
         <Text style={tv.filterHint}>
           {visibleItemsCount} of {totalItemsCount} item{totalItemsCount === 1 ? '' : 's'} shown — filtered by warnings
@@ -725,7 +725,7 @@ export function TimelineView({
           onOrderUncertain={onOrderUncertain}
         />
       ))}
-    </View>
+    </View></ZonesOfTrip.Provider>
   );
 }
 

@@ -120,3 +120,15 @@ it('a new time that was filled in is saved with the end of the event, also when 
   expect(saved[0]).toMatchObject({ readIn: zone, endsAt: '2031-05-13T01:15:00Z' });
   expect(saved[1]).toEqual(saved[0]);
 });
+
+it('the row and the opened stop say the same new hour when the trip is in another city by then', async () => {
+  const tripZones = { base: zone, stages: [{ zone: 'Asia/Tokyo', from: Date.parse('2031-05-11T00:00:00Z'), to: null }] };
+  await show();
+  plan = [movedTo('2031-05-12T16:15:00Z')];
+  globalThis.fetch = jest.fn(async () => new Response(JSON.stringify({ items: plan, canEdit: true, tripZones }))) as never;
+  await act(async () => { fireEvent.press(screen.getByText('Timeline')); });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Refresh trip plan')); });
+  expect(seen(/The event is now on .*01:15 AM · Tokyo time/)).toEqual([1]);
+  await fireEvent.press(screen.getByText('Walk'));
+  expect(seen(/The event is now on .*01:15 AM · Tokyo time/, /The event is now on /)).toEqual([2, 2]);
+});

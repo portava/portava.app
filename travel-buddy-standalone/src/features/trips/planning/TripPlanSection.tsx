@@ -787,7 +787,7 @@ export function TripPlanSection({
           firstWarnedId={firstWarnedId}
           warnedItemRef={warnedItemRef}
           showWarningsOnly={showWarningsOnly}
-          totalItemsCount={items.length}
+          totalItemsCount={items.length} tripZones={tripZones}
         />
       )}
 
