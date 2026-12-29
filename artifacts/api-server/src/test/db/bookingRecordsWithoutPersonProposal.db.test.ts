@@ -37,7 +37,7 @@ const PROPOSED = TABLE_PROPOSALS.map(({ needs, ...each }): TableProposal => each
 const LIST: TableProposal[] = PROPOSED.filter(({ table, fate }) => /^(?:rab|rent_buddy|buddy)_/.test(table) && fate !== 'ask').map((each, _, all) => ({ ...each, group: 'bookings', after: each.after?.filter(name => all.some(({ table }) => table === name)) }));
 const yes = (proposals: readonly TableProposal[]): Rulings => ({ proposals, approvals: [...new Set(proposals.map(({ group }) => group))].map(group => ({ group, digest: groupDigest(group, proposals), on: '2026-12-24' })) });
 const YES = yes(LIST), NO: Rulings = { proposals: LIST, approvals: [] };
-
+const YEAR = new Date().getUTCFullYear() + 2, LATER = `${YEAR}-02-01T00:00:00Z`; // what must lie ahead
 /** Columns that hold the number of a page and have no key to it. */
 const PAGE_NUMBERS = ['rab_action_receipts.buddy_id', 'rab_served_segments.buddy_id', 'rab_owner_operations.buddy'];
 /** Only administrators stand here, for a decision about money, and there the proposal is to keep the name. */
@@ -106,7 +106,7 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
       layover: await booking({ category: 'layover' }), old: await booking({ ...LEGACY }),
       // Cancelled after it was paid, so its earnings line keeps the amounts.
       cancelled: await booking({ status: 'cancelled_by_traveler', cancellation_reason: `Reason of ${traveller}` }), dropped: await booking({ status: 'cancelled_by_buddy', cancellation_reason: 'What the Buddy wrote stays' }),
-      asked: await booking({ status: 'requested', rab_accepted_version: null, started_at: null, completed_at: null, expires_at: '2036-01-01T00:00:00Z' }), waiting: await booking({ ...LEGACY, status: 'pending', started_at: null, completed_at: null }),
+      asked: await booking({ status: 'requested', rab_accepted_version: null, started_at: null, completed_at: null, expires_at: `${YEAR}-01-01T00:00:00Z` }), waiting: await booking({ ...LEGACY, status: 'pending', started_at: null, completed_at: null }),
     };
     const id = bookings.tour.id, records: Array<[string, Json]> = [];
     const keep = async (table: string, given: Json) => { const row = await make(table, given); records.push([table, row]); return row; };
@@ -330,7 +330,7 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     });
     await bookingsAre(h, {}, 'requested').catch(error => { if (!/waiting/.test(error.message)) throw error; });
     // What an ordinary day needs still works: another booking, a note on it, an earnings line.
-    const [made] = await send(`INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,payment_mode) VALUES($1,$2,'2036-05-01',2,'Paris','city',40,'full_in_app') RETURNING id`, p.page.id, p.traveller);
+    const [made] = await send(`INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,payment_mode) VALUES($1,$2,'${YEAR}-05-01',2,'Paris','city',40,'full_in_app') RETURNING id`, p.page.id, p.traveller);
     await send(`${change} notes='See you there',status='confirmed' WHERE id=$1`, made!.id); await send('INSERT INTO rent_buddy_earnings_ledger(booking_id,buddy_user_id,traveler_id) VALUES($1,$2,$3)', made!.id, p.buddy, p.traveller);
     await refused(/appointment_offer_closed/, 'UPDATE rent_buddy_earnings_ledger SET buddy_net_estimated_amount=99 WHERE booking_id=$1', h.bookings.cancelled.id); await refused(/appointment_offer_closed/, 'UPDATE rent_buddy_earnings_ledger SET traveler_id=$2 WHERE booking_id=$1', h.bookings.cancelled.id, other);
     assert.ok(layover);
@@ -355,23 +355,23 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
 
     assert.equal(await leave(p.buddy), null);
     await send('UPDATE rent_buddy_bookings SET updated_at=now(),dispute_window_expires_at=now() WHERE id=$1', tour.id); await refused(/booking_unavailable/, cash, stranger, tour.id, randomUUID(), 1, 4000, 'USD', 'to_buddy');
-    await refused(/booking_party_unavailable/, `INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,payment_mode) VALUES($1,$2,'2036-05-01',2,'Paris','city',40,'full_in_app')`, p.page.id, stranger);
+    await refused(/booking_party_unavailable/, `INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,payment_mode) VALUES($1,$2,'${YEAR}-05-01',2,'Paris','city',40,'full_in_app')`, p.page.id, stranger);
   });
 
   it('an administrator leaves, and the next one takes over', async () => {
     await installed();
     const p = await pair(), staff = await world.person('leaver'), next = await world.person(), booking = await p.booking({ rab_settlement_hold: true }), month = '2026-11-01';
-    await make('rab_served_segments', { booking_id: booking.id, buddy_id: p.page.id }); await make('rab_finance_followups', { booking_id: booking.id, owner_id: staff, next_update: '2036-01-01T00:00:00Z' });
+    await make('rab_served_segments', { booking_id: booking.id, buddy_id: p.page.id }); await make('rab_finance_followups', { booking_id: booking.id, owner_id: staff, next_update: `${YEAR}-01-01T00:00:00Z` });
     const hold = await make('rab_internal_holds', { booking_id: booking.id, shown_update: null, released_at: '2026-11-03T00:00:00Z' }); await make('rab_staffing_cases', { market: 'paris', service: 'city', month, owner_id: staff, state: 'open', completed_at: null });
     // A studio tour is frozen, and the key takes the name off it at the very end.
     await make('rab_experience_editions', { buddy_id: p.page.id, package_id: p.tour.id, state: 'published', reviewed_by: staff }); await world.db.query('BEGIN; SET LOCAL session_replication_role=replica; UPDATE rent_buddy_packages SET admin_reviewed_by=$$' + staff + '$$ WHERE id=$$' + p.tour.id + '$$; COMMIT');
-    await refused(/purchased_edition_immutable/, 'UPDATE rent_buddy_packages SET admin_reviewed_by=NULL WHERE id=$1', p.tour.id); await refused(/finance_case_changed/, 'SELECT public.rab_finance_followup($1,$2,$3)', next, booking.id, '2036-02-01T00:00:00Z');
+    await refused(/purchased_edition_immutable/, 'UPDATE rent_buddy_packages SET admin_reviewed_by=NULL WHERE id=$1', p.tour.id); await refused(/finance_case_changed/, 'SELECT public.rab_finance_followup($1,$2,$3)', next, booking.id, LATER);
     for (const table of ['rab_finance_followups', 'rab_staffing_cases']) { const sql = `UPDATE ${table} SET owner_id=NULL WHERE owner_id='${staff}'`; await assert.rejects(world.db.query(sql), saying(/^23502 /, sql)); }
     assert.equal(await leave(staff), null); assert.deepEqual(await named(staff), []);
     const told = async () => (await read('SELECT to_jsonb(h) AS row FROM rab_internal_holds h WHERE booking_id=$1', booking.id))[0]!.row; assert.deepEqual(await told(), hold, 'the two people of the booking were not told a date');
     await refused(/purchased_edition_immutable/, `UPDATE rent_buddy_packages SET title='Another tour' WHERE id=$1`, p.tour.id);
-    await send('SELECT public.rab_finance_followup($1,$2,$3)', next, booking.id, '2036-02-01T00:00:00Z'); const [{ row: now }] = await read('SELECT to_jsonb(f) AS row FROM rab_finance_followups f WHERE booking_id=$1', booking.id) as [Json];
-    assert.deepEqual([now.owner_id, now.next_update, (await told()).shown_update], [next, '2036-02-01T00:00:00+00:00', '2036-02-01T00:00:00+00:00'], 'a new date is told');
+    await send('SELECT public.rab_finance_followup($1,$2,$3)', next, booking.id, LATER); const [{ row: now }] = await read('SELECT to_jsonb(f) AS row FROM rab_finance_followups f WHERE booking_id=$1', booking.id) as [Json];
+    assert.deepEqual([now.owner_id, now.next_update, (await told()).shown_update], [next, LATER.replace('Z', '+00:00'), LATER.replace('Z', '+00:00')], 'a new date is told');
     await send(`SELECT * FROM public.rab_staffing_action($1,'paris','city',$2,NULL,true)`, next, month); assert.equal((await read(`SELECT state FROM rab_staffing_cases WHERE market='paris' AND service='city' AND month=$1`, month))[0]!.state, 'completed');
   });
 

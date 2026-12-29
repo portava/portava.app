@@ -71,8 +71,10 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 const mockCheckStamps = jest.fn();
+/** The year these dates lie in: always 5 years ahead, so that none of them is ever over. */
+const mockYear = new Date().getFullYear() + 5;
 const mockTrip = {
-  id: 'trip-abc', title: 'Lisbon week', destinationCity: 'Lisbon', destinationCountry: 'Portugal', neighborhoods: [], startDate: '2031-05-01', endDate: '2031-05-20',
+  id: 'trip-abc', title: 'Lisbon week', destinationCity: 'Lisbon', destinationCountry: 'Portugal', neighborhoods: [], startDate: `${mockYear}-05-01`, endDate: `${mockYear}-05-20`,
   status: 'planning', visibility: 'public', travelStyle: 'balanced', openToMeet: true, ownerId: 'u1', coverUrl: null, coverMediaType: null, progress: 0, tripNotes: null,
 };
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
@@ -143,7 +145,7 @@ function mockSheet(name: string) {
 // NOTE: intentional stub — its way to a meetup is a button of the page; the grid has its own suite.
 jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: ({ onPlanMeetup }: { onPlanMeetup: (day: string) => void }) => {
   const { Text } = jest.requireActual('react-native');
-  return <Text onPress={() => onPlanMeetup('2031-05-10')}>Plan a meetup</Text>;
+  return <Text onPress={() => onPlanMeetup(`${mockYear}-05-10`)}>Plan a meetup</Text>;
 } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ReviewsSection',                   () => ({ ReviewsSection:          () => null }));
@@ -187,14 +189,14 @@ import TripDetail from '../[id].tsx';
 
 const originalFetch = global.fetch, originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const stop = (id: string) => ({
-  id, tripId: 'trip-abc', creatorId: 'u1', title: id, category: 'activity', status: 'tentative', sourceType: 'place', sourceId: null, dayDate: '2031-05-10',
-  startsAt: null, endsAt: '2031-05-10T18:00:00Z', locationName: null, notes: null, sortOrder: 1, visibility: 'members', lat: null, lng: null,
-  locationIsPrivate: false, lockType: 'flexible', warnings: [], createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z',
+  id, tripId: 'trip-abc', creatorId: 'u1', title: id, category: 'activity', status: 'tentative', sourceType: 'place', sourceId: null, dayDate: `${mockYear}-05-10`,
+  startsAt: null, endsAt: `${mockYear}-05-10T18:00:00Z`, locationName: null, notes: null, sortOrder: 1, visibility: 'members', lat: null, lng: null,
+  locationIsPrivate: false, lockType: 'flexible', warnings: [], createdAt: `${mockYear}-01-01T00:00:00Z`, updatedAt: `${mockYear}-01-01T00:00:00Z`,
 });
 const timer = (tripId: string, status = 'active') => ({
   id: 'timer', status, escalationLevel: 0, timerStartAt: new Date().toISOString(), timerEndAt: new Date(Date.now() + 3_600_000).toISOString(),
   trustedCircleEnabled: false, liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, planItemId: null, tripId, triggerReason: null,
-  emergencyNote: null, closedAt: null, createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z', layover: null,
+  emergencyNote: null, closedAt: null, createdAt: `${mockYear}-01-01T00:00:00Z`, updatedAt: `${mockYear}-01-01T00:00:00Z`, layover: null,
 });
 /** What the server knows. `slow`: how long its answer about a timer takes. */
 let server: { slow: number; running: ReturnType<typeof timer> | null; suggest: boolean };

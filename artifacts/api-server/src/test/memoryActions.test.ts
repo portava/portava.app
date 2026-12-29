@@ -706,9 +706,9 @@ describe("verifier wave 2 — the boundaries, the bridge, and the smaller ones",
   it("the 21st current trip is still the viewer's own — a requested trip is not refused for being past the list's cap", async () => {
     app = await startApp({
       mutate: (s) => {
-        for (let i = 0; i < 21; i++) {
+        const year = new Date().getUTCFullYear() + 1; for (let i = 0; i < 21; i++) {
           s.trips.push({ id: `41000000-0000-4000-8000-${String(i).padStart(12, "0")}`, owner_id: OWNER, title: `T${i}`,
-            destination_city: "Osaka", destination_country: "Japan", start_date: `2027-01-${String(i + 1).padStart(2, "0")}`, end_date: "2027-12-31", status: "planning" });
+            destination_city: "Osaka", destination_country: "Japan", start_date: `${year}-01-${String(i + 1).padStart(2, "0")}`, end_date: `${year}-12-31`, status: "planning" });
           // Sorted by start date, the requested trip (the 21st, i = 20) is the LAST one: past any cap of 20.
         }
       },

@@ -478,17 +478,19 @@ function places(withMigration: boolean) {
 }
 
 // ── The state of a trip ──────────────────────────────────────────────────────
-
+const NOW = Date.now(), day = (n: number) => new Date(NOW + n * 86_400_000).toISOString().slice(0, 10); // days from today
 function states() {
   for (const [name, path] of [["", ""], [" of the settings", "/settings"]]) {
     both(`a small edit${name} that arrives late neither opens an ended trip again nor is lost`, async (on) => {
       for (const [word, state] of [["complete", "completed"], ["cancel", "cancelled"], ["archive", "archived"]] as const) for (const dated of [false, true]) {
-        const a = trip("active", dated ? { start_date: "2026-12-01", end_date: "2027-12-01" } : {});
+        const a = trip("active", dated ? { start_date: day(-30), end_date: day(330) } : {});
         const edit = () => call(a.owner, "PATCH", `/trips/${a.t}${path}`, { title: "Rome again" });
         const [late, ended] = await during(on ? KERNEL : writes("trips"), edit, () => a.say(word));
         assert.equal(ended.status, 200, got(ended));
         assert.deepEqual([late.status, a.is().status, a.is().title], [200, state, "Rome again"], `${word}: ${got(late)}`);
         assert.equal(late.body.status, state, "the answer says what is true now");
+        const known = await call(a.owner, "PATCH", `/trips/${a.t}${path}`, { title: "Rome once more" });
+        assert.deepEqual([known.status, known.body.status, a.is().status, a.is().title], [200, state, state, "Rome once more"], `${word}, and whoever has seen it only corrects the title: ${got(known)}`);
       }
     });
     both(`an edit${name} of the dates is judged on the trip as it is then`, async (on) => {

@@ -235,7 +235,7 @@ There is one `buildTrust`; every consumer variant is projected from the one `Pas
 | Trips (`trips.ts:467`) | `trips` → `trustDomains` (`:770-773`) | **Yes** | **Yes** | **Yes** |
 | Full Passport / TrustScreen | aggregate | Yes | Yes | Yes |
 | Discovery search, Compass person card | `discovery_card` (`:607-613`) | No — label/publicLevel/confidence/strengths only | No (label is the honest "New Traveler") | Only `confidence` (P50) is wrong here, and #467 leaves it |
-| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1243`) | No | No (`score: null`, "New Traveler") | As discovery_card |
+| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1432#computeTrustScore(buddyUserId`) | No | No (`score: null`, "New Traveler") | As discovery_card |
 | Telegraph header, Safety | `telegraph`, `safety` | **No trust field at all** | No | No |
 
 So the lead "four new endpoints ship trust through `discovery_card`" is **false on measurement**:
@@ -1915,7 +1915,7 @@ the integration lead re-checked both findings personally before accepting them.
 **The rule reaches one route family, not the product.** Round 1 placed it in
 `lib/travelerVerification.ts#loadTravelerIdentity` on the stated reasoning that the helper had six
 consumers. **That premise is false.** `grep -rln loadTravelerIdentity --include=*.ts` returns four
-non-test files and all four are Rent-a-Buddy. Seven further age gates read
+non-test files and all four are Rent-a-Buddy (since 2026-12-29 only `routes/rentABuddy.ts` and `routes/rentABuddyRollout.ts` still call it; the short booking request reaches it through `enforceBookingCreationGates`). Seven further age gates read
 `profiles.date_of_birth` directly and call the helper **zero** times — measured, per file:
 
 | file | `date_of_birth` reads | `loadTravelerIdentity` calls |
@@ -4017,7 +4017,7 @@ approving `owner` or a policy-default source (4 red each), restoring full member
 
 ### 36.4 What would turn this red
 
-- `requireVerifiedBookingParties` removed from either call site: TRV2-08 returns to N.
+- `requireVerifiedBookingParties` removed from the shared gate stack, or that stack from any of the five creation paths: TRV2-08 returns to N. (Until 2026-12-29 the short request path had a call of its own.)
 - A Compass or Discovery action refusing a restricted user, with a test: TRV2-08 is a C candidate.
 - `provider_mode` defaulted, backfilled or written as `live` for an attempt made with a test key: every
   sandbox approval becomes a booking-grade identity, which is the bypass OD-PAY-10 forbids.
@@ -4144,7 +4144,7 @@ flag writers (F9) are not rows of this census. They are recorded in the lane rep
   (`artifacts/api-server/src/lib/restrictedAccountAccess.ts:60#Object.freeze({ method: "GET", path: "/api/appeals/me", why:`).
   A suspended or banned account the auth service still accepts reaches its own list, and RA1/RA2 cover the entry.
 - **TRV2-08's booking leg (F7).** Accepting a booking re-runs `requireBookingKyc` and `requireVerifiedBookingParties`.
-  A booking requested while both people were verified is not confirmed after either lapses.
+  A booking requested while both people were verified is not confirmed after either lapses. Since 2026-12-29 the same check also stands before a change of a booking that is already made is asked for, suggested or accepted, unless the change only makes it shorter or cheaper; the restriction sentences name booking, not changing a booking.
 - **D-24d (F12b).** `protectiveOnly` is driven with every capability true, and exactly the six safety capabilities
   survive. Adding `canMessage` to the protective set is now killed.
 

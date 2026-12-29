@@ -98,6 +98,8 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   reviewTripCoordinator: jest.fn(),
   dispatchTripRoam: jest.fn(),
 }));
+/** The year these dates lie in: always 14 years ahead, so that none of them is ever over. */
+const YEAR = new Date().getFullYear() + 14;
 let mockUser = "me";
 async function tap(text: string) {
   await act(async () => {
@@ -180,7 +182,7 @@ it.each([false, true])("requires an explicit review before an upcoming action (w
   const card = {
     id: "future", place: "Park", activity: "Walk", meeting: "Gate", checkpoint: 3, upcoming: true,
     waitlist, remaining: waitlist ? 1 : 4, party: 2, card: "scheduled-token",
-    startsAt: "2040-06-01T10:00:00Z", meetUntil: "2040-06-01T10:15:00Z", requestUntil: "2040-06-01T09:50:00Z",
+    startsAt: `${YEAR}-06-01T10:00:00Z`, meetUntil: `${YEAR}-06-01T10:15:00Z`, requestUntil: `${YEAR}-06-01T09:50:00Z`,
   };
   jest.mocked(openUpcomingPlans).mockResolvedValueOnce({ cards: [card] });
   jest.mocked(myLivePlans).mockResolvedValue({ outings: [] });
@@ -207,8 +209,8 @@ it("clears a public card on party edit and requires a second tap on a newly revi
     activity: "Walk",
     meeting: "Arch",
     checkpoint: 2,
-    meetUntil: "2040-06-01T10:00:00Z",
-    requestUntil: "2040-06-01T09:59:00Z",
+    meetUntil: `${YEAR}-06-01T10:00:00Z`,
+    requestUntil: `${YEAR}-06-01T09:59:00Z`,
     remaining: 4,
   };
   jest
@@ -245,7 +247,7 @@ it("requires the recipient to review and apply to a named offer on separate taps
       meeting: "Arch",
       party: 2,
       checkpoint: 2,
-      expires: "2040-06-01T10:00:00Z",
+      expires: `${YEAR}-06-01T10:00:00Z`,
     })
     .mockResolvedValueOnce({ outcome: "requested", party: 2 });
   await render(<NamedOffer />);
@@ -281,7 +283,7 @@ it("keeps the checked-in revision visible when the host moves and offers no reco
       myConsent: true,
       currentState: "checked_in",
       wholePartyApproved: true,
-      meetUntil: "2040-06-01T12:00:00Z",
+      meetUntil: `${YEAR}-06-01T12:00:00Z`,
       receipt: { outcome: "pending" },
     });
   await render(<TripRoamPanel trip="trip" viewer="me" />);
@@ -305,8 +307,8 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
       activity: "Walk",
       meeting: "Arch",
       checkpoint: 4,
-      starts_at: "2040-05-01T01:00:00Z",
-      ends_at: "2040-05-01T03:00:00Z",
+      starts_at: `${YEAR}-05-01T01:00:00Z`,
+      ends_at: `${YEAR}-05-01T03:00:00Z`,
     },
   ];
   jest.mocked(tripOutingPanel).mockResolvedValue({ choices, links: [] });
@@ -345,7 +347,7 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
     id: first, outing: "o", title: "Shared stop", meeting: "Arch", checkpoint: 4,
     reviewedCheckpoint: 4, memberCheckpoint: null, booker: "me", attendees: ["friend", "me"],
     consentCount: 2, myConsent: true, currentState: null, wholePartyApproved: false,
-    meetUntil: "2040-05-01T03:00:00Z", receipt: null,
+    meetUntil: `${YEAR}-05-01T03:00:00Z`, receipt: null,
   });
   await tap("Review Roam outings for this trip");
   await tap("Propose for 2");
@@ -369,7 +371,7 @@ it.each(["withdrawn", "ended", "expired", "closed"])("retains the original recei
     id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
     reviewedCheckpoint: 1, memberCheckpoint: 1, booker: "me", attendees: ["me"],
     consentCount: 0, myConsent: false, currentState, wholePartyApproved: false,
-    meetUntil: "2040-05-01T03:00:00Z", receipt: {outcome:"pending"},
+    meetUntil: `${YEAR}-05-01T03:00:00Z`, receipt: {outcome:"pending"},
   });
   await render(<TripRoamPanel trip="trip" viewer="me" />);
   await tap("Review Roam outings for this trip");
@@ -381,7 +383,7 @@ it.each(["withdrawn", "ended", "expired", "closed"])("retains the original recei
 });
 
 describe("exclusive offer deadlines", () => {
-  const cutoff = Date.parse("2040-06-01T10:00:00Z");
+  const cutoff = Date.parse(`${YEAR}-06-01T10:00:00Z`);
   const card = {
     token: "private-offer",
     party: 2,
@@ -542,7 +544,7 @@ describe("exclusive offer deadlines", () => {
         myConsent: true,
         currentState: "reconfirm",
         wholePartyApproved: false,
-        meetUntil: "2040-06-01T13:00:00Z",
+        meetUntil: `${YEAR}-06-01T13:00:00Z`,
         receipt: { outcome: "pending" },
       });
     await render(<TripRoamPanel trip="trip" viewer="me" />);
@@ -561,8 +563,8 @@ it("opens the authorized outing detail and releases its owner on exit", async ()
   const owner={ownerId:"me",sessionId:"device",isCurrent:()=>true,invalidate:jest.fn()};
   jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
   jest.mocked(openOutingDetail).mockResolvedValueOnce({id:"public",meeting:"Arch",remaining:3,
-    open:true,active:true,startsAt:"2040-06-01T10:00:00Z",endsAt:"2040-06-01T11:00:00Z",
-    meetUntil:"2040-06-01T10:00:00Z"} as Awaited<ReturnType<typeof openOutingDetail>>);
+    open:true,active:true,startsAt:`${YEAR}-06-01T10:00:00Z`,endsAt:`${YEAR}-06-01T11:00:00Z`,
+    meetUntil:`${YEAR}-06-01T10:00:00Z`} as Awaited<ReturnType<typeof openOutingDetail>>);
   const view=await render(<OutingDetail />);
   expect(await screen.findByText("Meeting place · Arch")).toBeTruthy();
   expect(openOutingDetail).toHaveBeenCalledWith("public",owner);
@@ -573,9 +575,9 @@ it("opens the authorized outing detail and releases its owner on exit", async ()
 
 describe("Outing details lead on", () => {
   const owner = { ownerId: "me", sessionId: "device", isCurrent: () => true, invalidate: jest.fn() };
-  const soon = "2040-06-01T10:00:00Z";
+  const soon = `${YEAR}-06-01T10:00:00Z`;
   const arch = { id: "public", meeting: "Arch", checkpoint: 2, capacity: 6, remaining: 3, open: true, active: true, canRequest: true,
-    waitlistEnabled: true, startsAt: soon, endsAt: "2040-06-01T11:00:00Z", meetUntil: soon, requestUntil: soon, decisionUntil: soon,
+    waitlistEnabled: true, startsAt: soon, endsAt: `${YEAR}-06-01T11:00:00Z`, meetUntil: soon, requestUntil: soon, decisionUntil: soon,
   } as unknown as Awaited<ReturnType<typeof openOutingDetail>>;
   const party = { requestId: "party", party: 2, checkpoint: 1, deadline: soon, state: "approved" };
   beforeEach(() => { jest.mocked(captureMessagingOwnerRequest).mockReturnValue(owner); });
@@ -647,7 +649,7 @@ describe("Outing details lead on", () => {
 it("removes departed travelers from a refreshed outing proposal",async()=>{
   jest.mocked(tripOutingPanel).mockResolvedValue({choices:[{
     stop:"s",title:"Shared stop",version:3,outing:"o",activity:"Walk",meeting:"Arch",checkpoint:4,
-    starts_at:"2040-05-01T01:00:00Z",ends_at:"2040-05-01T03:00:00Z",
+    starts_at:`${YEAR}-05-01T01:00:00Z`,ends_at:`${YEAR}-05-01T03:00:00Z`,
   }],links:[]});
   jest.mocked(getTripInvitableUsers)
     .mockResolvedValueOnce({ok:true,data:{otherFollowers: [], groupMembers:[{id:"friend",name:"Alex",handle:"alex",avatarUrl:null}]}})
@@ -664,14 +666,14 @@ it("removes departed travelers from a refreshed outing proposal",async()=>{
 
 it("offers the people the server lets into an outing, and names nobody it does not",async()=>{
   const choice={stop:"s",title:"Shared stop",version:3,outing:"o",activity:"Walk",meeting:"Arch",checkpoint:4,
-    starts_at:"2040-05-01T01:00:00Z",ends_at:"2040-05-01T03:00:00Z"};
+    starts_at:`${YEAR}-05-01T01:00:00Z`,ends_at:`${YEAR}-05-01T03:00:00Z`};
   jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:["link"]});
   // Cam is on the trip and in an earlier party, but across a block: not in groupMembers. Kim shows no real name.
   jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers:[{id:"outside",name:"Outside",handle:"out",avatarUrl:null}],
     groupMembers:[{id:"kim",name:null as unknown as string,handle:"kim",avatarUrl:null}]}});
   jest.mocked(tripPartyAction).mockResolvedValue({id:"link",outing:"other",title:"Museum",meeting:"Arch",checkpoint:1,
     reviewedCheckpoint:1,memberCheckpoint:null,booker:"me",attendees:["cam","kim","me"],consentCount:0,myConsent:false,
-    currentState:null,wholePartyApproved:false,meetUntil:"2040-05-01T03:00:00Z",receipt:null});
+    currentState:null,wholePartyApproved:false,meetUntil:`${YEAR}-05-01T03:00:00Z`,receipt:null});
   await render(<TripRoamPanel trip="trip" viewer="me"/>);
   await tap("Review Roam outings for this trip");
   expect(getTripInvitableUsers).toHaveBeenCalledWith("trip");
@@ -718,7 +720,7 @@ it("ignores a Live Plans reply delivered after leaving and returning", async () 
   await act(async () => finish({ cards: [{
     id: "public", card: "old", party: 1, activity: "Walk", place: "Square",
     meeting: "Arch", checkpoint: 2, remaining: 4,
-    meetUntil: "2040-06-01T11:00:00Z", requestUntil: "2040-06-01T10:00:00Z",
+    meetUntil: `${YEAR}-06-01T11:00:00Z`, requestUntil: `${YEAR}-06-01T10:00:00Z`,
   }] }));
   expect(screen.queryByText("Walk · Square")).toBeNull();
   expect(openLivePlans).toHaveBeenCalledTimes(1);
@@ -742,11 +744,11 @@ it("retires meeting details and rejects a different outing on return", async () 
 
 describe("Changing travelers on a Roam draft", () => {
   const choice = {stop:"stop", title:"Market walk", version:3, outing:"market", activity:"Walk",
-    meeting:"North gate", checkpoint:4, starts_at:"2040-05-04T01:00:00Z", ends_at:"2040-05-04T03:00:00Z"};
+    meeting:"North gate", checkpoint:4, starts_at:`${YEAR}-05-04T01:00:00Z`, ends_at:`${YEAR}-05-04T03:00:00Z`};
   const draft = {id:"before", stop:choice.stop, outing:choice.outing, title:choice.title, meeting:choice.meeting,
     checkpoint:4, reviewedCheckpoint:4, memberCheckpoint:null, booker:"me", attendees:["me","earlier"],
     consentCount:2, myConsent:true, currentState:null, wholePartyApproved:false,
-    meetUntil:"2040-05-04T03:00:00Z", receipt:null};
+    meetUntil:`${YEAR}-05-04T03:00:00Z`, receipt:null};
   beforeEach(() => {
     jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers: [], groupMembers:[
       {id:"earlier",name:"Alex",handle:"alex",avatarUrl:null},
@@ -1039,11 +1041,11 @@ describe("Checking a filed offer without applying again", () => {
 });
 
 describe("A party after someone withdrew", () => {
-  const until = "2040-06-01T10:00:00Z";
+  const until = `${YEAR}-06-01T10:00:00Z`;
   const review: TripPartyReview = { id: "link", outing: "out", title: "Museum", meeting: "Arch", checkpoint: 1,
     reviewedCheckpoint: 1, memberCheckpoint: 1, booker: "me", attendees: ["friend", "me"], consentCount: 1,
     myConsent: true, currentState: "approved", wholePartyApproved: false, heldUntil: until,
-    meetUntil: "2040-06-01T12:00:00Z", receipt: { outcome: "pending" } };
+    meetUntil: `${YEAR}-06-01T12:00:00Z`, receipt: { outcome: "pending" } };
   async function open(changes: Partial<TripPartyReview>) {
     jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
     jest.mocked(getTripInvitableUsers).mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
@@ -1087,7 +1089,7 @@ describe("A party after someone withdrew", () => {
 });
 
 describe("Withdrawing from an outing that is no longer shown", () => {
-  const startsAt = "2040-06-01T10:00:00Z", when = dayTime(startsAt);
+  const startsAt = `${YEAR}-06-01T10:00:00Z`, when = dayTime(startsAt);
   const consent: RoamWithdrawal = { kind: "consent", id: "link", outing: "one", checkpoint: 2, startsAt };
   const request: RoamWithdrawal = { kind: "request", id: "party", outing: "two", checkpoint: 3, startsAt };
   const actual = jest.requireActual<typeof import("../../../services/roamOutings.ts")>("../../../services/roamOutings.ts");
@@ -1213,7 +1215,7 @@ describe("a review whose approvals started again (D13-2)", () => {
   const review = {
     id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
     reviewedCheckpoint: null, memberCheckpoint: null, booker: "friend", attendees: ["friend", "me"], consentCount: 0,
-    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: "2040-05-01T03:00:00Z", receipt: null,
+    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: `${YEAR}-05-01T03:00:00Z`, receipt: null,
   };
   const note = /Approvals given before a Roam update no longer count\. Places are requested only when everyone in this group has confirmed\./;
   async function open(changes: object = {}, panel: object = { approveAgain: ["link"] }) {
@@ -1245,7 +1247,7 @@ describe("a review whose approvals started again (D13-2)", () => {
   });
 
   it("gives one reason only when the coordinator changed as well", async () => {
-    await open({ approvalEndedAt: "2040-05-01T00:00:00Z" });
+    await open({ approvalEndedAt: `${YEAR}-05-01T00:00:00Z` });
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.queryByText(note)).toBeNull();
   });
@@ -1256,9 +1258,9 @@ describe("a trip whose coordinator changed", () => {
   const review = {
     id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
     reviewedCheckpoint: 1, memberCheckpoint: null, booker: "friend", attendees: ["friend", "me"], consentCount: 0,
-    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: "2040-05-01T03:00:00Z", receipt: null,
-    coordinator: { id: "new", handle: "sam_new", expiresAt: "2040-05-01T02:00:00Z" },
-    approvalCycle: cycle, approvalEndedAt: "2040-05-01T00:00:00Z",
+    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: `${YEAR}-05-01T03:00:00Z`, receipt: null,
+    coordinator: { id: "new", handle: "sam_new", expiresAt: `${YEAR}-05-01T02:00:00Z` },
+    approvalCycle: cycle, approvalEndedAt: `${YEAR}-05-01T00:00:00Z`,
   };
   const ended = /Your earlier approval ended because the trip’s coordinator, or their permission, changed/;
   async function open(changes: object = {}) {
@@ -1278,7 +1280,7 @@ describe("a trip whose coordinator changed", () => {
   });
 
   it("names a coordinator who is not a trip member, and says when there is none", async () => {
-    await open({ coordinator: { id: "x", handle: "outside", expiresAt: "2040-05-01T02:00:00Z" } });
+    await open({ coordinator: { id: "x", handle: "outside", expiresAt: `${YEAR}-05-01T02:00:00Z` } });
     expect(screen.getByText(/Coordinator: @outside\./)).toBeTruthy();
     await screen.unmount();
     await open({ coordinator: null });

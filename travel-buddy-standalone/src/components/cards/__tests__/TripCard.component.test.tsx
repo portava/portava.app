@@ -67,8 +67,9 @@ describe('TripCard — status badge derivation', () => {
 
   it('shows UPCOMING when endDate is in the future and stored status is "upcoming"', async () => {
     // endDate well after today — stored status should pass through unchanged.
+    const endDate = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
     const { getByText } = await render(
-      <TripCard {...makeProps({ status: 'upcoming', endDate: '2027-12-31' })} />,
+      <TripCard {...makeProps({ status: 'upcoming', endDate })} />,
     );
     expect(getByText('UPCOMING')).toBeTruthy();
   });

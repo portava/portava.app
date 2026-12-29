@@ -23,7 +23,7 @@ import { age } from "./bookingDecisionsWorld.ts";
 type Json = Record<string, any>;
 const MINUTE = 60;
 const NEW_TOPICS = ["hosts_changed", "request_expired", "request_revoked", "request_unfinished", "request_review", "group_request_stopped"];
-
+const NOW = Date.now(), day = (n: number) => new Date(NOW + n * 86_400_000).toISOString().slice(0, 10); // days from today: the coordinator and the outing lie ahead
 describe("Roam notices for a stopped request and for changed hosts (unnumbered draft) in an isolated clone", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
   const reader = () => w.root.one<string>("SELECT pg_get_functiondef('public.roam_activity_rows(uuid,text,integer,uuid[])'::regprocedure)");
@@ -370,15 +370,15 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
         VALUES ('${p.id}','${trip}',gen_random_uuid(),gen_random_uuid(),1,'${item}','${booker}','${principal}','${p.rab}','${p.roam}',NULL,'${original ? "completed" : "pending"}');
       INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,trip_id,rab_starts_at,
         rab_request_id,rab_generation,rab_quote_version,group_size,status,payment_status,reviewed_total_minor,rab_quote_retired,rab_meeting_label)
-        VALUES ('${p.booking}','${p.buddy}','${booker}','2030-05-02',1,'Fixture City','walk','${trip}','2030-05-02 10:00+00',
+        VALUES ('${p.booking}','${p.buddy}','${booker}','${day(400)}',1,'Fixture City','walk','${trip}','${day(400)} 10:00+00',
           '${p.booking}',0,1,1,'${original ? "cancelled_by_buddy" : "requested"}','not_required',4,false,'Museum entrance');
       INSERT INTO rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state,receipt)
         VALUES ('${p.rab}','${principal}','${booker}','${p.booking}','${p.rab}',repeat('a',64),1,0,'${p.buddy}',4,
-          '${p.rab}','approval','2030-05-03 00:00+00','${original ? "confirmed" : "held"}',${original ? `'{"original":true}'` : "NULL"});
+          '${p.rab}','approval','${day(401)} 00:00+00','${original ? "confirmed" : "held"}',${original ? `'{"original":true}'` : "NULL"});
       INSERT INTO roam_occurrences(id,moment_id,host_id,cohosts,creation_terms,hold_seconds,reconfirm_seconds,meeting,
         capacity,starts_at,ends_at,request_until,decision_until,meet_until,allow_late,waitlist_enabled)
         VALUES ('${p.outing}',gen_random_uuid(),gen_random_uuid(),'{}','{}',60,60,'Museum entrance',3,
-          '2030-05-02 10:00+00','2030-05-02 11:00+00','2030-05-02 08:00+00','2030-05-02 09:00+00','2030-05-02 10:15+00',false,true);
+          '${day(400)} 10:00+00','${day(400)} 11:00+00','${day(400)} 08:00+00','${day(400)} 09:00+00','${day(400)} 10:15+00',false,true);
       INSERT INTO roam_trip_links(id,stop_id,stop_version,outing_id,checkpoint,booker,people,retired_by_request)
         VALUES ('${p.link}','${item}',0,'${p.outing}',1,'${booker}',ARRAY['${booker}','${guest}']::uuid[],NULL);
       INSERT INTO roam_core_jobs(operation,link,principal,review) VALUES ('${p.roam}','${p.link}','${principal}',repeat('b',64));`;
@@ -399,7 +399,7 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       INSERT INTO profiles(id,handle,name) VALUES ('${principal}','pair_${principal.slice(0, 8)}','Coordinator'),
         ('${booker}','actor_${booker.slice(0, 8)}','Booker'),('${guest}','guest_${guest.slice(0, 8)}','Guest');
       INSERT INTO trips(id,owner_id,title,destination_city) VALUES ('${trip}','${booker}','Pair','Fixture City');
-      INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');
+      INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','${day(365)}');
       INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
         VALUES ('coordinator','${booker}','${principal}','Fixture City',ARRAY['walk'],'fixture');
       INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
@@ -426,12 +426,12 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     const cases: [string, string, string, string, string][] = [
       ["expired", "request_expired", "16 minutes", "", ""],
       ["revoked", "request_revoked", "1 minute", "", `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
-        UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`],
+        UPDATE roam_trip_coordinators SET expires_at='${day(365)}' WHERE trip='${trip}';`],
       ["revoked", "request_unfinished", "1 minute", "",
         `UPDATE rab_source_contracts SET enabled=false WHERE subject='${booker}' AND kind='coordinator';`],
       ["revoked", "request_unfinished", "1 minute",
         `UPDATE roam_trip_coordinators SET expires_at=now()-interval '1 minute' WHERE trip='${trip}';`,
-        `UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`],
+        `UPDATE roam_trip_coordinators SET expires_at='${day(365)}' WHERE trip='${trip}';`],
       ["reconciliation", "request_review", "16 minutes", `UPDATE trail_mixed_recoveries SET roam_dispatch_claim=gen_random_uuid() WHERE id='${next.id}';`, ""],
     ];
     for (const [reason, topic, age_, change, revoke] of cases) {

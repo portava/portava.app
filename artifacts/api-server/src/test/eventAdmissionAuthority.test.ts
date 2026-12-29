@@ -40,7 +40,7 @@ const EV     = "f2222222-2222-4222-8222-222222222201";
 const JR     = "f2222222-2222-4222-8222-222222222202";
 const INV    = "f2222222-2222-4222-8222-222222222203";
 const TOKENS: Record<string, string> = { host: HOST, cohost: COHOST, w1: W1 };
-const FUTURE = "2099-01-01T00:00:00.000Z";
+const FUTURE = "2099-01-01T00:00:00.000Z", STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 const PAST   = "2001-01-01T00:00:00.000Z";
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, n)).toISOString();
 
@@ -59,7 +59,7 @@ function world(o: WorldOpts = {}): Seed {
     feature_flags: ["events_enabled", "events_chat_enabled", "push_notifications_enabled", "events_waitlist_enabled"].map((flag) => ({ flag, enabled: true })),
     events: [{
       id: EV, host_id: HOST, title: "Harbour walk", description: null, state: o.state ?? "open", visibility: o.visibility ?? "public", city: "Da Nang", country: "VN",
-      location_name: "Han river", location_lat: 16.06, location_lng: 108.22, starts_at: o.startsAt ?? "2030-01-01T00:00:00.000Z", ends_at: null, chat_enabled: false, chat_thread_id: null,
+      location_name: "Han river", location_lat: 16.06, location_lng: 108.22, starts_at: o.startsAt ?? STARTS_AT, ends_at: null, chat_enabled: false, chat_thread_id: null,
       waitlist_enabled: true, max_attendees: o.max ?? 1, going_count: o.goingCount ?? going.length, waitlist_count: (o.queue ?? []).length, avg_rating: null, review_count: 0,
       rsvp_closed: false, verified_only: false, trust_score_min: null, age_min: null, age_max: null, circle_id: null, trip_id: null, attendee_comments_enabled: true,
       show_exact_location: true, price_type: "free", price_url: null, ticket_url: null, featured: false, created_at: at(1), updated_at: at(1),

@@ -26,7 +26,7 @@ interface Offer { id: string; digest: string; expires: Date; start: number }
 
 const traveler = randomUUID(), provider = randomUUID(), stranger = randomUUID(), buddy = randomUUID();
 const market = `rab05-${buddy.slice(0, 8)}`, service = "fixture-service";
-const FAR = Math.floor(Date.parse("2041-03-01T10:00:00Z") / 1000);
+const FAR = (Math.floor(Date.now() / 86_400_000) + 365) * 86_400 + 36_000; // 10:00 UTC, a year from today
 let admin: Client, holder: Client, slot = 0;
 const open = new Set<Client>(); // every connection, so a failed assertion cannot leave one holding the process open
 

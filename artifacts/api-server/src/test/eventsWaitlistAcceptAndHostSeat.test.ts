@@ -72,7 +72,7 @@ const FAIL = { message: "simulated failure", code: "57014" };
 const FUTURE = "2099-01-01T00:00:00.000Z"; // a live offer
 const PAST   = "2001-01-01T00:00:00.000Z"; // a lapsed offer
 const at = (n: number) => new Date(Date.UTC(2026, 9, 4, 0, 0, n)).toISOString();
-
+const STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 type Flag = "on" | "off" | "absent" | "unreadable";
 interface WorldOpts {
   flag?: Flag;
@@ -99,7 +99,7 @@ function world(o: WorldOpts = {}): { seed: Seed; flag: Flag } {
     feature_flags: flags,
     events: [{
       id: EV, host_id: HOST, title: "Rooftop quiz", description: null, state: o.state ?? "waitlist", visibility: o.visibility ?? "public", city: "Lisbon", country: "PT",
-      location_name: "Miradouro", location_lat: 38.7, location_lng: -9.1, starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, chat_enabled: false, chat_thread_id: null,
+      location_name: "Miradouro", location_lat: 38.7, location_lng: -9.1, starts_at: STARTS_AT, ends_at: null, chat_enabled: false, chat_thread_id: null,
       waitlist_enabled: o.waitlistEnabled ?? true, max_attendees: o.max ?? 2, going_count: (o.going ?? [A1]).length, waitlist_count: (o.queue ?? []).length, avg_rating: null, review_count: 0,
       rsvp_closed: false, verified_only: false, trust_score_min: null, age_min: null, age_max: null, circle_id: null, trip_id: null, attendee_comments_enabled: true,
       show_exact_location: true, price_type: "free", price_url: null, ticket_url: null, featured: false, created_at: at(1), updated_at: at(1),

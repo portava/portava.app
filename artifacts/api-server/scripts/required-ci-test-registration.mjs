@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "025cd84d5f2d3414884e39c543461e01f7c1aca124e72df56c0ee4e861cec5d2") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "1c3ddcb4a5774a68bf473b1837fb76feaff389bb5436813fa6ddf01e490ad4a8") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -342,6 +342,24 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/lateAnswersMigrations.db.test.ts",
     "src/test/db/lateAnswers.http.db.test.ts",
     "src/test/db/rabRepeatedHourSlots.db.test.ts",
+    "src/test/db/inviteSlotReconcile.db.test.ts",
+    "src/test/db/tripRemovalLikeLeaving.db.test.ts",
+    "src/test/db/accountDeletionGroupHost.db.test.ts",
+    "src/test/db/eventPlacesFinishedLater.db.test.ts",
+    "src/test/db/overtakenDecisions.db.test.ts",
+    "src/test/db/tripInvitationWayBack.db.test.ts",
+    "src/test/db/tripMembershipRaces.db.test.ts",
+    "src/test/db/buddyBookingDecisions.db.test.ts",
+    "src/test/db/eventMeetupDecisions.db.test.ts",
+    "src/test/db/layoverCrewDecisions.db.test.ts",
+    "src/test/db/layoverDecisions.db.test.ts",
+    "src/test/db/memoryHighlightStoryDecisions.db.test.ts",
+    "src/test/db/momentsGemsMediaDecisions.db.test.ts",
+    "src/test/db/passportProfileDecisions.db.test.ts",
+    "src/test/db/rentBuddyAdminDecisions.db.test.ts",
+    "src/test/db/telegraphDecisions.db.test.ts",
+    "src/test/db/telegraphDecisionsMigration.db.test.ts",
+    "src/test/db/tripPlaceDecisions.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",

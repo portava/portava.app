@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "node:test";
 import { exec, HAVE_DB } from "./localDb.ts";
 import { bare, migration, rollback } from "./proposalFixtures.ts";
-
+const NOW = Date.now(), day = (n: number) => new Date(NOW + n * 86_400_000).toISOString().slice(0, 10); // days from today: the coordinator and the outing lie ahead
 // Real claim and native owners. Start with the abandoned second registration
 // left by 4330, then vary the original release and the certainty of each leg.
 const trip = randomUUID(),
@@ -32,16 +32,16 @@ function seed(p: ReturnType<typeof pair>) {
         '${p.rab}','${p.roam}',${original ? "NULL" : "'" + first.id + "'"} ,'${original ? "completed" : "review_required"}');
     INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,trip_id,rab_starts_at,
       rab_request_id,rab_generation,rab_quote_version,group_size,status,payment_status,reviewed_total_minor,rab_quote_retired,rab_meeting_label)
-      VALUES ('${p.booking}','${p.buddy}','${actor}','2030-05-02',1,'Fixture City','walk','${trip}','2030-05-02 10:00+00',
+      VALUES ('${p.booking}','${p.buddy}','${actor}','${day(400)}',1,'Fixture City','walk','${trip}','${day(400)} 10:00+00',
         '${p.booking}',0,1,1,'${original ? "cancelled_by_buddy" : "requested"}','not_required',4,false,'Museum entrance');
     INSERT INTO rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,
       reservation,approval,valid_until,state,receipt)
       VALUES ('${p.rab}','${principal}','${actor}','${p.booking}','${p.rab}',repeat('a',64),1,0,'${p.buddy}',4,
-        '${p.rab}','approval','2030-05-03 00:00+00','${original ? "confirmed" : "held"}',${original ? `'{"original":true}'` : "NULL"});
+        '${p.rab}','approval','${day(401)} 00:00+00','${original ? "confirmed" : "held"}',${original ? `'{"original":true}'` : "NULL"});
     INSERT INTO roam_occurrences(id,moment_id,host_id,cohosts,creation_terms,hold_seconds,reconfirm_seconds,meeting,
       capacity,starts_at,ends_at,request_until,decision_until,meet_until,allow_late,waitlist_enabled)
       VALUES ('${p.outing}',gen_random_uuid(),gen_random_uuid(),'{}','{}',60,60,'Museum entrance',3,
-        '2030-05-02 10:00+00','2030-05-02 11:00+00','2030-05-02 08:00+00','2030-05-02 09:00+00','2030-05-02 10:15+00',false,true);
+        '${day(400)} 10:00+00','${day(400)} 11:00+00','${day(400)} 08:00+00','${day(400)} 09:00+00','${day(400)} 10:15+00',false,true);
     INSERT INTO roam_trip_links(id,stop_id,stop_version,outing_id,checkpoint,booker,people,retired_by_request)
       VALUES ('${p.link}','${stop}',0,'${p.outing}',1,'${actor}',ARRAY['${actor}']::uuid[],${original ? "NULL" : "'" + first.link + "'"});
     INSERT INTO roam_core_jobs(operation,link,principal,review) VALUES ('${p.roam}','${p.link}','${principal}',repeat('b',64));`;
@@ -188,7 +188,7 @@ function rehearsal(change = "", age?: string, revoke = "") {
     INSERT INTO profiles(id,handle,name) VALUES
       ('${principal}','pair_${principal.slice(0,8)}','Coordinator'),('${actor}','actor_${actor.slice(0,8)}','Booker');
     INSERT INTO trips(id,owner_id,title,destination_city) VALUES ('${trip}','${actor}','Pair','Fixture City');
-    INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');
+    INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','${day(365)}');
     INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
       VALUES ('coordinator','${actor}','${principal}','Fixture City',ARRAY['walk'],'fixture');
     INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
@@ -276,7 +276,7 @@ it("the paired cutover function cannot be invoked directly by a client or worker
 it("revoking either coordinator ends the pair permanently, unless a payment needs reconciliation", {skip: !HAVE_DB}, () => {
   for (const revoke of [
     `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
-     UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`,
+     UPDATE roam_trip_coordinators SET expires_at='${day(365)}' WHERE trip='${trip}';`,
     `UPDATE rab_source_contracts SET enabled=false WHERE subject='${actor}';
      UPDATE rab_source_contracts SET enabled=true WHERE subject='${actor}';`,
   ]) {
@@ -301,9 +301,9 @@ it("a changed Roam coordinator ends the members' approval of an unsent pair; exp
   for (const change of [
     `UPDATE roam_trip_coordinators SET principal='${actor}' WHERE trip='${trip}';`,
     remove,
-    `${remove} INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');`,
+    `${remove} INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','${day(365)}');`,
     `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
-     UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`,
+     UPDATE roam_trip_coordinators SET expires_at='${day(365)}' WHERE trip='${trip}';`,
   ]) assert.deepEqual(rehearsal(consent, "1 minute", change + approvals(false))[2], stopped);
   // A payment under way holds both owners for reconciliation. The members' approval ends all the same.
   assert.deepEqual(rehearsal(`${consent} UPDATE rent_buddy_bookings SET payment_status='captured' WHERE id='${next.booking}';`, "1 minute", remove + approvals(false))[2],
@@ -311,12 +311,12 @@ it("a changed Roam coordinator ends the members' approval of an unsent pair; exp
   // The pair ran out first, which keeps the approval. A coordinator who changes later still ends it.
   assert.equal(rehearsal(consent, "16 minutes", stopPair + approvals(true) + remove + approvals(false))[2].reason, "expired");
   for (const same of [
-    `UPDATE roam_trip_coordinators SET expires_at='2031-01-01' WHERE trip='${trip}';`,
+    `UPDATE roam_trip_coordinators SET expires_at='${day(700)}' WHERE trip='${trip}';`,
     `UPDATE rab_source_contracts SET enabled=false WHERE subject='${actor}' AND kind='coordinator';`,
   ]) assert.doesNotThrow(() => rehearsal(consent, "1 minute", same + approvals(true)));
   // The same coordinator renewed after the permission had already run out.
   assert.doesNotThrow(() => rehearsal(`${consent} UPDATE roam_trip_coordinators SET expires_at=now()-interval '1 minute' WHERE trip='${trip}';`, "1 minute",
-    `UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';` + approvals(true)));
+    `UPDATE roam_trip_coordinators SET expires_at='${day(365)}' WHERE trip='${trip}';` + approvals(true)));
   // A request that was sent is the admission owner's.
   assert.doesNotThrow(() => rehearsal(`${consent} UPDATE roam_trip_links SET receipt='{"outcome":"pending"}' WHERE id='${next.link}';`, "1 minute", remove + approvals(true)));
 });

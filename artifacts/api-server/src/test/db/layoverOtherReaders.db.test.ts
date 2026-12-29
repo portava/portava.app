@@ -32,8 +32,8 @@ const FLAGS_ON = {
   airport_mode_enabled: true, trip_flight_segments_enabled: true, layover_flight_connections_enabled: true, trip_kernel_enabled: true,
   trip_operational_projections_enabled: true, trip_private_anchor_sharing_enabled: true, trip_readiness_enabled: true, reservation_import_enabled: true, COMPASS_ENABLED: true,
 };
-/** An instant in May 2031. The trip is in Tokyo from the 10th to the 14th; 03:00Z is noon there. */
-const at = (day: string, hhmm: string) => Date.parse(`2031-05-${day}T${hhmm}:00Z`);
+/** An instant in May, two years from now. The trip is in Tokyo from the 10th to the 14th; 03:00Z is noon there. */
+const YEAR = new Date().getUTCFullYear() + 2, at = (day: string, hhmm: string) => Date.parse(`${YEAR}-05-${day}T${hhmm}:00Z`);
 const iso = (ms: number) => new Date(ms).toISOString();
 type Reads = Record<string, unknown>;
 
@@ -73,7 +73,7 @@ describe("the other readers of a plan, and the layovers in it", { skip: PRESSED_
   async function newTrip(owner: PressedUser, crew: PressedUser[], zone = "Asia/Tokyo"): Promise<string> {
     const id = randomUUID();
     clock("09", "03:00");
-    await command(id, owner, "CREATE_TRIP", { title: "Tokyo", destination_city: "Tokyo", destination_country: "JP", start_date: "2031-05-10", end_date: "2031-05-14" });
+    await command(id, owner, "CREATE_TRIP", { title: "Tokyo", destination_city: "Tokyo", destination_country: "JP", start_date: `${YEAR}-05-10`, end_date: `${YEAR}-05-14` });
     await db.exec(`UPDATE public.trips SET timezone = '${zone}', status = 'active' WHERE id = '${id}'`);
     for (const p of crew) await db.exec(`INSERT INTO public.trip_members (trip_id, user_id, role, status) VALUES ('${id}', '${p.id}', 'member', 'accepted')`);
     await db.exec(`INSERT INTO public.message_threads (id, thread_type, trip_id) VALUES ('${id}', 'trip', '${id}')`);
@@ -81,7 +81,7 @@ describe("the other readers of a plan, and the layovers in it", { skip: PRESSED_
     return id;
   }
   const add = async (tripId: string, who: PressedUser, title: string, day: string, from: string, to: string, over: Record<string, unknown> = {}): Promise<string> => (await command(tripId, who, "ADD_PLAN", {
-    title, category: "activity", status: "confirmed", source_type: "manual", day_date: `2031-05-${day}`, starts_at: iso(at(day, from)), ends_at: iso(at(day, to)), location_is_private: false, override_conflicts: true, ...over,
+    title, category: "activity", status: "confirmed", source_type: "manual", day_date: `${YEAR}-05-${day}`, starts_at: iso(at(day, from)), ends_at: iso(at(day, to)), location_is_private: false, override_conflicts: true, ...over,
   })).id;
   /** Typed into the sheet by its traveller, in Singapore. Answers its row in the plan. */
   async function layover(who: PressedUser, tripId: string, day: string, from = "01:00", to = "07:00"): Promise<any> {
@@ -104,10 +104,10 @@ describe("the other readers of a plan, and the layovers in it", { skip: PRESSED_
       out[path] = (await get(`/trips/${tripId}/${path}`, who)).body;
     }
     out["trip-context"] = (await get(`/threads/${tripId}/trip-context`, who)).body;
-    out["daily-brief"] = (await get(`/trips/${tripId}/daily-brief/refresh`, who, "POST", { date: `2031-05-${day}` })).body.brief;
-    for (const tool of ["get_current_trip", "check_trip_conflicts", "get_route_chain"]) out[tool] = await (executeCompassTool as any)(db.client, who.id, null, tool, { startDate: "2031-05-11", endDate: "2031-05-13" });
+    out["daily-brief"] = (await get(`/trips/${tripId}/daily-brief/refresh`, who, "POST", { date: `${YEAR}-05-${day}` })).body.brief;
+    for (const tool of ["get_current_trip", "check_trip_conflicts", "get_route_chain"]) out[tool] = await (executeCompassTool as any)(db.client, who.id, null, tool, { startDate: `${YEAR}-05-11`, endDate: `${YEAR}-05-13` });
     out["the lines Compass is given"] = await buildTripContextLines(db.client, who.id);
-    out["the places whose news concern the day"] = await buildTripCompassDisruptionPlanProjection(db.client, tripId, who.id, `2031-05-${day}`);
+    out["the places whose news concern the day"] = await buildTripCompassDisruptionPlanProjection(db.client, tripId, who.id, `${YEAR}-05-${day}`);
     const nudges = await evaluateSenseSignals(db.client, who.id, { nowMs: Date.now(), hourUtc: 12 });
     out["the nudges"] = [nudges.candidates, nudges.failedSources];
     return out;
@@ -177,8 +177,8 @@ describe("the other readers of a plan, and the layovers in it", { skip: PRESSED_
     const row = await layover(ana!, trip, "12");
     const changed = (id: string, hhmm: string) => db.exec(`UPDATE public.trip_plan_items SET updated_at = '${iso(at("11", hhmm))}' WHERE id = '${id}'`);
     for (const id of [row.id, dinner]) await changed(id, "02:00");
-    for (const who of [bob!, ana!]) await get(`/trips/${trip}/daily-brief/refresh`, who, "POST", { date: "2031-05-12" });
-    const outOfDate = async (who: PressedUser) => (await get(`/trips/${trip}/daily-brief?date=2031-05-12`, who)).body.brief.isStale;
+    for (const who of [bob!, ana!]) await get(`/trips/${trip}/daily-brief/refresh`, who, "POST", { date: `${YEAR}-05-12` });
+    const outOfDate = async (who: PressedUser) => (await get(`/trips/${trip}/daily-brief?date=${YEAR}-05-12`, who)).body.brief.isStale;
     clock("11", "05:00");
     assert.deepEqual([await outOfDate(bob!), await outOfDate(ana!)], [false, false]);
     await changed(row.id, "04:00");

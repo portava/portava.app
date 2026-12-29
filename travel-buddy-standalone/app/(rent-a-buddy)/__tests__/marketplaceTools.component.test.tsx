@@ -2,6 +2,8 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Tools from '../marketplace-tools';
 import { cashRescueAlerts, rabProduct } from '../../../src/services/rentABuddy';
+/** The year these dates lie in: always 14 years ahead, so that none of them is ever over. */
+const YEAR = new Date().getFullYear() + 14;
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -121,8 +123,8 @@ it('keeps the control arm in ordinary browsing without posting a brief', async (
             windows: [
               {
                 id: 'w',
-                start: '2040-10-01T10:00:00Z',
-                end: '2040-10-01T12:00:00Z',
+                start: `${YEAR}-10-01T10:00:00Z`,
+                end: `${YEAR}-10-01T12:00:00Z`,
                 assignment: { id: 'a', arm: 'ordinary' },
               },
             ],
@@ -131,7 +133,7 @@ it('keeps the control arm in ordinary browsing without posting a brief', async (
   );
   await render(<Tools />);
   await fireEvent.press(await screen.findByText('My trip'));
-  const window = await screen.findByText(/2040.*–/);
+  const window = await screen.findByText(new RegExp(`${YEAR}.*–`));
   await fireEvent.press(window);
   await screen.findByText('Browse Buddies');
   expect(screen.queryByText('Approve and send brief')).toBeNull();
@@ -231,12 +233,12 @@ it('a replacement alert whose reply got no answer is read again, not answered ag
 it('a gap brief asks for days, times and dollars, and never for coordinates or cents', async () => {
   mockParams = { mode: 'gaps' };
   call.mockImplementation(async (p: string) => ok(p === 'trip-options' ? [{ id: 'trip', title: 'My trip' }] : { windows: [{
-    id: 'w', start: '2040-10-01T10:00:00Z', end: '2040-10-01T14:00:00Z',
+    id: 'w', start: `${YEAR}-10-01T10:00:00Z`, end: `${YEAR}-10-01T14:00:00Z`,
     assignment: { id: 'a', arm: 'gap', market: 'Kyoto', service: 'city', areaLat: 35.0116, areaLng: 135.7681 },
   }] }));
   await render(<Tools />);
   await fireEvent.press(await screen.findByText('My trip'));
-  await fireEvent.press(await screen.findByText(/2040.*–/));
+  await fireEvent.press(await screen.findByText(new RegExp(`${YEAR}.*–`)));
   await screen.findByText('Preview shared brief');
   expect(screen.queryByText(/ISO|offset|cents|latitude|longitude/i)).toBeNull();
   for (const wrong of ['12.345', '1.2.3', '0', '']) {
@@ -249,11 +251,11 @@ it('a gap brief asks for days, times and dollars, and never for coordinates or c
   await fireEvent.press(screen.getByText('Preview shared brief'));
   expect(screen.getByText('Total budget · USD 75.50')).toBeTruthy();
   expect(screen.getByText('Service · City Explorer')).toBeTruthy();
-  expect(screen.getByText(/^Firm return · .*2040/)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`^Firm return · .*${YEAR}`))).toBeTruthy();
   await fireEvent.press(screen.getByText('Approve and send brief'));
   await waitFor(() => expect(call.mock.calls.some((c) => c[1])).toBe(true));
   expect(call.mock.calls.find((c) => c[1])![1]).toMatchObject({
-    startsAt: '2040-10-01T10:00:00.000Z', returnBy: '2040-10-01T14:00:00Z',
+    startsAt: `${YEAR}-10-01T10:00:00.000Z`, returnBy: `${YEAR}-10-01T14:00:00Z`,
     shared: { budgetMinor: 7550, areaLat: 35, areaLng: 135.8, service: 'city', goal: 'Temples' },
   });
 });

@@ -832,7 +832,7 @@ describe("FOLLOW-UP 2 — `landsideOpen` is true ONLY for an open gate, and the 
     }
   });
 
-  it("the Compass snapshot tool hands the model the status, and NO reach under a closed gate", async () => {
+  it("the Compass snapshot tool hands the model the status, and NO reach under a closed gate", async (t) => { t.mock.timers.enable({ apis: ["Date"], now: NOW }); // the tool reads the clock itself
     const cautioned: any = await toolGetLayoverSnapshot(world({ entryPermitted: true, minutes: TIGHT }).db as never, USER);
     assert.equal(cautioned.snapshot.landsideStatus, "caution");
     assert.equal(cautioned.snapshot.landsideOpen, false);

@@ -664,6 +664,8 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
+**Rollback for a fresh local replay in filename order.** Reverse 4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4465, 4464, 4463 and then 4462. Take off 4479 before 4469 and 4475 before 4469. Take off 4486 before 4440. For an incremental installation, follow the actual ledger order in reverse.
+
 The following nine files are local proposals outside the approved 151. For a database that has all nine, undo them in reverse installation order before reverting their prerequisites. Restore compatible application code first. Each of 4497 through 4500 requires its exact ledger checksum. Stop and inspect any different function, view, trigger or default before reversing it.
 
 | Proposal | Conditions for reversal |
@@ -716,7 +718,7 @@ The following checks apply in addition to those in the older list.
 
 Put the server that belongs to the older files back first where [the note on a file](../../migrations.md) says so, as for 4469: the newer one answers every friend request with an error once the function is gone. Close Rent a Buddy (`rent_buddy_enabled` off) while 4467 or 4472 is off.
 
-Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, and on December 28 for 4467 through 4484, with 4473 and 4474 checked again on December 29. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
+Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, on December 28 for 4467 to 4484 and on December 29 for 4473 to 4501. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
 
 | Script | It refuses while | Can that be cleared? |
 | --- | --- | --- |
@@ -748,7 +750,7 @@ Besides asking for the newer files to come off first, the scripts from 4395 on r
 | 4395 | a Trail payment is not settled: a capture under way, a withdrawal that is paused, an open case, a refund without an answer or an end, money still to go back, or a hold without an outcome | Yes, as [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) says |
 | 4394 * | a payout was settled, may have been sent or needs proof, or payouts were ever enabled | **No.** One payout is enough, for good, and 4393, 4392 and 4386 stay with it |
 
-4400, 4416, 4417, 4418, 4426, 4429, 4430, 4442, 4443, 4450 to 4454, 4460, 4467, 4469, 4470, 4471, 4473 and 4474 refuse only when the function or check they would replace is not the expected one, whatever the rows say. 4397, 4402, 4403, 4406, 4410, 4411, 4412, 4415, 4423, 4424, 4425 and 4433 have no refusal of this kind.
+4400, 4416, 4417, 4418, 4426, 4429, 4430, 4442, 4443, 4450 to 4454, 4460, 4467, 4469, 4470, 4471, 4473 to 4475, 4478, 4479, 4481 and 4484 refuse only when the function or check they would replace is not the expected one, whatever the rows say. 4397, 4402, 4403, 4406, 4410, 4411, 4412, 4415, 4423, 4424, 4425 and 4433 have no refusal of this kind.
 
 ### What a rollback leaves in place
 

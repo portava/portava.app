@@ -75,10 +75,11 @@ it('checklists: an item is ticked only when the server answers', async () => {
 });
 
 it('reminders: says which ring on this device; a bad time is refused before sending', async () => {
+  const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   const c = client({
     fetchTripReminders: jest.fn().mockResolvedValue({ state: 'ok', data: [
-      { id: 'r1', title: 'Check in', remind_at: '2030-01-01T08:00:00Z', is_sent: false, created_at: 'x' },
-      { id: 'r2', title: 'Taxi', remind_at: '2030-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
+      { id: 'r1', title: 'Check in', remind_at: ahead(1), is_sent: false, created_at: 'x' },
+      { id: 'r2', title: 'Taxi', remind_at: ahead(2), is_sent: false, created_at: 'x' },
       { id: 'r3', title: 'Visa', remind_at: '2020-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
     ] }),
     reminderAlertsHere: jest.fn().mockResolvedValue(new Set(['r1'])),

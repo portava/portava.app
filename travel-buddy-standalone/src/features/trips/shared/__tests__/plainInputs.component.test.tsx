@@ -8,14 +8,16 @@ jest.mock("../../../../context/SessionContext.tsx", () => ({ useSession: () => (
 import { MinutesInput, WhenInput } from "../PlainInputs.tsx";
 import { Schedule } from "../../../sharedMoments/RoamOutingsPanel.tsx";
 
-const iso = (day: number, hour: number, minute = 0) => new Date(2040, 5, day, hour, minute).toISOString();
+/** The year these dates lie in: always 14 years ahead, so that none of them is ever over. */
+const YEAR = new Date().getFullYear() + 14;
+const iso = (day: number, hour: number, minute = 0) => new Date(YEAR, 5, day, hour, minute).toISOString();
 const type = (field: string, day: string, time: string) => Promise.resolve(fireEvent.changeText(screen.getByTestId(`${field}-date`), day))
   .then(() => fireEvent.changeText(screen.getByTestId(`${field}-time`), time));
 
 it("shows a served time on this phone's clock and gives the typed one back as an instant", async () => {
   const set = jest.fn();
   await render(<WhenInput label="Meet by" value={iso(1, 18, 30)} set={set} testID="until" />);
-  expect(screen.getByTestId("until-date").props.value).toBe("2040-06-01");
+  expect(screen.getByTestId("until-date").props.value).toBe(`${YEAR}-06-01`);
   expect(screen.getByTestId("until-time").props.value).toBe("18:30");
   await fireEvent.changeText(screen.getByTestId("until-time"), "19:15");
   expect(set).toHaveBeenLastCalledWith(iso(1, 19, 15));
@@ -27,11 +29,11 @@ it("shows a served time on this phone's clock and gives the typed one back as an
 it("takes over a restored value, and leaves the typed text alone otherwise", async () => {
   const set = jest.fn();
   const { rerender } = await render(<WhenInput label="End" value="" set={set} testID="end" />);
-  await fireEvent.changeText(screen.getByTestId("end-date"), "2040-06-0");
+  await fireEvent.changeText(screen.getByTestId("end-date"), `${YEAR}-06-0`);
   await rerender(<WhenInput label="End" value="" set={set} testID="end" />);
-  expect(screen.getByTestId("end-date").props.value).toBe("2040-06-0");
+  expect(screen.getByTestId("end-date").props.value).toBe(`${YEAR}-06-0`);
   await rerender(<WhenInput label="End" value={iso(3, 9)} set={set} testID="end" />);
-  expect(screen.getByTestId("end-date").props.value).toBe("2040-06-03");
+  expect(screen.getByTestId("end-date").props.value).toBe(`${YEAR}-06-03`);
   expect(screen.getByTestId("end-time").props.value).toBe("09:00");
 });
 
@@ -54,11 +56,11 @@ it("schedules an outing from plain fields", async () => {
   expect(screen.getByText(/Fill in the meeting point/)).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText("Minutes a freed place is held for the next in line"), "10");
   await fireEvent.changeText(screen.getByLabelText("Minutes guests have to confirm a changed meeting"), "30");
-  await type("outing-startsAt", "2040-06-02", "18:00");
-  await type("outing-endsAt", "2040-06-02", "21:00");
-  await type("outing-requestUntil", "2040-06-02", "16:00");
-  await type("outing-decisionUntil", "2040-06-02", "17:00");
-  await type("outing-meetUntil", "2040-06-02", "18:15");
+  await type("outing-startsAt", `${YEAR}-06-02`, "18:00");
+  await type("outing-endsAt", `${YEAR}-06-02`, "21:00");
+  await type("outing-requestUntil", `${YEAR}-06-02`, "16:00");
+  await type("outing-decisionUntil", `${YEAR}-06-02`, "17:00");
+  await type("outing-meetUntil", `${YEAR}-06-02`, "18:15");
   await fireEvent.press(screen.getByText("Schedule outing"));
   expect(save).toHaveBeenCalledWith(expect.objectContaining({
     meeting: "East entry", capacity: 4, holdSeconds: 600, reconfirmSeconds: 1800,

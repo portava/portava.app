@@ -105,10 +105,10 @@ async function call(who: string, path: string, body: unknown): Promise<{ status:
 }
 
 // ── Appointments, as the app makes them ──────────────────────────────────────
-
+const YEAR = (() => { for (let y = new Date().getUTCFullYear() + 1; ; y++) if (new Date(Date.UTC(y, 0, 1)).getUTCDay() === 2 && new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 2) return y; })(); // the next year in which the clocks change on the days named here: 1 January is a Tuesday, and there is no 29 February
 const MARKET = "Miami", SERVICE = "city", NEW_YORK = "America/New_York";
 /** The clocks of New York go back on this day: 1:30 comes at 05:30 and at 06:30 UTC. In spring 2:00 to 3:00 is left out. */
-const FALL = "2041-11-03", SPRING = "2041-03-10";
+const FALL = `${YEAR}-11-03`, SPRING = `${YEAR}-03-10`;
 
 function person(): string {
   const id = seedUser("slots");
@@ -126,7 +126,7 @@ function buddy(o: { setup?: number; turnaround?: number } = {}): Buddy {
     WITH party AS (INSERT INTO payment_parties(kind,profile_id) VALUES('user','${b.user}') RETURNING id)
       INSERT INTO rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled,livemode)
       SELECT id,'stripe','acct_${b.id.slice(0, 8)}','US','USD','verified',true,true,false FROM party;
-    SET ROLE service_role; SELECT rab_publish_provider('${b.id}',1,1,${Date.parse("2042-01-01") / 1000},${jsonLiteral(facts)}); RESET ROLE`);
+    SET ROLE service_role; SELECT rab_publish_provider('${b.id}',1,1,${Date.UTC(YEAR + 1, 0, 1) / 1000},${jsonLiteral(facts)}); RESET ROLE`);
   return b;
 }
 
@@ -239,15 +239,15 @@ const CHECKS: Check[] = [
     await bothStand("second, then first", { at: "01:30", fold: 1 }, { at: "01:30", fold: 0 });
   } },
   { name: "the repeated hour of Paris, and the repeated half hour of Lord Howe Island", fault: CONFLICT, async run() {
-    await bothStand("Paris", { day: "2041-10-27", at: "02:30", fold: 0, zone: "Europe/Paris" }, { day: "2041-10-27", at: "02:30", fold: 1, zone: "Europe/Paris" });
-    const [one, two] = ([0, 1] as const).map((fold): Slot => ({ day: "2041-04-07", at: "01:30", fold, zone: "Australia/Lord_Howe", hours: 0.5 }));
+    await bothStand("Paris", { day: `${YEAR}-10-27`, at: "02:30", fold: 0, zone: "Europe/Paris" }, { day: `${YEAR}-10-27`, at: "02:30", fold: 1, zone: "Europe/Paris" });
+    const [one, two] = ([0, 1] as const).map((fold): Slot => ({ day: `${YEAR}-04-07`, at: "01:30", fold, zone: "Australia/Lord_Howe", hours: 0.5 }));
     await bothStand("Lord Howe", one!, two!);
     const b = buddy(), first = await offered(b, { ...one!, hours: 1 });
     assert.equal((await confirm(b, first!)).status, 200);
     assert.equal(await offered(b, two!), null, "a whole hour from the first 1:30 lasts into the second");
   } },
   { name: "the same clock time in two zones is two different times", fault: CONFLICT, async run() {
-    await bothStand("New York, then Chicago", { day: "2041-05-01", at: "10:00" }, { day: "2041-05-01", at: "10:00", zone: "America/Chicago" });
+    await bothStand("New York, then Chicago", { day: `${YEAR}-05-01`, at: "10:00" }, { day: `${YEAR}-05-01`, at: "10:00", zone: "America/Chicago" });
   } },
   { name: "the hour that spring leaves out cannot be booked, and around it the instants count", async run() {
     assert.equal(civilAppointment(SPRING, "02:30", NEW_YORK), null);
@@ -263,7 +263,7 @@ const CHECKS: Check[] = [
     pair("1:30 and 3:00 in spring", { zone: NEW_YORK, utc: utc(`${SPRING}T06:30Z`), h: 1 }, { zone: NEW_YORK, utc: utc(`${SPRING}T07:00Z`), h: 1 }, /rab_exact_booking_no_overlap/);
   } },
   { name: "ordinary appointments one after the other stand, and one that overlaps or needs the turnaround is not offered", async run() {
-    const day = "2041-05-01", b = buddy();
+    const day = `${YEAR}-05-01`, b = buddy();
     await bothStand("10:00 and 11:00", { day, at: "10:00" }, { day, at: "11:00" }, b);
     assert.equal(await offered(b, { day, at: "11:30" }), null);
     const slow = buddy({ turnaround: 600 }), first = await offered(slow, { day, at: "10:00" });
@@ -276,7 +276,7 @@ const CHECKS: Check[] = [
     assert.equal(await offered(fall, { at: "01:30", fold: 1 }), null, "also in the repeated hour");
   } },
   { name: "of two overlapping appointments that are confirmed at the same moment exactly one stands", async run() {
-    for (const [what, first, second] of [["an ordinary day", { day: "2041-05-01", at: "10:00" }, { day: "2041-05-01", at: "10:30" }],
+    for (const [what, first, second] of [["an ordinary day", { day: `${YEAR}-05-01`, at: "10:00" }, { day: `${YEAR}-05-01`, at: "10:30" }],
       ["the repeated hour", { at: "01:30", fold: 0 }, { at: "01:15", fold: 1 }], ["the same slot", { at: "01:30", fold: 1 }, { at: "01:30", fold: 1 }]] as Array<[string, Slot, Slot]>) {
       const b = buddy(), offers = [(await offered(b, first))!, (await offered(b, second))!];
       const said = await Promise.all(offers.map((o) => confirm(b, o)));
@@ -285,7 +285,7 @@ const CHECKS: Check[] = [
     }
   } },
   { name: "of two that only touch, confirmed at the same moment, both stand", async run() {
-    const b = buddy(), offers = [(await offered(b, { day: "2041-05-01", at: "10:00" }))!, (await offered(b, { day: "2041-05-01", at: "11:00" }))!];
+    const b = buddy(), offers = [(await offered(b, { day: `${YEAR}-05-01`, at: "10:00" }))!, (await offered(b, { day: `${YEAR}-05-01`, at: "11:00" }))!];
     assert.deepEqual((await Promise.all(offers.map((o) => confirm(b, o)))).map((r) => r.status), [200, 200]);
   } },
   { name: "both appointments of the repeated hour, confirmed at the same moment, stand", fault: CONFLICT, async run() {
@@ -344,7 +344,7 @@ const CHECKS: Check[] = [
     const b = buddy(), traveler = person(), request = (at: string, status = "requested") => {
       const id = randomUUID();
       exec(`INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,deposit_usd,cash_balance_usd,status,expires_at)
-        VALUES('${id}','${b.id}','${traveler}','${MARKET}','${SERVICE}','2041-05-01','${at}',1,1,40,0,40,'${status}',now()+interval '1 day')`);
+        VALUES('${id}','${b.id}','${traveler}','${MARKET}','${SERVICE}','${YEAR}-05-01','${at}',1,1,40,0,40,'${status}',now()+interval '1 day')`);
       return id;
     };
     const schedule = (id: string) => pool.query(`UPDATE rent_buddy_bookings SET status='scheduled' WHERE id='${id}'`).then(() => "ok", (e) => e.code as string);
@@ -552,8 +552,8 @@ describe("the hours of a Buddy on a database that carries the earlier rule", { s
     all(CHECKS);
     it("the narrower rule closes the one gap of the three: without it two bookings at one local time would stand", () => {
       const b = buddy(), traveler = person(), row = (instant: string) => `INSERT INTO rent_buddy_bookings(buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,total_usd,status,rab_starts_at)
-        VALUES('${b.id}','${traveler}','${MARKET}','${SERVICE}','2041-05-01','10:00',1,40,'scheduled','${instant}')`;
-      const both = `${row("2041-05-01T14:00Z")}; ${row("2041-05-02T14:00Z")}; SELECT 'both stand'; ROLLBACK`;
+        VALUES('${b.id}','${traveler}','${MARKET}','${SERVICE}','${YEAR}-05-01','10:00',1,40,'scheduled','${instant}')`;
+      const both = `${row(`${YEAR}-05-01T14:00Z`)}; ${row(`${YEAR}-05-02T14:00Z`)}; SELECT 'both stand'; ROLLBACK`;
       assert.match(psql(`BEGIN; ALTER TABLE ${TABLE} DROP CONSTRAINT ${NARROWER}; ${both}`).stdout, /both stand/);
       assert.match(psql(`BEGIN; ${both}`).stderr, new RegExp(NARROWER));
     });
