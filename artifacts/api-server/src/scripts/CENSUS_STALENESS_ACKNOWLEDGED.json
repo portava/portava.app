@@ -12940,7 +12940,7 @@
     "artifacts/api-server/src/scripts/checkDiscoveryQueryPaths.ts": "9db05acd57b15b2e1a15f482f460033a70b23981",
     "artifacts/api-server/src/scripts/checkMissingLiveColumns.ts": "5115f444d3e7494cf062eb55f01649ca33f778ee",
     "artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts": "0c8e7f657e77e6f1a8fc4677b12387411df84a58",
-    "artifacts/api-server/src/scripts/frozenMigrationRoots.ts": "aaeaf00ed09034e4504d124b409edcf0a26c1c77",
+    "artifacts/api-server/src/scripts/frozenMigrationRoots.ts": "dd2addff2bda5f43b6da7a71ee57f9eb04152459",
     "artifacts/api-server/src/scripts/lib/sensingPostureOnDisk.ts": "7893d483f543cb1cce029c8449cb2563575def1a",
     "artifacts/api-server/src/scripts/lib/serverOnlyTables.ts": "2fbf0cb594ab114e4b9b6e5b66e116f4e316d7c8",
     "artifacts/api-server/src/scripts/lib/transformedFunction.ts": "35e2bca6a1131097fdfe8c3eeba480ae3c8e01d3",
