@@ -140,7 +140,7 @@ export default function AdminLaunchControls() {
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
         return;
       }
-      if (r.message) Alert.alert('Saved', r.message);
+      if (r.note) Alert.alert('Saved', r.note);
       await load(true);
     } finally {
       lock.current = false;
@@ -159,7 +159,7 @@ export default function AdminLaunchControls() {
       Alert.alert(...changeNotice(r, "Couldn't create the control", 'Please try again.', 'Rumazi did not answer, so the control may or may not have been created. Look for it in this list before you create it again.'));
       return;
     }
-    if (r.message) Alert.alert('Saved', r.message);
+    if (r.note) Alert.alert('Saved', r.note);
     await load(true);
   }, [load]);
 

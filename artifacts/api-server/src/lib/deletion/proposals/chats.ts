@@ -131,7 +131,7 @@ export const chats: GroupProposals = { group: {
     holds: 'Who is in which conversation, since when, and how far they have read.',
     why: 'That you were in a conversation, and what you had read there, goes with the account.',
     evidence: 'measured: user_id gone. Written for example at src/services/telegraph/groupFormation.ts:310, src/lib/chatSync.ts:178 and src/services/telegraph/directConversation.ts:143, no text. CHA-2: a membership has no meaning once the person is gone (src/migrations/2139_shared_content_tombstones.sql:58).',
-    others: 'The others no longer see that this person was in the chat. A group that belongs to no trip and no circle has one host only, and nobody takes that place when the host leaves (src/services/telegraph/groupFormation.ts:313).',
+    others: 'The others no longer see that this person was in the chat. In a group that belongs to no trip and no circle, the member who has been there longest takes the place when the last host leaves (src/migrations/4476_telegraph_repeats_and_group_host.sql:18). Without 4476 nobody does.',
   },
   {
     table: 'message_translations', fate: 'goes', steps: [],
