@@ -4020,10 +4020,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/stay-connected", async (req, res)
   if (!isTraveler && !isBuddy) return res.status(403).json({ error: "forbidden" });
 
   // Persist opt-in to DB so it survives server restarts and works across instances.
-  const column = isTraveler ? "stay_connected_traveler" : "stay_connected_buddy";
   { const { error: refused } = await serviceClient
     .from("rent_buddy_bookings")
-    .update({ [column]: true, updated_at: new Date().toISOString() })
+    .update(isTraveler ? { stay_connected_traveler: true, updated_at: new Date().toISOString() } : { stay_connected_buddy: true, updated_at: new Date().toISOString() })
     .eq("id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true, optedIn: true });
@@ -6071,7 +6070,7 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
   if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes == null ? null : Number(bufferMinutes);
   if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay == null ? null : Number(maxBookingsPerDay);
 
-  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: object) => serviceClient.from("rent_buddy_profiles").update({ ...patch, ...more }).eq("id", (bp as any).id);
+  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update(more.available_now ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
     const { error } = availableNow ? await switchOnAvailableNow(write) : await write({}); // on and the other settings: both or neither
     if (error) return sendError(res, "db_error", error.message);
     // Invalidate the suggested-city cache when available_now changes
@@ -6229,7 +6228,7 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
     }
   }
 
-  const write=await changePackage(patch, (more) => serviceClient.from("rent_buddy_packages").update({ ...patch, ...more }).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id)); // more than four people: looked at again
+  const write=await changePackage(patch, (more) => serviceClient.from("rent_buddy_packages").update(more.admin_review_status ? { ...patch, admin_review_status: more.admin_review_status } : patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id)); // more than four people: looked at again
   if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
   if (!write.data) return res.status(404).json({ error: "not_found" }); return res.json({ ok: true, ...(write.data.admin_review_status && write.data.admin_review_status !== "approved" ? { adminReviewStatus: write.data.admin_review_status } : {}) }); // what is stored, so that a repeat says it too
 });
@@ -6452,14 +6451,14 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
       });
     }
   }
-
+  if (await decideInOneStep(res, serviceClient, userId, appId, app, req.body)) return; // answered. What follows is the way of a database without 4485
   // An approval opens a page that waits or was rejected. A page that somebody suspended or put on hold stays as it is.
   const finished = status === "approved" && req.body?.seenStatus !== "approved" ? await approvalOnRecord(serviceClient, appId, app) : null, page = status === "approved" ? await readBuddyPage(serviceClient, (app as any).user_id) : null; if (finished?.error) return sendError(res, "db_error", finished.error.message);
   if (page?.error) return sendError(res, "db_error", page.error.message);
   const closed = page?.row ? pageClosedBy(page.row) : null, chosen = namedCategories(approvedCategories), standing = (app as any).status === "approved" && isStanding(page?.row) ? page!.row.categories ?? [] : null;
   if (closed && closed !== "paused") {
     return sendError(res, "conflict", `This Buddy's page is ${closed}, so nothing was changed. If it should be open, use Reactivate under Buddies.`);
-  } if (late && standing && chosen && !sameList(standing, chosen)) return sendError(res, "conflict", APPROVED_OTHERWISE); if (finished && rejectedSince(page?.row, app, finished.found)) return sendError(res, "conflict", REJECTED_SINCE);
+  } if (late && standing && chosen && !sameList(standing, chosen)) return sendError(res, "conflict", APPROVED_OTHERWISE); if (finished && rejectedSince(page?.row, app, finished.found)) return sendError(res, "conflict", REJECTED_SINCE); if (status === "approved" && noneTicked(approvedCategories, standing, app)) return sendError(res, "invalid_payload", NO_CATEGORY);
   // The same decision again is one decision, with one record.
   const decidedAt = new Date().toISOString(), again = (app as any).status === status; let changed = !again || (!late && reviewNotes != null && reviewNotes !== (app as any).review_notes);
   let newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
@@ -10293,7 +10292,9 @@ export async function recordDecision(
     if (error || data?.[0]?.action === record.action) return { error };
   }
   const id = recordId(record, at);
-  const { error } = await client.from("rent_buddy_admin_actions").insert({ ...(id ? { id } : {}), ...record });
+  const { error } = await client.from("rent_buddy_admin_actions").insert({
+    ...(id ? { id } : {}), admin_id: record.admin_id, target_type: record.target_type, target_id: record.target_id, action: record.action, notes: record.notes,
+  });
   return { error: error?.code === "23505" ? null : error ?? null };
 }
 function recordId(record: { target_type: string; target_id: string; action: string }, at: string | null | undefined): string | null {
@@ -10341,7 +10342,15 @@ const LIMITS_BUSY = { message: "The limits of this person change at this moment.
 export async function saveUserLimits(
   client: any, userId: string, limits: Record<string, unknown>, opts: { reason?: string | null; adminId?: string; onlyExisting?: boolean } = {},
 ): Promise<{ data: any | null; error: { message: string } | null }> {
-  const named = Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined));
+  const named: Record<string, unknown> = {}; // each limit by its name, so that no other column can be written here
+  if (limits.rent_buddy_disabled !== undefined)          named.rent_buddy_disabled          = limits.rent_buddy_disabled;
+  if (limits.buddy_disabled !== undefined)               named.buddy_disabled               = limits.buddy_disabled;
+  if (limits.traveler_booking_disabled !== undefined)    named.traveler_booking_disabled    = limits.traveler_booking_disabled;
+  if (limits.nightlife_disabled !== undefined)           named.nightlife_disabled           = limits.nightlife_disabled;
+  if (limits.cash_balance_disabled !== undefined)        named.cash_balance_disabled        = limits.cash_balance_disabled;
+  if (limits.max_booking_duration_minutes !== undefined) named.max_booking_duration_minutes = limits.max_booking_duration_minutes;
+  if (limits.public_meetup_required !== undefined)       named.public_meetup_required       = limits.public_meetup_required;
+  if (limits.full_in_app_payment_required !== undefined) named.full_in_app_payment_required = limits.full_in_app_payment_required;
   if (opts.adminId) named.created_by_admin_id = opts.adminId;
   for (let tries = 0; tries < 5; tries += 1) {
     const { data: row, error: unread } = await readLimits(client, userId);
@@ -10440,7 +10449,10 @@ export async function saveCityRestriction(svc: any, row: {
   };
   const changed = await change();
   if (changed.error || affectedRows(changed.data) > 0) return { error: changed.error };
-  const { error } = await svc.from("rent_buddy_city_restrictions").insert(row);
+  const { error } = await svc.from("rent_buddy_city_restrictions").insert({
+    city: row.city, category: row.category, disable_deposit_cash: row.disable_deposit_cash, require_public_meetup: row.require_public_meetup,
+    require_full_in_app: row.require_full_in_app, reason: row.reason, created_by: row.created_by,
+  });
   return { error: error?.code === "23505" ? (await change()).error : error }; // a colleague saved the first one at this moment
 }
 
@@ -10530,3 +10542,106 @@ async function tipOnce(client: any, bookingId: string, travelerId: string, amoun
   if (!Number.isFinite(total)) return null;
   return { totalTipUsd: total, atomic: true, ...(data.outcome === "already" ? { repeated: "same" as const } : data.outcome === "other_tip" ? { repeated: "other_amount" as const } : {}) };
 }
+
+// ── An application is decided in one step (4485) ─────────────────────────────
+
+const NO_CATEGORY = "No category was chosen, so nothing was changed. Open the application and choose at least one category before you approve it.";
+const REJECTED_WAITING = "The page was rejected under Buddies, so nothing was changed. If it should be open, use Reactivate under Buddies, and then approve the application.";
+const REJECTED_MEANWHILE = "A colleague rejected the page meanwhile, so nothing was changed. Look at it under Buddies before you decide.";
+const OPENED_OTHERWISE = "A colleague gave the page other categories meanwhile, so nothing was changed. Look at it under Buddies before you decide.";
+const CATEGORIES_UNKNOWN = "This application was approved before, but nothing is on record about it, and the page has other categories than were asked for. Nobody can tell from here which ones were approved, so nothing was changed. Look at the page under Buddies: if its categories are right, nothing more is needed, and otherwise set them there.";
+const PAGE_BUSY = "The application or the page changes at this moment, so nothing was changed. Please try again.";
+
+/** Every category was unticked. That never means "all of them", as a request without the field does. A page that is open keeps the ones it has. */
+const noneTicked = (sent: unknown, standing: unknown, app: any): boolean => Array.isArray(sent) && sent.length === 0 && !standing && (app.categories ?? []).length > 0;
+
+/** What 4485 read in one moment. It writes only while all of it is still so. */
+type ApplicationState = { application: any; page: any | null; recorded: boolean };
+/** `late`: the administrator has not seen the decision that is stored. */
+type ApplicationPress = { status: string; notes: string | null; categories: unknown; seen: unknown; late: boolean };
+/** What a press does: `decide` the application gets the decision, `page` what the page gets, `record` it is a decision of its own. */
+type ApplicationStep = { refusal: string; invalid?: boolean } | { refusal?: undefined; decide: boolean; page: Record<string, unknown> | null; record: boolean };
+
+/**
+ * The rules, over one state. `before` is the page as this press first found it, when somebody was faster since; undefined at the first try.
+ * An approval from before 4485 may be stored without its page or its record. One without its page is finished here, and stays the
+ * decision of whoever made it. One without its record may have its categories from an administrator or from an earlier approval:
+ * then only an administrator who has seen the approval and names categories changes them.
+ */
+function applicationStep({ application: app, page, recorded }: ApplicationState, press: ApplicationPress, before: any | null | undefined): ApplicationStep {
+  const again = app.status === press.status, unfinished = again && !recorded && !!app.reviewed_at;
+  const decide = !again || (!press.late && press.notes !== null && press.notes !== app.review_notes);
+  const step = (write: Record<string, unknown> | null, finishes = unfinished) => ({ decide, page: write, record: decide || (!!write && !finishes) });
+  if (press.status !== "approved") { // The dashboard reads the page, not the application. Somebody who is a Buddy already stays one.
+    const [shown, now] = press.status === "rejected" ? ["pending", "rejected"] : ["rejected", "pending"];
+    return step(page?.status === shown ? { status: now } : null);
+  }
+  const closed = page ? pageClosedBy(page) : null, paused = closed === "paused";
+  if (closed && !paused) return { refusal: `This Buddy's page is ${closed}, so nothing was changed. If it should be open, use Reactivate under Buddies.` };
+  const since = again ? rejectedSince(page, app, recorded) : app.status !== "rejected" && page?.status === "rejected" && page.admin_status === "rejected";
+  if (since && press.seen !== "approved") return { refusal: again ? REJECTED_SINCE : REJECTED_WAITING };
+  if (before !== undefined && page?.status === "rejected" && (before?.status !== "rejected" || (before.admin_status !== "rejected" && page.admin_status === "rejected"))) return { refusal: REJECTED_MEANWHILE };
+
+  const standing: string[] | null = again && isStanding(page) ? page.categories ?? [] : null, chosen = namedCategories(press.categories);
+  if (noneTicked(press.categories, standing, app)) return { refusal: NO_CATEGORY, invalid: true };
+  const categories = chosen ?? standing ?? app.categories ?? [], full = { city: app.city ?? "Unknown", categories, languages: app.languages ?? [] };
+  if (standing && unfinished && (chosen ? press.late && !sameList(standing, chosen) : !sameList(standing, app.categories))) return { refusal: CATEGORIES_UNKNOWN };
+  if (standing && press.late && !sameList(standing, categories)) return { refusal: APPROVED_OTHERWISE };
+  if (!paused && !(page?.status === "active" && page.admin_status === "active")) return step({ ...full, status: "active", admin_status: "active" }, unfinished && !since);
+  if (sameList(page.categories, categories) && (again || (page.city === full.city && sameList(page.languages, full.languages)))) return step(null);
+  if (before !== undefined && !(before && sameList(before.categories, page.categories) && (paused || before.status === page.status))) return { refusal: OPENED_OTHERWISE };
+  return step(again ? { categories } : full, false);
+}
+
+/** Whether the approval that was just stored is the only one on record for this application. Not when that cannot be read. */
+async function isFirstApproval(client: any, appId: string): Promise<boolean> {
+  const { data, error } = await client.from("rent_buddy_admin_actions").select("id").eq("target_type", "application").eq("target_id", appId).eq("action", "status_changed_to_approved").limit(2);
+  return !error && data?.length === 1;
+}
+
+/** Decides with rab_decide_application, which stores the decision, the page and the record together, and answers. False: the database does not have it, and nothing was done. */
+async function decideInOneStep(res: any, client: any, adminId: string, appId: string, read: any, body: any): Promise<boolean> {
+  const press: ApplicationPress = { status: body.status, notes: body.reviewNotes ?? null, categories: body.approvedCategories, seen: body.seenStatus, late: seenOtherwise(body.seenStatus, read.status) };
+  let app = read, before: any | null | undefined;
+  for (let tries = 0; tries < 5; tries += 1) {
+    const now = await callDecision(client, "rab_decide_application", { p_application: appId });
+    if (!now) return false;
+    if (now.error) { sendError(res, "db_error", now.error.message); return true; }
+    const state = now.data.state as ApplicationState | undefined;
+    if (!state) { res.status(404).json({ error: "not_found" }); return true; }
+    if (state.application.status !== app.status || Date.parse(state.application.updated_at) !== Date.parse(app.updated_at)) {
+      if (state.application.status !== press.status) { await answerDecidedMeanwhile(res, client, "rent_buddy_applications", appId, press.status); return true; }
+      if (app.status !== press.status && press.categories == null) press.categories = app.categories; // it was to approve all of them
+      press.late = true; // a colleague decided the same at this moment
+    }
+    app = state.application;
+    const step = applicationStep(state, press, before);
+    if (step.refusal !== undefined) { sendError(res, step.invalid ? "invalid_payload" : "conflict", step.refusal); return true; }
+    if (before === undefined) before = state.page;
+
+    let page: any = null;
+    if (step.decide || step.page || !state.recorded) {
+      const held = await callDecision(client, "rab_decide_application", { p_application: appId, p_seen: state,
+        p_decision: { admin_id: adminId, status: press.status, notes: press.notes, decide: step.decide, page: step.page, record: step.record } });
+      if (!held) return false;
+      if (held.error) { sendError(res, "db_error", held.error.message); return true; }
+      if (held.data.outcome !== "stored") continue; // somebody was faster: nothing was written, and it is looked at again
+      page = held.data.page;
+    }
+    if (press.status === "rejected" && (step.page || app.status !== "rejected")) void tellBuddyPerson(client, app.user_id, "application_rejected", appId);
+    if (press.status !== "approved") { res.json({ ok: true }); return true; }
+    const paused = state.page?.status === "paused";
+    const opens = !!step.page && !paused && state.page?.status !== "active";
+    if (opens) void notifyWaitlistedTravelers(client, page);
+    // This makes them a Buddy. An active Buddy whose categories are saved again is told nothing, unless Reactivate opened the page before the first approval.
+    if (opens || (step.decide && state.page?.status === "active" && await isFirstApproval(client, appId))) {
+      void tellBuddyPerson(client, app.user_id, "application_approved", appId);
+      void recordTrustEvent(client, { userId: app.user_id, eventType: "rent_buddy_application_approved", category: "community_value", delta: 10, severity: "minor", sourceType: "admin", sourceId: appId });
+    }
+    res.json({ ok: true, ...(paused ? { message: "The application is approved. This Buddy paused their own page, so it stays closed until they open it again." } : await stillClosedNote(client, app.user_id)) });
+    return true;
+  }
+  sendError(res, "conflict", PAGE_BUSY);
+  return true;
+}
+import { callDecision } from "../lib/decisionFunction.js"; // at the foot: every cited line above keeps its number

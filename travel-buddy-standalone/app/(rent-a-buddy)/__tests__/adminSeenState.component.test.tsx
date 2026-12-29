@@ -168,11 +168,28 @@ it.each([['the row', false], ['the open application', true]])('an application, d
   const approve = async () => { if (inside) await press(screen.getByLabelText('View application')); await pressText('Approve', inside ? -1 : 0); await press(screen.getByLabelText('Confirm')); };
   status = 'rejected'; updatedAt = 'later';
   await approve();
-  expect(sent).toEqual([['applications/ap1', { status: 'approved', reviewNotes: null, approvedCategories: inside ? ['city'] : [], seenStatus: 'pending', seenUpdatedAt: at }]]);
+  expect(sent).toEqual([['applications/ap1', { status: 'approved', reviewNotes: null, ...(inside && { approvedCategories: ['city'] }), seenStatus: 'pending', seenUpdatedAt: at }]]);
   expect(alerts().at(-1)![1]).toMatch(/by now/);
   await approve();
   expect(sent.at(-1)![1]).toMatchObject({ seenStatus: 'rejected', seenUpdatedAt: 'later' });
   expect(alerts().at(-1)![1]).toMatch(/stays closed/);
+});
+
+it('an application with every category unticked is not approved, and the form stays', async () => {
+  await open(Applications, () => ({ applications: [{ ...application, status: 'pending' }], total: 1 }));
+  await press(screen.getByLabelText('View application')); await pressText('Approve', -1);
+  await pressText('city', -1); await press(screen.getByLabelText('Confirm'));
+  expect(sent).toEqual([]);
+  expect(alerts().at(-1)![1]).toMatch(/at least one category/);
+  await pressText('city', -1); await press(screen.getByLabelText('Confirm'));
+  expect(sent.map(([, body]) => body.approvedCategories)).toEqual([['city']]);
+});
+
+it('an approval from the list that got no answer does not open the next form with nothing ticked', async () => {
+  await open(Applications, () => ({ applications: [{ ...application, status: 'pending' }], total: 1 }), { status: 504, body: {} });
+  await pressText('Approve'); await press(screen.getByLabelText('Confirm'));
+  await press(screen.getByLabelText('View application')); await pressText('Approve', -1); await press(screen.getByLabelText('Confirm'));
+  expect(sent.map(([, body]) => body.approvedCategories)).toEqual([undefined, ['city']]);
 });
 
 it('a launch control that opens nothing is saved, and the administrator is told so', async () => {

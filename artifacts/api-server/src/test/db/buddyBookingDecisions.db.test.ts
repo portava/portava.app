@@ -595,6 +595,19 @@ function packageBookings() {
     });
     assert.equal(made(p), 2);
   });
+  it("a booking with a key and no day is found by the same request without the key, and by one that names its day", async () => {
+    const p = walk(buddy()), t = person("bookingtraveler"), key = { operationId: "one-package-booking-0007" }, first = await book(t, p, { ...key, bookingDate: undefined });
+    assert.equal(first.status, 201, got(first));
+    const on = String(first.body.booking.booking_date).slice(0, 10);
+    for (const more of [{ bookingDate: undefined }, { bookingDate: on }, { ...key, bookingDate: on }]) { const again = await book(t, p, more); assert.deepEqual([again.status, again.body], [201, first.body], got(again)); }
+    assert.equal(made(p), 1);
+    const q = walk(buddy()), named = { operationId: "one-package-booking-0008" }, its = await book(t, q, { ...named, bookingDate: on }), unnamed = await book(t, q, { ...named, bookingDate: undefined });
+    assert.deepEqual([its.status, unnamed.status, unnamed.body], [201, 201, its.body], got(unnamed));
+    const r = walk(buddy()), later = { operationId: "one-package-booking-0009" };
+    assert.equal((await book(t, r, later)).status, 201);
+    const other = await book(t, r, { ...later, bookingDate: undefined });
+    assert.deepEqual([other.status, other.body.error, made(r)], [409, "action_key_conflict", 1], "today is not the day that was booked");
+  });
   it("a group size that is not a whole number books nothing", async () => {
     const p = walk(buddy(), { max_group: "4" }), t = person("bookingtraveler");
     for (const groupSize of ["2_0", "0x3", 1.5, 0, true, [1]]) {
@@ -629,6 +642,15 @@ function parties() {
   before(() => { flag("RENT_BUDDY_MVP_MODE", true); flag("RENT_BUDDY_GROUP_BOOKINGS_ENABLED", false); });
   after(() => flag("RENT_BUDDY_MVP_MODE", false));
   const asked = (t: string) => rows<Row>(`SELECT group_size FROM rent_buddy_bookings WHERE traveler_id='${t}' AND status::text<>'completed'`).map((r) => r.group_size);
+  it("a number of people that the database cannot hold is refused, also where groups are open", async () => {
+    flag("RENT_BUDDY_GROUP_BOOKINGS_ENABLED", true);
+    try {
+      for (const { name, ask } of PARTIES) for (const size of [2147483648, 10000000000]) {
+        const t = person("bookingtraveler"), a = await ask(buddy(), t, size);
+        assert.deepEqual([a.status, a.body.error, asked(t)], [400, "invalid_payload", []], `${name}: ${got(a)}`);
+      }
+    } finally { flag("RENT_BUDDY_GROUP_BOOKINGS_ENABLED", false); }
+  });
   for (const { name, kept, refused, ask } of PARTIES) {
     it(`${name}: a group size that is not a whole number of people is refused, and nothing is booked`, async () => {
       const b = buddy(), t = person("bookingtraveler"), wrong: string[] = [];
