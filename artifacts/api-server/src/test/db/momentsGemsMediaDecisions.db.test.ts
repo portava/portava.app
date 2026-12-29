@@ -693,7 +693,7 @@ async function composed() {
 const SENT = [["postcard", () => photo(false), /postcard_source_unavailable/], ["composer", composed, /draft_upload_unavailable/]] as const;
 /** Closes somebody's account, by its state alone or the way the app does it, and gives back what opens it again. */
 async function shut(who: string, how: string): Promise<() => Promise<void>> {
-  const ask = async (f: string) => { await settled(); const said = JSON.parse(scalar(`SELECT ${f}`)) as Row; assert.equal(said.ok, true, `${f}: ${JSON.stringify(said)}`); return said; };
+  const ask = async (f: string) => { await settled(); const said = JSON.parse(scalar(`SELECT ${f}`)!) as Row; assert.equal(said.ok, true, `${f}: ${JSON.stringify(said)}`); return said; };
   if (how === "switched off") { await ask(`set_account_self_deactivation('${who}')`); return async () => { await ask(`reactivate_self_deactivated_account('${who}')`); }; }
   if (how === "deletion asked for") {
     const { generation } = await ask(`request_recoverable_account_deletion('${who}')`);
