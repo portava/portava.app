@@ -5,11 +5,11 @@
 import React from 'react';
 import { AppState, Text } from 'react-native';
 import { act, render } from '@testing-library/react-native';
-import { checkLocationPermission } from '../../services/location.ts';
+import { checkLocationPermission } from '../../services/locationPermission.ts';
 import { useMapTravelers } from '../useMapTravelers.ts';
 
 // NOTE: intentionally exhaustive — the hook reads only the permission.
-jest.mock('../../services/location.ts', () => ({ checkLocationPermission: jest.fn() }));
+jest.mock('../../services/locationPermission.ts', () => ({ checkLocationPermission: jest.fn() }));
 // NOTE: intentionally exhaustive — the request is what is under test.
 jest.mock('../../lib/supabase.ts', () => ({ isSupabaseConfigured: true, supabase: null }));
 // NOTE: intentionally exhaustive — a signed-in traveler.

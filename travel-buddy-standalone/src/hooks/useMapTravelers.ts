@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { getMapTravelers, type MapTraveler } from '../services/mapTravelers.ts';
-import { checkLocationPermission } from '../services/location.ts';
+import { checkLocationPermission } from '../services/locationPermission.ts';
 
 const POLL_MS = 45_000;
 /** How long LocationContext gets on a return to take a position away whose permission was withdrawn in Settings. */

@@ -169,6 +169,7 @@ jest.mock('../../lib/countryCentroids', () => ({ COUNTRY_CENTROIDS: {} }));
 // the test sensitive to which cities are present.  A trimmed fixture containing
 // only 'Cebu City' (the city used in makeEvent) is deliberately minimal.
 jest.mock('../../lib/cityCentroids', () => ({
+  ...jest.requireActual('../../lib/cityCentroids'),
   getCityCentroid: (city: string) => ({ 'Cebu City': [10.3157, 123.8854] })[city],
   CITY_CENTROIDS: { 'Cebu City': [10.3157, 123.8854] },
 }));

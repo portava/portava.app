@@ -22,7 +22,8 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts';
+import { hasPendingLinkLogin, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
+import { isTabPathActive, normalizeTabPath } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -31,6 +32,8 @@ const NAV_ITEMS = [
   { href: '/(tabs)/rab', label: 'RAB', icon: Users, match: ['/(tabs)/rab'] },
   { href: '/(tabs)/passport', label: 'Passport', icon: null, match: ['/(tabs)/passport'] },
 ] as const;
+
+const tabPaths = new Set(NAV_ITEMS.flatMap(item => item.match.map(normalizeTabPath)));
 
 type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarUrl'>;
 
@@ -279,6 +282,10 @@ export default function TabLayout() {
   const { resolvedLocation } = useLocationContext();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
+  const resumingLogin = !loading && isAuthed && !!userId && normalizeTabPath(pathname) === '/' && hasPendingLinkLogin();
+  useEffect(() => {
+    if (resumingLogin && userId) return routeSignedInViewer(userId, path => router.replace(path as any));
+  }, [resumingLogin, userId]);
   const retryProfile = useRef(false);
   useEffect(() => {
     // Keep the Passport refresh without invalidating an in-flight profile
@@ -474,7 +481,10 @@ export default function TabLayout() {
           unreadNotifications={unreadNotifications}
           profile={visibleMenuProfile}
         />
-        <LocationPermissionPrompt />{!isTabPathActive(pathname, ['/', '/discovery']) && <ManualCityPicker />}{/* it offers a city, and only these two pages draw their own choice */}
+        {!resumingLogin && tabPaths.has(normalizeTabPath(pathname)) && (
+          <LocationPermissionPrompt />
+        )}
+        {!isTabPathActive(pathname, ['/', '/discovery']) && <ManualCityPicker />}{/* it offers a city, and only these two pages draw their own choice */}
       </View>
     </GestureDetector>
   );

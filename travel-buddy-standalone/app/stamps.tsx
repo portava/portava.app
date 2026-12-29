@@ -1,3 +1,4 @@
+import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Modal, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { X, Layers } from 'lucide-react-native';
@@ -169,7 +170,7 @@ function StampList() {
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
+              <FormScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
                 <View style={{ alignItems: 'center' }}>
                   <StampPersonalizer isOwner neighborhood={selected.neighborhood} stamp={toLegacy(selected)} size={168} />
                 </View>
@@ -262,7 +263,7 @@ function StampList() {
                     {visError ? <Text style={styles.visError} accessibilityRole="alert">{visError}</Text> : null}
                   </>
                 )}
-              </ScrollView>
+              </FormScrollView>
             )}
           </Pressable>
         </Pressable>

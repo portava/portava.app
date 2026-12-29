@@ -358,6 +358,18 @@ describe('SearchScreen — recent search controls', () => {
     mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null } });
   });
 
+  it('distinguishes the same recent query in different categories', async () => {
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValueOnce(['all', 'places'].map(search_type => ({
+      id: search_type, query: 'Tokyo', search_type, searched_at: '2026-12-18T00:00:00Z',
+    })));
+    const page = await render(<SearchScreen />);
+    await page.findByText('Tokyo · Places');
+    expect(page.getByRole('button', { name: 'Search again for Tokyo' })).toBeTruthy();
+    await fireEvent.press(page.getByRole('button', { name: 'Remove Tokyo · Places from recent searches' }));
+    expect(clearSearchHistory).toHaveBeenCalledWith('places');
+    expect(page.getByText('Tokyo')).toBeTruthy();
+  });
+
   it('removes only the named history entry without submitting either search', async () => {
     const screen = await render(<SearchScreen />);
     const remove = await screen.findByRole('button', { name: 'Remove Osaka from recent searches' });

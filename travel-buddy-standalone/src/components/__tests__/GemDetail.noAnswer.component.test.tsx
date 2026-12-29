@@ -70,3 +70,12 @@ it('stops waiting, says so, and tries again', async () => {
   await wait(0);
   expect(screen.getByText('Quiet cove')).toBeTruthy();
 });
+
+it('offers a way back instead of retrying a confirmed unavailable gem', async () => {
+  ask.mockResolvedValue({ ok: false, status: 404, json: async () => ({ error: 'not_found' }) });
+  await render(<GemDetailScreen />);
+  await wait(0);
+  expect(screen.getByRole('alert')).toHaveTextContent('This gem is unavailable. It may be private or have been removed.');
+  expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go Back' })).toBeTruthy();
+});

@@ -515,12 +515,19 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at, host_id")
+        .select("title, description, visibility, state, city, country, starts_at, age_min, age_max, trust_score_min, verified_only, host_id")
         .eq("id", id)
         .maybeSingle();
       if (!data || data.host_id === null) return null; // without a host it is open to nobody new
       if (data.visibility !== "public" || await ownerRefused(sc, data.host_id, "event link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
+      // A preview has no signed-in viewer to check against the host's restrictions.
+      if (data.verified_only || data.age_min != null || data.age_max != null || Number(data.trust_score_min) > 0) {
+        return {
+          title: `Event · ${APP_NAME}`,
+          description: `Open ${APP_NAME} to check whether this event is available to your account.`,
+        };
+      }
       const where = joinPlace(data.city, data.country);
       const blurb = clamp(data.description, 200);
       return {

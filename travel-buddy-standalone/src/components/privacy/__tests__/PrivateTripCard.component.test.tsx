@@ -217,6 +217,13 @@ describe('PrivateTripCard — an open trip', () => {
     visitor: { destination: 'Da Nang, Vietnam', startDate: '2026-12-20', endDate: '2026-12-27', openToMeet: true, allowJoinRequests: true },
   };
 
+  it('does not offer to join or meet on a completed trip with old host switches', async () => {
+    await mountCard({ ...OPEN_TRIP, visitor: { ...OPEN_TRIP.visitor!, closed: true } });
+    expect(screen.getByText(/This trip has ended/)).toBeTruthy();
+    expect(screen.queryByText('Open to meeting other travelers')).toBeNull();
+    expect(screen.queryByLabelText('Ask to join this trip')).toBeNull();
+  });
+
   it('never says private; shows where, when and the request button', async () => {
     await mountCard(OPEN_TRIP);
     expect(screen.queryByText(/private/i)).toBeNull();

@@ -6,9 +6,10 @@
  * with owner controls. The back button returns to the previous screen
  * (typically /(tabs)/passport).
  */
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -72,7 +73,7 @@ function StampDetailContent({
 
   return (
     <>
-      <ScrollView
+      <FormScrollView automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.body}
@@ -235,7 +236,7 @@ function StampDetailContent({
           </View>
         )}
         <NavBarFiller />
-      </ScrollView>
+      </FormScrollView>
 
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
         <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />

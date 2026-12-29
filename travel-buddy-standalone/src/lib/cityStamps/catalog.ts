@@ -66,36 +66,41 @@ export const scenes: Scene[] = [
   ...landmarks.map(landmark),
 ];
 
-const countries = new Map<string,string>();
-const countryCodes = new Map<string,string>();
-for (const { code, label, aliases } of COUNTRY_DICTIONARY) {
-  if (!code) continue;
-  countries.set(code,label);
-  for (const alias of [label, ...aliases ?? []]) countryCodes.set(normalizeName(alias), code);
-}
-
 export function normalizeName(name: string) {
   return stripCombiningMarks(name.normalize('NFD'))
     .replace(/[^\x00-\x7f]/gu, c => LATIN_LETTER_FOLD[c] ?? c)
     .trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
-const byName = new Map<string, Scene>();
-for (const entry of scenes) {
-  for (const name of [entry.city, ...entry.aliases]) byName.set(normalizeName(name), entry);
+function buildCityIndex() {
+  const countries = new Map<string,string>();
+  const countryCodes = new Map<string,string>();
+  for (const { code, label, aliases } of COUNTRY_DICTIONARY) {
+    if (!code) continue;
+    countries.set(code,label);
+    for (const alias of [label, ...aliases ?? []]) countryCodes.set(normalizeName(alias), code);
+  }
+
+  const byName = new Map<string, Scene>();
+  for (const entry of scenes) {
+    for (const name of [entry.city, ...entry.aliases]) byName.set(normalizeName(name), entry);
+  }
+  for (const [alias, city] of Object.entries({
+    ...CITY_ALIASES, Xian: "Xi'an", Bangalore: 'Bengaluru', Calcutta: 'Kolkata', 'Nur-Sultan': 'Astana',
+    Nursultan: 'Astana', Odessa: 'Odesa', Goteborg: 'Gothenburg', 'Washington D.C.': 'Washington DC',
+    Cologne: 'Köln', Munchen: 'Munich', 'Quezon': 'Quezon City', Madras: 'Chennai',
+  })) {
+    const entry = byName.get(normalizeName(city));
+    if (entry) byName.set(normalizeName(alias), entry);
+  }
+  for (const [alias, code] of Object.entries({
+    USA: 'US', 'UNITED STATES OF AMERICA': 'US', UK: 'GB', ENGLAND: 'GB', UAE: 'AE', TURKIYE: 'TR',
+    'REPUBLIC OF KOREA': 'KR', 'KOREA, REPUBLIC OF': 'KR', 'VIET NAM': 'VN', 'HONG KONG SAR': 'HK',
+  })) countryCodes.set(alias, code);
+  return { countries, countryCodes, byName };
 }
-for (const [alias, city] of Object.entries({
-  ...CITY_ALIASES, Xian: "Xi'an", Bangalore: 'Bengaluru', Calcutta: 'Kolkata', 'Nur-Sultan': 'Astana',
-  Nursultan: 'Astana', Odessa: 'Odesa', Goteborg: 'Gothenburg', 'Washington D.C.': 'Washington DC',
-  Cologne: 'Köln', Munchen: 'Munich', 'Quezon': 'Quezon City', Madras: 'Chennai',
-})) {
-  const entry = byName.get(normalizeName(city));
-  if (entry) byName.set(normalizeName(alias), entry);
-}
-for (const [alias, code] of Object.entries({
-  USA: 'US', 'UNITED STATES OF AMERICA': 'US', UK: 'GB', ENGLAND: 'GB', UAE: 'AE', TURKIYE: 'TR',
-  'REPUBLIC OF KOREA': 'KR', 'KOREA, REPUBLIC OF': 'KR', 'VIET NAM': 'VN', 'HONG KONG SAR': 'HK',
-})) countryCodes.set(alias, code);
+
+const { countries, countryCodes, byName } = buildCityIndex();
 
 export interface CityDesign {
   city: string;

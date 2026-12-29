@@ -65,6 +65,13 @@ export function beginSignInRoute() {
   };
 }
 
+// The account and age gates can rebuild the navigation stack on the home
+// screen while the Sign In screen is still awaiting its profile read.
+// Resume only an interactive login with an explicit, unexpired destination.
+export function hasPendingLinkLogin(): boolean {
+  return login !== null && getPostAuthRedirect() !== null;
+}
+
 export function routeSignedInViewer(userId: string, replace: (path: string) => void) {
   const attempt = login;
   if (!attempt) {

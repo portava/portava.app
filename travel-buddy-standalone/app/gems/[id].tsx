@@ -341,7 +341,7 @@ function GemDetailForViewer() {
 
   // The service error can quote the underlying row or the user's input.
   // Keep the operation and screen for diagnostics and the visible retry.
-  const loadProblem = loading ? null : error ? 'We could not load this place right now.' : !gem ? 'Gem not found.' : null;
+  const loadProblem = loading ? null : error ? 'We could not load this place right now.' : !gem ? 'This gem is unavailable. It may be private or have been removed.' : null;
   const { attempt, beginAttempt } = useAuthAnnouncement(loadProblem);
   useEffect(() => {
     if (error) {

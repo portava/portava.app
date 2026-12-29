@@ -244,6 +244,7 @@ const LOCATION_REQUEST_RULES: ReadonlyArray<[RegExp, string]> = [
   [/\bfollowDeviceFix\b/, "turns on the map SDK's location puck"],
 ];
 
+const PASSIVE_PERMISSION = 'src/services/locationPermission.ts';
 const OS_ADAPTER = 'src/services/location.ts';
 const DOOR = 'src/lib/location/locationRequestDoor.ts';
 const DOOR_FN = 'requestLocationForUserAction';
@@ -252,6 +253,7 @@ const MARKER = 'src/components/map/UserPositionMarker.tsx'; const LIVE_RETURN_SA
 
 /** Every location-capable file the graph may reach: the rules it matches, exactly, and why that is safe. */
 const LOCATION_DOORS: ReadonlyArray<{ file: string; rules: readonly string[]; why: string }> = [
+  { file: PASSIVE_PERMISSION, rules: ['imports expo-location'], why: 'reads only the existing permission status on return from Settings, checked below' },
   { file: OS_ADAPTER, rules: ['imports expo-location', 'calls a location permission/watch API', 'names an app location-request function'], why: 'the OS adapter whose GPS function prompts; on this graph only the door imports it' },
   { file: DOOR, rules: ['names an app location-request function'], why: 'the door: refuses an unattributed request, then calls the GPS function once' },
   { file: PICKER, rules: ['imports expo-location'], why: 'reads the EXISTING permission and the last known fix for "Near You" (members that ask nothing); asks only through the door' },
@@ -374,17 +376,18 @@ function locationDoorFindings(root = APP_ROOT): string[] {
     if (bindings < 1 || refs !== 1 + bindings) out.push(`${c.file}: ${c.handler} is bound ${bindings} time(s) as \`${c.binding}\` and referenced ${refs - 1 - bindings} time(s) besides — it may be reached only by that press`);
   }
 
-  // 5. The picker's own expo-location use asks nothing.
-  if (reached.has(PICKER)) {
-    const src = read(PICKER);
+  // 5. Neither passive import can ask for permission or acquire a fix.
+  for (const [file, allowed] of [[PICKER, SILENT_EXPO_MEMBERS], [PASSIVE_PERMISSION, ['getForegroundPermissionsAsync'] as readonly string[]]] as const) {
+    if (!reached.has(file)) continue;
+    const src = read(file);
     const expoDecls = [...src.matchAll(FROM_DECL)].filter((m) => m[1] === 'expo-location');
     const ns = expoDecls.length === 1 ? /^import \* as (\w+) from/.exec(expoDecls[0]![0])?.[1] : undefined;
-    if (!ns) out.push(`${PICKER}: expo-location must be taken by exactly one namespace import`);
+    if (!ns) out.push(`${file}: expo-location must be taken by exactly one namespace import`);
     else {
       const d = expoDecls[0]!;
       const rest = src.slice(0, d.index!) + src.slice(d.index! + d[0].length);
       for (const m of rest.matchAll(new RegExp(`\\b${ns}\\b(?:\\.(\\w+))?`, 'g'))) {
-        if (!m[1] || !SILENT_EXPO_MEMBERS.includes(m[1])) out.push(`${PICKER}: expo-location used as ${m[0]} — only ${SILENT_EXPO_MEMBERS.join(' / ')} ask nothing`);
+        if (!m[1] || !allowed.includes(m[1])) out.push(`${file}: expo-location used as ${m[0]} — only ${allowed.join(' / ')} ask nothing`);
       }
     }
   }
@@ -581,7 +584,9 @@ const DOOR_TREE: Readonly<Record<string, string>> = {
     'export async function checkLocationPermission() { return Location.getForegroundPermissionsAsync(); }',
     '',
   ].join('\n'),
-  'src/components/discovery/DiscoveryMapView.tsx': "import { UserPositionMarker } from '../map/UserPositionMarker.tsx';\nexport const DiscoveryMapView = () => <UserPositionMarker lat={1} lng={2} />;\n",
+  'src/services/locationPermission.ts': "import * as Location from 'expo-location';\nexport async function checkLocationPermission() { return Location.getForegroundPermissionsAsync(); }\n",
+  'src/hooks/useMapTravelers.ts': "import { checkLocationPermission } from '../services/locationPermission.ts';\n",
+  'src/components/discovery/DiscoveryMapView.tsx': "import { useMapTravelers } from '../../hooks/useMapTravelers.ts';\nimport { UserPositionMarker } from '../map/UserPositionMarker.tsx';\nexport const DiscoveryMapView = () => <UserPositionMarker lat={1} lng={2} />;\n",
   'src/components/map/UserPositionMarker.tsx': [
     "const { Marker, UserLocation } = require('@maplibre/maplibre-react-native');",
     'export function UserPositionMarker({ lat, lng, followDeviceFix = false, }) {',
@@ -669,6 +674,8 @@ const DOOR_CASES: ReadonlyArray<{ name: string; mutate: (p: DoorPlant) => void; 
     mutate: ({ edit }) => edit(PICKER, 'export function GlobalPlacePicker', "export * from '../../lib/location/locationRequestDoor.ts';\nexport function GlobalPlacePicker") },
   { name: 'the picker reads a member that takes a fix', expect: [`${PICKER}: matches [imports expo-location; calls a location permission/watch API], listed for [imports expo-location]`, `${PICKER}: expo-location used as ExpoLocation.getCurrentPositionAsync`],
     mutate: ({ edit }) => edit(PICKER, 'ExpoLocation.getLastKnownPositionAsync()', 'ExpoLocation.getCurrentPositionAsync({})') },
+  { name: 'checking permission must not read even a cached location', expect: [`${PASSIVE_PERMISSION}: expo-location used as Location.getLastKnownPositionAsync`],
+    mutate: ({ edit }) => edit(PASSIVE_PERMISSION, 'Location.getForegroundPermissionsAsync()', 'Location.getLastKnownPositionAsync()') },
   { name: 'the picker reaches expo-location by a computed name', expect: [`${PICKER}: expo-location used as ExpoLocation —`],
     mutate: ({ edit }) => edit(PICKER, 'ExpoLocation.getLastKnownPositionAsync()', "ExpoLocation['getCurrent' + 'PositionAsync']({})") },
   { name: 'the door stops refusing an unattributed request', expect: [`${DOOR}: requestLocationForUserAction no longer refuses an unattributed request before anything else`],

@@ -106,6 +106,14 @@ describe('fetchTripPrivatePreview', () => {
     coverMediaType: 'image', openToMeet: true, allowJoinRequests: true, isPrivate: true, visitorView: true, ownerId: 'u2', ownerHandle: 'mai', ownerDisplayName: null, myJoinRequestStatus: null,
   };
 
+  it('closes join requests and meetups for terminal trip states', async () => {
+    for (const status of ['completed', 'cancelled', 'archived']) {
+      answer(200, { ...open, status, allowJoinRequests: true, openToMeet: true });
+      expect((await fetchTripPrivatePreview('t1'))?.visitor).toMatchObject({
+        closed: true, openToMeet: false, allowJoinRequests: false,
+      });
+    }
+  });
   it('an open trip is not private, although the server still marks it so for older apps', async () => {
     answer(200, open);
     expect(await fetchTripPrivatePreview('t1')).toEqual({

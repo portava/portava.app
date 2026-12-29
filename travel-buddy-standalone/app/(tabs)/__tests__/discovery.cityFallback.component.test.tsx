@@ -414,7 +414,8 @@ describe('Category link', () => {
 
   it('counts from the same destination as the selected tab', async () => {
     await renderHub();
-    expect(counts()[0].slice(6)).toEqual([35.68, 139.69]);
+    expect(counts()[0].slice(6, 8)).toEqual([35.68, 139.69]);
+    expect(counts()[0][8].aborted).toBe(false);
   });
 
   it('asks once more only when a later link brings a saved sort', async () => {

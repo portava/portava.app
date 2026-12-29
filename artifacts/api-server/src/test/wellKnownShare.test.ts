@@ -391,6 +391,18 @@ describe("E: entity share landing pages", () => {
     assert.match(text, new RegExp(`og:url" content="http[^"]*/trips/${EID}"`), "og:url keeps the web segment");
   });
 
+  it("keeps restricted event details out of previews while preserving the app link", async () => {
+    for (const gate of [{ age_min: 18 }, { age_max: 30 }, { trust_score_min: "65.00" }, { verified_only: true }]) {
+      _setTestServiceClient(makeEntitySc({
+        events: [{ id: EID, title: "SECRET-EVENT", description: "SECRET-DESC", visibility: "public", state: "open", ...gate }],
+      }) as any);
+      const r = await getReq(`/event/${EID}`);
+      assert.doesNotMatch(r.text, /SECRET-/);
+      assert.match(r.text, /available to your account/);
+      assert.ok(r.text.includes(`travelbuddy://event/${EID}`));
+    }
+  });
+
   it("renders a public event, place, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({
       events: [{ id: EID, title: "Jazz Night", description: "Live sets until 2am.", visibility: "public", state: "open", city: "Lisbon", country: "PT" }],

@@ -307,3 +307,16 @@ it("tells its author that a moderator took the post down, and leads to the appea
   await fireEvent.press(screen.getByRole('link', { name: 'Appeal this decision' }));
   expect(router.push).toHaveBeenCalledWith('/appeals?targetType=post&targetId=post-abc');
 });
+
+it('remembers a signed-out post for sign-in and clears that destination after a successful read', async () => {
+  const { getPostAuthRedirect } = require('../../../src/lib/postAuthRedirect.ts');
+  mockGetPostById.mockResolvedValueOnce({ ok: false, errorKind: 'unauthenticated', data: null });
+  const detail = await render(<PostDetail />);
+  await fireEvent.press(await screen.findByText('Sign In'));
+  expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+  expect(getPostAuthRedirect()).toBe('/post/post-abc');
+  await detail.unmount();
+  await render(<PostDetail />);
+  await screen.findByLabelText('More options');
+  expect(getPostAuthRedirect()).toBeNull();
+});

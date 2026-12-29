@@ -148,6 +148,7 @@
       "@livekit/react-native-expo-plugin",
       "./plugins/withPortavaNSE",
       "./plugins/withPodDeploymentTargetFloor",
+      "./plugins/withLatestAndroidLink",
       "./plugins/withPortavaSceneLifecycle",
       "@sentry/react-native"
     ],

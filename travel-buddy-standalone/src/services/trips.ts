@@ -580,6 +580,10 @@ export async function previewInviteLink(token: string, reader: InviteReader): Pr
     `${apiBase}/api/trips/invite-link/${encodeURIComponent(token)}/preview`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
+  if (res.status === 404) {
+    const body = await res.json().catch(() => null);
+    return body?.error === 'not_found' ? { data: null, gone: true, goneReason: 'missing' } : { data: null };
+  }
   if (res.status === 410) {
     const body = await res.json().catch(() => null) as Record<string, unknown> | null;
     const goneReason = body?.reason === 'trip_inactive' ? 'trip_inactive' : undefined;
@@ -743,6 +747,7 @@ export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }
 
 /** What an open trip (public, or of a mutual follow) shows somebody who is not on it. The server applies the host's switches. */
 export interface VisitorTripDetails {
+  closed?: boolean;
   destination: string | null;
   startDate: string | null;
   endDate: string | null;
@@ -777,13 +782,16 @@ export async function fetchTripPrivatePreview(tripId: string): Promise<{
   const d = res.ok ? await res.json().catch(() => null) : null;
   if (!d) throw new TripsReadUnavailableError('This trip', res.status);
   if (d?.isPrivate === true || d?.locked === true) {
+    const closed = ['completed', 'cancelled', 'archived'].includes(d.status);
     const open = d.visitorView === true; // the server keeps isPrivate on an open trip for older apps
     return {
       isPrivate: !open,
       ...(open ? { visitor: {
         destination: [d.destinationCity, d.destinationCountry].filter(Boolean).join(', ') || null,
         startDate: d.startDate ?? null, endDate: d.endDate ?? null,
-        openToMeet: d.openToMeet === true, allowJoinRequests: d.allowJoinRequests === true,
+        ...(closed ? { closed: true } : {}),
+        openToMeet: !closed && d.openToMeet === true,
+        allowJoinRequests: !closed && d.allowJoinRequests === true,
       } } : {}),
       id: d.id ?? d.tripId ?? tripId,
       title: d.title ?? null,

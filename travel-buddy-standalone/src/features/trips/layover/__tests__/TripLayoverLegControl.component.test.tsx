@@ -34,7 +34,7 @@ beforeEach(() => { mockSend.mockReset().mockResolvedValue(done); });
 const LEGS = [home, on];
 async function openChoices(load: jest.Mock) {
   await render(<TripLayoverConnectionsCard tripId="t1" load={load} />);
-  await fireEvent.press(await screen.findByRole('button', { name: 'Choose the leg for the layover at LHR' }));
+  await fireEvent.press(await screen.findByRole('button', { name: /^(Choose|Change) the leg for the layover at LHR$/ }));
 }
 
 it('says where the connection sits, and marks the choice that holds', async () => {
@@ -93,7 +93,7 @@ describe('a flight that is in no connection', () => {
     expect([mockFlights.mock.calls.length, load.mock.calls.length]).toEqual([2, 2]);
 
     mockSend.mockClear();
-    await fireEvent.press(screen.getByRole('button', { name: 'Choose the leg for U2123' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Change the leg for U2123' }));
     expect(screen.getByRole('radio', { name: 'London → Rome' }).props.accessibilityState.checked).toBe(true);
     await fireEvent.press(screen.getByRole('radio', { name: 'Not part of a leg' }));
     await waitFor(() => expect(sent()).toEqual([['PUT', 'solo/leg', { legId: null }]]));

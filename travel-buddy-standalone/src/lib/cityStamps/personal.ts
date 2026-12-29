@@ -126,31 +126,36 @@ interface District {
   icon: string;
   subject: string;
 }
-const districts = new Map<string, District[]>();
-function district(city: string, name: string, subject: string, icon: string) {
-  if (!districts.has(city)) districts.set(city, []);
-  districts.get(city)!.push({ name, icon, subject });
-}
-district('Tokyo', 'Shibuya', 'Scramble Crossing', 'M-10 -8L10 8M-10 8L10 -8M-12 -3L-8 0M8 0L12 3M-4 -10L0 -7M0 7L4 10');
-district('Tokyo', 'Asakusa', 'temple lantern', 'M-4 -9H4M-4 9H4M0 -8C-11 -8 -11 8 0 8C11 8 11 -8 0 -8M-7 -3H7M-7 3H7M0 9V13');
-district('Tokyo', 'Shinjuku', 'twin towers', 'M-11 10V-10H-3V10M3 10V-10H11V10M-10 -4H-4M4 -4H10M-13 10H13');
-district('Tokyo', 'Shimokitazawa', 'vinyl record', 'M11 0a11 11 0 1 0 0 .1M3 0a3 3 0 1 0 0 .1M-7 0Q-6 -5 0 -7M7 0Q6 5 0 7');
-district('Manila', 'Binondo', 'arched gateway', 'M-11 11V-5H11V11M-6 11V1H6V11M-12 -5L0 -11L12 -5M-12 -1H12');
-district('New York', 'Manhattan', 'skyscraper', 'M-11 10H11M-7 10V-1H-4V-7H4V-1H7V10M0 -7V-13M0 -1V6');
-district('Cebu', 'Lahug', 'hills', 'M-13 6L-3 -9L4 1L8 -5L13 5M-11 10H11M-7 -3L-3 0L1 -3');
-district('Paris', 'Montmartre', 'Sacré-Cœur domes', 'M-12 9V2L-6 -3V-5Q0 -17 6 -5V-3L12 2V9ZM-6 -2H6M-2 9V4H2V9');
-district('New York', 'Brooklyn', 'bridge cables', 'M-12 4H12M-7 10V-9M7 10V-9M-12 2L-7 -9Q0 11 7 -9L12 2');
-district('Manila', 'Intramuros', 'walled gate', 'M-11 10V-9H-6V-4H-2V-9H2V-4H6V-9H11V10ZM-4 9V4Q0 -3 4 4V9');
-district('Cebu', 'Parian', 'heritage house', 'M-12 -3L0 -11L12 -3ZM-9 -2V9H9V-2M-5 0V4M0 0V4M5 0V4');
-district('London', 'Westminster', 'clock tower', 'M-6 11V-4L0 -12L6 -4V11ZM3 1a3 3 0 1 0 0 .1');
-district('Lisbon', 'Alfama', 'Portuguese guitar', 'M-3 -1Q-14 0 -10 9Q-1 14 3 4L11 -9L8 -12ZM-4 5L7 -7');
-district('San Francisco', 'Chinatown', 'Dragon Gate', 'M-12 -7L0 -10L12 -7L8 -3H-8ZM-8 -2V10M8 -2V10M-10 2H10');
-district('Kyoto', 'Gion', 'folding fan', 'M-12 -4Q0 -16 12 -4L0 10ZM0 9L-5 -8M0 9L5 -8');
-district('Sydney', 'Bondi', 'surf break', 'M-12 6Q-5 -14 9 -5Q0 -4 5 2Q8 6 12 6ZM-9 10H9');
+function buildDistricts(): ReadonlyMap<string, readonly District[]> {
+  const districts = new Map<string, District[]>();
+  function district(city: string, name: string, subject: string, icon: string) {
+    if (!districts.has(city)) districts.set(city, []);
+    districts.get(city)!.push({ name, icon, subject });
+  }
+  district('Tokyo', 'Shibuya', 'Scramble Crossing', 'M-10 -8L10 8M-10 8L10 -8M-12 -3L-8 0M8 0L12 3M-4 -10L0 -7M0 7L4 10');
+  district('Tokyo', 'Asakusa', 'temple lantern', 'M-4 -9H4M-4 9H4M0 -8C-11 -8 -11 8 0 8C11 8 11 -8 0 -8M-7 -3H7M-7 3H7M0 9V13');
+  district('Tokyo', 'Shinjuku', 'twin towers', 'M-11 10V-10H-3V10M3 10V-10H11V10M-10 -4H-4M4 -4H10M-13 10H13');
+  district('Tokyo', 'Shimokitazawa', 'vinyl record', 'M11 0a11 11 0 1 0 0 .1M3 0a3 3 0 1 0 0 .1M-7 0Q-6 -5 0 -7M7 0Q6 5 0 7');
+  district('Manila', 'Binondo', 'arched gateway', 'M-11 11V-5H11V11M-6 11V1H6V11M-12 -5L0 -11L12 -5M-12 -1H12');
+  district('New York', 'Manhattan', 'skyscraper', 'M-11 10H11M-7 10V-1H-4V-7H4V-1H7V10M0 -7V-13M0 -1V6');
+  district('Cebu', 'Lahug', 'hills', 'M-13 6L-3 -9L4 1L8 -5L13 5M-11 10H11M-7 -3L-3 0L1 -3');
+  district('Paris', 'Montmartre', 'Sacré-Cœur domes', 'M-12 9V2L-6 -3V-5Q0 -17 6 -5V-3L12 2V9ZM-6 -2H6M-2 9V4H2V9');
+  district('New York', 'Brooklyn', 'bridge cables', 'M-12 4H12M-7 10V-9M7 10V-9M-12 2L-7 -9Q0 11 7 -9L12 2');
+  district('Manila', 'Intramuros', 'walled gate', 'M-11 10V-9H-6V-4H-2V-9H2V-4H6V-9H11V10ZM-4 9V4Q0 -3 4 4V9');
+  district('Cebu', 'Parian', 'heritage house', 'M-12 -3L0 -11L12 -3ZM-9 -2V9H9V-2M-5 0V4M0 0V4M5 0V4');
+  district('London', 'Westminster', 'clock tower', 'M-6 11V-4L0 -12L6 -4V11ZM3 1a3 3 0 1 0 0 .1');
+  district('Lisbon', 'Alfama', 'Portuguese guitar', 'M-3 -1Q-14 0 -10 9Q-1 14 3 4L11 -9L8 -12ZM-4 5L7 -7');
+  district('San Francisco', 'Chinatown', 'Dragon Gate', 'M-12 -7L0 -10L12 -7L8 -3H-8ZM-8 -2V10M8 -2V10M-10 2H10');
+  district('Kyoto', 'Gion', 'folding fan', 'M-12 -4Q0 -16 12 -4L0 10ZM0 9L-5 -8M0 9L5 -8');
+  district('Sydney', 'Bondi', 'surf break', 'M-12 6Q-5 -14 9 -5Q0 -4 5 2Q8 6 12 6ZM-9 10H9');
 
-for (const [city, pairs] of Object.entries(neighborhoods)) {
-  for (const [name, subject] of pairs) district(city, name, ...woodcuts[subject] as readonly [string, string]);
+  for (const [city, pairs] of Object.entries(neighborhoods)) {
+    for (const [name, subject] of pairs) district(city, name, ...woodcuts[subject] as readonly [string, string]);
+  }
+  return districts;
 }
+
+const districts = buildDistricts();
 
 export function nearby(city: string): readonly District[] {
   return districts.get(city) ?? [];

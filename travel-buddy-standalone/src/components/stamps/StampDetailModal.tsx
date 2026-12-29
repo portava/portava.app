@@ -3,9 +3,10 @@
  * Owner sees visibility controls (Public / Friends only / Private)
  * and a display_on_passport toggle. Non-owner view is read-only.
  */
+import { FormScrollView } from '../ui/FormScrollView.tsx';
 import React, { useState, useCallback } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+  Modal, View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
@@ -99,7 +100,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             <X size={20} color={color.ink} />
           </Pressable>
 
-          <ScrollView
+          <FormScrollView automaticallyAdjustKeyboardInsets
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.body}
@@ -297,7 +298,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 </Pressable>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
         </Pressable>
       </Pressable>
 

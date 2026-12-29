@@ -44,7 +44,7 @@ describe('Owner-configured privacy destinations', () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const screen = await render(<PrivacyInformationScreen />);
     expect(screen.getByText('Published privacy policy')).toBeTruthy();
-    expect(screen.queryByText('Not an approved privacy policy')).toBeNull();
+    expect(screen.queryByText('About identity checks')).toBeNull();
     expect(open).not.toHaveBeenCalled();
     for (const [label, url] of [
       ['Read privacy policy', process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL],
@@ -60,7 +60,7 @@ describe('Owner-configured privacy destinations', () => {
     process.env.EXPO_PUBLIC_IDENTITY_PROVIDER_PRIVACY_URL = 'javascript:alert(1)';
     process.env.EXPO_PUBLIC_PRIVACY_CONTACT_URL = 'https://user:secret@support.example.com/privacy';
     const screen = await render(<PrivacyInformationScreen />);
-    expect(screen.getByText('Not an approved privacy policy')).toBeTruthy();
+    expect(screen.getByText('About identity checks')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Read privacy policy' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Verification service privacy policy' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Contact about privacy' })).toBeNull();
@@ -75,13 +75,13 @@ describe('Owner-configured privacy destinations', () => {
 });
 
 describe('TV-7c — limited privacy information, not a published policy', () => {
-  it('puts the unapproved status first and names the publication gaps without placeholder legal copy', async () => {
+  it('explains the scope without publishing drafts or placeholder links', async () => {
     const screen = await render(<PrivacyInformationScreen />);
-    expect(screen.getAllByRole('header')[0].props.children).toBe('Not an approved privacy policy');
-    expect(screen.getByText(/draft awaiting owner and legal review/)).toBeTruthy();
-    expect(screen.getByText(/reviewed text or a published policy URL/)).toBeTruthy();
-    expect(screen.getByText(/mailing address, privacy contact and effective date/)).toBeTruthy();
-    expect(screen.getByText(/Age-policy choices and retention statements also need review/)).toBeTruthy();
+    expect(screen.getAllByRole('header')[0].props.children).toBe('About identity checks');
+    expect(screen.getByText(/A full privacy policy is not available here yet/)).toBeTruthy();
+    expect(screen.getByText(/Reading this information does not give consent/)).toBeTruthy();
+    expect(screen.queryByText(/approval|legal review|has not been supplied/i)).toBeNull();
+    expect(screen.queryByText('Privacy contact')).toBeNull();
     expect(screen.queryByText(/\[(?:COMPANY LEGAL NAME|PRIVACY EMAIL|ADDRESS|DATE|PROVIDER NAME|LINK)\]/)).toBeNull();
     expect(screen.queryByText(/last updated:|legally compliant|we don.t sell|no ads/i)).toBeNull();
     expect(router.push).not.toHaveBeenCalled();

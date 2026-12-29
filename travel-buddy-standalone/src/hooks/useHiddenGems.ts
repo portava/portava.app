@@ -70,34 +70,40 @@ export function useGemDetail(gemId: string, tripId?: string) {
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!gemId) return;
-    setLoading(true);
-    setError(null);
+  const request = useRef(0);
+  const read = useCallback(async (quiet: boolean) => {
+    const current = ++request.current;
+    if (!gemId) { setLoading(false); return; }
+    if (!quiet) setLoading(true);
     try {
       const data = await getGem(gemId, tripId);
+      if (request.current !== current) return;
+      setError(null);
       setGem(data.gem);
       setSavedByMe(data.savedByMe);
       setGuideProfile(data.guideProfile);
     } catch (e: any) {
-      setError(errorCopy(e, 'Failed to load gem'));
+      if (request.current !== current) return;
+      // Drop a previously visible gem if access is no longer available.
+      if (e?.status === 404 && e?.code === 'not_found') {
+        setGem(null);
+        setGuideProfile(null);
+        setSavedByMe(false);
+        setError(null);
+      } else if (!quiet) {
+        setError(errorCopy(e, 'Failed to load gem'));
+      }
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   }, [gemId, tripId]);
 
-  useEffect(() => { load(); }, [load]);
-
-  /** Read the gem again behind the screen, for example after a save that reveals its place. A failed read keeps what is shown. */
-  const refreshQuietly = useCallback(async () => {
-    if (!gemId) return;
-    try {
-      const data = await getGem(gemId, tripId);
-      setGem(data.gem);
-      setSavedByMe(data.savedByMe);
-      setGuideProfile(data.guideProfile);
-    } catch { /* The gem on the screen is still the last one the server gave. */ }
-  }, [gemId, tripId]);
+  const load = useCallback(() => read(false), [read]);
+  const refreshQuietly = useCallback(() => read(true), [read]);
+  useEffect(() => {
+    void load();
+    return () => { request.current++; };
+  }, [load]);
 
   const toggleSave = useCallback(async () => {
     if (!gem) return;
