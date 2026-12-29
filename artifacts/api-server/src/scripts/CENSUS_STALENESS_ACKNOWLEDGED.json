@@ -6633,7 +6633,7 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "a974b96b25d5474cef54de76357258763db77791",
         "db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql": "7e7f0643cdc7429827c536954e35cc69cf84905d",
         "artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql": "3499cd5802f8438ddeccdd1f5813fbfe22d335de",
-        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "6eb79dfbe7c9f9d54170e78a655cbdd1cfb5e975",
+        "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "b05b3f21b88664764a830a3b9be3006156ce9664",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "9fb82779e0f5180acb1c923c656b0809fde46892",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "75d11fbb011c253cf153bbbb8fd41f6cae286b40",
         "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "3ed749c348ab0d350936db76ad53fde2835cce6e",
@@ -7377,7 +7377,8 @@
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
       "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
       "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
-      "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required."
+      "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required.",
+      "reviewDec29QueueOrder": "The urgency and paging test measures all 33 fixture ages from one instant. It still requires the same order and no missing alerts after a competing claim."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
