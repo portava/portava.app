@@ -2550,9 +2550,9 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
   try {
     const answer = { content: `Added "${proposal.title}" to your trip.`, payload: { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "confirmed", itemId: (item as any)?.id ?? null } } };
     if (kernel && await declinedMeanwhile(sc, conversationId, proposalId, answer) && (!wrote || await takenBack(kernel, proposal, user.id, String((item as any)?.id)))) { sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
-    const { error: unsaved } = await sc.from("compass_conversation_messages").upsert({ id: answerId(conversationId, proposalId), conversation_id: conversationId, role: "assistant", prompt_version: COMPASS_ASK_PROMPT_VERSION, ...answer }); if (unsaved) req.log.warn({ err: unsaved, proposalId }, "compass/proposals confirm: the plan is there, the answer in the chat could not be saved"); // over a claim that somebody has taken back meanwhile too: the plan is there
+    const { error: unsaved } = await sc.from("compass_conversation_messages").upsert({ id: answerId(conversationId, proposalId), conversation_id: conversationId, role: "assistant", prompt_version: COMPASS_ASK_PROMPT_VERSION, ...answer }); if (unsaved) throw unsaved; // over a claim that somebody has taken back meanwhile too: the plan is there
     await touchConversation(sc, conversationId);
-  } catch { /* non-fatal */ }
+  } catch (err) { req.log.warn({ err, proposalId }, "compass/proposals confirm: the plan is there, the answer in the chat could not be saved"); }
 
   res.status(201).json({ status: "confirmed", proposalId, item });
 });
