@@ -257,6 +257,19 @@ describe("buddy producer — behind BOTH RAB flags, city-area only (spec §19)",
     assert.equal(cands[0].subjectId, "p1");
     assert.equal(cands[0].resolved!.label, "Nightlife Buddy around");
   });
+
+  it("is over when the last of the Buddies it speaks of is no longer available, and after half an hour at the latest", async () => {
+    const minutes = async (...buddies: Array<[left: number | null, category: string]>) => {
+      const rows = buddies.map(([left, category], i) => ({ id: `b${i}`, city: "Bangkok", categories: [category], available_now_until: left === null ? null : new Date(NOW.getTime() + left * 60_000).toISOString() }));
+      const [item] = await buildBuddyLiveCandidates(buddyClient(rows, { wall_rab_integration_enabled: true, rent_buddy_enabled: true }), PLACES, { rabEnabled: true, now: NOW });
+      return (Date.parse(item!.resolved!.validUntil) - NOW.getTime()) / 60_000;
+    };
+    assert.equal(await minutes([5, "food"]), 5);
+    assert.equal(await minutes([5, "food"], [12, "food"]), 12);
+    assert.equal(await minutes([90, "food"]), 30);
+    assert.equal(await minutes([5, "food"], [null, "food"]), 30, "one of them has no end");
+    assert.equal(await minutes([5, "nightlife"], [20, "food"]), 5, "'Nightlife Buddy around' speaks only of the first");
+  });
 });
 
 describe("hidden_gem producer — disclosure policy (spec §20)", () => {

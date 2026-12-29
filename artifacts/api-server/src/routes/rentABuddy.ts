@@ -6070,7 +6070,7 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
   if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes == null ? null : Number(bufferMinutes);
   if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay == null ? null : Number(maxBookingsPerDay);
 
-  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update(more.available_now ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
+  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update("available_now" in more ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
     const { error } = availableNow ? await switchOnAvailableNow(write) : await write({}); // on and the other settings: both or neither
     if (error) return sendError(res, "db_error", error.message);
     // Invalidate the suggested-city cache when available_now changes
