@@ -84,6 +84,7 @@ const GROUPS: ReadonlyArray<readonly [reason: string, columns: string]> = [
     feature_flag_audit_log.new_metadata feature_flag_audit_log.old_metadata`],
 ];
 const SINGLE: Readonly<Record<string, string>> = {
+  'passport_stamp_styles.style': 'Reviewed 29 December 2026. The strict stamp front schema accepts decoration settings, a date and short text. It has no upload or storage reference. The style row cascades with the earned stamp.',
   ...(pr827Root ? {
     'ranking_debug_incidents.approval_ref': '4054 operator approval ticket identifier, never a storage object',
     'rent_buddy_bookings.booking_rate_terms': '4076 pins a rate edition ID, timestamp and basis points using the database trigger',
