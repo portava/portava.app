@@ -5,7 +5,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 DECLARE f oid := to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)');
 BEGIN
-  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('46a99cda42f57a973299475deb98400e')
+  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('b6331d703ea201f429b1e95ea184026e')
     OR (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='rab_decide_application')<>1 THEN
     RAISE EXCEPTION 'Unrecognized Buddy decision function. Check 4485 and subsequent changes.';
   END IF;

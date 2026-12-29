@@ -5,7 +5,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 DECLARE f oid := to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)');
 BEGIN
-  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('5489548ec7d41522c84aa07d578a4321','46a99cda42f57a973299475deb98400e')
+  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('5489548ec7d41522c84aa07d578a4321','b6331d703ea201f429b1e95ea184026e')
     OR (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='rab_decide_application')<>1 THEN
     RAISE EXCEPTION 'Unrecognized Buddy decision function. Check 4485 and subsequent changes.';
   END IF;
@@ -48,8 +48,6 @@ BEGIN
   IF p_decision IS NULL THEN RETURN jsonb_build_object('outcome','read','state',state); END IF;
   IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;
 
-  SELECT * INTO app FROM public.rent_buddy_applications WHERE id=p_application;
-  SELECT * INTO page FROM public.rent_buddy_profiles WHERE user_id=app.user_id;
   -- In whole milliseconds, as the server writes and reads times, and later than whatever is stored.
   at := date_trunc('milliseconds',greatest(clock_timestamp(),app.updated_at,page.updated_at))+interval '1 millisecond';
 
@@ -94,7 +92,7 @@ END
 $$;
 DO $post$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'46a99cda42f57a973299475deb98400e' THEN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'b6331d703ea201f429b1e95ea184026e' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (Buddy decision notices): the function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
