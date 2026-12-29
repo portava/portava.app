@@ -7065,7 +7065,7 @@
         "travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts": "4caf9bf0b94e757b97248dba3d4bc1b5afe954c7",
         "artifacts/api-server/src/test/db/friendRequestDecisions.db.test.ts": "39502510152016d47a03874a29f284d2c083dff6",
         "artifacts/api-server/src/test/db/lateAnswers.http.db.test.ts": "74ada635739e8aed7eddf31e81f9794faddfb58c",
-        "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "248f548e5d5aca828ea05a72218782540bc9d84e",
+        "artifacts/api-server/src/test/db/lateAnswersMigrations.db.test.ts": "237695979cc89cdd1e089fdbcecd2224cd150713",
         "artifacts/api-server/src/test/db/postMediaTriggerHistory.ts": "225187e4c2181acecbf44855ff8c78360c34bac7",
         "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "3ffac57a0f3a4f066f408376d31b3152f7ce4862",
         "artifacts/api-server/src/test/db/rabRepeatedHourSlots.db.test.ts": "29eb7cd8b81272f80ab6741f73bacaae11841eb4",
@@ -7376,7 +7376,8 @@
       "review20261229IntegrationSources": "Migration 4473 locks the trip and checks membership before changing the role alone. The legacy path and its version limitation stay in the report. The Circle interruption test derives its fixture type from the harness signature. Only the type import and cast change in that test.",
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
       "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
-      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged."
+      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
+      "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

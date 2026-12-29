@@ -15113,7 +15113,7 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   live-constraint subject
   (`artifacts/api-server/src/compass/CompassLiveConstraints.ts:639#if (item.type === "post" && pid) { out.set(item.id, pid); continue; }`)
   and the affinity key
-  (`artifacts/api-server/src/compass/CompassScoringEngine.ts:568#const views = context.placeAffinities[placeId] ?? 0;`).
+  (`artifacts/api-server/src/compass/CompassScoringEngine.ts:576#const views = context.placeAffinities[placeId] ?? 0;`).
   The strip runs after the pipeline, boosts, fair exposure, slot allocation,
   diversity, creator caps, category weights and the page slice, so each of those
   reads what it always read. A4 shows the affinity on the withheld place still

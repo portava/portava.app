@@ -4,6 +4,7 @@ import { useVisualStatusChannel } from '../useVisualStatusChannel.ts';
 import { supabase } from '../../lib/supabase.ts';
 
 jest.mock('../../lib/supabase.ts', () => ({
+  ...jest.requireActual('../../lib/supabase.ts'),
   isSupabaseConfigured: true,
   supabase: { channel: jest.fn(), removeChannel: jest.fn() },
 }));
