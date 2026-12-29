@@ -199,7 +199,7 @@ function SuggestSheet({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={modal.fieldLabel}>Duration (hours)</Text>
-              <DraftInput
+              <DraftInput saved={String(booking.durationH)}
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
@@ -226,7 +226,7 @@ function SuggestSheet({
           />
 
           <Text style={modal.fieldLabel}>Message to traveller</Text>
-          <DraftInput
+          <DraftInput saved=""
             style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
             value={message}
             onChangeText={setMessage}
@@ -626,7 +626,7 @@ export default function BuddyRequests() {
         <SuggestSheet
           booking={suggestBooking}
           typed={unsent.current.get(suggestBooking.id)}
-          onClose={() => setSuggestBooking(null)}
+          onClose={() => { unsent.current.delete(suggestBooking.id); setSuggestBooking(null); }} // dropped is dropped
           onConfirm={handleSuggest}
         />
       )}

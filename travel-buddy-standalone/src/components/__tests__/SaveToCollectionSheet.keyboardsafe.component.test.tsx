@@ -13,11 +13,11 @@ import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerSco
  * stays above the keyboard.
  */
 import React from 'react';
-import { Platform } from 'react-native'; import { KeyboardRoom } from '../ui/KeyboardSafeView.tsx';
+import { Alert, Platform } from 'react-native'; import { KeyboardRoom } from '../ui/KeyboardSafeView.tsx';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { readCollections, checkSaved, saveItem, type Collection } from '../../services/collections.ts';
+import { readCollections, checkSaved, createCollection, saveItem, type Collection } from '../../services/collections.ts';
 
 jest.mock('../../services/collections.ts', () => ({
   ...jest.requireActual('../../services/collections.ts'),
@@ -70,4 +70,22 @@ it('separates collection-list success from unknown saved status and recovers wit
  expect((await screen.findByLabelText('Saved to Food')).props.accessibilityState.selected).toBe(true);
  expect(statusRead).toHaveBeenCalledWith(true);
  expect(screen.queryByLabelText('Try checking saved status again')).toBeNull();
+});
+
+it('while a new collection is being made the sheet stays, so Back asks nothing', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}), close = jest.fn();
+  try {
+    jest.mocked(createCollection).mockReturnValueOnce(new Promise(() => {}));
+    await render(<SaveToCollectionSheet visible entityType="place" entityId="e1" onClose={close} onSaved={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('New collection'));
+    await fireEvent.changeText(screen.getByLabelText('Collection name'), 'Lisbon');
+    const back = () => fireEvent(screen.getByText('Save to collections'), 'requestClose', {});
+    await back();
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Keep writing')!.onPress!(); });
+    await fireEvent.press(screen.getByLabelText('Create and save'));
+    expect(createCollection).toHaveBeenCalledTimes(1);
+    await back();
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 0]);
+  } finally { alert.mockRestore(); }
 });

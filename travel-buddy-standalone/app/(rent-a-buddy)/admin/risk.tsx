@@ -114,7 +114,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
                 ))}
               </>
             )}
-            <DraftInput
+            <DraftInput saved=""
               style={m.input}
               value={note}
               onChangeText={setNote}

@@ -103,20 +103,21 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
 }
 
 /** Each side's own words on a reported no-show. They go to the support team, never to the other side. */
-function NoShowAccountModal({ visible, busy, onClose, onSend }: {
-  visible: boolean; busy: boolean; onClose: () => void; onSend: (account: string) => void;
+function NoShowAccountModal({ visible, busy, sent, onClose, onSend }: {
+  visible: boolean; busy: boolean; /** How many have arrived. What has arrived is not there for the next one. */ sent: number; onClose: () => void; onSend: (account: string) => void;
 }) {
   const [account, setAccount] = useState('');
   const ready = account.trim().length > 0 && !busy;
-  const close = () => { setAccount(''); onClose(); };
+  useEffect(() => setAccount(''), [sent]);
+  const close = () => { if (!busy) setAccount(''); onClose(); }; // on its way it is not dropped: it is there again if it did not arrive
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal visible={visible} dirty={busy ? false : undefined} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView>
         <View style={m.overlay}>
           <View style={m.sheet}>
             <Text style={m.title}>What happened?</Text>
             <Text style={m.sub}>Our support team reads this together with the report. The other side does not see it.</Text>
-            <DraftInput
+            <DraftInput saved="" editable={!busy}
               style={[m.field, m.account]} value={account} onChangeText={setAccount} multiline maxLength={1000}
               placeholder="Where were you, when, and how did you try to reach each other?" placeholderTextColor={color.mute}
               accessibilityLabel="What happened" testID="no-show-account"
@@ -155,7 +156,7 @@ export function BookingLifecyclePanel({
   const lock = useRef(false);
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false); const [accountsSent, setAccountsSent] = useState(0);
 
   const [changes, setChanges] = useState<BookingChangeRequest[] | null>(null);
   const [changesLoading, setChangesLoading] = useState(false);
@@ -428,13 +429,13 @@ export function BookingLifecyclePanel({
 
       <NoShowAccountModal
         visible={accountOpen}
-        busy={busy === 'account'}
+        busy={busy === 'account'} sent={accountsSent}
         onClose={() => setAccountOpen(false)}
         onSend={(account) => {
           void run('account', async () => {
             // Not reason 'no_show': that one accuses the other side, and this may be the accused one's answer.
             const res = await reportBooking(booking.id, { reason: 'no_show_account', details: account });
-            if (res.ok) setAccountOpen(false); // what was written stays until it has arrived
+            if (res.ok) { setAccountOpen(false); setAccountsSent((n) => n + 1); } // what was written stays until it has arrived
             return res;
           }, { title: 'Sent', body: 'Our support team reads it together with the report.' }, 'Could not send what you wrote.');
         }}

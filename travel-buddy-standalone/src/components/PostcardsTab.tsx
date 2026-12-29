@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
@@ -93,16 +93,20 @@ function CardMenu({
 }) {
   const [noteMode, setNoteMode] = useState(false);
   const [noteText, setNoteText] = useState(card.note ?? '');
+  /** The last note that was sent, and what stood there before. Still the same there: it did not arrive, and is there to be sent again. */
+  const kept = useRef<{ was: string; text: string } | null>(null);
   const isPinned = Boolean(card.pinnedAt);
   const isDeleting = actions.busy === card.id;
 
   const doPin = async () => { onClose(); await (isPinned ? actions.unpin(card.id) : actions.pin(card.id)); };
+  const openNote = () => { setNoteText(kept.current?.was === (card.note ?? '') ? kept.current.text : card.note ?? ''); setNoteMode(true); };
   const doSaveNote = async () => {
+    kept.current = { was: card.note ?? '', text: noteText.trim() };
     await actions.editNote(card.id, noteText.trim() || null);
     setNoteMode(false);
     onClose();
   };
-  const doClearNote = async () => { await actions.clearNote(card.id); setNoteMode(false); onClose(); };
+  const doClearNote = async () => { kept.current = null; await actions.clearNote(card.id); setNoteMode(false); onClose(); };
   const doRemove = () => {
     onClose();
     Alert.alert('Remove from Passport', 'This hides the postcard from your Passport but keeps the original post.', [
@@ -118,8 +122,8 @@ function CardMenu({
     ]);
   };
 
-  const leaveNote = () => { setNoteText(card.note ?? ''); setNoteMode(false); };
-  const close = () => { leaveNote(); onClose(); };
+  const leaveNote = () => { kept.current = null; setNoteText(card.note ?? ''); setNoteMode(false); };
+  const close = () => { if (noteMode) leaveNote(); onClose(); };
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
@@ -128,7 +132,7 @@ function CardMenu({
         {noteMode ? (
           <>
             <Text style={mn.sheetTitle}>Edit note</Text>
-            <DraftInput
+            <DraftInput saved={card.note ?? ''}
               style={mn.noteInput}
               value={noteText}
               onChangeText={setNoteText}
@@ -151,7 +155,7 @@ function CardMenu({
             <View style={mn.handle} />
             <Text style={mn.sheetTitle}>Postcard options</Text>
             {isDeleting && <ActivityIndicator style={{ marginVertical: space.sm }} color={color.signal} />}
-            <Pressable accessibilityRole="button" style={mn.item} onPress={() => setNoteMode(true)}>
+            <Pressable accessibilityRole="button" style={mn.item} onPress={openNote}>
               <Text style={mn.itemText}>{card.note ? 'Edit note' : 'Add note'}</Text>
             </Pressable>
             {card.note ? (

@@ -40,6 +40,8 @@ function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
 }
 /** What the person was shown when they opened an action. It is sent about exactly that, whatever is read meanwhile. */
 type Shown = { found: Found | null | undefined; account: string | undefined };
+/** Whom a form was sent about; a new one for each time. */
+type SentAbout = { travelerId: string };
 
 const REPORT_REASONS = [
   'Harassment or disrespectful behaviour',
@@ -72,6 +74,8 @@ function ReasonSheet({
   onConfirm,
   plain,
   sent = 0,
+  person,
+  sentAbout,
 }: {
   visible: boolean;
   title: string;
@@ -87,13 +91,20 @@ function ReasonSheet({
   plain?: boolean;
   /** How many were sent. What was sent is not there for the next one. */
   sent?: number;
+  /** Who it is about, once that is known. Words about one person are never in the form about another. */
+  person?: string;
+  /** Whom the words were last sent about. If that failed they are kept, and are about that person, whoever the form named. */
+  sentAbout?: SentAbout;
 }) {
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState('');
   const insets = useSafeAreaInsets();
   /** The next time it may be about another person. What could not be sent stays, to try again. */
-  const clear = () => { setReason(''); setDetail(''); };
+  const clear = () => { setReason(''); setDetail(''); setWhom(undefined); };
   useEffect(clear, [sent]);
+  const [whom, setWhom] = useState(person); // whom the words are about; without words nobody
+  useEffect(() => { if (sentAbout) setWhom(sentAbout.travelerId); }, [sentAbout]);
+  if (person && person !== whom) { if (whom) clear(); setWhom(person); } // while the booking is not known they stay
   const close = () => { clear(); onClose(); };
 
   return (
@@ -120,7 +131,7 @@ function ReasonSheet({
               <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
             </Pressable>
           ))}
-          {!plain && <DraftInput
+          {!plain && <DraftInput saved=""
             style={modal.input}
             value={detail}
             onChangeText={setDetail}
@@ -179,8 +190,8 @@ function SafetyActionButton({
 
 export default function BuddySafetyTools() {
   const insets = useSafeAreaInsets();
-  const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0);
-  const [endOpen, setEndOpen] = useState<Shown | null>(null);
+  const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0), [reportAbout, setReportAbout] = useState<SentAbout>();
+  const [endOpen, setEndOpen] = useState<Shown | null>(null), [endsSent, setEndsSent] = useState(0), [endAbout, setEndAbout] = useState<SentAbout>();
   const [choosing, setChoosing] = useState<Choosing | null>(null);
 
   // Which booking these tools are about is told by pickSafetyBooking, the one rule for it. The list is read when the
@@ -281,7 +292,7 @@ export default function BuddySafetyTools() {
     });
   }
 
-  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => {
+  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => { setReportAbout({ travelerId: found.booking.travelerId });
     const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason, details: detail || undefined }); if (loginEnded(account)) return; // nothing of this is told to another account
     if (res.ok) {
       setReportsSent((n) => n + 1);
@@ -302,8 +313,10 @@ export default function BuddySafetyTools() {
       ]);
       return;
     }
+    setEndAbout({ travelerId: found.booking.travelerId });
     const account = currentAccountKey(), res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason); if (loginEnded(account)) return;
     if (res.ok) {
+      setEndsSent((n) => n + 1);
       Alert.alert(
         'Booking ended early',
         `${found.booking.travelerName ? `Your session with ${found.booking.travelerName}` : 'The booking'} has been ended and your note recorded. No penalties apply when safety is the reason.`,
@@ -560,7 +573,7 @@ export default function BuddySafetyTools() {
         title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
         sub="Tell us what happened. This report is confidential and reviewed by our safety team."
         reasons={REPORT_REASONS}
-        confirmLabel="Submit report" sent={reportsSent}
+        confirmLabel="Submit report" sent={reportsSent} person={reportOpen?.found?.booking.travelerId} sentAbout={reportAbout}
         confirmVariant="secondary"
         onClose={() => setReportOpen(null)}
         onConfirm={handleReport}
@@ -571,7 +584,7 @@ export default function BuddySafetyTools() {
         title="End booking early" about={endOpen ? aboutShown(endOpen) : ''}
         sub="Please tell us why you're ending this booking. No penalties apply for safety reasons."
         reasons={END_REASONS}
-        confirmLabel="End booking now"
+        confirmLabel="End booking now" sent={endsSent} person={endOpen?.found?.booking.travelerId} sentAbout={endAbout}
         confirmVariant="secondary"
         onClose={() => setEndOpen(null)}
         onConfirm={handleEndBooking}

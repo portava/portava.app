@@ -152,3 +152,16 @@ describe.each([SHEETS[0], SHEETS[3]])('%s: the server does not say whether the c
     } finally { alert.mockRestore(); }
   });
 });
+
+it('sharing a memory: a note that was typed is not dropped without a question while the chats are read again', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined), close = jest.fn();
+  try {
+    mockThreads.mockResolvedValueOnce(answer([chat('a')], MISSING)).mockReturnValue(new Promise(() => {}));
+    await render(<MemoryShareSheet memoryId="m" access={access} onClose={close} />);
+    await fireEvent.changeText(await screen.findByLabelText('Note (optional)'), 'For Ana');
+    await fireEvent.press(screen.getByRole('button', RETRY));
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+    await fireEvent.press(screen.getByTestId('memory-share-sheet-backdrop'));
+    expect([alert.mock.calls.map(([title]) => title), close.mock.calls.length]).toEqual([['Stop writing?'], 0]);
+  } finally { alert.mockRestore(); }
+});

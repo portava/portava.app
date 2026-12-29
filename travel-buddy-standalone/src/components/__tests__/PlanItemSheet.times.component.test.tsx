@@ -315,3 +315,51 @@ it('leaving the form after such a save shows the plan as it is now', async () =>
   asked.mockRestore();
   expect(mockUpdated).toHaveBeenCalledWith(newer);
 });
+
+describe('closing the whole sheet after a save that somebody else changed', () => {
+  const newer = { ...item({ title: 'Short walk' }), changedSince: true };
+  const told: string[] = [];
+  const sheet = (i: TripPlanItem, reload?: () => void) => <PlanItemSheet item={i} tripId="t1" currentUserId="me" isOwner canEdit startInEditMode
+    onReloadRevision={reload} onClose={() => { told.push('closed'); }} onUpdated={(u) => { told.push(u.title); }} onRemoved={() => {}} />;
+  const closeIt = async () => {
+    const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
+    if (asked.mock.calls.length) await act(async () => { asked.mock.calls[0]![2]!.find((button) => button.text === 'Stop')!.onPress!(); });
+    asked.mockRestore();
+  };
+  const saveIt = async () => {
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Long walk'); });
+    await save();
+  };
+  beforeEach(() => { told.length = 0; });
+
+  it('shows the plan as it is now, as leaving the form does', async () => {
+    mockUpdate.mockResolvedValueOnce(newer);
+    await render(sheet(item({ title: 'Walk' })));
+    await saveIt();
+    await closeIt();
+    expect(told).toEqual(['Short walk', 'closed']);
+  });
+
+  it('tells nothing older once the form was built again, a newer plan has been read, or the save went through', async () => {
+    mockUpdate.mockResolvedValueOnce(newer);
+    const view = await render(sheet(item({ title: 'Walk' })));
+    await saveIt();
+    await view.rerender(sheet(item({ title: 'Walk by the sea' }), () => {}));
+    await closeIt();
+    expect(told).toEqual(['closed']);
+
+    told.length = 0;
+    await view.rerender(sheet(item({ title: 'Walk by the sea', updatedAt: '2031-01-02T00:00:00Z' })));
+    await closeIt();
+    expect(told).toEqual(['closed']);
+
+    told.length = 0;
+    mockUpdate.mockResolvedValueOnce(newer);
+    await saveIt();
+    await save();
+    expect(told).toEqual(['Long walk']);
+    await closeIt();
+    expect(told).toEqual(['Long walk', 'closed']);
+  });
+});

@@ -415,6 +415,26 @@ describe('what the server would file twice', () => {
     expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
   });
 
+  it.each([['message', 'Explain the suggested change…', 'Rain in the morning'], ['length', 'e.g. 3', '6']])('a suggestion that did not arrive is open again: closing it asks before its %s goes', async (_, field, words) => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue({ ...ok({ changeRequests: [] }), serverMs: Date.now() });
+    await render(<Requests />); await settle();
+    await press(screen.getByText('Suggest changes'));
+    await press(screen.getByLabelText('Close')); // the length and the place of the booking are nothing typed
+    expect(alerts()).toEqual([]);
+    await press(screen.getByText('Suggest changes'));
+    await fireEvent.changeText(screen.getByPlaceholderText(field), words);
+    await press(screen.getByText('Send suggestion'));
+    await lookToTheEnd(); await answerAlert('Send it again');
+    await press(screen.getByLabelText('Close'));
+    expect(alerts().at(-1)).toMatch(/^Stop writing\?/);
+    expect(screen.getByPlaceholderText(field).props.value).toBe(words);
+    await answerAlert('Stop');
+    await press(screen.getByText('Suggest changes'));
+    expect(screen.getByPlaceholderText(field).props.value).not.toBe(words);
+  });
+
   it('of two requests on one day the hour says which one is meant', async () => {
     on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' }), row({ id: 'bk-2', status: 'pending', startTime: '15:30:00' }), row({ id: 'bk-3', status: 'pending', startTime: null })] }));
     on('suggestChanges').mockResolvedValue(unanswered);

@@ -335,4 +335,37 @@ describe('L8 a no-show was reported', () => {
     await fireEvent.press(view.getByText('Say what happened'));
     expect(view.getByTestId('no-show-account').props.value).toBe('');
   });
+
+  const titles = () => (Alert.alert as jest.Mock).mock.calls.map(([title]) => title);
+  /** The account is written and on its way until the returned function answers it. */
+  const sending = async () => {
+    let answer!: (res: unknown) => void;
+    mockReport.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    const view = await render(<BookingLifecyclePanel booking={booking('no_show_pending')} party="buddy" onChanged={jest.fn()} />);
+    await fireEvent.press(view.getByText('Say what happened'));
+    await fireEvent.changeText(view.getByTestId('no-show-account'), 'I waited');
+    await act(async () => { void fireEvent.press(view.getByTestId('no-show-account-send')); });
+    return { view, answer: (res: unknown) => act(async () => { answer(res); }) };
+  };
+
+  it('what was sent is not in the form the next time', async () => {
+    const { view, answer } = await sending();
+    await answer({ ok: true, data: { ok: true } });
+    expect(titles()).toEqual(['Sent']);
+    await fireEvent.press(view.getByText('Say what happened'));
+    expect(view.getByTestId('no-show-account').props.value).toBe('');
+  });
+
+  it('closed while it is on its way: nothing is asked, and it is still there when it did not arrive', async () => {
+    const { view, answer } = await sending();
+    await act(async () => { void fireEvent.press(view.getByText('Never mind')); });
+    expect([titles(), Boolean(view.queryByTestId('no-show-account'))]).toEqual([[], false]);
+    await answer({ ok: false, error: 'db_error' });
+    expect(titles()).toHaveLength(1);
+    await fireEvent.press(view.getByText('Say what happened'));
+    expect(view.getByTestId('no-show-account').props.value).toBe('I waited');
+    await fireEvent.press(view.getByText('Never mind'));
+    expect(titles().at(-1)).toBe('Stop writing?');
+    expect(view.getByTestId('no-show-account').props.value).toBe('I waited');
+  });
 });

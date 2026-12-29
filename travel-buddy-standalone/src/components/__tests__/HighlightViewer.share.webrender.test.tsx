@@ -203,3 +203,24 @@ it('nor by somebody else who has signed in: the question goes', async () => {
   await act(async () => { setDiscoveryViewerFromSession('30000000-0000-4000-a000-000000000003'); });
   expect([shared.length, dialog(), busy()]).toEqual([1, null, 'false']);
 });
+
+it('a reply that is not sent yet does not stop the last video', async () => {
+  const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined), pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const closes = jest.fn(), both = [picture, { ...picture, id: 'film', mediaType: 'video/mp4' }];
+  await act(async () => { root.render(<><WebAlertHost /><HighlightViewer visible highlights={both} currentUserId={ME} onClose={closes} /></>); });
+  await press('Reply to this highlight');
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="Send a reply…"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Only for Ana');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('Next highlight');
+  const video = document.querySelector('video')!;
+  play.mockClear(); pause.mockClear();
+  await act(async () => { video.dispatchEvent(new Event('canplay')); });
+  expect([play.mock.calls.length, pause.mock.calls.length]).toEqual([1, 0]);
+  await act(async () => { video.dispatchEvent(new Event('ended')); });
+  await settle();
+  expect([closes.mock.calls.length, document.querySelector('video') === video]).toEqual([0, true]);
+  play.mockRestore(); pause.mockRestore();
+});

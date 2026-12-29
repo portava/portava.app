@@ -292,7 +292,7 @@ export default function AdminFlagsScreen() {
             {actionTarget && ACTION_COPY[actionTarget.type].warning ? (
               <Text style={modal.warning}>{ACTION_COPY[actionTarget.type].warning}</Text>
             ) : null}
-            <DraftInput
+            <DraftInput saved=""
               style={modal.input}
               placeholder="Admin notes (optional)" accessibilityLabel="Admin notes (optional)"
               placeholderTextColor={color.mute}

@@ -353,7 +353,7 @@ export function SaveToCollectionSheet({
       </KeyboardSafeScrollView>
   );
   if (embedded) return visible ? contents : null;
-  return <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={close}>{contents}</Modal>;
+  return <Modal visible={visible} dirty={pending ? false : undefined} animationType="slide" transparent statusBarTranslucent onRequestClose={close}>{contents}</Modal>;
 }
 
 const s = StyleSheet.create({

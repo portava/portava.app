@@ -166,7 +166,7 @@ export function HighlightViewer({
   const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE; const listOpen = viewersOpen || privacyOpen || likerHighlightId !== null || collectionsOpen || reportOpen;
   const mayShare = !isOwner && !isReference && (current?.visibility === 'public' || current?.visibility === 'travelers_nearby');
   const share = useHighlightShare(visible && current && mayShare && !listOpen ? current : null); // Opening a list ends the share. A share sheet that comes up over a list would be closed in place of the list (see below).
-  const still = paused || replyOpen || listOpen || share.holds; // Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
+  const still = paused || replyOpen || listOpen || share.holds, stays = still || (replyText.trim() !== '' && index === localHighlights.length - 1); // `stays` only does not go on: a video plays to its end while a reply waits. Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
 
   // Video sources hydrate exactly as SharedVideoPlayer's do (deb8c9a86).
   // post-media is a PRIVATE bucket, so the stored value is a bare
@@ -224,13 +224,13 @@ export function HighlightViewer({
   // Keep goNextRef current on every render so handleVideoStatus always calls
   // the latest version without a stale closure. A video whose end arrives just
   // after something was opened above it goes on once that is closed again.
-  goNextRef.current = still ? () => { endedRef.current = true; } : goNext;
+  goNextRef.current = stays ? () => { endedRef.current = true; } : goNext;
   useEffect(() => { endedRef.current = false; }, [visible, index]);
   useEffect(() => {
-    if (still || !endedRef.current) return;
+    if (stays || !endedRef.current) return;
     endedRef.current = false;
     goNextRef.current();
-  }, [still]);
+  }, [stays]);
 
   // Web: sync pause/resume to the HTML <video> element
   useEffect(() => {
@@ -250,7 +250,7 @@ export function HighlightViewer({
 
   // Progress timer — images only. Videos drive progress via onPlaybackStatusUpdate.
   useEffect(() => {
-    if (!visible || still || isVideo || isReference) {
+    if (!visible || stays || isVideo || isReference) {
       if (intervalRef.current) clearInterval(intervalRef.current);
       return;
     }
@@ -267,7 +267,7 @@ export function HighlightViewer({
       goNextRef.current();
     }, tickMs);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [visible, index, still, isVideo, isReference]);
+  }, [visible, index, stays, isVideo, isReference]);
 
   // Reset video progress when navigating to a new item.
   //
@@ -452,7 +452,7 @@ export function HighlightViewer({
       const r = await sendHighlightReply(current.id, current.ownerId, replyText.trim());
       if (r.state === 'sent') {
         setReplyTo(null);
-        setReplyText('');
+        setReplyText(''); endedRef.current = false; // it closes here, and not a second time for a video that has ended
         // BUG CC/CD fix: defer navigation until after the sheet close animation.
         share.afterSheet(() => closeThenNavigate(onClose, `/messages/${r.threadId}`));
       } else if (r.state !== 'ended') {

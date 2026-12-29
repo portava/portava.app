@@ -59,7 +59,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={() => { if (!saving) onClose(); }}><KeyboardSafeScrollView>
+    <Modal visible dirty={saving ? false : undefined} animationType="slide" transparent onRequestClose={() => { if (!saving) onClose(); }}><KeyboardSafeScrollView>
       <DraftDismiss accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />

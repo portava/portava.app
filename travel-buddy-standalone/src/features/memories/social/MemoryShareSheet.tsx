@@ -173,7 +173,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   }
 
   return (
-    <PortavaSheet visible onClose={dismiss} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
+    <PortavaSheet visible dirty={note.trim() ? true : undefined} onClose={dismiss} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
       <Text style={s.title}>Share memory</Text>
       {phase.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />

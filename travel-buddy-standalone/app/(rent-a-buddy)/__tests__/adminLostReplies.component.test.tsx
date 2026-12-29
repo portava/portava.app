@@ -414,7 +414,7 @@ it('a new launch control that is filled in while the first is on its way stays a
   await press(screen.getByText('Cancel')); await stopWriting();
   await press(screen.getByTestId('lc-new'));
   expect([screen.getByTestId('lc-city').props.value, screen.getByTestId('lc-new-enabled').props.value]).toEqual(['Porto', false]);
-  await press(screen.getByText('Cancel'));
+  await press(screen.getByText('Cancel')); await stopWriting(); // it was never sent, so it is asked about
   await press(screen.getByTestId('lc-new'));
   expect(screen.getByTestId('lc-city').props.value).toBe('');
 });
@@ -680,4 +680,58 @@ describe('the shared admin lists', () => {
     expect(sent).toHaveLength(1);
     expect(screen.queryByText('Unpublish')).toBeNull();
   });
+});
+
+it.each(forms)('%s: Cancel does not drop an entry that got no answer without a question', async (_, Screen, path, body, open, field, save) => {
+  answering(path, () => ok(body));
+  await render(<Screen />); await settle();
+  await open(0);
+  await fireEvent.changeText(field(), 'Two witnesses');
+  await save();
+  await open(0);
+  const before = calls().length;
+  await press(screen.getByText('Cancel'));
+  expect(alerts().slice(before)).toEqual([expect.stringMatching(/^Stop writing\?/)]);
+  expect(field().props.value).toBe('Two witnesses');
+  await stopWriting();
+  await open(0);
+  expect(field().props.value).toBe('');
+  await press(screen.getByText('Cancel'));
+  expect(calls()).toHaveLength(before + 1);
+});
+
+it('a support report: neither the status that got no answer nor notes of before are mistaken', async () => {
+  answering('/admin/support/reports', () => ok({ reports: [{ ...report, admin_notes: 'Called him' }] }));
+  await render(<Support />); await settle();
+  await press(screen.getByTestId('support-update-s1'));
+  await press(screen.getByText('Cancel')); // the notes that are stored are nothing typed
+  expect(calls()).toHaveLength(0);
+  await press(screen.getByTestId('support-update-s1')); await press(screen.getByTestId('support-status-resolved'));
+  await press(screen.getByTestId('support-save'));
+  await press(screen.getByTestId('support-update-s1'));
+  await press(screen.getByText('Cancel'));
+  expect(alerts().at(-1)).toMatch(/^Discard your changes\?/);
+});
+
+it('an application: the approved categories that got no answer are not dropped without a question', async () => {
+  answering('/admin/applications?', () => ok({ applications: [{ ...application, categories: ['city', 'food'] }], total: 1 }));
+  await render(<Applications />); await settle();
+  await press(screen.getByLabelText('View application'));
+  await press(screen.getAllByText('Approve').at(-1)!); await press(screen.getByText('food')); await press(screen.getByText('Confirm'));
+  if (!screen.queryByText('Application Detail')) await press(screen.getByLabelText('View application'));
+  await press(screen.getAllByText('Approve').at(-1)!);
+  await press(screen.getByText('Cancel'));
+  expect(alerts().at(-1)).toMatch(/^Discard your changes\?/);
+});
+
+it('a new launch control that got no answer is not dropped without a question', async () => {
+  answering('/admin/launch-controls', () => ok({ controls: [control] }));
+  await render(<Launch />); await settle();
+  await press(screen.getByTestId('lc-new'));
+  await fireEvent.changeText(screen.getByTestId('lc-city'), 'Porto');
+  await press(screen.getByTestId('lc-create'));
+  await press(screen.getByTestId('lc-new'));
+  await press(screen.getByText('Cancel'));
+  expect(alerts().at(-1)).toMatch(/^Stop writing\?/);
+  expect(screen.getByTestId('lc-city').props.value).toBe('Porto');
 });

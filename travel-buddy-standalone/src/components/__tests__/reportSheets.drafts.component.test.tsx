@@ -335,3 +335,17 @@ describe('emergency contacts', () => {
     expect(screen.queryByLabelText('Phone (optional)')).toBeNull();
   });
 });
+
+it('EditMessageSheet: while the edit is on its way it stays, and Back asks nothing that would change nothing', async () => {
+  const sent = deferred<unknown>(), close = jest.fn();
+  mockSend.mockReturnValueOnce(sent.promise);
+  await render(<EditMessageSheet visible initialBody="meet at 7" onClose={close} onSubmit={(body) => mockSend(body)} />);
+  const field = byId('telegraph-edit-input');
+  await fireEvent.changeText(field(), 'meet at 8');
+  await pressOn(screen.getByTestId('telegraph-edit-save'));
+  await fireEvent(screen.getByTestId('telegraph-edit-sheet'), 'requestClose', {});
+  expect([question.mock.calls.length, close.mock.calls.length, field().props.value]).toEqual([0, 0, 'meet at 8']);
+  await act(async () => { sent.resolve({ ok: false }); });
+  await back({ field });
+  expect(question).toHaveBeenCalledTimes(1);
+});

@@ -226,4 +226,50 @@ describe('a reply', () => {
     await wait(3 * MOVE_MS);
     expect([...now(), ...mockPushed]).toEqual([1, 'none', false, ...then]);
   });
+
+  it('that is not sent yet keeps the viewer open after the last one, also under the question', async () => {
+    await open(highlight('one', 'ana'), highlight('two', 'ben'));
+    await pressLabel('Reply to this highlight');
+    await type('Only for Ana');
+    await pressLabel('Next highlight');
+    await wait(12_000);
+    expect([sees('Caption of two'), ...now()]).toEqual([true, 0, 'open', false]);
+    await pressLabel('Next highlight');
+    expect(jest.mocked(Alert.alert).mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+    await wait(12_000);
+    expect(now()).toEqual([0, 'open', false]);
+    await act(async () => { jest.mocked(Alert.alert).mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+    await wait(3 * MOVE_MS);
+    expect([sent(), ...now()]).toEqual([[], 1, 'none', false]);
+  });
+
+  it('that waits lets the last video play to its end, and holds only the closing', async () => {
+    await open(highlight('one', 'ana'), highlight('two', 'ben', 'video/mp4'));
+    await pressLabel('Reply to this highlight');
+    await type('Only for Ana');
+    mockVideo.plays = false;
+    await pressLabel('Next highlight');
+    await wait(100);
+    expect([sees('Caption of two'), mockVideo.plays]).toEqual([true, true]);
+    await act(async () => { mockVideo.ends(); });
+    await wait(12_000);
+    expect([sees('Caption of two'), ...now()]).toEqual([true, 0, 'open', false]);
+    await pressLabel('Previous highlight');
+    expect(screen.getByPlaceholderText('Send a reply…').props.value).toBe('Only for Ana');
+    await pressLabel('Send');
+    await wait(3 * MOVE_MS);
+    expect([sent(), ...now(), ...mockPushed]).toEqual([[['one', 'ana', 'Only for Ana']], 1, 'none', false, '/messages/thread']);
+  });
+
+  it('sent under the last video, whose end had come already, closes the viewer once, also on a page that only goes back', async () => {
+    await render(<HighlightViewer visible highlights={[highlight('one', 'ana'), highlight('two', 'ben', 'video/mp4')]} currentUserId="me" onClose={closed} />);
+    await wait(MOVE_MS + 40);
+    await pressLabel('Next highlight');
+    await pressLabel('Reply to this highlight');
+    await act(async () => { mockVideo.ends(); }); // it was on the way when the reply was opened
+    await type('For Ben');
+    await pressLabel('Send');
+    await wait(1000);
+    expect([sent(), closed.mock.calls.length, ...mockPushed]).toEqual([[['two', 'ben', 'For Ben']], 1, '/messages/thread']);
+  });
 });

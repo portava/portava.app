@@ -72,14 +72,14 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item: shown, mine, follows, tripId, tripZones, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
+  item: shown, mine, follows, tripId, tripZones, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision, newer,
 }: {
   item: TripPlanItem; /** The viewer added it. */ mine: boolean; /** The viewer's own live layover decides the rest: only the notes are theirs to change here. Autopilot never moves a layover. */ follows: boolean; tripZones?: TripZones | null;
   tripId: string;
   editBuffer?: PlanEditBuffer;
   savingStop?: React.MutableRefObject<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>;
   resume?: PlanEditDraft | null;
-  onReloadRevision?: () => void;
+  onReloadRevision?: () => void; /** The plan as somebody else left it after a save from here. The sheet's own X shows it too. */ newer: React.MutableRefObject<TripPlanItem | null>;
   viewer: string;
   onSaved: (updated: TripPlanItem) => void;
   onCancel: () => void;
@@ -98,13 +98,13 @@ function EditForm({
   const [lockType, setLockType] = useState<TripPlanLockType>(resume?.lockType ?? item.lockType ?? 'flexible');
   const [notes, setNotes] = useState(resume?.notes ?? item.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
-  const [err, setErr] = useState(''); const save = React.useRef<{ body: string; key: string } | null>(null); /* the last one that was sent, for the same one again */ const newer = React.useRef<TripPlanItem | null>(null), leave = () => (newer.current ? onSaved(newer.current) : onCancel()); // the plan as somebody else left it after that save
+  const [err, setErr] = useState(''); const save = React.useRef<{ body: string; key: string } | null>(null); /* the last one that was sent, for the same one again */ const leave = () => (newer.current ? onSaved(newer.current) : onCancel()); // the plan as somebody else left it after that save
 
   const mounted = React.useRef(false);
   React.useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    return () => { mounted.current = false; newer.current = null; };
+  }, [newer]);
   React.useLayoutEffect(() => {
     if (!savingStop || !submitting || !viewer || !item.updatedAt) return;
     savingStop.current = { id: item.id, tripId, viewer, updatedAt: item.updatedAt };
@@ -147,7 +147,7 @@ function EditForm({
     setSubmitting(true);
     try {
       const updated = await updatePlanItem(tripId, item.id, patch, save.current.key);
-      if (updated.changedSince) { newer.current = updated; save.current = null; setErr('This plan was changed after your save. Save again to use what is here, or cancel to keep the plan as it is now.'); } else if (mounted.current) onSaved(updated);
+      if (updated.changedSince) { if (mounted.current) newer.current = updated; save.current = null; setErr('This plan was changed after your save. Save again to use what is here, or cancel to keep the plan as it is now.'); } else if (mounted.current) onSaved(updated);
     } catch (e: any) {
       setErr(errorCopy(e, 'Could not save'));
     } finally {
@@ -299,7 +299,7 @@ export function PlanItemSheet({
 }: PlanItemSheetProps) {
   const [editing, setEditing] = useState(false);
   const once = useOncePerVisit();
-  const removing = useRef<string | null>(null);
+  const removing = useRef<string | null>(null), newer = useRef<TripPlanItem | null>(null);
 
   // Enter edit mode automatically when the prop flips (e.g. context menu "Edit" tapped)
   useEffect(() => {
@@ -315,7 +315,12 @@ export function PlanItemSheet({
   const dateTimeStr = planDateTimeText(item);
   const layover = ownLayoverOf(item, currentUserId), follows = followsLayover(item, currentUserId);
 
-  const close = () => { onDiscard?.(); onClose(removing.current === item.id); };
+  const close = () => {
+    const now = newer.current, gone = removing.current === item.id;
+    onDiscard?.();
+    if (now?.id === item.id && !gone && !onReloadRevision) onUpdated(now); // with onReloadRevision a still newer plan is known
+    onClose(gone);
+  };
   const handleRemove = () => {
     Alert.alert('Remove item', 'Remove this item from the trip plan?', [
       { text: 'Cancel', style: 'cancel' },
@@ -372,7 +377,7 @@ export function PlanItemSheet({
             {formOpen ? (
               <EditForm
                 key={JSON.stringify([item.id, item.updatedAt])}
-                onReloadRevision={onReloadRevision}
+                onReloadRevision={onReloadRevision} newer={newer}
                 savingStop={savingStop}
                 editBuffer={editBuffer}
                 resume={resume}

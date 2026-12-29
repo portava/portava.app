@@ -60,3 +60,42 @@ it('a note that was dropped is not there the next time, and the menu opens on it
   expect(screen.getByLabelText('Note').props.value).toBe('');
   alert.mockRestore();
 });
+
+it('a note that could not be saved is there again and is not dropped without a question; one that was saved or cleared is not', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let saves = false;
+  const Page = () => {
+    const [note, setNote] = React.useState<string | null>(null);
+    const put = async (_id: string, next: string | null) => { if (saves) setNote(next); };
+    const acting = { ...(actions as object), editNote: put, clearNote: (id: string) => put(id, null) } as never;
+    return <PostcardsTab postcards={[card('a', { caption: 'Lantern night', note })] as never} isOwner actions={acting} />;
+  };
+  await render(<Page />);
+  const menu = () => fireEvent.press(screen.getByRole('button', { name: 'Options, Postcard: Lantern night' }));
+  const field = () => screen.getByLabelText('Note');
+  await menu();
+  await fireEvent.press(screen.getByText('Add note'));
+  await fireEvent.changeText(field(), 'With Ana');
+  await fireEvent.press(screen.getByText('Save'));
+  await menu();
+  await fireEvent.press(screen.getByText('Cancel')); // the menu alone, the note was not looked at
+  await menu();
+  await fireEvent.press(screen.getByText('Add note'));
+  expect(field().props.value).toBe('With Ana');
+  await fireEvent.press(screen.getByText('Cancel'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  expect(field().props.value).toBe('With Ana');
+
+  saves = true;
+  await fireEvent.press(screen.getByText('Save'));
+  await menu();
+  await fireEvent.press(screen.getByText('Edit note'));
+  expect(field().props.value).toBe('With Ana');
+  await fireEvent.press(screen.getByText('Clear note'));
+  await menu();
+  await fireEvent.press(screen.getByText('Add note'));
+  expect(field().props.value).toBe('');
+  await fireEvent.press(screen.getByText('Cancel'));
+  expect(alert).toHaveBeenCalledTimes(1);
+  alert.mockRestore();
+});

@@ -10,7 +10,7 @@
  * server did not confirm is reported and the list is not changed locally.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, StyleSheet } from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -33,17 +33,18 @@ function UpdateSheet({ report, unanswered, onClose, onSave }: {
   onSave: (status: SupportStatus, notes: string) => void;
 }) {
   const [status, setStatus] = useState<SupportStatus>('in_review');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(''), [kept, setKept] = useState(false);
+  const stored = report && (STATUSES as readonly string[]).includes(report.status) ? report.status as SupportStatus : 'in_review';
   useEffect(() => {
     if (report) {
       const again = unanswered.current.get(report.id);
       unanswered.current.delete(report.id);
-      setStatus(again?.status ?? ((STATUSES as readonly string[]).includes(report.status) ? report.status as SupportStatus : 'in_review'));
+      setStatus(again?.status ?? stored); setKept(again !== undefined);
       setNotes(again?.notes ?? report.admin_notes ?? '');
     }
-  }, [report, unanswered]);
+  }, [report, stored, unanswered]);
   return (
-    <Modal visible={report !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={report !== null} transparent animationType="slide" onRequestClose={onClose}><DraftChoices now={[kept && status !== stored]} saved={[false]} />{/* a status that got no answer; one that was only pressed is not asked about */}
       <KeyboardSafeScrollView>
         <View style={m.overlay}>
           <View style={m.sheet}>
@@ -55,7 +56,7 @@ function UpdateSheet({ report, unanswered, onClose, onSave }: {
                 </Pressable>
               ))}
             </View>
-            <DraftInput
+            <DraftInput saved={report?.admin_notes ?? ''}
               style={m.input}
               value={notes}
               onChangeText={setNotes}

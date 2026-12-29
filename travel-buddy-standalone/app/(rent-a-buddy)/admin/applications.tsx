@@ -204,7 +204,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories} /><KeyboardSafeScrollView>
+    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories} saved={actionTarget.action === 'approved' && selected ? selected.categories ?? [] : approvedCategories /* not shown */} /><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>
@@ -231,7 +231,7 @@ export default function AdminApplicationsScreen() {
             </>
           )}
 
-          <DraftInput
+          <DraftInput saved=""
             style={modal.input}
             placeholder="Review notes (optional)" accessibilityLabel="Review notes (optional)"
             placeholderTextColor={color.mute}

@@ -184,3 +184,21 @@ it.each([
   expect(screen.queryByText('Add more time?')).toBeNull();
   expect(alert).toHaveBeenCalledWith('Cannot add time', expect.any(String));
 });
+
+it('a reason that is kept for the second look is not dropped without a question', async () => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  jest.mocked(cancelBooking).mockResolvedValue({ ok: false, error: 'terms_changed' });
+  await open('scheduled');
+  const reason = () => screen.getByLabelText('Reason for cancellation (optional)');
+  await fireEvent.changeText(reason(), 'A private matter');
+  await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Review cancellation again']);
+  await fireEvent.press(screen.getByText('Cancel booking'));
+  expect(reason().props.value).toBe('A private matter');
+  await fireEvent.press(screen.getByText('Keep booking'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Review cancellation again', 'Stop writing?']);
+  expect(reason().props.value).toBe('A private matter');
+  await act(async () => { alert.mock.calls[1]![2].find((b: { text: string }) => b.text === 'Stop').onPress(); });
+  await fireEvent.press(screen.getByText('Cancel booking'));
+  expect(reason().props.value).toBe('');
+});

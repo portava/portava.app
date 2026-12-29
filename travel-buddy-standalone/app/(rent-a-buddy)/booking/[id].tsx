@@ -338,7 +338,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             ? 'A person will review your refund because the service start time is uncertain. A full refund is not guaranteed.'
             : terms?.basis === 'full' ? 'The changed terms qualify you for a full refund. This does not mean the money has been returned yet.'
             : payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
-          <DraftInput
+          <DraftInput saved=""
             style={modal.input}
             value={reason}
             onChangeText={setReason}
