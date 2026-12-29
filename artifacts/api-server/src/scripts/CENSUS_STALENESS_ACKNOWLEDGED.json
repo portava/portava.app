@@ -6607,7 +6607,7 @@
         "artifacts/api-server/src/test/db/historicalPostMediaGrants.ts": "72e47d01a04a2218e39dd9db88a8c3b033d4ef45",
         "artifacts/api-server/src/test/db/placeCopiesClientColumnGrants.db.test.ts": "abaada685a2df969ffb9ddc84f79aa283420bf23",
         "artifacts/api-server/src/test/db/postMediaWriteBoundary.db.test.ts": "56e80f150c215db592a437021fd4d29d1e7a7a0f",
-        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "314770f70b1e061468a4b69f4370db4058b6febb",
+        "artifacts/api-server/src/test/db/postconditionAmendments.db.test.ts": "5fe23722f5720dfe9d37c7bdf18f97e19aa5aee1",
         "artifacts/api-server/src/test/db/postsClientColumnGrants.db.test.ts": "8b34d1ef940d266dde720706247d45fec9509089",
         "artifacts/api-server/src/test/db/postsReleaseTimingColumns.db.test.ts": "620485b89925b8a9506f61082d682ddbc76113dc",
         "artifacts/api-server/src/test/db/proposals/pr827_4053_trail_audit_minimization.sql": "b5f2f214a8872897a35d8952f1115eb4791c3ec3",
@@ -7353,7 +7353,8 @@
       "review20261228MemoryReplay": "Historical fixtures that omit the 4096 memory kernel also omit its dependent migration 4475. Full replays still apply both. The trip and layover test clients are unchanged.",
       "review20261228Through4484": "Trip editing rechecks its input before computing status. Membership appeals use the restore command. Trip proposal and place checks now run under the kernel lock. The report distinguishes the former ungated writer from the current baseline. The new catalogue tests check the invoker path and privilege mode. Existing grades still describe the recorded census revision. The added suites exercise later decisions, trip place locking, edit status and the Safe Return start award.",
       "review20261229IntegrationSources": "Migration 4473 locks the trip and checks membership before changing the role alone. The legacy path and its version limitation stay in the report. The Circle interruption test derives its fixture type from the harness signature. Only the type import and cast change in that test.",
-      "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel."
+      "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
+      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

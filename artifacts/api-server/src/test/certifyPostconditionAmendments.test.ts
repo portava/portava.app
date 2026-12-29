@@ -819,3 +819,43 @@ describe("rehearsal rollback receipts", () => {
     });
   }
 });
+
+describe("installed tax, booking decision and trip proposal checks", () => {
+  const history = ["4460_trail_departure_after_lost_dispute.sql", "4467_rab_one_change_decision.sql", "4471_trip_proposal_expiry.sql", "4473_trip_places_under_the_lock.sql", "4474_trip_proposal_finished_plan.sql", "4491_rab_confirmed_tax.sql", "4492_rab_booking_change_amounts.sql"];
+  const check = (id: string, later: string[], altered = "", installed = true) => {
+    const owner = history.find(name => name.startsWith(id + "_"))!;
+    assert.ok(needsOwnerHistory(owner));
+    const applied = new Set(history.filter(name => later.includes(name.slice(0,4))));
+    if (installed) applied.add(owner);
+    const plan = planPostconditionAmendments({
+      files: [owner], applied, amendments: POSTCONDITION_AMENDMENTS,
+      sqlOf: f => sqlOf(f) + (altered && f.startsWith(altered) ? "\n-- changed" : ""),
+    });
+    assert.deepEqual(plan.refused, []);
+    const block = plan.blocks.find(b => b.line === ({"4460":48,"4467":427,"4471":48,"4491":7} as Record<string,number>)[id])!;
+    assert.ok(isAssertionOnlyDoBlock(block.text));
+    assert.deepEqual(block.dropped,[]);
+    return block.text;
+  };
+  for (const [id, later, digests] of [
+    ["4460", ["4491"], ["212d395026d429b399a4ea58790d2819"]],
+    ["4467", ["4492"], ["42ae21a21e1271e84024e26d80fe18cf","03499aebd912e01307d008490bc63591"]],
+    ["4471", ["4473"], ["3a42975afa75597a1e936dbc2b7f5a82"]],
+    ["4471", ["4474"], ["b7f868a1d3d80bf2d7cb6b8f6b5989d8"]],
+    ["4471", ["4473","4474"], ["4463bd0bf3a5385b6fd1945766a5d40a"]],
+    ["4491", [], ["4559ddc4fb5b6823791f1c049841a0c723f01f3cb8bcc5d8628f96f532cee425","ab47dada6e54a3046a5638aee4d96a6ea9f7e5fca1d1e4f4b85b1e0683cdad56"]],
+  ] as const) {
+    it(id + " with " + (later.join(" and ") || "its own receipt") + " needs all recorded sources intact", () => {
+      const original = check(id, [], "", false);
+      const active = check(id, [...later]);
+      assert.notEqual(active, original);
+      for (const digest of digests) assert.ok(active.includes(digest));
+      assert.equal(check(id,[...later],"",false),original);
+      if (later.length) assert.equal(check(id, []), original);
+      for (const changed of [id,...later]) assert.equal(check(id,[...later],changed), original);
+      // Nothing beyond the specific body hashes can be changed.
+      const mask = (s: string) => s.replace(/'[0-9a-f]{32,64}'/g, "'digest'");
+      assert.equal(mask(active), mask(original));
+    });
+  }
+});

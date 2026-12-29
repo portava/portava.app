@@ -882,8 +882,16 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
 // Leaving the guard out would drop its other conditions. Each is asked the other way round instead: what it
 // refused to find has to be there. The text comes from the pinned file, and every replacement has to match once.
 type Turned = readonly [refused: string, required: string];
-const installedGuards: Record<string, { sha256: string; line: number; turn: readonly Turned[];
-  /** What a later migration changed in the object, once it is recorded. */ later?: { file: string; sha256: string; turn: readonly Turned[] } }> = {
+interface GuardSuccessor {
+  file: string;
+  sha256: string;
+  turn: readonly Turned[];
+  // Two independent edits to the same function may be installed separately.
+  withEarlier?: { file: string; turn: readonly Turned[] };
+}
+const installedGuards: Record<string, {
+  sha256: string; line: number; turn: readonly Turned[]; later?: readonly GuardSuccessor[];
+}> = {
   "4405_rab_booking_chat.sql": {
     sha256: "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", line: 39,
     turn: [
@@ -891,12 +899,12 @@ const installedGuards: Record<string, { sha256: string; line: number; turn: read
       ["4405 expects the two checks exactly as 3660 left them", "4405: the two checks of a chat are not the ones it leaves"],
     ],
     // 4421 lets a circle chat stay when its owner deleted the account, and changes nothing else in the rule.
-    later: {
+    later: [{
       file: "4421_account_table_doors.sql", sha256: "3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b",
       turn: [["context_now = new_context)", `context_now = replace(new_context,
        $o$((thread_type = 'circle'::text) AND (circle_owner_id IS NOT NULL) AND (trip_id IS NULL))$o$,
        $o$((thread_type = 'circle'::text) AND ((circle_owner_id IS NOT NULL) OR person_left) AND (trip_id IS NULL))$o$))`]],
-    },
+    }],
   },
   "4407_retire_trial_commission_writer.sql": {
     sha256: "24b29dbfca3b8e9bf06bd8e70f4636029b053a9c33d7e6731af4e137d236a0bc", line: 9,
@@ -961,6 +969,42 @@ const installedGuards: Record<string, { sha256: string; line: number; turn: read
       ["reminders is there already", "reminders is missing"],
     ],
   },
+  // These three already check their own installed bodies. Change only the
+  // digests superseded by recorded, byte-pinned successors. In particular,
+  // leave privilege, search path, return type and uniqueness checks intact.
+  "4460_trail_departure_after_lost_dispute.sql": {
+    sha256: "785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985", line: 48, turn: [],
+    later: [{ file: "4491_rab_confirmed_tax.sql", sha256: "d6cfaa18e49967feb4bc04c8f181078ed794668433b78d5e4bf2f39fa1c03022",
+      turn: [["b203dbc0e3f4b68271434375dd421954", "212d395026d429b399a4ea58790d2819"]] }],
+  },
+  "4467_rab_one_change_decision.sql": {
+    sha256: "d0488b9d6c4a7c1756c6b2f33d468db603e78d1341e4a2966e367b8b75028d1f", line: 427, turn: [],
+    later: [{ file: "4492_rab_booking_change_amounts.sql", sha256: "76e548b6f8ad9caeea4ab96d951b91ddeaa275778a83455910dc1a0647e91fbb",
+      turn: [
+        ["fa061dafd6b8f5b93b35970bfa2e093b", "42ae21a21e1271e84024e26d80fe18cf"],
+        ["3e765bb601edde29dc44254f3d6ed996", "03499aebd912e01307d008490bc63591"],
+      ] }],
+  },
+  "4471_trip_proposal_expiry.sql": {
+    sha256: "30e83368aa6f42efe3986a5aafb0c6e598a8abb98a1f02231a3f36602fb324c1", line: 48, turn: [],
+    later: [
+      { file: "4473_trip_places_under_the_lock.sql", sha256: "81af728c505e88c6cc970fccf4ea582b80dcbaa4d22e8b59b462d1f9dd16695f",
+        turn: [["dafba875fdaee757e9b22ee2a98b85dc", "3a42975afa75597a1e936dbc2b7f5a82"]] },
+      { file: "4474_trip_proposal_finished_plan.sql", sha256: "09770d9dd590d0f249f06a47267def49ca6f6ca7422b4b964296bbff7de723b8",
+        turn: [["dafba875fdaee757e9b22ee2a98b85dc", "b7f868a1d3d80bf2d7cb6b8f6b5989d8"]],
+        withEarlier: { file: "4473_trip_places_under_the_lock.sql",
+          turn: [["3a42975afa75597a1e936dbc2b7f5a82", "4463bd0bf3a5385b6fd1945766a5d40a"]] } },
+    ],
+  },
+  // 4491's apply guard expects the previous two charge bodies. Its rollback
+  // pins the exact installed versions that must be present after a commit.
+  "4491_rab_confirmed_tax.sql": {
+    sha256: "d6cfaa18e49967feb4bc04c8f181078ed794668433b78d5e4bf2f39fa1c03022", line: 7,
+    turn: [
+      ["daa28b7c14a7fec7437b8848d5483ed549d4fcf193980d53ad85e6ae102958f8", "4559ddc4fb5b6823791f1c049841a0c723f01f3cb8bcc5d8628f96f532cee425"],
+      ["c76e2b4fd6699a76a4dc48d2d27ae3ec5158801ae0f95400bfc0c1bf9e2fd512", "ab47dada6e54a3046a5638aee4d96a6ea9f7e5fca1d1e4f4b85b1e0683cdad56"],
+    ],
+  },
 };
 
 /** The guard of an installed file, turned round, or undefined when a pinned text differs: then it runs as written. */
@@ -971,10 +1015,15 @@ function installedGuardCheck(file: string, sql: string, block: PostconditionBloc
   const digest = (source: string) => createHash("sha256").update(source).digest("hex");
   if (digest(sql) !== spec.sha256) return;
   const turn = [...spec.turn];
-  if (spec.later && applied.has(spec.later.file)) {
-    if (digest(sqlOf(spec.later.file) ?? "") !== spec.later.sha256) return;
-    turn.push(...spec.later.turn);
+  const verified = new Set<string>();
+  for (const next of spec.later ?? []) {
+    if (!applied.has(next.file)) continue;
+    if (digest(sqlOf(next.file) ?? "") !== next.sha256) return;
+    const variant = next.withEarlier;
+    turn.push(...(variant && verified.has(variant.file) ? variant.turn : next.turn));
+    verified.add(next.file);
   }
+  if (!turn.length) return;
   let text = block.text;
   for (const [refused, required] of turn) {
     if (text.split(refused).length !== 2) return;
