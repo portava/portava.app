@@ -22,7 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "../lib/supabase";
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { requireUser, isAcceptedTripMember, requireTripMember, tripIdsThatStand, sendError, canEditPlanItem, canEditPlan, type PlanEditPermission } from "../lib/http.js";
-import { canEditTrip, canInviteParticipant, isTripOwner, planEditPermits } from "../domain/trips/policies/tripPolicy.js";
+import { canEditTrip, canInviteParticipant, isTripOwner, planEditPermits } from "../domain/trips/policies/tripPolicy.js"; import { withdrawFromTripCall } from "../lib/calls/tripCallDeparture.js";
 import {
   TRIP_PLAN_PRIVACY_SCOPES,
   visibilityForPrivacyScope, privacyScopeRefusal,
@@ -2465,12 +2465,12 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   }
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed")).then(() => announceClosedSeat(client, chatSeat, userId)); // open phones are told, as when somebody leaves
-
+  const scCall = getServiceClient(), outOfCall = scCall && withdrawFromTripCall(scCall, tripId, userId); // starts now; the parts below do not wait for the call provider
   const [{ revokeAccessForMember }, { endLiveShares }] = await Promise.all([import("../domain/trips/services/TripCrewLiveShareService.js"), import("../domain/trips/services/TripCrewSharingStanding.js")]); if (!(await endLiveShares(client, { tripId, userId }, "removed_from_trip"))) req.log?.error({ tripId, userId }, "removed from the trip, but their own live share was not stopped"); // they are told that it ended; left on, it would show again if they came back before its end
   const accessRevoked = await revokeAccessForMember(client, tripId, userId).then(() => true, (e: unknown) => { req.log?.error({ err: e }, "revokeAccessForMember failed"); return false; }); // the sweep tries again
 
   { const scClear = getServiceClient(); if (!scClear || !(await clearAnchorGrantsForMember(scClear, tripId, userId))) req.log?.warn?.({ tripId, userId }, "private-anchor grants not cleared for a removed member; the read-time rule still denies them"); } // census-trips §81.3
-  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } res.status(200).json({ status: "removed", tripId, userId, ...(accessRevoked ? {} : { accessRevoked }) });
+  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } await outOfCall; res.status(200).json({ status: "removed", tripId, userId, ...(accessRevoked ? {} : { accessRevoked }) });
 });
 
 router.post("/trips/:tripId/plan/items/:itemId/reorder", async (req, res) => {
