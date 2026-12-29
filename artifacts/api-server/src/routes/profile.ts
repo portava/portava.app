@@ -1934,7 +1934,7 @@ async function copyProfileVisibility(sc: any, userId: string, chosen: string, no
 
 /** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */
 async function keepsShownPicture(res: any, sc: any, userId: string, column: "avatar_url" | "cover_photo_url", path: string): Promise<boolean> {
-  const { data, error } = await sc.from("profiles").select(column).eq("id", userId).maybeSingle();
+  const { data, error } = await sc.from("profiles").select("avatar_url, cover_photo_url").eq("id", userId).maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return true; }
   const shown = resolveStoragePath(data?.[column], AVATAR_BUCKET);
   if (!("path" in shown) || shown.path !== path) return false;

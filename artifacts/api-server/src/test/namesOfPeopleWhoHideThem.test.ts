@@ -39,6 +39,7 @@ function world(shows: boolean | null): void {
   w.add("user_stamps", { id: STAMP, user_id: BEN, visibility: "public", is_revoked: false, display_on_passport: true, earned_at: at(-30) });
   w.add("stamp_admires", { id: idOf("c", 2), user_stamp_id: STAMP, admirer_id: ANNA, created_at: at(-1), profiles: w.profile(ANNA) });
   w.add("memories", { id: MEMORY, owner_id: ANNA, title: "The long night", visibility: "public", state: "published", created_at: at(-30) });
+  w.add("memory_tags", { id: idOf("c", 4), memory_id: MEMORY, tagged_user_id: BEN, status: "approved", created_at: at(-2) }); // only somebody whom the Memory names is asked
   w.add("memory_shared_experience_invitations", { id: idOf("c", 3), host_id: ANNA, invitee_id: BEN, host_memory_id: MEMORY, status: "pending", created_at: at(-1) });
 }
 

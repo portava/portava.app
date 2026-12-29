@@ -744,21 +744,13 @@ router.post("/admin/featured/reseed", asyncHandler(async (req, res) => {
   const now = new Date().toISOString();
 
   // 3. Distribute posts round-robin across the 6 categories.
-  const toUpsert: any[] = [];
+  const toUpsert: { post_id: string; category: string }[] = [];
   for (let i = 0; i < posts.length; i++) {
     const post = posts[i];
     const category = PORTAVA_FEATURED_CATEGORY[i % PORTAVA_FEATURED_CATEGORY.length];
     const key = `${post.id}::${category}`;
     if (liveSet.has(key)) continue;   // already live — skip
-    toUpsert.push({
-      post_id:     post.id,
-      category,
-      featured_at: now,
-      approved_by: adminUserId,
-      status:      "live",
-      creator_permission_requested_at: null,
-      creator_permission_granted_at:   null,
-    });
+    toUpsert.push({ post_id: post.id, category });
   }
 
   if (toUpsert.length === 0) {
@@ -766,7 +758,7 @@ router.post("/admin/featured/reseed", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { changed, error: seedErr } = await makeLive(sc, toUpsert, now);
+  const { changed, error: seedErr } = await makeLive(sc, toUpsert, adminUserId, now);
   await adjustProfileCounter(sc, (portavaProfile as any).id, "featured_count", changed.length); // what became live, also when a later step failed
   if (seedErr) { sendError(res, "db_error", seedErr.message); return; }
 
@@ -856,16 +848,20 @@ async function answeredEntry(sc: any, postId: string, status: "live" | "declined
 }
 
 /** Makes these entries live and returns the ones that were not live before. */
-async function makeLive(sc: any, entries: any[], now: string): Promise<{ changed: { category: string }[]; error: any }> {
-  const { data: added, error } = await sc.from("portava_featured").upsert(entries, { onConflict: "post_id,category", ignoreDuplicates: true }).select("post_id, category");
+async function makeLive(sc: any, entries: { post_id: string; category: string }[], adminUserId: string, now: string): Promise<{ changed: { category: string }[]; error: any }> {
+  const rows = entries.map((entry) => ({
+    post_id: entry.post_id, category: entry.category, status: "live", approved_by: adminUserId, featured_at: now,
+    creator_permission_requested_at: null, creator_permission_granted_at: null,
+  }));
+  const { data: added, error } = await sc.from("portava_featured").upsert(rows, { onConflict: "post_id,category", ignoreDuplicates: true }).select("post_id, category");
   if (error) return { changed: [], error };
   const changed: any[] = [...((added ?? []) as any[])], isNew = new Set(changed.map((r) => `${r.post_id}::${r.category}`));
   for (const category of PORTAVA_FEATURED_CATEGORY) {
     const rest = entries.filter((r) => r.category === category && !isNew.has(`${r.post_id}::${category}`));
     if (rest.length === 0) continue;
-    const { post_id: _post, category: _category, ...live } = rest[0];
-    const { data: turned, error: turnErr } = await sc.from("portava_featured").update({ ...live, updated_at: now })
-      .eq("category", category).in("post_id", rest.map((r) => r.post_id)).neq("status", "live").select("post_id, category");
+    const { data: turned, error: turnErr } = await sc.from("portava_featured").update({
+      status: "live", approved_by: adminUserId, featured_at: now, creator_permission_requested_at: null, creator_permission_granted_at: null, updated_at: now,
+    }).eq("category", category).in("post_id", rest.map((r) => r.post_id)).neq("status", "live").select("post_id, category");
     if (turnErr) return { changed, error: turnErr };
     changed.push(...((turned ?? []) as any[]));
   }

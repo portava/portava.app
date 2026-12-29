@@ -184,7 +184,8 @@ export async function createViewRequest(
   const missionCandidateId = (missionRes.data as any)?.id as string | undefined;
 
   // ── Record the request in the media-owned ledger (throttle/dedupe/audit) ───
-  const ledgerRow = {
+  const insertAs = (id: string) => sc.from("media_view_requests").insert({
+    id,
     requester_id: input.requesterId,
     subject_id: input.subjectId,
     claim_family: input.claimFamily,
@@ -194,8 +195,8 @@ export async function createViewRequest(
     mission_candidate_id: missionCandidateId ?? null,
     status: "open", expires_at: new Date(Date.now() + VIEW_REQUEST_OPEN_MS).toISOString(),
     recipient_count: delivered ? recipients.length : 0,
-  };
-  const { ledgerRes, first } = await storeOnce(sc, ledgerRow, openRows); if (ledgerRes.error) await withdrawTask(sc, missionCandidateId);
+  }).select().single();
+  const { ledgerRes, first } = await storeOnce(sc, input, insertAs, openRows); if (ledgerRes.error) await withdrawTask(sc, missionCandidateId);
   if (ledgerRes.error) return !first ? { ok: false, reason: "db_error" } : isSameRequest(first, input) ? answerFor(first, recipients, candidates !== null) : { ok: false, reason: "duplicate" };
 
   return {
@@ -374,12 +375,12 @@ async function closeWhatIsOver(sc: any, ledger: LedgerRow[]): Promise<LedgerRow[
 }
 
 /** Stores the row after the newest one that was read. `first` is the open request that was stored before it, if there is one. */
-async function storeOnce(sc: any, row: Record<string, unknown>, ledger: LedgerRow[]): Promise<{ ledgerRes: any; first: LedgerRow | null }> {
-  const family = [String(row.subject_id).toLowerCase(), String(row.claim_family).trim().toLowerCase()];
+async function storeOnce(sc: any, asked: { subjectId: string; claimFamily: string }, insertAs: (id: string) => any, ledger: LedgerRow[]): Promise<{ ledgerRes: any; first: LedgerRow | null }> {
+  const family = [asked.subjectId.toLowerCase(), asked.claimFamily.trim().toLowerCase()];
   let before = ledger[0]?.id ?? null, ledgerRes: any;
   for (let step = 0; step < 20; step += 1) {
     const id = derivedUuid("media-view-request-v1", JSON.stringify([...family, before]));
-    ledgerRes = await sc.from("media_view_requests").insert({ id, ...row }).select().single();
+    ledgerRes = await insertAs(id);
     if (ledgerRes.error?.code !== "23505") break;
     const stored = await sc.from("media_view_requests").select(LEDGER_COLUMNS).eq("id", id).maybeSingle();
     if (stored.error || !stored.data) break;

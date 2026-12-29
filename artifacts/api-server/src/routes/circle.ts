@@ -1101,8 +1101,8 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
+  const ends = await presenceEnd(sc, type as ContextType, id);
   const upsertPayload: Record<string, unknown> = {
-    ...(await presenceEnd(sc, type as ContextType, id)),
     user_id:      user.id,
     context_type: type,
     context_id:   id,
@@ -1110,6 +1110,7 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
     updated_at:   new Date().toISOString(),
     is_stale:     false,
   };
+  if (ends.expires_at !== undefined)              upsertPayload["expires_at"]        = ends.expires_at;
   if (parsed.data.status !== undefined)           upsertPayload["status"]            = parsed.data.status;
   if (parsed.data.statusLabel !== undefined)      upsertPayload["status_label"]      = parsed.data.statusLabel;
   if (parsed.data.approximateLabel !== undefined) upsertPayload["approximate_label"] = parsed.data.approximateLabel;
@@ -1221,24 +1222,24 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
   // and refusing after it has committed would invite a duplicate on retry. The
   // failure is stated instead -- ERROR log plus `presenceUpdated` in the body,
   // the same shape routes/blocks.ts uses for its `cleanup` residue.
-  const ends = await presenceEnd(sc, type as ContextType, id); const [checkinResult, presenceResult] = await Promise.all([
+  const ends = await presenceEnd(sc, type as ContextType, id);
+  const presence: Record<string, unknown> = {
+    user_id:          user.id,
+    context_type:     type,
+    context_id:       id,
+    status:           parsed.data.checkinType,
+    venue_label:      parsed.data.venueLabel        ?? null,
+    approximate_label: parsed.data.approximateLabel ?? null,
+    checked_in:       true,
+    last_seen_at:     new Date().toISOString(),
+    updated_at:       new Date().toISOString(),
+    is_stale:         false,
+  };
+  if (ends.expires_at !== undefined) presence["expires_at"] = ends.expires_at;
+  const [checkinResult, presenceResult] = await Promise.all([
     sc.from("circle_checkins").insert(checkinPayload).select("id, checkin_type, created_at").maybeSingle(),
     // Update presence snapshot
-    sc.from("circle_presence").upsert(
-      {
-        user_id:          user.id,
-        context_type:     type,
-        context_id:       id,
-        status:           parsed.data.checkinType, ...ends,
-        venue_label:      parsed.data.venueLabel        ?? null,
-        approximate_label: parsed.data.approximateLabel ?? null,
-        checked_in:       true,
-        last_seen_at:     new Date().toISOString(),
-        updated_at:       new Date().toISOString(),
-        is_stale:         false,
-      },
-      { onConflict: "user_id,context_type,context_id" },
-    ),
+    sc.from("circle_presence").upsert(presence, { onConflict: "user_id,context_type,context_id" }),
   ]);
 
   if (checkinResult.error) { sendError(res, "db_error", checkinResult.error.message); return; }
@@ -1653,21 +1654,20 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already:
   // whoever asked for help keeps seeing that they did. The call does not wait long to learn when.
   const ends = await needHelpWithin(needHelpDeadline(NEED_HELP_CONFIRM.waitMs), presenceEnd(sc, type as ContextType, id)).catch((): { expires_at?: string | null } => ({}));
+  const presence: Record<string, unknown> = {
+    user_id:      user.id,
+    context_type: type,
+    context_id:   id,
+    status:       "needs_help",
+    needs_help:   true,
+    last_seen_at: new Date().toISOString(),
+    updated_at:   new Date().toISOString(),
+    is_stale:     false,
+  };
+  if (ends.expires_at !== undefined) presence["expires_at"] = isOver(ends) ? null : ends.expires_at;
   const { error: presenceErr } = await sc
     .from("circle_presence")
-    .upsert(
-      {
-        user_id:      user.id,
-        context_type: type,
-        context_id:   id,
-        status:       "needs_help", ...(isOver(ends) ? { expires_at: null } : ends),
-        needs_help:   true,
-        last_seen_at: new Date().toISOString(),
-        updated_at:   new Date().toISOString(),
-        is_stale:     false,
-      },
-      { onConflict: "user_id,context_type,context_id" },
-    );
+    .upsert(presence, { onConflict: "user_id,context_type,context_id" });
   if (presenceErr) { sendError(res, "db_error", presenceErr.message); return; }
 
   // Append check-in log (best-effort: presence is already updated — log only)

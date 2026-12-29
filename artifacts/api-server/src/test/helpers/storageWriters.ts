@@ -45,7 +45,7 @@ export const STORAGE_WRITERS: readonly StorageWriter[] = [
   { call: 'services/telegraph/forwardAttachments.ts upload(thumbPath)', bucket: 'post-media', folder: '<id>/telegraph-forwards/<job>/', built: ['services/telegraph/forwardAttachments.ts', '`${path}.thumb.jpg`'] },
   // The profile.
   { call: 'routes/profile.ts upload(path)', bucket: 'profile-media', folder: 'avatars/<id>/', built: ['routes/profile.ts', '`avatars/${user.id}/${uuid}.${prepped.img.ext}`'] },
-  { call: 'routes/profile.ts upload(path)', bucket: 'profile-media', folder: 'covers/<id>/', built: ['routes/profile.ts', '`covers/${user.id}/cover.${prepped.img.ext}`'] },
+  { call: 'routes/profile.ts upload(path)', bucket: 'profile-media', folder: 'covers/<id>/', built: ['routes/profile.ts', '`covers/${user.id}/${globalThis.crypto.randomUUID()}.${prepped.img.ext}`'] },
   // Pictures and videos a person had generated.
   { call: 'lib/media/generation/service.ts upload(path)', bucket: 'generated-media-private', folder: '<id>/<job>/', built: ['lib/media/generation/service.ts', '`${job.owner_user_id}/${job.id}/output.${job.kind === "image" ? "webp" : "mp4"}`'] },
 
