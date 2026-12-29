@@ -3022,7 +3022,7 @@ async function readBehaviorObservations(build: () => any): Promise<{ data: any[]
 }
 
 /**
- * The view, in TypeScript: what 3921 answers over these raw `rank_events` rows
+ * The view, in TypeScript: what 3921 and 4471 answer over these raw `rank_events` rows
  * (pinned against PostgreSQL by db/graphBehaviorObservations.db.test.ts). Test
  * fakes serve the view through it, so a fake can never hand the build a sample.
  */
@@ -3030,6 +3030,7 @@ export function graphBehaviorObservationsOf(rows: ReadonlyArray<{ id?: unknown; 
   const groups = new Map<string, Array<(typeof rows)[number]>>();
   for (const r of rows) {
     if (r.user_id == null || r.item_id == null || r.outcome == null) continue;
+    if (r.outcome === RANKER_TELEMETRY_OUTCOME) continue;
     const key = `${String(r.user_id)}|${String(r.item_id)}|${String(r.outcome)}`;
     const g = groups.get(key); if (g) g.push(r); else groups.set(key, [r]);
   }

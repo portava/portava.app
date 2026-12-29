@@ -1403,15 +1403,27 @@ const ZERO_COMPONENTS: ScoreComponents = {
 const UNDEREXPOSURE_THRESHOLD_IMPRESSIONS = 100;
 const SUPPRESSION_NEGATIVE_SIGNAL_RATE    = 0.3;
 
-/**
- * Upper bound on increment_distribution_stats calls in flight for one batch.
- *
- * The RPC is per-item, and an impression batch can still be large — a served
- * discovery page runs to 100 items — so the batch is drained through a small
- * worker pool rather than fired all at once. (routes/pulse.ts used to log every
- * RANKED candidate, ~60, rather than the served page; it now logs the page.)
- */
-const DISTRIBUTION_STATS_CONCURRENCY = 6;
+// Per-page pools multiply on concurrent Discovery and Pulse requests. Share
+// two slots per API process for these background increments, independently of
+// foreground reads and writes. Queue at most two waiters per batch, even on
+// a 100-item page. Each release transfers its slot to the oldest waiter.
+const DISTRIBUTION_STATS_CONCURRENCY = 2;
+let freeStatSlots = DISTRIBUTION_STATS_CONCURRENCY;
+const statWaiters: Array<() => void> = [];
+
+async function acquireStatSlot(): Promise<void> {
+  if (freeStatSlots > 0) {
+    freeStatSlots--;
+    return;
+  }
+  await new Promise<void>(resolve => statWaiters.push(resolve));
+}
+
+function releaseStatSlot(): void {
+  const next = statWaiters.shift();
+  if (next) next();
+  else freeStatSlots++;
+}
 
 /**
  * Record one served impression per distinct item against the exposure
@@ -1443,6 +1455,7 @@ export async function recordImpressionDistributionStats(
     const drain = async (): Promise<void> => {
       while (next < unique.length) {
         const itemId = unique[next++]!;
+        await acquireStatSlot();
         try {
           // Atomic INSERT … ON CONFLICT DO UPDATE SET eligible_impressions + 1
           // (2059). Never an upsert with literal values — that reset the
@@ -1462,6 +1475,8 @@ export async function recordImpressionDistributionStats(
         } catch (err) {
           // One item's failure must not stop the batch.
           failures += 1; firstError ??= err;
+        } finally {
+          releaseStatSlot();
         }
       }
     };
