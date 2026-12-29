@@ -659,18 +659,27 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
-**The order.** Apply in filename order, and take back newest first: 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
+**The order.** Apply in filename order, and take back newest first: 4492, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. The numbers 4489 and 4491 are not used. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
 
 - 4474 and 4473 before 4471: its script refuses while either changes the trip kernel (`trip_kernel_execute is not the text of 4471`). Take 4474 back first.
 - 4471 before 4440, and 4441 before 4440. All five are in the way back of 4395 ([DRAIN.md](../rc-capture-withdrawal/DRAIN.md)) and in that of the [trip invitations](../trip-invitations/README.md). Take 4471 back before 4441 as well, as both guides do. The script of 4441 does not ask for it. 4417 and 4421 change other passages of the same function and may come off before or after 4471.
+- 4479 before 4469, and 4475 before 4469. Both take the lock for a pair of people that 4469 brings.
 - 4467 before 4372.
+
+Four more orders are not enforced, and whoever takes back single files has to keep to them by hand:
+
+- 4474 before 4473. Each script takes out only its own passages of the trip kernel and does not look for the other file.
+- 4481 before 4475. Both renew the fingerprints in `postcard_canonical_lifecycle_ready`.
+- 4486 before 4440. 4486 does for a removal what 4440 does for a departure, and it cannot be applied again without 4440.
+- 4475 before 4096. 4475 is written for the Memory kernel that 4096 knows. 4096 has no rollback script, so nothing asks.
 
 Put the server that belongs to the older files back first where [the note on a file](../../migrations.md) says so, as for 4469: the newer one answers every friend request with an error once the function is gone. Close Rent a Buddy (`rent_buddy_enabled` off) while 4467 or 4472 is off.
 
-Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, on December 28 for 4467 to 4472, and on December 29 for 4473 and 4474. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
+Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, on December 28 for 4467 to 4472, and on December 29 for 4473 to 4492. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
 
 | Script | It refuses while | Can that be cleared? |
 | --- | --- | --- |
+| 4477 | a layover has more than one Safe Return timer on record: the earlier key has room for one | Not by the script. The older links say when a return was started, and that exists nowhere else. Whether they may go is the owner's decision. Otherwise keep 4477 and repair forward |
 | 4472 | the database carries the earlier design of the Buddy reviews and a review policy is on record | **No.** With the earlier trigger back, the second review would end the blind period of the first. Repair forward. Without that design it refuses only when one of its functions was changed since |
 | 4468 | 4468 retired the earlier booking rule here, and two active bookings of one Buddy share clock times without overlapping (a repeated hour, or two time zones) | Only by waiting until one of them is over. Do not cancel or move a booking for this. Keep 4468 and repair forward |
 | 4462 * | `layover_server_return_reminders_enabled` is on | Yes, switch it off |
@@ -694,7 +703,11 @@ Besides asking for the newer files to come off first, the scripts from 4395 on r
 | 4395 | a Trail payment is not settled: a capture under way, a withdrawal that is paused, an open case, a refund without an answer or an end, money still to go back, or a hold without an outcome | Yes, as [DRAIN.md](../rc-capture-withdrawal/DRAIN.md) says |
 | 4394 * | a payout was settled, may have been sent or needs proof, or payouts were ever enabled | **No.** One payout is enough, for good, and 4393, 4392 and 4386 stay with it |
 
-4400, 4416, 4417, 4418, 4426, 4429, 4430, 4442, 4443, 4450 to 4454, 4460, 4467, 4469, 4470, 4471, 4473 and 4474 refuse only when the function or check they would replace is not the expected one, whatever the rows say. 4397, 4402, 4403, 4406, 4410, 4411, 4412, 4415, 4423, 4424, 4425 and 4433 have no refusal of this kind.
+4400, 4416, 4417, 4418, 4426, 4429, 4430, 4442, 4443, 4450 to 4454, 4460, 4467, 4469, 4470, 4471, 4473 to 4476, 4478 to 4481, 4483 to 4488, 4490 and 4492 refuse only when the function or check they would replace is not the expected one, whatever the rows say. 4397, 4402, 4403, 4406, 4410, 4411, 4412, 4415, 4423, 4424, 4425, 4433 and 4482 have no refusal of this kind.
+
+4480 goes through whatever the rows say, but it may leave its index. When two members have added the same event, meetup, place or hidden gem to one trip, the earlier index cannot be built, and no item is removed for it. A warning says how many there are. Nothing then keeps what the whole trip sees from being added twice at the same moment.
+
+The server may run on while the files from 4473 on come off. The faults they repaired are back then, and [the note on each file](../../migrations.md) names them. For 4480 that depends on which index stays, as said above.
 
 ### What a rollback leaves in place
 

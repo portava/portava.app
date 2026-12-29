@@ -13,7 +13,7 @@
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4484';
+const THROUGH = '4492';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -101,7 +101,7 @@ const SCOPE = [
   ['index', 'public.trip_plan_items_source_uniq', '393', '4480'],
   ['function', 'public.guard_composer_media_asset_write()', '393', '4481'],
   ['function', 'public.guard_postcard_canonical_asset()', '393', '4481'],
-  ['function', 'public.memory_item_source_ready()', '393', '4481'],
+  ['function', 'public.memory_item_source_ready()', '393', '4475'],
   ['function', 'public.postcard_canonical_lifecycle_ready()', '393', '4481'],
   ['function', 'public.retire_withdrawn_postcard_assets()', '393', '4481'],
   ['function', 'public.shared_moment_still_open()', '393', '4481'],
@@ -117,6 +117,17 @@ const SCOPE = [
   ['function', 'public.replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)', '393', '4484'],
   ['function', 'public.settle_push_token(uuid, text, timestamp with time zone, boolean)', '393', '4484'],
   ['function', 'public.stop_event_passport_share(uuid, uuid)', '393', '4484'],
+  ['function', 'public.rab_decide_application(uuid, jsonb, jsonb)', '393', '4485'],
+  ['function', 'public.trip_removal_like_leaving()', '393', '4486'],
+  ['trigger', 'public.trip_members.trip_removal_like_leaving', '393', '4486'],
+  ['trigger', 'public.trip_members.trip_removal_like_leaving_status', '393', '4486'],
+  ['function', 'public.reconcile_invite_link_slots(integer)', '393', '4487'],
+  ['function', 'public.trip_place_snapshot(uuid, uuid, bigint, uuid[], uuid)', '393', '4488'],
+  ['function', 'public.layover_disruption_move(uuid, uuid, uuid, jsonb, jsonb, jsonb)', '393', '4490'],
+  ['function', 'public.note_location_off()', '393', '4492'],
+  ['trigger', 'public.user_location_state.note_location_off', '393', '4492'],
+  ['column', 'public.user_location_state.location_off_at', '393', '4492'],
+  ['column', 'public.user_location_state.position_asked_at', '393', '4492'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],

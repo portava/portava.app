@@ -183,14 +183,19 @@ test('the recorded rehearsal ran every step of the written orders', () => {
 });
 
 // Whoever has to undo a release reads this section. A file that it does not name is a file without a way back.
-test('the report says for every file from 4395 on what stops its rollback, and in which order the last six come off', () => {
+test('the report says for every file from 4395 on what stops its rollback, and in which order the files from 4467 on come off', () => {
   const section = readFileSync(join(HERE, 'README.md'), 'utf8').split('### What stops a rollback on a database in use\n')[1].split('\n### ')[0];
   const files = listMigrationFiles().filter((f) => f >= '4395').map((f) => f.slice(0, 4));
-  const named = new Set([...section.matchAll(/\b(4\d{3}) to (4\d{3})\b/g)].flatMap(([, a, b]) => files.filter((f) => f >= a && f <= b)).concat(section.match(/\b4\d{3}\b/g)));
-  assert.deepEqual(files.filter((f) => !named.has(f)), []);
-  assert.match(section, /4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
+  const numbers = (text) => new Set([...text.matchAll(/\b(4\d{3}) to (4\d{3})\b/g)].flatMap(([, a, b]) => files.filter((f) => f >= a && f <= b)).concat(text.match(/\b4\d{3}\b/g) ?? []));
+  // The order names every file and says nothing about a refusal. A reason stands in the table or in the sentence below it.
+  const reasons = [...section.matchAll(/^\| (4[^|]*)\|/gm)].map(([, first]) => first).concat(section.match(/^4.* have no refusal of this kind\.$/m) ?? []).join('\n');
+  assert.deepEqual(files.filter((f) => !numbers(reasons).has(f)), [], 'no reason is given for these');
+  // The first day covers every script up to 4462. From 4467 on the sentence says which were read on which day.
+  const read = numbers(section.match(/Read from each script on .*?\.(?= )/)?.[0] ?? '');
+  assert.deepEqual(files.filter((f) => f >= '4467' && !read.has(f)), [], 'nobody says that these were read');
+  assert.match(section, /4492, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462/);
   // The two orders that the scripts themselves enforce: each older script asks for the newer one to be gone.
-  for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467']]) {
+  for (const [older, newer] of [['4440', '4471'], ['4440', '4441'], ['4372', '4467'], ['4469', '4479'], ['4469', '4475']]) {
     assert.ok(readRollback(rollbackOf(older)).includes(`Roll back ${newer} before ${older}`), `${older} asks for ${newer}`);
     assert.ok(section.includes(`${newer} before ${older}`), `${newer} before ${older}`);
   }

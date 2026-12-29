@@ -7536,10 +7536,10 @@ are there, `GET /api/trips/:tripId/leave` answers `canLeave: true` and the app s
 **Needs** 4328, 4329, 4343, 4395 and 4399 (its precondition names what is missing), and a server that asks for the
 accepted status (commit `1d72c0f8c` or later) running before it.
 
-**Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, after those of 4471 and 4441, without which it refuses,
-and before those of 4395, 4343, 4329 and 4328, which refuse while 4440 is installed. It also refuses while somebody who
-left has an unfinished Trail payment, and takes no person's row away. An older server needs
-`2026-12-27-4440-return-to-previous-server.sql` as well;
+**Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, after those of 4471 and 4441, without which it
+refuses, after that of 4486, for which it does not ask, and before those of 4395, 4343, 4329 and 4328, which refuse
+while 4440 is installed. It also refuses while somebody who left has an unfinished Trail payment, and takes no person's
+row away. An older server needs `2026-12-27-4440-return-to-previous-server.sql` as well;
 `2026-12-27-4440-rows-back-after-previous-server.sql` undoes that step.
 
 **Proofs.** `src/test/db/tripLeave.db.test.ts` takes the file off in a throwaway clone, shows that the kernel refuses to
@@ -7602,7 +7602,7 @@ on without the people the guard refuses: the chat opens for the others, and an o
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard
 of 4329 comes back; seats that are open stay open.
 
-**Order of the rollbacks around returning to a trip:** 4474, 4473, 4471, 4441 and 4440; 4442 and 4443 in either order;
+**Order of the rollbacks around returning to a trip:** 4486, 4474, 4473, 4471, 4441 and 4440; 4442 and 4443 in either order;
 4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed. [Rehearsed with an older server](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
@@ -7935,8 +7935,8 @@ SELECT (SELECT count(*) FROM user_friendships f JOIN blocks b ON (f.user_a,f.use
 
 The new server without the file stores nothing and answers an error to every request, accept, decline and withdrawal.
 
-**Rollback.** `db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql`, after the older server is back. Rows that
-were merged or removed do not return.
+**Rollback.** `db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql`, after those of 4479 and 4475, without which it
+refuses, and after the older server is back. Rows that were merged or removed do not return.
 
 **Proofs.** `src/test/db/friendRequestDecisions.db.test.ts` runs the real routes on PostgreSQL: taps and answers at the same
 moment, blocks in between, rows in every state, an older server beside the file, a second run and the rollback.
@@ -7983,9 +7983,565 @@ stored state stays `pending`; the server shows such a proposal as expired. No ro
 
 **Order.** In any order with the server, which knows the refusal already.
 
-**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it. The
-rollback of 4440 refuses while 4471 is installed, so this one comes first; run it before that of 4441 as well. Those of 4417
+**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it. Those of
+4474 and 4473 come first, in this order: this one knows only its own text and refuses while either changes the function. The
+rollback of 4440 refuses while 4471 is installed, so this one comes before it; run it before that of 4441 as well. Those of 4417
 and 4421 change other passages of the function and may run before or after it. It refuses when the function has any other
 change. Afterwards install 4417 and 4421 again before 4471.
 
 **Proofs.** The same two suites as 4470.
+
+## Pending: 4473 to 4492 together (December 29)
+
+Each file has its own section below. This holds for all of them. The numbers 4489 and 4491 are not used.
+
+**Receipt.** None of these files writes its own row in `schema_migration_ledger`. `db:apply-migrations` writes it. Whoever
+runs a file by hand adds the row: the file name, the SHA-256 of the file and `applied_by` `'manual'`. No call of the server
+waits for one of these files, so none of them is registered for the check of the receipts.
+
+**Order.** Apply in filename order, and before the server that knows them. That server works without each of them, with the
+fault that the section names. The earlier server works on beside each of them. Where it answers differently, the section says
+so. 4479 is run once more when no older server runs any more.
+
+**Locks.** Each file gives up after three seconds of waiting for a lock. Nothing of it has changed then, and it can be
+started again. A quiet moment is best, and for 4480 it is needed:
+
+| File | While it runs |
+|---|---|
+| 4473, 4486 | changes of trip members wait; a second run also stops reads of `trip_members` |
+| 4474, 4475, 4484, 4485, 4487, 4488, 4490 | locks no table |
+| 4476 | everything that reads or writes chats waits |
+| 4477 | everything that reads or writes the Safe Return links of layovers waits |
+| 4478 | locks no table; changes of the crews that it closes wait |
+| 4479 | blocks, follows, "Locate friends" sessions, meeting points and restrictions cannot be changed; reading goes on |
+| 4480 | everything that reads or writes trip plans waits while the index is built, and so do answers to meetup invitations |
+| 4481 | changes of Shared Moment members and contributions wait; a second run also stops reads of them |
+| 4482 | everything that reads or writes city restrictions waits, and so do bookings, which ask them |
+| 4483 | everything that reads or writes tips waits |
+| 4492 | everything that reads or writes the saved location waits |
+
+**Rollback.** Newest first: 4492, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476,
+4475, 4474, 4473, and then 4472 to 4467. The server may run on during all of them down to 4473. Each script is one
+transaction, takes the receipt away and leaves a state on which the file can be applied again. Each refuses when the
+file is not installed, except that of 4474, which then only takes away a receipt that was left behind. What the scripts
+ask for themselves, and what they do not, is in
+[the crosswalk](qualification/migration-crosswalk-dec18/README.md#what-stops-a-rollback-on-a-database-in-use).
+
+## Pending: 4473 a place on a trip is decided under the lock of the trip (December 28)
+
+`4473_trip_places_under_the_lock.sql` decides about a place on a trip under the lock of the trip. Before it, the server
+read the trip and the person and sent the command afterwards. Somebody could get a place or an invitation on a trip that
+was cancelled, completed or archived in between, or across a block between the organizer and that person. Removing
+somebody who had just left deleted the record of it, and with it the rule that they come back only by a new invitation.
+And giving a place back after an upheld appeal was refused on a trip whose state is `upcoming`. **Needs** the trip
+kernel, `trip_kernel_execute`.
+
+Two passages of the kernel change. A place or an invitation on a trip that has ended is refused with
+`TRIP_LIFECYCLE_ENDED`, and one across a block with `TRIP_AUTH_NOT_INVITED`, which does not say that there is a block.
+Removing somebody who has just left is answered with `TRIP_PARTICIPANT_CHANGED`. Cancelling an invitation works as
+before. An appeal gives the place back on an `upcoming` trip too. On a trip that is over by its dates while a live state
+is still stored, the server can now ask for the record of the trip alone. A completed, archived or cancelled trip gave
+back only its record before as well. While `trip_kernel_enabled` is off, the trigger `trip_members_place_guard` asks the
+first two questions for a new row, and `trip_legacy_role_change` gives a role under the lock of the trip.
+
+**Rows.** None changes. A place that somebody has on an ended trip stays.
+
+**Order.** Apply the file after 4471, then release the server. An older server works on beside it: it reports the
+refused place and the refused removal as something that was not saved, and gives a role without the kernel as before.
+After an appeal on a trip that is over by its dates while a live state is stored, it still gives the whole place back.
+
+**Guard.** Each of the two places in the kernel must be there exactly once. What other files changed elsewhere in the
+function is left alone. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4473-trip-places-under-the-lock-rollback.sql`, after that of 4474 and before that
+of 4471. It takes the trigger, `trip_legacy_role_change` and the two passages away and leaves the rest of the kernel.
+The server may run on, with the faults from above. After an appeal on a trip that is over by its dates while `planning`
+or `active` is stored, it then gives the whole place back again. It refuses when a part is not the text of 4473 any
+more. No row changes, and a place that was given back in the meantime stays.
+
+**Proofs.** `src/test/db/tripPlaceDecisions.db.test.ts` runs the real routes with and without 4473, with the kernel on and
+off, and covers the second run and the rollback.
+
+## Pending: 4474 an older proposal does not change a plan that is over (December 28)
+
+`4474_trip_proposal_finished_plan.sql` protects a plan that is over, and a newer choice of people, from an older
+request. Before it, accepting an older proposal cancelled a plan that was done, and nobody could put that right. It also
+moved a plan that was cancelled, and the answer said that it was moved. And a request that names the people a plan is
+shared with, arriving a second time after its author had chosen others, put the first ones back. **Needs** the trip
+kernel and 3727.
+
+Accepting now reads the status once the plan is locked. For a plan that is done or skipped, and for a move also one that is
+cancelled, it is refused with `TRIP_PLAN_INVALID_TRANSITION`. The proposal stays pending and can be rejected. A proposal to
+cancel a plan that is cancelled already is accepted, and the plan stays as it is. `trip_plan_item_audience_decided` saves the
+people of a request as of the moment at which that request changed the plan. It leaves a newer choice as it is, and saves
+nothing when one of the people has left or joined since. It notes `settled` on the requests that are done with, in the
+receipt or, without the kernel, in the activity log.
+
+**Rows.** None changes. A plan that was cancelled by mistake before stays cancelled, because nothing tells it from the
+others.
+
+**Order.** Apply the file after 4473, then release the server. An older server works on beside it: it knows the refusal
+already and ignores the note. The new server without the file looks before it saves the people and leaves its note
+afterwards.
+
+**Rollback.** `db/rollback/2026-12-28-4474-trip-proposal-finished-plan-rollback.sql`, before those of 4473 and 4471. It
+takes the two passages and the function away. The server may run on, with the faults from above. The people who are
+stored stay, and so does the note `settled`: without it a late request could let somebody in again once 4474 is back. It
+refuses when one of the two passages is missing or was changed since, or when the function is not the text of 4474 any
+more. Where neither the passages nor the function are there, it only takes away a receipt that was left behind.
+
+**Proofs.** `src/test/db/tripDecisions.db.test.ts` applies it twice, takes it back to the exact text and applies it again,
+also beside a change that somebody else made in the kernel.
+
+## Pending: 4475 Memories, Highlights and stories decide once (December 28)
+
+`4475_memory_highlight_story_decisions.sql` repairs eight faults, each between two requests or at a state that a
+function did not know:
+
+- A Memory that its owner had deleted could not be made again by the same button.
+- Two devices could make two Memories of one trip.
+- An approval on its way brought back somebody who had been taken out of a Memory.
+- The same tap twice at once failed for Highlights and for the graph of Memories.
+- A story that was taken down while it was being saved became a Highlight.
+- Two Memories with the same photo of a post could not be merged.
+- An import stopped for good at a Memory whose place had been corrected.
+- An approval to be named in a Memory went through although a block had overtaken it.
+
+**Needs** the Memory kernel that 4096 leaves. For a block it takes the lock for a pair of 4469, so it comes after that file.
+
+The file replaces passages in six functions and nothing else in them, and adds `insert_trip_memory_once` for a server
+that writes without the kernel. A Memory that its owner deleted is made anew by the same tap, but not one that Portava
+had suggested. The second Memory of a trip is answered with `MEMORY_TRIP_MEMORY_EXISTS`, the late approval with
+`MEMORY_TAG_NOT_FOUND`, and a story that is gone or was saved in between with `HIGHLIGHT_STORY_CHANGED`. The kernel
+looks for a second Memory only when the server sends `one_per_trip`, and holds the story only when it sends
+`source_story_id`. Without the kernel, `insert_trip_memory_once` answers `created` false for the second Memory. The
+second of two taps waits for the first. A photo that two merged Memories share is kept once, as private as its strictest
+copy. The import passes over the corrected place. `memory_item_source_ready` knows the Memory kernel by its fingerprint,
+and `postcard_canonical_lifecycle_ready` knows that check. The file renews both.
+
+**Rows.** None changes. Two Memories of one trip that exist already stay. An import that had stopped goes on at its next
+step.
+
+**Order.** Apply the file, then release the server. An older server works on beside it. It sends neither of the two
+fields and does not call `insert_trip_memory_once`, so it can still make a second Memory of a trip and a Highlight of a
+story that was taken down. The new one works without the file, with the faults above.
+
+**Guard.** Each passage must be there exactly once. It refuses a text that it does not know, and it can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4475-memory-highlight-story-decisions-rollback.sql`, after that of 4481 and before
+that of 4469, which refuses while 4475 is installed. The script does not ask for 4481. It puts the earlier text back in
+the place of the passages of 4475, takes `insert_trip_memory_once` away, renews the two fingerprints and leaves what
+another file changed in the same functions. The server may run on, with the faults from above. It refuses when a passage
+is not the text of 4475 any more, or when one of the four checks that know the Memory kernel would not be ready
+afterwards. No row changes.
+
+**Proofs.** `src/test/db/memoryHighlightStoryDecisions.db.test.ts` runs with and without the file and with the kernel on and
+off, and covers a second run, the rollback and a function that neither script knows.
+
+## Pending: 4476 chat requests that are sent again, and the host of a group (December 28)
+
+`4476_telegraph_repeats_and_group_host.sql` lets a chat request that is sent again count once, gives a group a new host
+when its last one leaves, and notices when another step of a meeting came in between. Before it, a forward that was sent
+again after a lost answer arrived twice, and a new group was made twice. A forwarded photo was refused in a group when
+one of several other members had a block with the sender. A group whose last host left had none for ever, and with "only
+hosts can post" nobody could write any more. Of two steps of a meeting stored at once, one was lost while both people
+were told that it worked. **Needs** the unique key `messages_idempotency_uniq` of 2810 and the forward functions as the
+earlier files leave them.
+
+`telegraph_forward_once` keeps the id of the request and answers `forwarded`, `replay` or `conflict`. Whether something may
+be forwarded is still decided by `telegraph_record_forward`. A forwarded photo or video keeps the id as well. A block stops
+it only when there is one other member, or when the block is with the person whose message it is. `telegraph_form_group`
+stores the group, its members and what they bring in one step, and `message_threads.formation_request_id` makes one group of
+one request. `telegraph_add_coordination_step` answers `changed` when another step came in between.
+
+When the last active host of a group leaves, is removed or their account is deleted, the member who is there longest becomes
+host. A working account that is not muted comes first, and one that is restricted without an end last. The step waits for a
+taken row at most half a second. When that is in vain, the group stays without a host, as before.
+
+**Rows.** A group that has members but no active host gets one by the same rule, and the count is told. Nothing else changes.
+
+**Order.** Apply the file, then release the server. An older server works on beside it, and the new one works without it as
+before.
+
+**Guard.** It refuses a function that is not a text it knows. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4476-telegraph-repeats-and-group-host-rollback.sql`. The server may run on, with the
+faults from above. Hosts who were named stay hosts, and forwarded messages keep the id of their request. The column
+`formation_request_id` goes, so a request for a group from before, sent once more, makes a second one. It refuses when a
+function is not the text of 4476 any more.
+
+**Proofs.** `src/test/db/telegraphDecisions.db.test.ts` runs the real routes with and without the file.
+`src/test/db/telegraphDecisionsMigration.db.test.ts` holds the file itself, a second run and the rollback.
+
+## Pending: 4477 one decision about a layover when two requests meet (December 28)
+
+`4477_layover_decisions.sql` decides about a layover in one place. Before it, starting a layover again after a lost
+reply made a second one. An idea that was tapped twice was in the plan twice, and a stop could come back after the
+traveler had turned back to the airport. A delay that was reported before a cancellation and stored after it made the
+cancelled flight a late one again. And a layover could have one Safe Return timer ever, so a second trip into the city
+had none. **Needs** 2992 and 3893.
+
+`layover_session_start` gives back the traveler's own live layover when everything they typed is the same.
+`layover_plan_stop_write` adds or changes a stop while it holds the layover, and says when the idea is in the plan
+already, the plan is full or the layover has ended. On the way back it takes no new stop outside the airport and moves
+none there; one inside the airport can still be added. Whoever was back at the airport and reports leaving it again can
+add stops outside as before. `layover_disruption_record` stores a report only on the last one that the server has seen.
+`layover_safe_return_links` is keyed by the timer now, so a layover can have several, one after the other, and never two
+open ones. Only `layover_safe_return_link_next` adds a further one.
+
+**Rows.** None changes. Ideas that are in a plan twice stay there.
+
+**Order.** Apply the file first, then release the server. An older server works on beside it and gets no second timer. Once
+the new server has made second timers, an older one cannot read a layover that has one until it is over. The new server
+without the file looks and writes in separate steps, as before.
+
+**Guard.** It refuses a function, a key or an index that it does not know. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4477-layover-decisions-rollback.sql`. **It refuses while a layover has more than one
+Safe Return timer on record**, because the earlier key has room for one. The older links say when a return was started, and
+that exists nowhere else. To remove them is the owner's decision and not a step of the rollback. This shows them:
+
+```sql
+SELECT layover_session_id,count(*) FROM public.layover_safe_return_links GROUP BY 1 HAVING count(*)>1;
+```
+
+It also refuses when a function is not the text of 4477 any more. No row changes. The server may run on, with the faults from
+above.
+
+**Proofs.** `src/test/db/layoverDecisions.db.test.ts` runs with and without the file, and covers a second run, the rollback
+and its refusal.
+
+## Pending: 4478 one decision about who is in a layover crew (December 28)
+
+`4478_layover_crew_decisions.sql` decides in one place who is in a layover crew. Before it, two travelers who took the
+last place at once both got it. A double tap made two crews, and one traveler could be in two. Whoever joined while the
+owner closed the crew was told that they were in. So was whoever joined again after leaving, and their row stayed marked
+as left. **Needs** the tables of layovers, crews and blocks.
+
+`layover_crew_create` and `layover_crew_join` decide under one lock for the traveler and then hold the crew. They answer
+`ok`, `layover_over`, `already_in_a_crew`, `crew_unavailable`, `city_mismatch` or `crew_full`. `crew_unavailable` is also the
+answer when a block stands in the way, so nobody learns of one. Somebody whose layover has ended or whose flight has left
+takes no place.
+
+**Rows.** An open crew whose owner has left it, or whose owner's layover is over, is closed, and the count is told. Its
+members are left as they are.
+
+**Order.** Apply the file, then release the server. An older server works on beside it. The new one works without it, with
+the first three faults when two requests meet.
+
+**Rollback.** `db/rollback/2026-12-28-4478-layover-crew-decisions-rollback.sql` takes the two functions away. The server may
+run on, with those faults. The crews that were closed stay closed. It refuses when a function is not the text of 4478 any
+more.
+
+**Proofs.** `src/test/db/layoverCrewDecisions.db.test.ts` runs with and without the file, and covers the file itself.
+
+## Pending: 4479 follows, "Locate friends", meeting points and restrictions (December 28)
+
+`4479_circle_follow_trust_decisions.sql` lets the database decide when two requests meet. Before it, a follow could be
+stored across a block that was being placed, a group could get two open "Locate friends" sessions or two active meeting
+points, and the same restriction could be active twice. A check-in without an end was shown long after its trip.
+**Needs** 4469, whose lock for a pair every block takes.
+
+A follow is not stored across a block, in either direction, and the refusal does not name the reason. A group has one open
+session; the server joins the first when a second one starts. `circle_meeting_point_decide` sets, changes or removes the one
+meeting point, and of two at once the one that was asked last stands. Two indexes hold one active meeting point for each
+group, and one active restriction for the same person, type, reason and end. Restrictions that name an event or have no
+reason are left out.
+
+**Rows.** Follows across a block go. Of several active meeting points the newest stays and the others are switched off.
+Of several equal restrictions the oldest stays and the others are lifted, so nobody becomes free by it. A presence
+without an end gets one from its trip (the end of the day after the last day, in UTC) or from its event (two hours after
+its end). A trip or event without an end gives none, and a call for help gets none when that time has passed. Open
+sessions stay; they end by themselves within twelve hours. A notice tells the counts.
+
+**Order.** Apply the file, release the server, and when no older server runs any more **apply the file once more**: until
+then the older one still stores check-ins without an end. As with 4469, `db:apply-migrations` skips a file that has its
+receipt, so run the file itself and leave the receipt as it is:
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f artifacts/api-server/src/migrations/4479_circle_follow_trust_decisions.sql
+```
+
+An older server works on beside the file. It gets an error for the second session or meeting point of two at once, for
+the same restriction again and for a follow that meets a block, and the first one stands. The new server without the
+file looks once more after it has stored a follow, a session or a new meeting point. For a restriction it looks only
+before it writes, so the same one twice at once is still stored twice.
+
+**Rollback.** `db/rollback/2026-12-28-4479-circle-follow-trust-decisions-rollback.sql`, before that of 4469, which refuses
+while 4479 is installed. The functions, triggers and indexes go, and the server may run on, with the faults of two requests
+at the same moment. What changed in the rows stays: the follows are gone, the restrictions lifted, the meeting points
+switched off, and a presence keeps its end. It refuses when a function is not the text of 4479 any more.
+
+**Proofs.** `src/test/db/circleTrustDecisions.db.test.ts` runs with and without the file, and covers the rows, a second run,
+unknown texts and the rollback.
+
+## Pending: 4480 answers to a cancelled meetup, and private plan items (December 28)
+
+`4480_event_and_meetup_decisions.sql` holds a meetup while a guest answers, and lets each member have their own private
+item in a plan. Before it, a guest could be told that they are going to a meetup that was cancelled at that moment. And
+when a member had an event, a meetup, a place or a hidden gem in the plan of a trip for themselves alone, nobody else
+could add the same one: every attempt ended in an error. **Needs** the tables of the meetups and the index
+`trip_plan_items_source_uniq` in a form that it knows.
+
+The trigger `meetup_invites_open_meetup` locks the meetup and refuses "going" and "maybe" with `P4480` when it is cancelled.
+"Can't go" stays possible. For the four sources the index now counts for each maker. `trip_plan_items_shared_source_once`
+still refuses what the whole trip sees already, with the code and the index name of before. It looks at new items only:
+whoever shows a private item to the trip later keeps it, and the plan can then list the same thing twice.
+
+**Rows.** None changes.
+
+**Order.** Run it in a quiet window, because plans wait while the index is built. Then release the server. An older server
+works on beside the file and answers `P4480` as an answer that could not be saved. The new server without the file looks
+before it writes. A meetup that is cancelled after that look still keeps the guest, and the earlier index still refuses the
+second member.
+
+**Guard.** It refuses a function or an index that it does not know. It can run again.
+
+**Rollback.** `db/rollback/2026-12-28-4480-event-and-meetup-decisions-rollback.sql`. The server may run on. A guest can
+again be told that they are going to a meetup that is being cancelled. Where the earlier index comes back, a private
+item again keeps everybody else from adding the same thing. When two members have added the same thing meanwhile, the
+earlier index cannot be built. Nobody's item is removed for that: the index of 4480 stays, and a warning says how many
+there are. Nothing then keeps what the whole trip sees from being added twice at the same moment. It refuses when a
+function is not the text of 4480 any more. 4480 can be applied again in either case.
+
+**Proofs.** `src/test/db/eventMeetupDecisions.db.test.ts` runs with and without the file, and covers the file itself.
+
+## Pending: 4481 archived Shared Moments and the photos of posts (December 28)
+
+`4481_moments_and_photo_sources.sql` lets the database hold three decisions about Shared Moments and photos. Before it,
+an archived Shared Moment still took people and contributions when it was archived between the look of the server and
+its write. Archiving a post took its photos away for good, from its author too. A reported photo could not be taken down
+once its owner had closed the account. And an abandoned upload whose cleaned copy was never stored kept its original
+file, with the place it was taken at. **Needs** the functions and the check `postcard_canonical_lifecycle_ready` as the
+earlier files leave them.
+
+A trigger on the members and the contributions of a Shared Moment locks the Moment and refuses with `shared_moment_closed`.
+Saying no, leaving, taking something back and the owner's yes to an earlier contribution stay possible. Photos are withdrawn
+only when the post is deleted or its draft was discarded. The moderation status of a photo can be lowered, never raised,
+while its owner's account is not active. An abandoned upload that never got past its first step is cleaned up once it is old
+enough. The file renews the fingerprints in `postcard_canonical_lifecycle_ready`.
+
+**Rows.** None changes. Photos that were withdrawn by archiving before stay withdrawn, because nothing tells them from photos
+that their owner deleted.
+
+**Order.** Apply the file after 4475, then release the server. An older server works on beside it: what comes too late for an
+archived Moment fails there and is not stored.
+
+**Rollback.** `db/rollback/2026-12-28-4481-moments-and-photo-sources-rollback.sql`, before that of 4475. Its five conditions
+and their fingerprints are turned back, and what a later file changed elsewhere in these functions stays. The server may run
+on, with the faults from above. A photo that was cleaned up is gone. Photos of posts that were archived meanwhile keep their
+record; until 4481 is back such a photo can be taken down only while the post and the account are active, or together with
+the whole post. It refuses when a function has not the part of 4481 any more.
+
+**Proofs.** `src/test/db/momentsGemsMediaDecisions.db.test.ts` runs with and without the file, and covers the file itself.
+
+## Pending: 4482 a restriction for a whole city exists once (December 28)
+
+`4482_city_restriction_identity.sql` lets a restriction for a whole city exist once. The unique key of
+`rent_buddy_city_restrictions` was the city and the category. A restriction for a whole city has no category, and two
+rows without one did not count as the same. Saving it a second time added a row. The booking gate then found two where
+it expects one, took that as unreadable and refused every booking in the city. 2304 repaired the same fault in the
+launch controls. **Needs** the key as the earlier files leave it.
+
+The new key `rent_buddy_city_restrictions_key_nnd` counts two rows without a category as the same.
+
+**Rows.** Of several rows for the same city and category the newest stays, and of rows from the same moment the one with more
+restrictions. **The older ones are deleted**, and the count is told.
+
+**Order.** In any order with the server, which changes an existing row itself and reads the same one out of several. Only two
+first saves at the same moment need the key. An older server works on beside it.
+
+**Rollback.** `db/rollback/2026-12-28-4482-city-restriction-identity-rollback.sql` puts the earlier key back. The server may
+run on. Two administrators who save the first restriction of a whole city at the same moment leave two rows again. The
+deleted rows do not return. It refuses only when 4482 is not installed.
+
+**Proofs.** `src/test/db/rentBuddyAdminDecisions.db.test.ts` runs with and without 4482 and 4485.
+
+## Pending: 4483 a tip that is sent twice is one tip (December 28)
+
+`4483_rab_tip_once.sql` adds a tip once, however often it is sent. `rb_accumulate_booking_tip` (2330) adds every amount
+to the tip of a booking. A tip that was sent again after a lost reply was added twice. **Needs** 2330.
+
+`rb_accumulate_booking_tip_once` takes an operation as well, a word that the app makes up for one tip and sends again with
+it. It adds the amount with the function of 2330 and keeps the word and the amount in `rent_buddy_tips.applied_operations`,
+in one transaction. It answers `added`, `already`, or `other_tip` when the word belongs to another amount; the last two write
+nothing.
+
+**Rows.** Every tip gets an empty list. No amount changes.
+
+**Order.** Apply the file, then release the server. An older server works on with the function of 2330, and the new one uses
+that where 4483 is missing.
+
+**Rollback.** `db/rollback/2026-12-28-4483-rab-tip-once-rollback.sql` takes the function and the column away. Tips and totals
+stay. The server may run on, and a tip that is sent twice is added twice again. The list is lost: a tip from before is not
+recognised after 4483 is applied again. It refuses when the function is not the text of 4483 any more.
+
+**Proofs.** `src/test/db/buddyBookingDecisions.db.test.ts`.
+
+## Pending: 4484 a choice that is stored late does not undo a newer one (December 28)
+
+`4484_newer_choice_stands.sql` stores a choice in one step, so that a late one does not undo what was decided after it.
+Before it, the server stored five kinds of choices in several steps, and a late one could undo a newer one: "Stop
+sharing" of a Passport at an event, the push address of a phone that two accounts use, who may see a profile, the stamp
+showcase, and an answer about a claim that had been replaced. **Needs** the tables that it writes.
+
+- `create_event_passport_share` and `stop_event_passport_share` make and end a share in one step. A share that was being made
+  while it was stopped is not stored.
+- `settle_push_token` leaves the address of a phone to the newest registration.
+- `copy_profile_visibility` writes the two copies from the stored setting and not from the request.
+- `replace_stamp_showcase` replaces the selection as a whole, and answers `changed` when a newer one is stored.
+- `answer_intel_claim` stores the answer while it holds the claim, and answers `claim_over` when the claim was replaced.
+
+**Rows.** None changes. A mixed showcase is put right by the next save, and wrong copies when the person chooses again.
+
+**Order.** Apply the file, then release the server. An older server works on beside it and does not call these functions. The
+new one without them stores in separate steps, as before.
+
+**Rollback.** `db/rollback/2026-12-28-4484-newer-choice-stands-rollback.sql` takes the functions away. The server may run on,
+with the faults from above. Rows stay as they are. It refuses when a function is not the text of 4484 any more.
+
+**Proofs.** `src/test/db/passportProfileDecisions.db.test.ts` runs with and without the file, and applies it twice, takes it
+back and applies it again.
+
+## Pending: 4485 the decision about a Buddy application is stored in one step (December 29)
+
+`4485_rab_application_decision.sql` stores the decision about a Buddy application in one step. Before it, the server
+wrote the decision, the public page and the record of the decision one after the other. When a later one failed, an
+approval stayed without its page or without its record. **Needs** the applications, the pages and the records with the
+columns and unique keys that it checks.
+
+`rab_decide_application` is called twice for a press that writes something. The first call only reads: the application,
+the page, and whether the decision is on record. The second one gets what the first one saw, locks the application and
+the page, and writes what the press calls for (the decision, the page, the record) together, and only when nothing has
+changed. The first answers `read`, the second `stored` or `changed`, and both `none` when there is no such application.
+Such a call also puts an earlier decision on record once, when that has its time but no record, with the name and the
+words that are stored with it. One without a time gets a record only when this press says the same; what is not stored
+about it is then taken from this press. When an application already has this decision, only the words on the application
+are changed; who decided, and when, stays. The same press can still make or change the page.
+
+**Rows.** None changes.
+
+**Order.** Apply the file, then release the server. An older server works on beside it and does not call the function.
+The new one without it writes the decision, the page and the record one after the other, as before.
+
+**Rollback.** `db/rollback/2026-12-29-4485-rab-application-decision-rollback.sql` takes the function away. The server may run
+on, with the fault from above. No row changes. It refuses when the function is not the text of 4485 any more.
+
+**Proofs.** `src/test/db/rentBuddyAdminDecisions.db.test.ts` runs with and without 4482 and 4485.
+
+## Pending: 4486 a removal from a trip clears what a departure clears (December 29)
+
+`4486_trip_removal_like_leaving.sql` makes a removal from a trip clear what a departure clears. When a traveler leaves,
+4440 clears what the crew still counts on. Before this file, a removal by the organizer cleared none of it. The person
+stayed expected at an open meeting point, which kept the whole trip in its safety state, and stayed in their subgroup,
+which could make no meeting point any more. **Needs** 4440.
+
+Two triggers on `trip_members` do it in the transaction of the removal, with the kernel and without it. Where the person is
+said to be goes, and so do their place in a subgroup, their invitations and votes for meetups still to come, and an offer to
+take over the trip. Nobody waits for them at an open meeting point any more; whoever had arrived stays in the record.
+Attendance of plans stays, as for a departure. The server ends live shares right after the removal and tells whom it
+concerns. An invitation that is withdrawn or declined clears nothing.
+
+**Rows.** Once, presence, subgroups and open meeting points are cleared of people who have no place on their trip any more. A
+notice tells the counts.
+
+**Order.** In any order with the server. The older and the new one both work with it and without it.
+
+**Rollback.** `db/rollback/2026-12-29-4486-trip-removal-like-leaving-rollback.sql`, before that of 4440. The script of
+4440 does not ask for it, and 4486 cannot be applied again without 4440. This one takes the triggers and their function
+away. The server may run on, with the fault from above. What was cleared does not return. It refuses when the function
+is not the text of 4486 any more.
+
+**Proofs.** `src/test/db/tripRemovalLikeLeaving.db.test.ts` compares leaving with a removal, with and without the file and
+with the kernel on and off.
+
+## Pending: 4487 stranded places on trip invite links are freed (December 29)
+
+`4487_invite_places_freed.sql` repairs the job that frees places on invite links. A place on an invite link counts as
+used before the member is added. When the server stops in between, nobody has it. `reconcile_invite_link_slots` (0111)
+is there to give such places back, but it failed with "column reference link_id is ambiguous" as soon as it found one.
+Everything it did was undone, so it freed none, on every run. **Needs** the text of 0111.
+
+The new text names its tables. It decides after it has the locks, so a guest who is joining at that moment keeps the place.
+What somebody else holds is left for the next run. Name, arguments, result and rights stay.
+
+**Rows.** None changes here. The next run of the job frees the places that are stranded.
+
+**Order.** In any order with the server. An older server works on beside it.
+
+**Rollback.** `db/rollback/2026-12-29-4487-invite-places-freed-rollback.sql` puts the text of 0111 back, and the fault with
+it: the job fails when it finds a stranded place. Places that were freed stay free. The server may run on. It refuses when
+the function is not the text of 4487 any more.
+
+**Proofs.** `src/test/db/inviteSlotReconcile.db.test.ts` covers one place and several, places in use, guests who join or
+claim at the same moment, a second run and the rollback.
+
+## Pending: 4488 a copy of a trip holds each place once (December 29)
+
+`4488_trip_copy_each_place_once.sql` leaves out the second of two plans for the same place or event when a trip is
+copied. Since 4480 two members can each have the same place or event in the plan, and the plan lists both when both show
+it to the trip. A copy of that trip put both into the new one in the name of whoever copies. The second was refused
+there, so the whole copy failed, at every attempt. **Needs** `trip_place_snapshot` as 4294 leaves it.
+
+One passage is added to that function. It leaves the second one out and keeps the order in which the plans were chosen. The
+receipt still names the whole choice, so the same tap again gets the same copy. An export lists what was chosen, as before.
+
+**Rows.** None changes.
+
+**Order.** In any order with the server, which calls the function as before. An older server works on beside it.
+
+**Rollback.** `db/rollback/2026-12-29-4488-trip-copy-each-place-once-rollback.sql` takes the passage out. Copies that were
+made stay. The server may run on. The fault is back with it: a trip cannot be copied when two of the chosen plans name the
+same place or event. It refuses when the function is not the text of 4488 any more.
+
+**Proofs.** `src/test/db/tripMembershipRaces.db.test.ts`.
+
+## Pending: 4490 a new departure is stored with its report (December 29)
+
+`4490_layover_departure_with_its_report.sql` stores the new departure of a delayed flight together with its report.
+Before it, the server stored the departure first and the report afterwards. The original departure is written down in
+the first report. A second report that came between the two, or after a report that was never stored, took the moved
+departure for the original one. Its delay was zero, and every later delay of that flight was counted from the wrong
+time. **Needs** the tables of layovers and their events.
+
+`layover_disruption_move` stores the new departure, and the boarding time when one was given, together with the report, or
+neither. It holds the layover first, as the functions of 4477 do, and answers `recorded`, `changed` when the times or the
+last report are others by now, or `ended`.
+
+**Rows.** None changes. A layover whose first report has a wrong original departure keeps it.
+
+**Order.** Apply the file, then release the server. An older server works on beside it and does not call the function. The
+new one without it stores in two steps, as before.
+
+**Rollback.** `db/rollback/2026-12-29-4490-layover-departure-with-its-report-rollback.sql` takes the function away. The
+server may run on, with the fault from above. Rows stay as they are. It refuses when the function is not the text of 4490 any
+more.
+
+**Proofs.** `src/test/db/layoverDecisions.db.test.ts` runs without 4477, with it, and with 4477 and 4490.
+
+## Pending: 4492 when location was switched off (December 29)
+
+`4492_location_off_time.sql` keeps the time at which location was switched off. A position that was asked for before
+location was switched off is not stored. Before this file, the server took `updated_at` for the time of the switch-off,
+but every save moves that one, also a city that is picked on another phone. So a position that was asked for after the
+switch-off was dropped, and the person looked switched off to others. The other way round, a switch-off that was stored
+slowly removed a position that was asked for after it. **Needs** `user_location_state` with the columns that it knows.
+
+Two columns keep the times: `location_off_at`, when location was last switched off, and `position_asked_at`, when the stored
+position was asked for. The trigger `note_location_off` keeps them. The time of the switch-off never goes back, whatever
+order the requests arrive in, and it stays when location is switched on again. A server that does not know the columns gets
+the time of its own write for a switch-off, and none for its position.
+
+**Rows.** Where location is switched off now, `location_off_at` gets the value of `updated_at`. No position, city or
+permission changes.
+
+**Order.** Apply the file, then release the server. An older server works on beside it. The new one goes by `updated_at`
+where the file is missing.
+
+**Rollback.** `db/rollback/2026-12-29-4492-location-off-time-rollback.sql` takes the trigger, its function and both columns
+away. The server may run on, with the faults from above. The times are lost: after 4492 is applied again, only whoever has
+location switched off then gets one, from `updated_at`. Positions, cities and permissions stay. It refuses when the function
+is not the text of 4492 any more.
+
+**Proofs.** `src/test/db/overtakenDecisions.db.test.ts` covers an older server beside the file, a second run and the
+rollback.
