@@ -96,10 +96,17 @@ it("a script that undoes a whole file also takes its receipt back", () => {
   const newer = readdirSync(new URL("../../../../../db/rollback/", import.meta.url)).map(f => Number(/^\d{4}-\d\d-\d\d-(\d{4})-.*-rollback\.sql$/.exec(f)?.[1])).filter(n => n >= 4394);
   assert.ok(newer.length >= 50 && [4407, 4408, 4410, 4411, 4412, 4413, 4414, 4415, 4426].every(n => newer.includes(n)));
   for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, ...newer]) {
-    // How a script spaces its SQL says nothing. 4414 also names the checksum, and stops when no receipt matches.
+    // How a script spaces its SQL says nothing. Require each checksum-bound rollback to refuse a missing or different receipt.
     const sql = statements(n).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").replace(/ ?= ?/g, "=");
     const own = `DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}'`;
-    assert.ok(sql.includes(`${own};`) || sql.includes(`${own} AND applied_by IN ('manual','ci') AND checksum='${checksumOf(migration(n))}'; IF NOT FOUND THEN RAISE EXCEPTION`), String(n));
+    const checked = ` AND checksum='${checksumOf(migration(n))}'; IF NOT FOUND THEN RAISE EXCEPTION`;
+    if (n === 4414) {
+      assert.ok(sql.includes(`${own} AND applied_by IN ('manual','ci')${checked}`), String(n));
+    } else if ([4463, 4464, 4465, 4493, 4494, 4495, 4496].includes(n)) {
+      assert.ok(sql.includes(own + checked), String(n));
+    } else {
+      assert.ok(sql.includes(`${own};`), String(n));
+    }
   }
 });
 
