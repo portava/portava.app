@@ -98,10 +98,14 @@ function requestOrigin(req: any): string {
 
 // ── /.well-known/apple-app-site-association ──────────────────────────────────
 
+export function hasAppleAppIdPrefix(prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim()) {
+  return /^[A-Z0-9]{10}$/.test(prefix);
+}
+
 router.get("/.well-known/apple-app-site-association", (_req, res) => {
   const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
 
-  if (!/^[A-Z0-9]{10}$/.test(prefix)) {
+  if (!hasAppleAppIdPrefix(prefix)) {
     res
       .status(503)
       .set("Cache-Control", "no-store")
@@ -183,6 +187,26 @@ interface SharePageData {
   kicker?: string;
 }
 
+// Temporary bridge for iOS personal-team builds. Keep it same-origin for Helmet's
+// script policy. The server already validated and encoded the button destination.
+// Never reconstruct an app URL from the page query or store invitation tokens.
+const IOS_OPEN_SCRIPT = `(() => {
+  if (location.hostname !== "rumazi.com" || window.top !== window || document.visibilityState !== "visible") return;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!ios) return;
+  const nav = performance.getEntriesByType?.("navigation")[0];
+  if (nav && nav.type !== "navigate") return;
+  const link = document.querySelector("a[data-open-rumazi]");
+  if (!link || !link.href.startsWith("travelbuddy://")) return;
+  try { location.assign(link.href); } catch {}
+})();`;
+
+router.get("/open-rumazi.js", (_req, res) => {
+  res.type("application/javascript").set("Cache-Control", "no-store")
+    .send(hasAppleAppIdPrefix() ? "" : IOS_OPEN_SCRIPT);
+});
+
 function buildSharePageHtml(d: SharePageData): string {
   const safeTitle = escapeHtml(d.title);
   const safeDesc = escapeHtml(d.description);
@@ -196,6 +220,7 @@ function buildSharePageHtml(d: SharePageData): string {
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${safeTitle}</title>
+${hasAppleAppIdPrefix() ? "" : '<script defer src="/open-rumazi.js" referrerpolicy="no-referrer"></script>'}
 <meta name="description" content="${safeDesc}"/>
 ${robots}
 <meta property="og:type" content="${escapeHtml(d.ogType ?? "profile")}"/>
@@ -226,7 +251,7 @@ ${robots}
   ${!d.noindex && !d.ogType ? '<img style="width:100%;height:auto;margin-top:18px" width="1200" height="630" src="' + safeImage + '" alt="Shared Passport artwork"/>' : ""}
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
-  <a class="btn" href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
+  <a class="btn" data-open-rumazi href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
   <p class="store">Open this link on a device with ${escapeHtml(APP_NAME)} installed.</p>
 </div>
 </body>
