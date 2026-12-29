@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-**Production and beta held.** The [144-file qualification with 4485](dec29-with-4485.md) is awaiting file-list approval. The owner approved the [143-file list through 4492](dec29-through-4492.csv) after the [December 29 local qualification](dec29-through-4492.md). See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
+**Production and beta held.** The owner approved the [ordered 144-file list](dec29-with-4485.csv) after [local qualification of 4485](dec29-with-4485.md). See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -67,9 +67,9 @@ Two results needed a second look, and neither came from a migration order:
 
 ### Approved file list and release hold
 
-The [144-file local qualification](dec29-with-4485.csv) adds the revised Buddy decision migration at position 142. It passes the qualification check. The release check refuses 144 against 143. The [expanded proposal](dec29-proposal-with-4485.csv) remains held.
+On December 29, 2026, the owner approved the [ordered 144-file list](dec29-with-4485.csv) with SHA-256 `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`. The [decision and local rehearsals](dec29-with-4485.md) cover the revised Buddy decision migration at position 142. This list replaces the earlier 143-file list for the release check. The [expanded deployment proposal](dec29-proposal-with-4485.csv), production and beta remain on hold.
 
-On December 29, 2026, the owner approved the [ordered 143-file list](dec29-through-4492.csv) with SHA-256 `06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca`. This replaces the earlier 136-file list for the release check. The [seven additions and recovery limits](dec29-through-4492.md) are recorded separately. The [deployment proposal](dec29-proposal-4492.csv), production and beta remain on hold.
+Earlier on December 29, the owner approved the [ordered 143-file list](dec29-through-4492.csv) with SHA-256 `06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca`. That decision replaced the 136-file list for the release check. The [seven additions and recovery limits](dec29-through-4492.md) are recorded separately. The [deployment proposal](dec29-proposal-4492.csv), production and beta remain on hold.
 
 On December 28 the owner approved the **ordered file list only** after local PostgreSQL 16 and 17 rehearsals. The [list](dec28-through-4484.csv) has SHA-256 `6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555`. The [deployment proposal](dec28-proposal-4484.csv) remains held. Neither file replaces live inventory or authorizes release.
 
@@ -890,7 +890,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
 | [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec29-proposal-with-4485.csv) from a completed rehearsal |
-| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 143-file list and the separate qualification pin |
+| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 144-file list and the separate qualification pin |
 | [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [144-file qualification](dec29-with-4485.csv) |
 
 ## Runs

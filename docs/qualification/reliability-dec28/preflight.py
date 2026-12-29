@@ -14,11 +14,12 @@ MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
 DEC28_FORWARD_PIN = "6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555"
 # The owner approves an exact file list independently of future local qualifications.
-APPROVED_PIN = "06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca"
+APPROVED_PIN = "4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657"
+PRIOR_143_PIN = "06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca"
 ROLLBACK_PIN = "3e9d57850a85348ca1761bc0bffaccf6d6537a029ee1b9d12af9fe9b4e3ee838"
 RESTORE_PIN = "c1083702a82f5e735f70c2aca01a103207b434c2b53c9dea17db440b61e7d46e"
-APPROVED_ROLLBACK_PIN = "9c753ce6bd65eaf5330f79c9db7e38ce0043bde485a981c08f093e2ae2684101"
-APPROVED_RESTORE_PIN = "3c26a46fbe1f2e7af1d7677d959715019cd49b40535b0e64e61e8182dec1ea6e"
+PRIOR_143_ROLLBACK_PIN = "9c753ce6bd65eaf5330f79c9db7e38ce0043bde485a981c08f093e2ae2684101"
+PRIOR_143_RESTORE_PIN = "3c26a46fbe1f2e7af1d7677d959715019cd49b40535b0e64e61e8182dec1ea6e"
 QUALIFICATION_PIN = "4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657"
 QUALIFIED_ROLLBACK_PIN = "e48fa2acaa3ce5d49e1d389ecc6d7672c1bb78aef787904d6544534c30800023"
 QUALIFIED_RESTORE_PIN = "15de18d2f2324d60cff7eb11b55e6418db4f919ca2fef11a987e23195a2af225"
@@ -52,11 +53,12 @@ def inspect(root=ROOT, read=None):
         return {f: h for h, f in (line.split("  ") for line in text.splitlines())}
 
     previous = checked(CROSS / "dec28-through-4484.csv", DEC28_FORWARD_PIN, "December 28 plan")
-    approved = checked(CROSS / "dec29-through-4492.csv", APPROVED_PIN, "approved file list")
+    prior_143 = checked(CROSS / "dec29-through-4492.csv", PRIOR_143_PIN, "prior 143-file list")
+    approved = checked(CROSS / "dec29-with-4485.csv", APPROVED_PIN, "approved file list")
     checked(CROSS / "dec28-through-4484-rehearsal.jsonl", RESTORE_PIN, "restore results")
     historical = manifest(checked(HERE.relative_to(ROOT) / "rollback.sha256", ROLLBACK_PIN, "rollback manifest"))
-    checked(CROSS / "dec29-through-4492-rehearsal.jsonl", APPROVED_RESTORE_PIN, "approved restore")
-    approved_reverse = manifest(checked(CROSS / "dec29-rollback-4492.sha256", APPROVED_ROLLBACK_PIN, "approved rollback"))
+    checked(CROSS / "dec29-through-4492-rehearsal.jsonl", PRIOR_143_RESTORE_PIN, "prior 143-file restore")
+    prior_143_reverse = manifest(checked(CROSS / "dec29-rollback-4492.sha256", PRIOR_143_ROLLBACK_PIN, "prior 143-file rollback"))
     current = checked(CROSS / "dec29-with-4485.csv", QUALIFICATION_PIN, "qualification plan")
     raw = checked(CROSS / "dec29-with-4485-rehearsal.jsonl", QUALIFIED_RESTORE_PIN, "qualification restore")
     reverse = manifest(checked(CROSS / "dec29-rollback-with-4485.sha256", QUALIFIED_ROLLBACK_PIN, "qualification rollback"))
@@ -73,12 +75,14 @@ def inspect(root=ROOT, read=None):
         return added
 
     prior = list(csv.DictReader(io.StringIO(previous)))
-    if len(prior) != 136 or len(approved_rows) != 143:
+    prior_rows = list(csv.DictReader(io.StringIO(prior_143)))
+    if len(prior) != 136 or len(prior_rows) != 143 or len(approved_rows) != 144:
         raise ValueError("approved file count")
-    verify_extension(prior, approved_rows, ADDITIONS)
-    qualification_only = verify_extension(approved_rows, rows, ["4485"])
-    if len(historical) != 135 or len(approved_reverse) != 142 or not (
-        historical.items() <= approved_reverse.items() <= reverse.items()
+    verify_extension(prior, prior_rows, ADDITIONS)
+    verify_extension(prior_rows, approved_rows, ["4485"])
+    qualification_only = verify_extension(approved_rows, rows, [])
+    if len(historical) != 135 or len(prior_143_reverse) != 142 or not (
+        historical.items() <= prior_143_reverse.items() <= reverse.items()
     ):
         raise ValueError("approved rollback scripts changed")
     names = [row["migration"] for row in rows]

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { HEADER, proposePlan, recordedRollback, STATUS } from './propose-plan.mjs';
-import { approvedPlan, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
+import { approvedPlan, before4485, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
 
 const text = readFileSync(new URL('dec29-proposal-with-4485.csv', import.meta.url), 'utf8');
 const rows = text.trimEnd().split('\n').slice(1).map((l) => l.split(','));
@@ -14,11 +14,12 @@ test('the proposal holds the order, the digests and the shapes of the files as t
   assert.deepEqual(files, [...files].sort());
 });
 
-test('the held proposal matches the qualification order and covers every release file from 4407 on', () => {
+test('the held proposal matches the approved and qualified order and covers every release file from 4407 on', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
   assert.deepEqual(files.filter((f) => f >= '4407'), later);
   assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
-  const previous = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  assert.equal(qualificationPlan, approvedPlan);
+  const previous = before4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   assert.deepEqual(files.filter(file => previous.includes(file)), previous);
   assert.deepEqual(files.filter(file => !previous.includes(file)), ['4485_rab_application_decision.sql']);
 });
@@ -26,7 +27,7 @@ test('the held proposal matches the qualification order and covers every release
 test('the deployment proposal remains held and cannot substitute for the approved file list', () => {
   assert.equal(text.split('\n')[0], HEADER);
   assert.ok(rows.every((r) => r.length === 12 && r[0] === STATUS && r[5] === 'not read'));
-  assert.throws(() => verifyReleasePlan({}, {}, text), assert.AssertionError);
+  assert.throws(() => verifyReleasePlan({}, {}, text), /Approved file list SHA-256/);
 });
 
 test('retain the original proposal and its two rehearsals through 4462', () => {
@@ -47,10 +48,10 @@ test('the December 28 proposal and both original rollback records remain reprodu
   assert.equal(rebuilt.replaceAll(STATUS, 'deployment proposal of 2026-12-28 (release held)'), previous);
 });
 
-test('reproduce the approved 143 files from their own rollback records', () => {
+test('reproduce the earlier 143 files from their own rollback records', () => {
   const previous = readFileSync(new URL('dec29-proposal-4492.csv', import.meta.url), 'utf8');
-  const order = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  const order = before4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   const rebuilt = proposePlan(order, recordedRollback('rollback-approved-143.csv'), recordedRollback('pg17/rollback-approved-143.csv'));
   assert.equal(rebuilt, previous);
-  assert.equal(rebuilt.trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)).join('\n') + '\n', approvedPlan);
+  assert.equal(rebuilt.trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)).join('\n') + '\n', before4485);
 });

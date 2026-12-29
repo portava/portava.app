@@ -1,6 +1,8 @@
-# Local qualification of 4485 in the 144-file list
+# Owner approval and local qualification of the 144-file migration list
 
-**Production and beta remain on hold.** The December 29 [local qualification](dec29-with-4485.csv) adds one file at position 142 between 4484 and 4491. The [owner approval](dec29-through-4492.md) still covers exactly 143 files. The release verifier therefore refuses the new run. The [new proposal](dec29-proposal-with-4485.csv) records no live counts. Its qualification CSV has SHA-256 `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`.
+**Production and beta remain on hold.** On December 29, 2026, the owner approved the [ordered 144-file migration list](dec29-with-4485.csv) qualified at `133f80dcb6`. Its SHA-256 is `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`.
+
+This decision supersedes the [143-file approval](dec29-through-4492.md) for the release check. The only addition is the corrected 4485 at position 142, between 4484 and 4491. The approval covers only the exact ordered list. The [deployment proposal](dec29-proposal-with-4485.csv) remains on hold. No push, application of SQL to a target, deployment or beta release is authorized. Live counts remain unread.
 
 ## Buddy application decisions
 
@@ -21,7 +23,7 @@ The [two-session regression](../../../artifacts/api-server/src/test/db/rentBuddy
 
 ### Recovery and compatibility
 
-The earlier draft has a different checksum and function body. If that version is found on any target, stop and reconcile its receipt and installed definition before proceeding. The revised guard refuses to overwrite it. The [143 approved inputs](dec29-through-4492.csv) retain all fields except shifted positions. This includes the original 4467 receipt. November 4490 is outside this qualification.
+The earlier draft has a different checksum and function body. If that version is found on any target, stop and reconcile its receipt and installed definition before proceeding. The revised guard refuses to overwrite it. The [143 earlier inputs](dec29-through-4492.csv) retain all fields except shifted positions. This includes the original 4467 receipt. November 4490 is outside this qualification.
 
 The 4485 reversal requires the exact revised function body. It removes the function and its own ledger receipt, preserves application, profile and audit rows, and requests a schema reload. Pause decision writers and drain retries first. Confirm that the serving version handles the absent function. The older write sequence can again leave an approval without its page or record. Inspect incomplete decisions before resuming.
 
@@ -43,4 +45,4 @@ node --test "$x"/verify-qualification-plan.test.mjs "$x"/verify-release-plan.tes
 python3 -B docs/qualification/reliability-dec28/preflight.py
 ```
 
-The tests expect the approval verifier to reject the expanded rehearsal. Passing these tests leaves approval, hosted checks, target inventory, a tested target backup and the release decision outstanding.
+The qualification and approval checks verify the same list independently. The approval check rejects the prior list, a modified list and the deployment proposal. Hosted checks, current target inventory, a tested target backup and a separate release decision remain outstanding.

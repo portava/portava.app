@@ -1,8 +1,8 @@
-# Local migration qualification through 4492
+# Earlier 143-file migration qualification through 4492
 
 **Production and beta remain on hold.** On December 29, 2026, the owner approved the [ordered 143-file migration list](dec29-through-4492.csv) through 4492, as qualified at `35d4c0fde4`. Its SHA-256 is `06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca`.
 
-This decision expands the [December 28 list](dec28-through-4484.csv) by 4476, 4477, 4480, 4482, 4483, 4491 and 4492 in the order selected by the planner at `d82fc9018d`. Approval covers only the exact ordered file list. The [deployment proposal](dec29-proposal-4492.csv) stays on hold. No push, deployment, live database change or beta release is authorized. All live counts remain unread.
+The [144-file approval](dec29-with-4485.md) supersedes this decision for the release check. This earlier list expanded the [December 28 list](dec28-through-4484.csv) by 4476, 4477, 4480, 4482, 4483, 4491 and 4492 in the order selected by the planner at `d82fc9018d`. Approval covers only the exact ordered file list. The [deployment proposal](dec29-proposal-4492.csv) stays on hold. No push, deployment, live database change or beta release is authorized. All live counts remain unread.
 
 The previously approved files retain their order relative to one another, checksums, transaction shapes and rollback results. The numbers 4491 and 4492 belong to this local integration. Recheck names, order and receipts if another branch allocates either number. Preserve the original 4467 migration and receipt.
 
@@ -28,7 +28,7 @@ The [backup and reapply results](dec29-through-4492-rehearsal.jsonl) show zero d
 
 Both engines detected all 60 deliberate changes for migrations from 4407 onward. The [verifier controls](dec29-controls-4492.json) show the exact findings for each of the seven additions. Both versions also exercised the existing receipt, grant, role and feature controls. The verifier returned to its original verdict after the changes were undone. The two synthetic reviews concern ranking debug access and a debug sample that names a viewer.
 
-Use a tested backup for recovery. The [142 rollback hashes](dec29-rollback-4492.sha256) cover 143 files because 4362 also reverses 4387. The [PostgreSQL 16](evidence/rollback.csv) and [PostgreSQL 17](evidence/pg17/rollback.csv) results show that 4394 refused for a possibly sent payout and 4393, 4392 and 4386 refused behind it. Eight receipts remained, including four for suspended features. A successful rollback of the seven additions on synthetic rows cannot undo lost data on a populated target.
+Use a tested backup for recovery. The [142 rollback hashes](dec29-rollback-4492.sha256) cover 143 files because 4362 also reverses 4387. The [PostgreSQL 16](evidence/rollback-approved-143.csv) and [PostgreSQL 17](evidence/pg17/rollback-approved-143.csv) results show that 4394 refused for a possibly sent payout and 4393, 4392 and 4386 refused behind it. Eight receipts remained, including four for suspended features. A successful rollback of the seven additions on synthetic rows cannot undo lost data on a populated target.
 
 ## Repeat the offline checks
 
@@ -40,4 +40,4 @@ node --test "$x"/verify-qualification-plan.test.mjs "$x"/verify-release-plan.tes
 python3 -B docs/qualification/reliability-dec28/preflight.py
 ```
 
-The qualification check compares the files and both recorded rehearsals. The approval check independently verifies the December 29 digest and rejects the earlier 136-file list, a changed list or a deployment proposal. A recorded replay checks both after saving restore evidence. This local review provides no hosted CI result, live inventory, authorization to apply SQL or release approval.
+The commands above check the current [144-file approval](dec29-with-4485.md) and preserve this 143-file list and its rollback records as history. The local checks do not authorize a deployment.

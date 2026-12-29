@@ -2,7 +2,7 @@
 
 ## December 29 local reversals with 4485
 
-The [144-file rehearsal](../dec29-with-4485.md) produced [rollback.csv](rollback.csv) and [pg17/rollback.csv](pg17/rollback.csv). The 143-file approval uses the earlier [PostgreSQL 16](rollback-approved-143.csv) and [PostgreSQL 17](pg17/rollback-approved-143.csv) records. No hosted evidence was refreshed.
+The [approved 144-file list](../dec29-with-4485.md) was rehearsed on both engines. The rehearsal produced [rollback.csv](rollback.csv) and [pg17/rollback.csv](pg17/rollback.csv). The earlier 143-file approval uses the [PostgreSQL 16](rollback-approved-143.csv) and [PostgreSQL 17](pg17/rollback-approved-143.csv) records. No hosted evidence was refreshed.
 
 ## December 29 local reversals through 4492
 
