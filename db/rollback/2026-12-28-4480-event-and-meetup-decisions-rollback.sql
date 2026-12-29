@@ -1,7 +1,8 @@
 -- Rollback of artifacts/api-server/src/migrations/4480_event_and_meetup_decisions.sql.
 --
 -- The server may run on. The faults come back with this: a guest can be told that they are going to a meetup that is being
--- cancelled, and nobody can add an event, a meetup or a place to a plan in which another member has it privately.
+-- cancelled, and nobody can add an event, a meetup, a place or a hidden gem to a plan in which another member has it
+-- privately.
 -- It refuses when a function is no longer the text of 4480: a later migration changed it, undo that one first.
 --
 -- trip_plan_items_source_uniq is the index of before again, one live item per trip and source, unless two members have

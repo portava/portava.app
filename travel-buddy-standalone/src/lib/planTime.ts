@@ -278,3 +278,26 @@ function offsetText(ms: number): string {
   const minutes = Math.round(Math.abs(ms) / 60_000);
   return `${ms < 0 ? '-' : '+'}${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
 }
+
+// ── The event behind an item was moved ───────────────────────────────────────
+
+type MovedItem = PlanTimes & { status?: string; movedTo?: { startsAt: string } | null };
+
+/** The item says "moved" because its event was, not because it was given another hour itself. */
+const eventMoved = (item: MovedItem): boolean => item.status === 'moved' && item.movedTo !== undefined;
+
+/** The event left the hour that the plan has: only another hour ends that, no confirmation. An item without an hour can be confirmed again. */
+export const eventLeftHour = (item: MovedItem): boolean => eventMoved(item) && !!item.startsAt;
+
+/**
+ * What to say beside the hour of the plan when its event was moved, or null. `zone` is the one the trip is in at the new
+ * hour, where that is known; else it is said on the clock of the item. The trip can be on another clock then, so the text
+ * always names the one it uses.
+ */
+export function movedEventText(item: MovedItem, zone: string | null = null): string | null {
+  if (!eventMoved(item)) return null;
+  const at = item.movedTo?.startsAt, on = usableZone(zone) ?? usableZone(item.timeZone);
+  const now = at ? planDateTimeText({ timeKind: 'moment', startsAt: at, timeZone: on }) : null;
+  const clock = on && !clockNote('moment', at, on) ? ` · ${zoneWords(on)}` : ''; // planDateTimeText leaves out the phone's own
+  return now ? `The event is now on ${now}${clock}.` : 'The event was moved or postponed. We cannot show its new time.';
+}

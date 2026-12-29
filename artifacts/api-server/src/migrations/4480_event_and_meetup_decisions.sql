@@ -5,10 +5,10 @@
 --    cancelled in between kept a guest who had been told that they are going. meetup_invites_open_meetup locks the meetup
 --    and refuses "going" and "maybe" with P4480 when it is cancelled. "Can't go" and the cancelling itself stay possible.
 --
--- 2  Trip plans. trip_plan_items_source_uniq keeps one live item per trip and source. An item for an event, a meetup or a
---    place can be private: only its maker sees it, and nobody else is told of it (ruling D-65). For the next member who
---    added the same thing the database refused the item nevertheless, and every attempt ended in an error. For these three
---    sources the index now counts for each maker. Nobody can add what the whole trip sees already:
+-- 2  Trip plans. trip_plan_items_source_uniq keeps one live item per trip and source. An item for an event, a meetup, a
+--    place or a hidden gem can be private: only its maker sees it, and nobody else is told of it (ruling D-65). For the next
+--    member who added the same thing the database refused the item nevertheless, and every attempt ended in an error. For
+--    these four sources the index now counts for each maker. Nobody can add what the whole trip sees already:
 --    trip_plan_items_shared_source_once refuses that, with the code and the name of the index, as before.
 --    It looks at new items only. Whoever shows a private item to the trip later keeps it, also beside one that somebody
 --    else has shared meanwhile: then the plan lists both. For every other source nothing changes.
@@ -17,7 +17,7 @@
 -- stored at a cancelled meetup before this file stays as it is.
 -- The index is built under a lock that holds plan writes for its duration: run it in a quiet window.
 -- The earlier server works on with it: it answers a refusal by P4480 as an answer that could not be saved.
--- Safe to run again. Rollback: db/rollback/2026-12-28-4480-event-and-meetup-decisions-rollback.sql.
+-- Safe to run again. An index that does not know the hidden gems yet is built anew. Rollback: db/rollback/2026-12-28-4480-event-and-meetup-decisions-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -79,18 +79,18 @@ $$;
 REVOKE ALL ON FUNCTION public.trip_plan_items_shared_source_once() FROM PUBLIC,anon,authenticated;
 DO $index$
 BEGIN
-  IF pg_get_indexdef('public.trip_plan_items_source_uniq'::regclass) NOT LIKE '%THEN creator_id%' THEN
+  IF pg_get_indexdef('public.trip_plan_items_source_uniq'::regclass) NOT LIKE '%hidden_gem%THEN creator_id%' THEN
     LOCK TABLE public.trip_plan_items IN SHARE ROW EXCLUSIVE MODE;
     DROP INDEX public.trip_plan_items_source_uniq;
     CREATE UNIQUE INDEX trip_plan_items_source_uniq ON public.trip_plan_items (trip_id,source_type,source_id,
-      (CASE WHEN source_type IN ('event','meetup','place') THEN creator_id ELSE '00000000-0000-0000-0000-000000000000'::uuid END))
+      (CASE WHEN source_type IN ('event','meetup','place','hidden_gem') THEN creator_id ELSE '00000000-0000-0000-0000-000000000000'::uuid END))
       WHERE source_id IS NOT NULL AND removed_at IS NULL;
   END IF;
 END
 $index$;
 DROP TRIGGER IF EXISTS trip_plan_items_shared_source_once ON public.trip_plan_items;
 CREATE TRIGGER trip_plan_items_shared_source_once BEFORE INSERT ON public.trip_plan_items FOR EACH ROW
-  WHEN (NEW.source_id IS NOT NULL AND NEW.removed_at IS NULL AND NEW.source_type IN ('event','meetup','place'))
+  WHEN (NEW.source_id IS NOT NULL AND NEW.removed_at IS NULL AND NEW.source_type IN ('event','meetup','place','hidden_gem'))
   EXECUTE FUNCTION public.trip_plan_items_shared_source_once();
 
 DO $post$
@@ -100,7 +100,7 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4480): a function was not written as expected';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.trip_plan_items_source_uniq') AND indisunique AND indisvalid
-       AND indrelid='public.trip_plan_items'::regclass AND indnkeyatts=4 AND pg_get_expr(indexprs,indrelid) LIKE '%THEN creator_id%') THEN
+       AND indrelid='public.trip_plan_items'::regclass AND indnkeyatts=4 AND pg_get_expr(indexprs,indrelid) LIKE '%hidden_gem%THEN creator_id%') THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4480): trip_plan_items_source_uniq is another index';
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND ((tgrelid='public.meetup_invites'::regclass AND tgname='meetup_invites_open_meetup')

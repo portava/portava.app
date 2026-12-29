@@ -216,7 +216,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { EVENT_TIME_CHANGED, plannersWhoMayOpen } from "../server/trips/planSources.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -836,7 +836,7 @@ export async function checkEventEligibility(
 /** Push recipients ({ userId, tokens }) for the Going/Maybe RSVPs on an event: EVERY RSVP, paged past the row cap, and a read that fails THROWS into the caller's logged catch (wave 5) — it was cut at the cap and answered "nobody" on a failed read, silently. Only those who may still hear of the event */
 async function getAttendeeRecipients(
   sc: any,
-  eventId: string,
+  eventId: string, besides: readonly string[] = [],
 ): Promise<{ userId: string; tokens: (string | null | undefined)[] }[]> {
   const rsvps = await readEveryRow((from, to, count) => sc
     .from("event_rsvps")
@@ -844,7 +844,7 @@ async function getAttendeeRecipients(
     .eq("event_id", eventId)
     .in("status", [...HEARS_OF_CHANGES]).order("user_id", { ascending: true }).range(from, to));
   if (rsvps.error || !rsvps.data) throw new Error(`the attendees could not be read (event_rsvps): ${rsvps.error?.message ?? "no rows answered"}; nobody was told`);
-  const ids = [...await whoMayHearOfEvent(sc, eventId, [...new Set(rsvps.data.map((r: any) => String(r.user_id)))])];
+  const ids = [...await whoMayHearOfEvent(sc, eventId, [...new Set([...rsvps.data.map((r: any) => String(r.user_id)), ...besides])])];
   const out: { userId: string; tokens: (string | null | undefined)[] }[] = [];
   for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) { // a bounded `.in()` per read keeps the request URI short; each chunk is itself paged
     const got = await readEveryRow((from, to, count) => sc
@@ -2796,7 +2796,7 @@ router.patch("/events/:id", async (req, res) => {
   if (error && visGuard && (error as any).code === "PGRST116") { sendError(res, "conflict", "The event changed while this request was in flight (it may have been moderated) — reload and try again"); return; } // the guarded write matched no row: nothing written by it
   if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (role === "co_host" && isOwnStoredRef(b.coverUrl, user.id)) await logEventActivity(sc, id, user.id, COHOST_COVER_ACTION); /* the share image shows a co-host's upload only with this record (lib/sharedCover.ts) */ if (b.maxAttendees !== undefined) { await syncEventState(sc, id); const { data: now, error: unread } = await sc.from("events").select("state").eq("id", id).maybeSingle(); if (unread) req.log?.warn({ err: unread, eventId: id }, "update event: the state after the new limit could not be read"); else if ((now as any)?.state) (updated as any).state = (now as any).state; void pushOfferWithdrawals(sc, id); if (b.maxAttendees && (now as any)?.state === "open") offerPlacesToQueue(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
   if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visFrom, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
-  // Notify attendees if key details changed (fire-and-forget)
+  if ("starts_at" in patch && instant(patch.starts_at) !== instant((current as any).starts_at)) await logEventActivity(sc, id, user.id, EVENT_TIME_CHANGED, { from: (current as any).starts_at ?? null }); /* by it a plan tells the hour the event had from one that somebody chose */ // Notify attendees if key details changed (fire-and-forget)
   const changed = KEY_FIELDS.some((f) => {
     const snakeToCamel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase()) as string;
     return (b as any)[snakeToCamel] !== undefined;
@@ -2928,10 +2928,10 @@ router.delete("/events/:id", async (req, res) => {
     id, hostId: user.id, priorState, startsAt: (ev as any).starts_at ?? null, reason: null,
   });
 
-  // Notify all Going/Maybe attendees (fire-and-forget)
+  // Notify all Going/Maybe attendees, and whoever has it in the plan of a trip (fire-and-forget)
   void (async () => {
     try {
-      const recipients = await getAttendeeRecipients(sc, id);
+      const recipients = await getAttendeeRecipients(sc, id, await plannersWhoMayOpen(sc, id, user.id));
       if (recipients.length > 0) {
         await sendPushWithRetry(sc, recipients, {
           title: "Event cancelled",
@@ -5066,7 +5066,7 @@ router.post("/events/:id/cancel", async (req, res) => {
 
   void (async () => {
     try {
-      const recipients = await getAttendeeRecipients(sc, id);
+      const recipients = await getAttendeeRecipients(sc, id, await plannersWhoMayOpen(sc, id, user.id));
       if (recipients.length > 0) {
         await sendPushWithRetry(sc, recipients, {
           title: "Event cancelled",

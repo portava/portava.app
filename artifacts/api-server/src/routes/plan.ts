@@ -52,11 +52,11 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
   // Fetch meetup row — we use a meetups table stub (title, starts_at, location_name)
   const { data: meetup, error: meetupErr } = await client
     .from("meetups")
-    .select("id, title, starts_at, location_name, trip_id, creator_id, visibility, circle_owner_id")
+    .select("id, title, status, starts_at, location_name, trip_id, creator_id, visibility, circle_owner_id")
     .eq("id", meetupId)
     .maybeSingle(); if (meetupErr) { sendError(res, "degraded_unavailable", MEETUP_NOT_ADDED); return; }
   if (!meetup || !(await mayCopyMeetup(res, client, meetup, user.id))) { if (!res.headersSent) sendError(res, "not_found", "Meetup not found"); return; }
-
+  if ((meetup as any).status === "cancelled") { sendError(res, "forbidden", "Cannot add a cancelled meetup to a trip"); return; }
   // Enforce meetup-trip identity: a trip-scoped meetup may only be added to its own trip
   // (guard ported from the now-removed duplicate handler in meetups.ts).
   if ((meetup as any).trip_id && (meetup as any).trip_id !== tripId) {

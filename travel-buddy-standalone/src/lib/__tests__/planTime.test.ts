@@ -4,10 +4,10 @@
 import { after, afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  inPlanOrder, knownInstant, planDateTimeText, planDay, planEndInstant, planTimeKey, planTimeKind, planTimeText, planWhen, planWhenNote, planWhenPatch, samePlanSlot, type PlanTimes,
+  inPlanOrder, knownInstant, movedEventText, planDateTimeText, planDay, planEndInstant, planTimeKey, planTimeKind, planTimeText, planWhen, planWhenNote, planWhenPatch, samePlanSlot, type PlanTimes,
 } from '../planTime.ts';
 import {
-  bookingDraft, bookingDraftNote, bookingTimeKind, bookingTimeText, bookingZone, bookingZoneNote, hourClocks, hourZone, planHourZone, reviewedTimes, showsDeadline, type BookingTimes,
+  bookingDraft, bookingDraftNote, bookingTimeKind, bookingTimeText, bookingZone, bookingZoneNote, hourClocks, hourZone, planHourZone, reviewedTimes, showsDeadline, whenAt, type BookingTimes,
 } from '../bookingTime.ts';
 
 const TZ = process.env.TZ;
@@ -205,6 +205,24 @@ describe('the edit form', () => {
     assert.deepEqual(planWhenPatch(event, planWhen(event), { ...planWhen(event), day: day('2031-05-10') }, { zone: HANOI }), { dayDate: '2031-05-10', startsAt: '2031-05-10T01:30:00', readIn: HANOI });
     const older = { ...concert, timeKind: undefined, timeZone: undefined, effectiveDay: undefined };
     assert.match(planWhenPatch(older, planWhen(older), to).startsAt!, /[+-]\d\d:\d\d$/);
+  }));
+
+  it('fills in the hour of an exact moment only where the server reads that hour as the same moment', () => everywhere(() => {
+    const paris = { base: 'Europe/Paris', stages: [] }; // its clocks go back on 26 October 2031, at 01:00Z
+    assert.deepEqual(whenAt('2031-10-26T00:30:00Z', paris), { day: day('2031-10-26'), hour: hour(2, 30) }, 'the first 02:30');
+    assert.equal(whenAt('2031-10-26T01:30:00Z', paris), null, 'the second one would be read as the first');
+    assert.equal(whenAt('2031-05-10T10:00:30Z', paris), null, 'the form has no seconds');
+    const both = { base: null, stages: ['Europe/Paris', 'Asia/Tokyo'].map((zone) => ({ zone, from: Date.parse('2031-05-01T00:00:00Z'), to: Date.parse('2031-05-20T00:00:00Z') })) };
+    assert.equal(whenAt('2031-05-10T10:00:00Z', both), null, 'the trip is in two zones at once');
+    assert.equal(whenAt('2031-05-10T10:00:00Z', null), null);
+  }));
+
+  it('always names the clock of the new hour of a moved event, also when it is the clock of the phone', () => everywhere(() => {
+    const moved = { ...event, status: 'moved', movedTo: { startsAt: '2031-05-12T11:00:00Z' } };
+    assert.equal(movedEventText(moved), 'The event is now on Mon, May 12, 2031, 06:00 PM · Ho Chi Minh time.');
+    assert.match(movedEventText({ ...moved, timeZone: null })!, /^The event is now on .* · your phone's time\.$/);
+    assert.match(movedEventText({ ...moved, movedTo: null })!, /We cannot show its new time/);
+    assert.equal(movedEventText({ ...moved, status: 'confirmed' }), null);
   }));
 
   it('clears a time and a day only when the person did', () => {

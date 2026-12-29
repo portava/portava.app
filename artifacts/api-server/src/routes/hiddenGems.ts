@@ -1858,9 +1858,9 @@ async function findOwnOrVisibleGemItem(
 }
 
 /**
- * Does the submitter's own item have to stand beside another one? The unique index
- * allows one live item per source, and what is there is somebody else's, or an old
- * one that does not say who made it. Asked after findOwnOrVisibleGemItem found none
+ * Does the submitter's own item have to stand beside another one? Without 4480 the
+ * unique index allows one live item per source for the whole trip, and what is there
+ * is somebody else's, or an old one that does not say who made it. Asked after findOwnOrVisibleGemItem found none
  * of their own. Throws when it cannot be read.
  */
 async function needsItemBeside(sc: any, tripId: string, userId: string, gem: any): Promise<boolean> {

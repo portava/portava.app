@@ -1039,7 +1039,7 @@ export type TripPlanItemStatus =
   | 'confirmed'
   | 'tentative'
   | 'done'
-  | 'cancelled' | 'moved'; // written by the server alone: a confirmed plan was given a new time
+  | 'cancelled' | 'moved'; // written by the server alone: a confirmed plan was given a new time, or its event was moved (movedTo)
 
 export type TripPlanSourceType =
   | 'manual'
@@ -1065,7 +1065,7 @@ export interface TripPlanItem {
   creatorId: ID;
   title: string;
   category: TripPlanCategory;
-  status: TripPlanItemStatus;
+  status: TripPlanItemStatus; /** Only when 'moved' comes from the event behind the item: its hour now, null when it has none or this person may not know it. */ movedTo?: { startsAt: ISODate; endsAt: ISODate | null } | null;
   /** The two hidden_gem sources are written by the server alone (POST /hidden-gems/:id/plan). */
   sourceType: TripPlanSourceType | 'hidden_gem' | 'hidden_gem_by_submitter';
   sourceId: string | null;

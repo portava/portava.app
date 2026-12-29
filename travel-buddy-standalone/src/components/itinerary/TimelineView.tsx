@@ -11,9 +11,9 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
-import { LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx';
+import { LOCK_LABEL, LOCK_STYLE, statusLabel } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { movedEventText, planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -119,7 +119,7 @@ function PlanItemCard({
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
   const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), hasMenu = canAct || !!onEarlier || !!onLater; // "View details" alone is no menu: a tap on the row does that
-  const timeStr = planTimeText(item);
+  const timeStr = planTimeText(item), moved = movedEventText(item);
   const hasWarnings = item.warnings && item.warnings.length > 0;
   // A row of the viewer's own layover leads into the layover. Its details stay under Options.
   const layover = ownLayoverOf(item, currentUserId);
@@ -159,7 +159,7 @@ function PlanItemCard({
             )}
             <View style={{ flex: 1 }} />
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
-              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{STATUS_LABEL[item.status] ?? item.status}</Text>
+              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{statusLabel(item)}</Text>
             </View>
             {hasMenu && <View style={{width:20}} />}
           </View>
@@ -168,7 +168,7 @@ function PlanItemCard({
             {item.title}
           </Text>
 
-          <WarningBadges warnings={item.warnings ?? []} />
+          <WarningBadges warnings={item.warnings ?? []} />{moved && <Text style={wb.moved}>{moved}</Text>}
 
           {(timeStr || item.locationName) && (
             <View style={ic.metaRow}>
@@ -734,7 +734,7 @@ export function TimelineView({
 const wb = StyleSheet.create({
   row:   { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
-  text:  { fontSize: 10, color: '#8B6914', fontWeight: '600' },
+  text:  { fontSize: 10, color: '#8B6914', fontWeight: '600' }, moved: { ...t.small, color: '#8B6914', marginTop: 4 },
 });
 
 const ic = StyleSheet.create({

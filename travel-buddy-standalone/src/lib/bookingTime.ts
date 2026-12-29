@@ -11,7 +11,7 @@
  * read in that same zone when it is changed, and stays exact.
  */
 import {
-  clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, type HourZone, type PlanTimeKind, type PlanWhen,
+  clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, whenOf, type HourZone, type PlanTimeKind, type PlanWhen,
 } from './planTime.ts';
 import { meetupWallTime, meetupWallUtc, usableZone, zoneWords } from './meetupTime.ts';
 
@@ -116,12 +116,19 @@ const stagesAt = (ms: number, { stages }: TripZones): TripZones['stages'] =>
 /** Is there a start or an end? A stage without any is left out where a typed hour is stored (datedZones in the server's PlanItemTime.ts). */
 const datedZones = (zones: TripZones): TripZones => ({ ...zones, stages: zones.stages.filter(({ from, to }) => from !== null || to !== null) });
 
-/** What the server shows for an instant: the end of a stage is still its own where no other stage covers it. Null when no zone is settled. */
-function shownAt(ms: number, zones: TripZones): string | null {
+/** On which clock the server shows an instant: the end of a stage is still its own where no other stage covers it. Null when no zone is settled. */
+function zoneAt(ms: number, zones: TripZones): string | null {
   const inside = stagesAt(ms, zones);
   const on = inside.length ? inside : zones.stages.filter(({ to }) => to === ms);
-  const all = (on.length ? on.map(({ zone }) => zone) : [zones.base]).map((zone) => (usableZone(zone) ? shownDigits('moment', new Date(ms).toISOString(), zone) : null));
-  return new Set(all).size === 1 ? all[0] : null;
+  const all = (on.length ? on.map(({ zone }) => zone) : [zones.base]).map((zone) => usableZone(zone));
+  return new Set(all.map((zone) => zone && digitsAt(ms, zone))).size === 1 ? all[0] : null;
+}
+const digitsAt = (ms: number, zone: string): string | null => shownDigits('moment', new Date(ms).toISOString(), zone);
+
+/** What the server shows for it. */
+function shownAt(ms: number, zones: TripZones): string | null {
+  const zone = zoneAt(ms, zones);
+  return zone && digitsAt(ms, zone);
 }
 
 /**
@@ -362,4 +369,19 @@ export function reviewedTimes(b: BookingTimes, draft: Draft, zone?: string | nul
   // An end that was typed beside a start as the confirmation wrote it is written too, and the text of the booking has to say so.
   const digitsOnly = is.endsAt !== '' && is.endsAt !== was.endsAt && !instant && endKind !== 'moment' && (kind === 'written' || kind === 'day') && keepsText(b);
   return { ok: true, startsAt: next.startsAt, endsAt: next.endsAt, ...(digitsOnly ? { written: ['endsAt'] } : {}) };
+}
+
+/** The zone the trip is in at an exact moment, or null when that is not settled. */
+export function tripZoneAt(instant: string | null | undefined, tripZones: TripZones | null | undefined): string | null {
+  const ms = storedInstant(instant);
+  return ms !== null && tripZones ? zoneAt(ms, tripZones) : null;
+}
+
+/** An exact moment as the plan's edit form shows it, or null where the server would not read that hour as the same moment: then nothing is filled in. */
+export function whenAt(instant: string, tripZones: TripZones | null | undefined): PlanWhen | null {
+  const ms = storedInstant(instant);
+  const wall = ms !== null && tripZones ? shownAt(ms, tripZones) : null;
+  if (!wall) return null;
+  const when = whenOf(wall.slice(0, 10), wall), zone = planHourZone(when, tripZones)?.zone;
+  return zone && typedInstant(wallOf(when)!, zone) === ms ? when : null;
 }
