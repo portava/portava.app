@@ -55,4 +55,12 @@ END)) WHERE ((source_id IS NOT NULL) AND (removed_at IS NULL))$desired$
     RAISE EXCEPTION 'POSTCONDITION FAILED (4500): unexpected source index or trigger';
   END IF;
 END $post$;
+DO $receipt$
+BEGIN
+  DELETE FROM public.schema_migration_ledger
+    WHERE filename = '4500_private_gem_plan_items.sql'
+      AND checksum = '9487ee688f378b1d7a294f72b447518f30dca8ebfcccde4409c1b25c92cb39fd';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Missing or changed 4500 receipt'; END IF;
+END
+$receipt$;
 COMMIT;

@@ -13,4 +13,12 @@ BEGIN
 END $guard$;
 ALTER TABLE public.place_momentum ALTER COLUMN id SET DEFAULT gen_random_uuid();
 ALTER TABLE public.area_momentum ALTER COLUMN id SET DEFAULT gen_random_uuid();
+DO $receipt$
+BEGIN
+  DELETE FROM public.schema_migration_ledger
+    WHERE filename = '4498_localize_momentum_index_writes.sql'
+      AND checksum = '3d817641b1f38b442a778deb391db8af4b61260aaf0be8743c81fc563d2ba741';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Missing or changed 4498 receipt'; END IF;
+END
+$receipt$;
 COMMIT;

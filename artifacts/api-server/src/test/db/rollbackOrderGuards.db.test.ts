@@ -102,7 +102,7 @@ it("a script that undoes a whole file also takes its receipt back", () => {
     const checked = ` AND checksum='${checksumOf(migration(n))}'; IF NOT FOUND THEN RAISE EXCEPTION`;
     if (n === 4414) {
       assert.ok(sql.includes(`${own} AND applied_by IN ('manual','ci')${checked}`), String(n));
-    } else if ([4463, 4464, 4465, 4493, 4494, 4495, 4496].includes(n)) {
+    } else if ([4463, 4464, 4465, 4493, 4494, 4495, 4496, 4497, 4498, 4499, 4500].includes(n)) {
       assert.ok(sql.includes(own + checked), String(n));
     } else {
       assert.ok(sql.includes(`${own};`), String(n));

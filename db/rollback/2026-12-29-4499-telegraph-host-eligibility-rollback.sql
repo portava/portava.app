@@ -56,4 +56,12 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4499): incorrect host rule or client access';
   END IF;
 END $post$;
+DO $receipt$
+BEGIN
+  DELETE FROM public.schema_migration_ledger
+    WHERE filename = '4499_telegraph_host_eligibility.sql'
+      AND checksum = '7e8d92e5ac892fbe2cd17617c6a6929d83b05f2336f9094e134365b3976d9845';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Missing or changed 4499 receipt'; END IF;
+END
+$receipt$;
 COMMIT;

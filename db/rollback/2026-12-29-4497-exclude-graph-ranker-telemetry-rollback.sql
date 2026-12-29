@@ -38,4 +38,12 @@ BEGIN
     RAISE EXCEPTION '4497: failed to restore the original view';
   END IF;
 END $post$;
+DO $receipt$
+BEGIN
+  DELETE FROM public.schema_migration_ledger
+    WHERE filename = '4497_exclude_graph_ranker_telemetry.sql'
+      AND checksum = '903530ba3bd8aead445080c9018e4035edb94bd5d6255171978af38ae35d8136';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Missing or changed 4497 receipt'; END IF;
+END
+$receipt$;
 COMMIT;
