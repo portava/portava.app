@@ -1,6 +1,6 @@
 import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
 import { historyRowChanged, offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
-import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
+import { before, confirmed } from '../features/telegraph/lifecycle/useConversationViewport.ts'; import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * Messaging hooks — same {data, loading, error, reload} shape as other hooks.
  * All reads/writes go through src/services/messaging.ts → API server.
@@ -333,7 +333,7 @@ export function useThreadMessages(threadId: string | null) {
   const [history, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null); const [unchecked, setUnchecked] = useState<string | null>(null); // no token could be had, so nothing was asked: told only while there is no message to show
-  const [sending, setSending] = useState(false); const [fetched, setFetched] = useState(false); // the server answered: what is shown is no longer only the stored copy
+  const [sending, setSending] = useState(false); const [fetched, setFetched] = useState(false); // the server answered, and no answer that is still to come replaces what is shown
   const [accessLost, setAccessLost] = useState(false); // §6.3 T62: the server refused this thread to the viewer (no longer a member)
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const sendingRef = useRef(false);
@@ -350,8 +350,8 @@ export function useThreadMessages(threadId: string | null) {
   activeOwnerIdRef.current = userId;
 
   const scopeKey = JSON.stringify([userId, sessionRevision, threadId]);
-  const readScope = useRef({ key: scopeKey, epoch: 0, issued: 0, applied: 0, historyRevision: undefined as string | undefined });
-  if (readScope.current.key !== scopeKey) readScope.current = { key: scopeKey, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, historyRevision: undefined as string | undefined };
+  const readScope = useRef({ key: scopeKey, epoch: 0, issued: 0, reloaded: 0, applied: 0, changed: new Set<string>(), older: null as object | null, historyRevision: undefined as string | undefined });
+  if (readScope.current.key !== scopeKey) readScope.current = { key: scopeKey, epoch: readScope.current.epoch + 1, issued: 0, reloaded: 0, applied: 0, changed: new Set<string>(), older: null as object | null, historyRevision: undefined as string | undefined };
   const retrying = useRef(new Map<string, Message>());
   const [retryFeedback, setRetryFeedback] = useState<Record<string, { row: Message; pending: boolean }>>({});
   const clearRetries = useCallback(() => { retrying.current.clear(); setRetryFeedback({}); }, []);
@@ -402,11 +402,12 @@ export function useThreadMessages(threadId: string | null) {
     }
   }, [snapshot]);
 
-  const reload = useCallback(async () => {
+  const checkOlder = useCallback((id = '') => { readScope.current.changed.add(id); if (seekWalk.current) seekWalk.current.changed = true; }, []); // rows outside the last page may have changed: this one, or any. The next poll sees to it
+  const reload = useCallback(async () => { // puts the last page in place of all rows (`reloaded`: still to be done). Until then the conversation is loading; a later poll does it if this answer is late or lost
     if (!threadId || !userId) return;
     setLoading(true);
     setError(null); setUnchecked(null);
-    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
+    const scope = readScope.current; const request = scope.reloaded = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     scope.applied = request;
@@ -416,16 +417,16 @@ export function useThreadMessages(threadId: string | null) {
     if (res.ok && res.data) {
       scope.historyRevision = res.data.historyRevision;
       const msgs = [...(res.data.messages ?? [])].reverse();
-      setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
+      setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false); scope.older = null; scope.changed.clear(); if (request === scope.reloaded) scope.reloaded = 0;
       // Only cache confirmed server messages — exclude optimistic entries.
       if (mayKeep()) saveSnapshot(offlineHistory(msgs));
-    } else {
-      (signInUnchecked(res) ? setUnchecked : setError)(errorCopy(res.message, 'Failed to load messages')); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
-    }
-    if (res.ok && res.data) { networkFetchedRef.current = true; setFetched(true); } // without an answer the stored copy, which may still be on its way, is all there is; a refusal is denyHistory's
-    setLoading(false);
-  }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory]);
+      networkFetchedRef.current = true; // without an answer the stored copy, which may still be on its way, is all there is
+    } else if (isAccessLoss(res) || res.errorKind === 'unauthenticated') { denyHistory(); return; }
+    if (request < scope.reloaded) return; setLoading(false); if (signInUnchecked(res)) { scope.reloaded = 0; checkOlder(); } // the rows stay on screen: the next poll puts them right where they are
+    if (res.ok && res.data) setFetched(true); else (signInUnchecked(res) ? setUnchecked : setError)(errorCopy(res.message, 'Failed to load messages'));
+  }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory, checkOlder]);
 
+  const readOlder = useCallback((from: Message) => readHeldAgain(readScope, messagesRef.current, from, (m) => getThreadMessages(threadId!, m.createdAt, 'conversation', m.sequence), denyHistory, setMessages), [threadId, denyHistory]);
   const silentPoll = useCallback(async () => {
     if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
     const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
@@ -437,20 +438,19 @@ export function useThreadMessages(threadId: string | null) {
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
       return;
     }
-    scope.applied = request; networkFetchedRef.current = true; setFetched(true); setLoading(false); setUnchecked(null);
-    const incoming = [...(res.data.messages ?? [])].reverse();
-    if (accessLost || scope.historyRevision !== res.data.historyRevision) {
-      scope.historyRevision = res.data.historyRevision;
-      scope.epoch++;
-      clearRetries();
-      sendingRef.current = false;
-      setSending(false);
-      setMessages(prev => mergePendingMessages(incoming, prev));
-      setAccessLost(false);
-      setError(null);
-      if (mayKeep()) saveSnapshot(offlineHistory(incoming));
-      return;
+    scope.applied = request; networkFetchedRef.current = true; setUnchecked(null);
+    const incoming = [...(res.data.messages ?? [])].reverse(), renewed = accessLost || scope.historyRevision !== res.data.historyRevision;
+    if (renewed || request > scope.reloaded) { setFetched(true); setLoading(false); }
+    if (renewed) { // no request that is still open counts any more
+      scope.historyRevision = res.data.historyRevision; scope.epoch++; clearRetries();
+      sendingRef.current = false; setSending(false);
     }
+    if (renewed || (scope.reloaded && request > scope.reloaded)) { // or it does what a read was to do that it has overtaken, or that was lost
+      setMessages(prev => mergePendingMessages(incoming, prev)); scope.older = null; scope.changed.clear(); scope.reloaded = 0;
+      setAccessLost(false); setError(null);
+      if (mayKeep()) saveSnapshot(offlineHistory(incoming)); return;
+    }
+    if ([...scope.changed].every(id => incoming.some(m => m.id === id))) scope.changed.clear(); else if (!scope.older && incoming.length) void readOlder(incoming[0]!);
     if (incoming.length === 0) {
       if (messagesRef.current.some(m => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed')) {
         setMessages(previous => mergePendingMessages([], previous));
@@ -485,17 +485,17 @@ export function useThreadMessages(threadId: string | null) {
       if (fresh.length === 0) return updated;
       return [...updated, ...fresh];
     });
-  }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
+  }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision, readOlder]);
 
   // Walk the same permission-filtered pages as the conversation. Never insert a search snippet or a saved preview
   // into history. A withdrawal, another login or another conversation invalidates the walk. One call reads at most
   // SEEK_PAGES pages: a link can name any message, so going on is for the reader to ask. It then starts where it stopped.
-  const seekWalk = useRef<{ key: string; older: Message[]; seen: Set<string>; cursor: Message } | null>(null);
-  const seekMessage = useCallback(async (target: string, stillHere: () => boolean): Promise<MessageSeek> => {
+  const seekWalk = useRef<{ key: string; older: Message[]; seen: Set<string>; cursor: Message; changed?: boolean } | null>(null);
+  const seekMessage = useCallback(async (target: string, stillHere: () => boolean, wanted = stillHere): Promise<MessageSeek> => { // no longer `wanted`: only whether it is there, and nothing comes in above the reader
     const scope = readScope.current;
     const { epoch, historyRevision } = scope;
     if (!userId || !threadId || accessLost || !networkFetchedRef.current) return 'left';
-    const current = () => stillHere() && scope === readScope.current && scope.epoch === epoch &&
+    const sameChat = () => scope === readScope.current && scope.epoch === epoch &&
       historyRevision === scope.historyRevision && activeOwnerIdRef.current === userId && activeThreadIdRef.current === threadId;
     const loaded = messagesRef.current.find(m => m.id === target);
     if (loaded) return loaded.deleted ? 'missing' : 'found';
@@ -508,7 +508,7 @@ export function useThreadMessages(threadId: string | null) {
     const end = (result: MessageSeek) => { if (seekWalk.current === walk) seekWalk.current = null; return result; };
     for (let page = 0; page < SEEK_PAGES; page++) {
       const result = await getThreadMessages(threadId, walk.cursor.createdAt, 'conversation', walk.cursor.sequence);
-      if (!current()) return 'left'; // what was read so far is kept for coming back to the same conversation
+      if (!stillHere() || !sameChat()) return 'left'; // what was read so far is kept for coming back to the same conversation
       if (!result.ok || !result.data) {
         if (isAccessLoss(result) || result.errorKind === 'unauthenticated') { denyHistory(); return end('left'); }
         return 'failed';
@@ -521,13 +521,13 @@ export function useThreadMessages(threadId: string | null) {
       walk.older.unshift(...rows.reverse());
       const match = rows.find(m => m.id === target);
       if (match) {
-        if (match.deleted) return end('missing');
+        if (match.deleted) return end('missing'); if (!wanted()) return end('found');
         setMessages(previous => {
-          if (!current()) return previous;
+          if (!sameChat()) return previous; // runs later, when the caller may already be done with the search
           const existing = new Set(previous.map(m => m.id));
           return [...walk.older.filter(m => !existing.has(m.id)), ...previous];
         });
-        return end('found');
+        if (walk.changed) scope.changed.add(''); return end('found');
       }
     }
     return 'further';
@@ -540,7 +540,7 @@ export function useThreadMessages(threadId: string | null) {
   const messagesRef = useRef<Message[]>(messages); messagesRef.current = messages; useCompactPlaybackSource(threadId, messages, !accessLost); // §6.3 T62: compact playback stops when its message leaves this thread, or the thread leaves the viewer
   useEffect(() => { noteThreadCursor(threadId, cursorOf(messages)); }, [threadId, messages]); // §71: the stream's reconnect replays from here
   const resumeThenPoll = useCallback(async () => {
-    if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
+    checkOlder(); if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
     const scope = readScope.current; const epoch = scope.epoch; const request = ++scope.issued;
     const outcome = await resumeFromCursor(cursorOf(messagesRef.current), async (after) => {
       if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return { ok: false };
@@ -563,7 +563,7 @@ export function useThreadMessages(threadId: string | null) {
     if (outcome.messages.length > 0) setMessages((prev) => mergeResumed(prev, outcome.messages));
     if (outcome.kind === 'fallback' && outcome.reason === 'backpressure') return; // the server is shedding: the interval poll comes back
     void silentPoll();
-  }, [threadId, userId, silentPoll, denyHistory, reload]);
+  }, [threadId, userId, silentPoll, denyHistory, reload, checkOlder]);
 
   useEffect(() => {
     reload();
@@ -585,12 +585,12 @@ export function useThreadMessages(threadId: string | null) {
     if (!threadId || !userId) return;
     const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => { forgetThreadLeft(userId, evt);
       if (evt.type !== 'stream.resumed' && evt.type !== 'access.revoked' && evt.threadId !== threadId) return;
-
+      if (CHANGES_A_MESSAGE.has(evt.type)) {
+        checkOlder(String(evt.payload?.messageId ?? '')); void silentPoll(); return;
+      }
       switch (evt.type) {
         case 'access.revoked': case 'member.left':
         case 'message.created':
-        case 'message.updated':
-        case 'message.translated':
         case 'read.updated':
           void silentPoll();
           break;
@@ -603,7 +603,7 @@ export function useThreadMessages(threadId: string | null) {
     });
 
     return unsub;
-  }, [threadId, userId, silentPoll, resumeThenPoll]);
+  }, [threadId, userId, silentPoll, resumeThenPoll, checkOlder]);
 
   /** Optimistically append a message, then reconcile with the server response. */
   const send = useCallback(
@@ -773,7 +773,7 @@ export function useThreadMessages(threadId: string | null) {
     reload,
     refresh,
     send,
-    retrySend, cancelSend, seekMessage, fetched,
+    retrySend, cancelSend, seekMessage, checkOlder, fetched,
     notifyTyping,
     retry, translationRetryState,
   };
@@ -928,4 +928,34 @@ function useRequestPoll<T>(scope: RequestPollScope<T>, target: string | null | u
     }, INBOX_POLL_MS);
     return () => clearInterval(timer);
   }, [scope, target, read, publish, pendingId]);
+}
+
+const CHANGES_A_MESSAGE: ReadonlySet<string> = new Set(['message.updated', 'message.translated', 'message.deleted', 'message.unsent']);
+
+/**
+ * A poll reads only the last page. This reads the pages before it (`from` is its oldest message) once more, as far back
+ * as the rows go now, and puts those right: changed ones are replaced, and one that is not there any more goes. Nothing
+ * is added. It is over when the last page takes the place of all rows; after a page that could not be had, the next poll tries again.
+ */
+async function readHeldAgain(
+  current: { current: { epoch: number; changed: Set<string>; older: object | null; historyRevision: string | undefined } }, rows: Message[], from: Message,
+  read: (cursor: Message) => ReturnType<typeof getThreadMessages>, refused: () => void, put: (next: (previous: Message[]) => Message[]) => void,
+): Promise<void> {
+  const scope = current.current, { epoch } = scope, mine = scope.older = {};
+  scope.changed.clear();
+  let left = rows.filter(m => confirmed(m) && before(m, from));
+  for (let cursor = from; left.length > 0;) {
+    const res = await read(cursor).catch(() => null);
+    if (current.current !== scope || scope.epoch !== epoch || scope.older !== mine) return;
+    if (res && (isAccessLoss(res) || res.errorKind === 'unauthenticated')) { refused(); return; }
+    if (!res?.ok || !res.data || res.data.historyRevision !== scope.historyRevision) { scope.changed.add(''); break; }
+    const now = new Map(res.data.messages.map(m => [m.id, m])), end = res.data.messages.at(-1);
+    if (end && !before(end, cursor)) break; // it goes no further back
+    const answered = new Set(left.filter(m => !end || now.has(m.id) || before(end, m)).map(m => m.id));
+    const right = (m: Message) => { const next = answered.has(m.id) ? now.get(m.id) : m; return next && historyRowChanged(m, next) ? next : next && m; };
+    put(previous => previous.every(m => right(m) === m) ? previous : previous.flatMap(m => right(m) ?? []));
+    left = left.filter(m => !answered.has(m.id));
+    if (end) cursor = end;
+  }
+  scope.older = null;
 }

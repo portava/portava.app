@@ -23,7 +23,7 @@ import {
   Alert,
   Share,
   Switch,
-  Animated,
+  Animated, Platform,
 } from 'react-native';
 import { Modal, DraftDismiss, DraftInput, DraftEscapeView } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
@@ -745,7 +745,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <FlatList keyboardShouldPersistTaps="handled"
         viewabilityConfig={CONVERSATION_VIEWABILITY}
         onViewableItemsChanged={viewport.onViewableItemsChanged}
-        onScroll={viewport.onScroll}
+        onScroll={viewport.onScroll} onScrollBeginDrag={viewport.release} onScrollToTop={viewport.release} {...(Platform.OS === 'web' ? { onWheel: viewport.release, onTouchMove: viewport.release } : null)} /* a browser tells of no drag */
         scrollEventThrottle={120}
         ref={listRef}
         data={listItems}

@@ -111,6 +111,23 @@ it('keeps the newest message in view while rows grow or a bar takes height, unti
   expect(scrollToEnd).not.toHaveBeenCalled();
 });
 
+it('takes only a message before the oldest one for history: the time of this phone and the order of arrival decide nothing',async()=> {
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const mine=(createdAt:string): ReadStateMessage => ({id:'waiting',senderId:'me',createdAt,deliveryStatus:'failed'});
+  for (const waiting of [mine('2030-01-01T00:00:00Z'),mine('2000-01-01T00:00:00Z')]) {
+    const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]}>(({messages})=>useConversationViewport('thread','me',messages,list),{initialProps:{messages:[waiting]}});
+    const follows=async(...messages: ReadStateMessage[])=> { scrollToEnd.mockClear(); await hook.rerender({messages}); await act(async()=> { hook.result.current.onContentSizeChange(); }); return scrollToEnd.mock.calls.length===1; };
+    expect(await follows(message(2),message(3),waiting)).toBe(true); // the first page: it is not new, and it is no history that came in above
+    expect(hook.result.current.newMessageCount).toBe(0);
+    expect(await follows(message(2),message(3),message(5,'me'),waiting)).toBe(true);
+    expect(await follows(message(2),message(3),message(4),message(5,'me'),waiting)).toBe(true); // sent before the own one, and heard of after it
+    expect(hook.result.current.newMessageCount).toBe(1);
+    expect(await follows(message(1),message(2),message(3),message(4),message(5,'me'),waiting)).toBe(false); // history
+    expect(hook.result.current.newMessageCount).toBe(1);
+    await hook.unmount();
+  }
+});
+
 it('goes the rest of the way when its jump to the end lands short, once, and never against the reader',async()=> {
   const scrollToOffset=jest.fn(); const list={current:{scrollToEnd:jest.fn(),scrollToOffset}} as Parameters<typeof useConversationViewport>[3];
   const rows=[message(1),message(2)];
@@ -126,6 +143,21 @@ it('goes the rest of the way when its jump to the end lands short, once, and nev
   expect(scrollToOffset).toHaveBeenCalledTimes(1);
   await act(async()=> { onScroll(at(100)); onContentSizeChange(); onScroll(at(100,392,700)); }); // reading further up
   expect(scrollToOffset).toHaveBeenCalledTimes(1);
+});
+
+it('on its way to the end it takes no late report for the reader, until a finger ends that',async()=> {
+  const list={current:{scrollToEnd:jest.fn(),scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]}>(({messages})=>useConversationViewport('thread','me',messages,list),{initialProps:{messages:[message(1),message(2)]}});
+  const scrolls=async(y:number)=> { await act(async()=> { hook.result.current.onScroll({nativeEvent:{contentSize:{height:2000,width:400},layoutMeasurement:{height:500,width:400},contentOffset:{y,x:0}}} as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0]); }); return hook.result.current.follows(); };
+  await scrolls(800);
+  await act(async()=> { hook.result.current.jumpToLatest(); });
+  expect(await scrolls(740)).toBe(true);
+  await act(async()=> { hook.result.current.release(); });
+  expect(await scrolls(1420)).toBe(false);
+  await hook.rerender({messages:[message(1),message(2),message(3)]}); // so near the end it follows again
+  expect(hook.result.current.follows()).toBe(true);
+  expect(await scrolls(1300)).toBe(false); // and this is the reader's
+  await hook.unmount();
 });
 
 it('does not take the list for a reader: a jump that lands short, or a bar that opens, keeps the end',async()=> {

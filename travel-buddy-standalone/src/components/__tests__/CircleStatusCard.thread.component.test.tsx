@@ -56,7 +56,7 @@ jest.mock('../../features/telegraph/sharedContext/api.ts', () => ({
 }));
 jest.mock('../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: mockMessages, send: jest.fn(), translationRetryState: () => undefined, sending: false, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ messages: mockMessages, send: jest.fn(), translationRetryState: () => undefined, sending: false, reload: mockNoop, checkOlder: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
   useOutgoingRequestStatus: jest.fn(() => ({ pending: false })),
 }));

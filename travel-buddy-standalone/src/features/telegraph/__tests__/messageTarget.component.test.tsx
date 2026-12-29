@@ -1,9 +1,8 @@
 /**
  * Opening a saved or searched message in its conversation, on the mounted screen with its real list.
  *
- * Jest draws rows but measures nothing, so `Device` plays the phone: it gives every drawn row its height, reports the
- * new content size, moves the list when the list asks for it, and reports that scroll. Rows differ in height, as
- * messages do, so a place worked out from the average row is wrong until the rows around it are measured.
+ * `Device` plays the phone that measures and scrolls the rows. What ends a search, and what must not, is in
+ * messageTargetReader.component.test.tsx.
  */
 import React from 'react';
 import { Alert, AppState, FlatList, Keyboard, Platform, ScrollView } from 'react-native';
@@ -18,6 +17,7 @@ import { fetchCoordination, postQuickState } from '../coordination/coordinationA
 import * as messaging from '../../../services/messaging.ts';
 import { fetchLayers } from '../layers/layersApi.ts';
 import { sendTypedFromChat } from '../kinds/sendTypedFromChat.ts';
+import { Device, row, type Row } from './messageListDevice.ts';
 
 const mockParams: Record<string, string> = {};
 const mockSession = { isAuthed: true, userId: 'viewer', sessionRevision: 1 };
@@ -90,16 +90,6 @@ const mockTapped: Record<'drawer' | 'ask', (id: string) => void> = { drawer: () 
 jest.mock('../drawer/ContentDrawerSheet.tsx', () => ({ ContentDrawerSheet: (p: { onOpenMessage: (id: string) => void }) => { mockTapped.drawer = p.onOpenMessage; return null; } }));
 jest.mock('../ask/AskConversationSheet.tsx', () => ({ AskConversationSheet: (p: { onOpenMessage: (hit: object) => void }) => { mockTapped.ask = (messageId) => p.onOpenMessage({ messageId }); return null; } }));
 
-/** Message n of a conversation, 1 the oldest. */
-type Row = messaging.Message;
-const TALL = [44, 210, 68, 44, 320, 92, 44, 132];
-const heightOf = (n: number) => TALL[n % TALL.length]!;
-const row = (n: number, more: object = {}): Row => ({
-  id: `m${n}`, threadId: 'thread', senderId: n % 3 ? 'other' : 'viewer', senderName: null, senderHandle: null, senderAvatarUrl: null,
-  createdAt: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(), sequence: n, msgType: 'text', body: `row ${n}.`, displayBody: `row ${n}.`,
-  originalBody: `row ${n}.`, deleted: false, reactions: [], ...more,
-}) as unknown as Row;
-
 let history: Row[] = [];
 const pages = jest.fn();
 /** 50 a page, newest first, before the cursor: what the server's route does. */
@@ -108,60 +98,6 @@ const page = (before?: number) => {
   return { ok: true as const, data: { threadId: 'thread', historyRevision: 'r', messages: upTo.slice(-50).reverse() } };
 };
 
-class Device {
-  height = 600; offset = 0; content = 0; readonly known = new Map<string, string>(); asked: { y: number } | null = null;
-  list() { return screen.root!.queryAll((n) => n.type === 'RCTScrollView' && typeof n.props.onScrollToIndexFailed === 'function')[0] ?? null; }
-  private text(node: { children: unknown[] }): string { return node.children.map((c) => typeof c === 'string' ? c : this.text(c as { children: unknown[] })).join(''); }
-  /** Where every drawn row is now. */
-  rows() {
-    const at = new Map<string, { y: number; height: number }>(); let y = 0;
-    const box = this.list()?.children.at(-1) as { children: { props: Record<string, any>; children: unknown[] }[] } | undefined;
-    const cells: { node: any; key: string; y: number; height: number }[] = [];
-    for (const node of box?.children ?? []) {
-      const n = /row (\d+)\./.exec(this.text(node))?.[1];
-      const height = n ? heightOf(Number(n)) + this.extra(Number(n)) : typeof node.props.onLayout === 'function' ? 30 : Number([node.props.style].flat().at(-1)?.height ?? 0);
-      if (typeof node.props.onLayout === 'function') cells.push({ node, key: n ? `m${n}` : this.text(node), y, height });
-      if (n) at.set(`m${n}`, { y, height });
-      y += height;
-    }
-    return { at, cells, total: y };
-  }
-  extra: (n: number) => number = () => 0;
-  quiet = false; // a phone says nothing of a scroll to where the list stands already
-  private clamp(y: number) { return Math.max(0, Math.min(y, this.content - this.height)); }
-  scrollEvent(y = this.offset) {
-    return { nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 400, height: this.content }, layoutMeasurement: { width: 400, height: this.height } }, timeStamp: Date.now() };
-  }
-  async resize(height: number) { this.height = height; await fireEvent(this.list()!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height } } }); }
-  /** Runs until the time is over; every tick lays out what was drawn and carries out the last scroll that was asked for. */
-  async run(ms: number) {
-    for (let t = 0; t < ms; t += 20) {
-      const list = this.list();
-      if (list) {
-        if (!this.known.has('list')) { this.known.set('list', ''); await this.resize(this.height); }
-        const { cells, total } = this.rows();
-        for (const cell of cells) {
-          const place = `${cell.y}:${cell.height}`;
-          if (this.known.get(cell.key) === place) continue;
-          this.known.set(cell.key, place);
-          await act(async () => { cell.node.props.onLayout({ nativeEvent: { layout: { x: 0, y: cell.y, width: 400, height: cell.height } } }); });
-        }
-        if (total !== this.content) { this.content = total; await act(async () => { this.list()?.props.onContentSizeChange(400, total); }); }
-        if (this.asked) {
-          const y = this.clamp(this.asked.y), stays = y === this.offset; this.asked = null; this.offset = y;
-          if (!stays || !this.quiet) await act(async () => { this.list()?.props.onScroll(this.scrollEvent()); });
-        }
-      }
-      await act(async () => { await jest.advanceTimersByTimeAsync(20); });
-    }
-  }
-  /** How far the middle of a row is from the middle of the list; 0 also where the list ends before that. */
-  offCentre(id: string) {
-    const at = this.rows().at.get(id);
-    if (!at) return Infinity;
-    return Math.abs(this.offset - this.clamp(at.y + at.height / 2 - this.height / 2));
-  }
-}
 let device: Device;
 let alert: jest.SpyInstance;
 const answer = async (text: string) => {

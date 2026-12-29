@@ -107,9 +107,9 @@ describe('T320 — the open booking thread re-reads the booking when its transit
 });
 
 describe('visible chat activity wiring', () => {
-  it.each([['thread',dm],['group',group]])('%s sends seen from actual viewability and keeps history readers in place', (_name,src) => {
+  it.each([['thread',dm,'viewabilityConfigCallbackPairs={watched}'],['group',group,'onViewableItemsChanged=']])('%s sends seen from actual viewability and keeps history readers in place', (_name,src,watches) => {
     expect(src).toContain('visibleMessageIds: viewport.visibleMessageIds');
-    expect(src).toContain('onViewableItemsChanged=');
+    expect(src).toContain(watches);
     expect(src).toContain('viewport.onViewableItemsChanged');
     expect(src).toContain('viewport.onContentSizeChange');
     expect(src).toContain('testID="chat-new-messages"');

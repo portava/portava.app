@@ -62,7 +62,7 @@ jest.mock('../sharedContext/api.ts', () => ({
 // The thread body is out of scope; the request-status hook stays REAL.
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: [], send: jest.fn(), translationRetryState: () => undefined, sending: false, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ messages: [], send: jest.fn(), translationRetryState: () => undefined, sending: false, reload: mockNoop, checkOlder: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
 }));
 // Only the two calls this flow makes go to the in-test server.
