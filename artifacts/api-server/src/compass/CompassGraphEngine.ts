@@ -839,6 +839,7 @@ export async function buildGraphFromSources(
       .from("graph_behavior_observations")
       .select("user_id, item_id, outcome, item_kind, observations, first_at, last_at, days, obs_key")
       .neq("outcome", "impression")
+      .neq("outcome", RANKER_TELEMETRY_OUTCOME) // Filter before grouping and paging, including the support read below.
       .order("obs_key", { ascending: true }));
     for (const r of (data as any[]) ?? []) {
       if (!r.user_id || !r.item_id || !r.outcome) continue; if (isRankerTelemetryOutcome(r.outcome)) continue;   // census-discovery §134: the ranker's own telemetry is not the viewer's behaviour
@@ -2414,7 +2415,8 @@ const supportReads = {
   graph_behavior_observations: (db: SupabaseClient) => db   // census-discovery §133 (DV-51): 3921's view — one complete row per (viewer, item, outcome), however many raw rows
     .from("graph_behavior_observations")
     .select("user_id, item_id, outcome, item_kind, observations, first_at, last_at, days, obs_key")
-    .neq("outcome", "impression"),
+    .neq("outcome", "impression")
+    .neq("outcome", RANKER_TELEMETRY_OUTCOME),
   circles: (db: SupabaseClient) => circleSourceRows(db),
   // §47: the same two literal reads as the build, in the same order, chosen by the same gate.
   memories: (db: SupabaseClient, gate: MemoryPrecisionGate) => (precisionColumnSelectable(gate)
