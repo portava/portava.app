@@ -51,8 +51,7 @@ export function intelWriteErrorCopy(f: IntelWriteFailure, action: IntelWriteActi
   if (f.code === 'invalid_payload') return { message: `This can’t be ${PAST[action]} as it is.`, retryable: false };
   if (f.code === 'conflict') { // the server says what is true now
     const said = f.reason === 'claim_over' || f.reason === 'other_answer_stands' || f.reason === 'already_live';
-    const changed = 'This has changed in the meantime. Open it again to see how it is now.';
-    return { message: said ? errorCopy(f.error, changed) : changed, retryable: false };
+    return { message: errorCopy(said ? f.error : undefined, 'This has changed in the meantime. Open it again to see how it is now.'), retryable: false };
   }
   if (f.code === 'not_found') return { message: 'We couldn’t find this any more.', retryable: false };
   return { message: `Couldn’t ${action} — tap to try again.`, retryable: true };

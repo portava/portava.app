@@ -139,6 +139,7 @@ describe("media: the wrapper is a rename over the contract, and the consumer is 
 import { createHash } from "node:crypto";
 import { migrationContracts } from "../lib/capability/v2MigrationContracts.js";
 import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js";
+import { BOOKING_COLUMNS } from "../services/payments/bookingPayments/supabaseStore.js";
 
 describe("v2 migration checks on the service client", () => {
   const base = "https://target.invalid";
@@ -180,6 +181,7 @@ describe("v2 migration checks on the service client", () => {
       assert.equal((await send(url + "rpc/trip_kernel_execute", { method: "POST", body: JSON.stringify({ p_command: { type } }) })).status, 200, type);
   });
   const reviewedRequests: [string, string[]][] = [
+    ['4200', ['rent_buddy_bookings?select=' + BOOKING_COLUMNS.replace(/\s/g, '')]],
     ['4263', ['event_menu_private_hides?select=event&viewer=eq.x&event=in.(a,b)']],
     ['4302', ['compass_served_recommendations?select=first_visible_at,revoked_at']],
     ['4345', ['compass_served_recommendations?select=first_visible_at,revoked_at']],

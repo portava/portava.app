@@ -98,22 +98,25 @@ it('serves accepted succession, private copies and dated exports over the instal
       VALUES('${booking}','${trip}','${owner}','activity','Original','confirmed','${start}','${end}')`);
     const linked=issue(owner,'ADD_PLAN',{source_type:'manual',source_id:booking,title:'Private title',notes:'Personal note',starts_at:start,ends_at:end}).result.id;
     const reviewed={version:0,type:'activity',title:'Reviewed import',startsAt:'2031-02-14T16:00:00Z',endsAt:'2031-02-14T17:00:00Z'};
-    const sync=async()=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
-      method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed})});
+    const sync=async(review=reviewed)=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
+      method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed:review})});
     const done=await sync(); assert.equal(done.status,200);
     const confirmedReview=z.object({reservation:z.object({id:z.string(),version:z.number()}),planItem:z.object({id:z.string()})});
     const initialReview=confirmedReview.parse(await done.json());
-    const reservationState=()=>scalar(`SELECT json_build_array(r.version,t.version,p.id,p.updated_at,
-      (SELECT count(*) FROM trip_plan_items WHERE trip_id=t.id AND source_id=r.id::text))::text
+    const reservationState=()=>scalar(`SELECT json_build_array(r.version,r.title,r.updated_at,t.version,p.id,p.updated_at,
+      (SELECT json_agg(json_build_array(i.id,i.version) ORDER BY i.id) FROM trip_plan_items i
+        WHERE i.trip_id=t.id AND i.source_id=r.id::text))::text
       FROM trip_reservations r JOIN trips t ON t.id=r.trip_id JOIN trip_plan_items p ON p.id='${linked}' WHERE r.id='${booking}'`);
     const unchanged=reservationState(); assert.ok(unchanged);
+    // A retry after a lost answer returns the original result without changing either record.
     const repeated=await sync(); assert.equal(repeated.status,200);
     const replay=confirmedReview.parse(await repeated.json());
     assert.equal(replay.reservation.id,booking);
     assert.equal(replay.planItem.id,linked);
     assert.equal(replay.reservation.version,initialReview.reservation.version);
-    reviewed.title='Different review';
-    assert.equal((await sync()).status,409);
+    assert.equal(reservationState(),unchanged);
+    // A different review of the same stale version must also leave the linked items untouched.
+    assert.equal((await sync({...reviewed,title:'Different review'})).status,409);
     assert.equal(reservationState(),unchanged);
     assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE id='${linked}' AND starts_at='${reviewed.startsAt}' AND ends_at='${reviewed.endsAt}' AND notes='Personal note' AND title='Private title'`),'1');
     const dest=randomUUID();assert.ok(kernel(command({actor_user_id:owner,trip_id:dest,type:'CREATE_TRIP',payload:{title:'Other itinerary',destination_city:'Lisbon'}})).ok);
