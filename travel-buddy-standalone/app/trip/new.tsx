@@ -5,7 +5,7 @@ import { router } from 'expo-router'; import { returnToPreviousScreen } from '..
 import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
-import { createTrip, updateTrip } from '../../src/services/trips'; import { tripDestinationGeo } from '../../src/lib/tripDestinationGeo.ts';
+import { createTrip, updateTrip } from '../../src/services/trips'; import { tripDestinationGeo } from '../../src/lib/tripDestinationGeo.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts';
 import { draftTripFromText } from '../../src/services/tripIntel';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
@@ -118,7 +118,7 @@ export default function NewTrip() {
   // setBusy(true) state update has caused a re-render and updated the
   // Pressable's `disabled` prop. Unlike the React state flag, a ref update
   // is immediate and visible within the same JS turn.
-  const saveLock = useRef(false);
+  const saveLock = useRef(false); const tap = useRef({ key: '', content: '' }); // the key of the last try and what it sent: the same form tried again is the same trip, a changed one is another
 
   // ── Cover photo picker ────────────────────────────────────────────────────
   const pickCover = useCallback(async () => {
@@ -266,7 +266,7 @@ export default function NewTrip() {
         ? destinations.filter((d) => !d.removed && d.city)[0]
         : null;
 
-      const trip = await createTrip({
+      const wanted: Parameters<typeof createTrip>[0] = {
         title: title.trim(),
         // Prefer the canonical binding's spelling when the destination was picked
         // (§53), else the place fields, else the multi-city primary.
@@ -280,7 +280,7 @@ export default function NewTrip() {
         coverUrl: coverUrl ?? undefined,
         coverImageWidth:  coverImageDims?.width  ?? undefined,
         coverImageHeight: coverImageDims?.height ?? undefined,
-      });
+      }; const content = JSON.stringify(wanted); if (tap.current.content !== content) tap.current = { key: intentKey('trip-create'), content }; const trip = await createTrip(wanted, tap.current.key);
       if (!trip) { setError('Could not create the trip. Try again.'); outcomeReported = true; reportServedTask(served, 'trip_created', false); return; }
       outcomeReported = true; reportServedTask(served, 'trip_created', true); // §45 G320: the trip exists from here on (a no-op without outcome-learning consent)
       // Persist ALL multi-city destinations to trip_destinations (including stop 0).

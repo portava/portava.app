@@ -25,7 +25,7 @@ import { Lock, Plane, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import { requestTripAccess, type VisitorTripDetails } from '../../services/trips.ts'; import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
 import { sendJoinRequest, cancelJoinRequest } from '../../features/trips/joinRequests/tripJoinRequests.ts';
-import { writeFailureText } from '../../features/trips/shared/tripApi.ts';
+import { writeFailureText } from '../../features/trips/shared/tripApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 /** Minimal safe fields returned by the private-trip sentinel. `visitor` is set, and isPrivate false, for an open trip. */
 export interface PrivateTripPreview { visitor?: VisitorTripDetails;
@@ -73,7 +73,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
         setPending(true);
         onRequestSent?.();
       } else {
-        setNotice("Your request couldn't be sent. Try again.");
+        const unsent = "Your request couldn't be sent. Try again."; setNotice(res.alreadyMember ? 'You are already on this trip.' : errorCopy(res.said, unsent, unsent));
       }
     } finally {
       setBusy(false);

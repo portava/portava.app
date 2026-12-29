@@ -61,6 +61,9 @@ function baseState(): State {
 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
 
+/** A database without 4473: no function is known, as PostgREST says it. */
+const withoutFunctions = async (name: string) => ({ data: null, error: { code: "PGRST202", message: `unknown rpc ${name}` } });
+
 function makeFakeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
@@ -126,7 +129,7 @@ function makeFakeClient(state: State) {
   }
 
   return {
-    from,
+    from, rpc: withoutFunctions,
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -486,7 +489,7 @@ function makeFakeClientExt(state: ExtState) {
   }
 
   return {
-    from,
+    from, rpc: withoutFunctions,
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];

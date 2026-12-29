@@ -232,7 +232,7 @@ function makeFakeClient(state: State) {
     }
     if (name==="trip_legacy_invitation_response") return legacyInvitationFixture(state)(name,args);
     if (state.rpcFail) return { data: null, error: { message: "simulated database error" } };
-    if (name !== "trip_kernel_execute") return { data: null, error: { message: `unknown rpc ${name}` } };
+    if (name !== "trip_kernel_execute") return { data: null, error: { code: "PGRST202", message: `unknown rpc ${name}` } };
     const c = args.p_command;
     const reject = (reason: string, extra: Record<string, unknown> = {}) => ({ data: { ok: false, reason, ...extra, contract_version: 2 }, error: null });
 
@@ -829,7 +829,7 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(s.grew, []);
     assert.deepEqual(s.shrank.map((r) => [r.file, r.ungated]), [["routes/a.ts", 1]]);
   });
-  it("the committed baseline matches the tree: 40 direct, 35 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
+  it("the committed baseline matches the tree: 39 direct, 34 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
     const rows = surveyTree();
     const v = judge(rows, TRIP_KERNEL_DIRECT_WRITERS);
     assert.deepEqual(v.newWriters, [], "a new direct writer appeared");
@@ -839,8 +839,9 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(v.shrank, [], "the baseline is stale: a file now writes less than it records — lower the entry");
     // 4326 moves five legacy invitation writes into one transaction.
     // The endpoint tests pin its call and check that the kernel stays off.
-    assert.equal(rows.reduce((n, r) => n + r.count, 0), 40);
-    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 35, "kernel-gated writes");
+    // resolveAppeal's trip case writes nothing any more (40 -> 39, 35 -> 34).
+    assert.equal(rows.reduce((n, r) => n + r.count, 0), 39);
+    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 34, "kernel-gated writes");
     assert.equal(rows.reduce((n, r) => n + r.nonAggregate, 0), 5, "writes declared out of the aggregate, per column");
     // 4672f7ac routed routes/events.ts add-event-to-trip through ADD_PLAN, which
     // moved it from ungated to gated (2 -> 1, 40 -> 41). It updated
@@ -893,11 +894,9 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.equal(ungatedOf(events), 0, "routes/events.ts goes through ADD_PLAN as of 4672f7ac");
     assert.equal(events.gated, 1, "and it is GATED, not merely absent");
     assert.equal(events.nonAggregate, 0, "routes/events.ts must NOT be classified out of the aggregate");
-    const appeals = rows.find((r) => r.file === "services/appeals/resolveAppeal.ts")!;
-    assert.equal(appeals.gated, 1, "the trip restore goes through UPDATE_TRIP");
-    assert.equal(ungatedOf(appeals), 0, "trip_membership restores only through ADMIN_RESTORE_PARTICIPANT (census-trips §91)");
-    assert.equal(appeals.count, 1, "and its old direct trip_members UPDATE is gone, not merely annotated");
-    assert.equal(appeals.nonAggregate, 0, "trip_members.role is aggregate state and must NOT be exempted");
+    // No direct write is left there: an appeal about a trip changes nothing on it, and trip_membership restores only
+    // through ADMIN_RESTORE_PARTICIPANT (census-trips §91). appealTripRestoreKernel.test.ts holds the first.
+    assert.equal(rows.find((r) => r.file === "services/appeals/resolveAppeal.ts"), undefined, "an appeal writes a canonical trip table again");
   });
 });
 
@@ -1001,6 +1000,7 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
 
     assert.deepEqual(invitationCommands(state).map(c=>[c.name,c.args.p_action]), [
       ["trip_legacy_invitation_response","accept"], ["trip_legacy_invitation_response","decline"],
+      ["trip_legacy_role_change",undefined], // 4473, which this database does not know: the row is written as before
     ]);
     assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
     assert.equal(state.trips.find((t) => t.id === TRIP_ID)!.version, 0, "trips.version untouched");
@@ -1061,14 +1061,14 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     await srv.close();
   });
 
-  it("a rename reaches the Trip Kernel with just the title and recomputed status", async () => {
+  it("a rename reaches the Trip Kernel with just the title: a state that it does not change is not sent", async () => {
     const { port, state } = srv;
     const path = `/api/trips/${TRIP_ID}`;
     const answer = await call(port, "PATCH", path, "alice-tok", { title: "Lisboa" });
     assert.equal(answer.status, 200);
     const command = state.rpcCalls[0].args.p_command;
     assert.equal(command.type, "UPDATE_TRIP");
-    assert.deepEqual(command.payload.patch, { title: "Lisboa", status: "upcoming" });
+    assert.deepEqual(command.payload.patch, { title: "Lisboa" });
     assert.equal(answer.body.title, "Lisboa");
     await srv.close();
   });
@@ -1082,7 +1082,7 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal("internal_notes" in p.body, false);
     const cmd = state.rpcCalls[0].args.p_command;
     assert.equal(cmd.type, "UPDATE_TRIP");
-    assert.ok("status" in cmd.payload.patch, "the route's computed status rides in the patch");
+    assert.ok(!("status" in cmd.payload.patch), "a state that the edit does not change is not sent, or a late edit would open an ended trip again");
     assert.ok(!("updated_at" in cmd.payload.patch), "updated_at is envelope, not a column patch");
     assert.equal(state.trip_events.at(-1)!.type, "trip.updated");
 
@@ -1095,8 +1095,14 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal(bob.status, 403, "route-level owner check runs before the command");
     assert.equal(state.rpcCalls.length, 2);
 
-    // A cancelled trip stays cancelled: the route hands the kernel status 'cancelled'
-    // (computeTripStatus never leaves a terminal state) and the kernel accepts the no-op.
+    // A state that the edit does change is sent, with the version it was worked out for.
+    const dated = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { startDate: "2020-01-01", endDate: "2099-01-01" });
+    assert.equal(dated.status, 200, JSON.stringify(dated.body));
+    const judged = state.rpcCalls.at(-1)!.args.p_command;
+    assert.equal(judged.payload.patch.status, "active");
+    assert.equal(judged.expected_trip_version, 1);
+
+    // A cancelled trip stays cancelled: computeTripStatus never leaves a terminal state, and no state is sent.
     state.trips[0].status = "cancelled";
     const t = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { title: "Cancelled trip" });
     assert.equal(t.status, 200);

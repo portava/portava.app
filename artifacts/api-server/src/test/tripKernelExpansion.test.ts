@@ -384,7 +384,7 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
         const w = canonicalWrites(s); assert.equal(w.length, 1);
         assert.equal(w[0].table, "trips"); assert.equal(w[0].verb, "update"); assert.deepEqual(w[0].filters, [["id", TRIP]]);
         const { updated_at, ...rest } = w[0].payload; assert.match(updated_at, ISO);
-        assert.deepEqual(rest, { title: "Lisboa", show_in_discovery: true, status: "upcoming" });
+        assert.deepEqual(rest, { title: "Lisboa", show_in_discovery: true }, "a state that the edit does not change is not written");
       } },
     { name: "POST /trips/:id/cancel", run: (p) => call(p, "POST", `/api/trips/${TRIP}/cancel`, "alice-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP }); const w = canonicalWrites(s); assert.equal(w.length, 1);
@@ -458,7 +458,7 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     assert.equal(cmd.type, "UPDATE_TRIP");
     assert.equal(cmd.actor_user_id, ALICE);
     assert.equal(cmd.idempotency_key, "k-1");
-    assert.deepEqual(cmd.payload.patch, { title: "Lisboa", show_in_discovery: true, status: "upcoming" });
+    assert.deepEqual(cmd.payload.patch, { title: "Lisboa", show_in_discovery: true }, "a state that the edit does not change is not sent");
     assert.match(cmd.payload.updated_at, ISO);
     assert.equal(srv.state.tables.trip_events.at(-1)!.type, "trip.updated");
     const bob = await call(srv.port, "PATCH", `/api/trips/${TRIP}/settings`, "bob-tok", { title: "x" });

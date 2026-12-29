@@ -3,8 +3,8 @@ import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { isAcceptedStatus, isPendingTripInvite, takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { TRIP_STAMP_TARGETS } from "../services/passport/tripStampProgress.js";
-import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { Router, type Request, type Response } from "express";
+import { createHash, randomUUID } from "node:crypto";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import {
   isTripKernelEnabled,
@@ -14,9 +14,9 @@ import {
   setTripVersionHeader,
   planCommandTypeForPatch,
   planStatusTransitionRefused,
-  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_HEADER, refusedPlace,
 } from "../domain/trips/commands/tripKernel.js";
-import { computeTripStatus, statusAfterEdit } from "../domain/trips/invariants/tripStatus.js";
+import { computeTripStatus } from "../domain/trips/invariants/tripStatus.js";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "../lib/supabase";
@@ -43,7 +43,7 @@ import { buildConsumerProjection } from "../services/passport/PassportConsumerPr
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
-import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
+import { EDIT_AGAIN, nothingMatched, onlyAsJudged, readEditedTrip, settleEditedStatus, statusAfterWrite, versionJudged } from "../domain/trips/commands/tripEditStatus.js"; import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
 import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
 import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router(); router.use(tripRetainedRecordWriteGuard()); // census-trips §85.2 (verifier R3): routes/index.ts mounts this router FIRST among the trip routers, so this guard refuses a retained-record-only member's write on every /trips/:tripId router after it
@@ -339,14 +339,14 @@ router.post("/trips", async (req, res) => {
   // ban gate) is the authorization; there is no aggregate to be a member of
   // yet. The kernel creates the row at version 1 with event sequence 1
   // (trip.created). Off => the direct insert below, exactly as before.
-  const kernelCreate = await tripKernel();
+  const kernelCreate = await tripKernel(), sameTapId = tripIdOfTap(req, user.id);
   let kernelCreated: Record<string, unknown> | null = null;
   if (kernelCreate) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const r = await executeTripCommand(kernelCreate, {
       commandId: randomUUID(),
-      tripId: randomUUID(),
+      tripId: sameTapId ?? randomUUID(),
       actorUserId: user.id,   // always from token; becomes owner_id
       expectedTripVersion: null,   // nothing to match against on a create
       idempotencyKey: env.idempotencyKey,
@@ -370,9 +370,9 @@ router.post("/trips", async (req, res) => {
         show_header_publicly: showHeaderPublicly ?? ((visibility ?? "private") === "public"),
       },
     });
+    if (sameTapId && (r.ok ? r.duplicate : r.reason === "TRIP_IDENTITY_ALREADY_EXISTS")) { await answerTripOfTap(res, client, sameTapId, user.id, req.log); return; }
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelCreated = pickTripColumns(r.result);
+    setTripVersionHeader(res, r.version); kernelCreated = pickTripColumns(r.result);
   }
 
   // trip-kernel:legacy-path — the flag-off twin of CREATE_TRIP above.
@@ -380,7 +380,7 @@ router.post("/trips", async (req, res) => {
     ? { data: kernelCreated, error: null }
     : await client
     .from("trips")
-    .insert({
+    .insert({ ...(sameTapId ? { id: sameTapId } : {}),
       owner_id: user.id,
       title,
       destination_city: destinationCity,
@@ -402,7 +402,7 @@ router.post("/trips", async (req, res) => {
     .select(TRIP_COLUMNS)
     .single();
 
-  if (error) {
+  if (error) { if (sameTapId && error.code === "23505") { await answerTripOfTap(res, client, sameTapId, user.id, req.log); return; }
     req.log.error({ err: error }, "Failed to insert trip");
     sendError(res, "db_error", error.message);
     return;
@@ -894,7 +894,7 @@ router.patch("/trips/:tripId", async (req, res) => {
   // told "Trip not found" — a confident, non-retryable claim assembled out of a
   // query that never answered. A trip that could not be read is unknown, not
   // absent (lib/http.ts TripAccessUnavailableError records the same rule).
-  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission, cover_url").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission, cover_url, version").eq("id", tripId).maybeSingle();
   if (tripErr) {
     req.log.error({ err: tripErr }, "update trip settings: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
@@ -948,17 +948,17 @@ router.patch("/trips/:tripId", async (req, res) => {
   if (b.showHeaderPublicly     !== undefined) patch.show_header_publicly     = b.showHeaderPublicly;
 
   // Compute server-authoritative status from effective field values
-  const effectiveTitle = (b.title ?? t.title) as string | null;
-  const effectiveCity  = (b.destinationCity ?? t.destination_city) as string | null;
-  const effectiveStatus = b.status ?? t.status;
-  patch.status = statusAfterEdit(computeTripStatus(
-    effectiveTitle,
-    effectiveCity,
-    newStart as string | null,
-    newEnd as string | null,
-    effectiveStatus,
+  const judge = () => settleEditedStatus(patch, t, b, computeTripStatus(
+    (b.title ?? t.title) as string | null,
+    (b.destinationCity ?? t.destination_city) as string | null,
+    (b.startDate !== undefined ? b.startDate : (t.start_date ?? null)) as string | null,
+    (b.endDate !== undefined ? b.endDate : (t.end_date ?? null)) as string | null,
+    b.status ?? t.status,
     (b.timezone ?? t.timezone ?? null) as string | null,
-  ), t, b); // an edit of a title does not end the trip
+  )); // an edit of a title does not end the trip
+  judge();
+  // The state that this edit gives was worked out for a trip that changed meanwhile.
+  const lookAgain = async () => (await readEditedTrip(sc, tripId, t, b)) && (judge(), true);
 
   // Trip Kernel path (UPDATE_TRIP, contract v2). The owner check above is the
   // authorization; the kernel re-checks owner, refuses a way out of a terminal
@@ -973,26 +973,26 @@ router.patch("/trips/:tripId", async (req, res) => {
     sendError(res, "conflict", "A home time zone can only be set through the trip kernel, which is not enabled here");
     return;
   }
-  let kernelUpdated: Record<string, unknown> | null = null;
+  let kernelUpdated: Record<string, unknown> | null = null, repeated = false;
   if (kernelPatch) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-    const { updated_at: patchStamp, ...columnPatch } = patch;
-    const r = await executeTripCommand(kernelPatch, {
+    const send = ({ updated_at: patchStamp, ...columnPatch }: Record<string, any>) => executeTripCommand(kernelPatch, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion: env.expectedTripVersion ?? versionJudged(patch, t),
       idempotencyKey: env.idempotencyKey,
       type: "UPDATE_TRIP",
       payload: {
         patch: b.homeTimezone !== undefined ? { ...columnPatch, home_timezone: b.homeTimezone } : columnPatch,
         updated_at: patchStamp,
       },
-    });
+    }); let r = await send(patch);
+    for (let again = 0; again < EDIT_AGAIN && !r.ok && r.reason === "TRIP_VERSION_CONFLICT" && env.expectedTripVersion === null && await lookAgain(); again++) r = await send(patch);
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelUpdated = pickTripColumns(r.result);
+    kernelUpdated = pickTripColumns(r.result); repeated = r.duplicate;
     if (b.homeTimezone !== undefined) {
       const written = (r.result as Record<string, unknown> | null)?.["home_timezone"];
       kernelUpdated.home_timezone = typeof written === "string" ? written : null;
@@ -1000,16 +1000,16 @@ router.patch("/trips/:tripId", async (req, res) => {
   }
 
   // trip-kernel:legacy-path — the flag-off twin of UPDATE_TRIP above.
-  const { data: updated, error: patchErr } = kernelUpdated
-    ? { data: kernelUpdated, error: null }
-    : await sc
+  const write = () => onlyAsJudged(sc
     .from("trips")
     .update(patch)
-    .eq("id", tripId)
+    .eq("id", tripId), patch, t)
     .select(TRIP_COLUMNS)
     .single();
+  let { data: updated, error: patchErr } = kernelUpdated ? { data: kernelUpdated, error: null } : await write();
+  for (let again = 0; again < EDIT_AGAIN && nothingMatched(patchErr) && await lookAgain(); again++) ({ data: updated, error: patchErr } = await write());
 
-  if (patchErr) { sendError(res, "db_error", patchErr.message); return; }
+  if (patchErr) { if (nothingMatched(patchErr)) sendError(res, "conflict", "This trip was changed at the same time. Please try again."); else sendError(res, "db_error", patchErr.message); return; }
 
   // Replace plan_editors list when provided (always a full replacement)
   if (b.planEditors !== undefined) {
@@ -1115,7 +1115,7 @@ router.patch("/trips/:tripId", async (req, res) => {
     }
   }
 
-  await endSharesIfOver(sc, tripId, patch.status); await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
+  await endSharesIfOver(sc, tripId, await statusAfterWrite(sc, tripId, updated as any, repeated)); if (patch.status) await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
 });
 
 
@@ -1296,7 +1296,7 @@ router.post("/trips/:tripId/invite", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of INVITE_PARTICIPANT above.
   const { error } = kernelInvited ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role: "invited" });
-  if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
+  if (refusedPlace(error)) { sendKernelRejection(res, refusedPlace(error)!, req.log); return; } if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
 
   // Fire-and-forget: notify the invitee they've been invited.
   (async () => {
@@ -2353,8 +2353,8 @@ router.post("/trips/:tripId/members", async (req, res) => {
   }
 
   if (existing) {
-    // trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above.
-    if (!kernelMembered) {
+    if (!kernelMembered && !await giveRoleUnderLock(req, res, client, tripId, user.id, userId, role, existing)) { if (res.headersSent) return;
+      // trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above, on a database without 4473.
       const query = client.from("trip_members").update({ role }).eq("trip_id", tripId).eq("user_id", userId);
       const { data, error } = existing.created_at
         ? await query.eq("created_at",existing.created_at).eq("status",existing.status).select("user_id").maybeSingle()
@@ -2371,7 +2371,7 @@ router.post("/trips/:tripId/members", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT above.
   const { error } = kernelMembered ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role });
-  if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
+  if (refusedPlace(error)) { sendKernelRejection(res, refusedPlace(error)!, req.log); return; } if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
 
@@ -2731,3 +2731,38 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
 }
 
 import { readByIds } from "../lib/idParts.js";
+
+/**
+ * The trip of one tap on "Create". A repeat with the same Idempotency-Key names the same trip, whichever way writes it,
+ * so a trip whose answer was lost is not there twice. The caller's own id is in it: a key of somebody else is another
+ * trip. Null without a key: an app that sends none creates a trip with every request, as before.
+ */
+function tripIdOfTap(req: Request, userId: string): string | null {
+  const key = (req.get(IDEMPOTENCY_KEY_HEADER) ?? "").trim();
+  if (key.length < 1 || key.length > 200) return null;
+  const h = createHash("sha256").update(JSON.stringify(["trip", userId, key])).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** The answer to a repeat: the trip as it is now. What follows a new trip was started by the first request. */
+async function answerTripOfTap(res: Response, sc: SupabaseClient, tripId: string, userId: string, log: { error(...args: unknown[]): void }): Promise<void> {
+  const { data, error } = await sc.from("trips").select(TRIP_COLUMNS).eq("id", tripId).eq("owner_id", userId).maybeSingle();
+  if (error) { log.error({ err: error, tripId }, "create trip: the trip of an earlier request could not be read"); sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly."); return; }
+  if (!data) { sendError(res, "not_found", "Trip not found"); return; }
+  res.status(201).json(data);
+}
+
+/**
+ * 4473: the organizer gives a role to somebody who is on the trip or invited to it, in the order of every membership write:
+ * the trip, then the member. A plain update takes the member first, and could wait for an acceptance that waits for it.
+ * True: it is stored. False with an answer sent: it is refused. False without one: the database does not know the function.
+ */
+async function giveRoleUnderLock(req: Request, res: Response, sc: SupabaseClient, tripId: string, host: string, person: string, role: string, seen: Record<string, any>): Promise<boolean> {
+  const { data, error } = await sc.rpc("trip_legacy_role_change", { p_trip: tripId, p_host: host, p_person: person, p_role: role,
+    p_seen: { role: seen.role, status: seen.status ?? null, created_at: seen.created_at ?? null } });
+  if (error && ["PGRST202", "42883", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"].includes(error.code)) return false;
+  if (!error && data?.ok === true) return true;
+  if (error || typeof data?.reason !== "string") { req.log.error({ err: error ?? data }, "trip member role update failed"); sendError(res, "db_error", error?.message); return false; }
+  sendKernelRejection(res, { ok: false, reason: data.reason, contractVersion: null }, req.log);
+  return false;
+}

@@ -50,3 +50,32 @@ it('a request that could not be sent says so instead of doing nothing', async ()
   await fireEvent.press(screen.getByText('Request Access'));
   await waitFor(() => expect(screen.getByText("Your request couldn't be sent. Try again.")).toBeTruthy());
 });
+
+describe('asking to join says what is true', () => {
+  const asked = (jest.requireMock('../../../services/trips') as Record<string, jest.Mock>).requestTripAccess;
+  const ask = async (answer: unknown) => {
+    asked.mockResolvedValueOnce(answer);
+    const onRequestSent = jest.fn();
+    await render(<PrivateTripCard trip={{ ...TRIP, myJoinRequestStatus: null }} onRequestSent={onRequestSent} />);
+    await fireEvent.press(screen.getByText('Request Access'));
+    return onRequestSent;
+  };
+
+  it('somebody who is on the trip already has no request waiting', async () => {
+    const sent = await ask({ ok: false, alreadyMember: true });
+    await waitFor(() => expect(screen.getByText('You are already on this trip.')).toBeTruthy());
+    expect(screen.queryByText('Request sent')).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('a refusal is said in the words of the server', async () => {
+    await ask({ ok: false, said: 'You already have an invitation to this trip. Accept it to join.' });
+    await waitFor(() => expect(screen.getByText('You already have an invitation to this trip. Accept it to join.')).toBeTruthy());
+    expect(screen.queryByText('Request sent')).toBeNull();
+  });
+
+  it('a bare code is never what the person reads', async () => {
+    await ask({ ok: false, said: 'db_error' });
+    await waitFor(() => expect(screen.getByText("Your request couldn't be sent. Try again.")).toBeTruthy());
+  });
+});

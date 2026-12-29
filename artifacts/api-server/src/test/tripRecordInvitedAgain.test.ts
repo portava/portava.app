@@ -174,7 +174,8 @@ describe("the holder of the record does not come back on their own", () => {
     // An invitation says it is one, also where it still carries the note of an earlier record.
     Object.assign(seat(), { role: "invited", status: "invited" });
     assert.match((await call("host", `${TRIP}/join-requests/${REQUEST}/approve`, {})).body.message, /already has an invitation/);
-    assert.equal((await call("guest", `${TRIP}/join-request`, {})).body.status, "already_member", "as for every open invitation");
+    const asked = await call("guest", `${TRIP}/join-request`, {});
+    assert.deepEqual([asked.status, asked.body.error], [409, "invitation_pending"], "as for every open invitation: they are not on the trip yet");
     // Somebody who never was on the trip is let in as before.
     w.tables.trip_join_requests![0]!.user_id = PEOPLE.friend;
     assert.equal((await call("host", `${TRIP}/join-requests/${REQUEST}/approve`, {})).status, 200);

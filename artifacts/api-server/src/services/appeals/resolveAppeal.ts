@@ -6,9 +6,9 @@
  * Unknown target_types return a no-op with a log warning — never throw.
  */
 
-import { randomUUID } from "node:crypto";
+import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
 import { recordTrustEvent } from "../trust/TrustEventService.js"; import { giveBackTakenDown } from "./takenDownContent.js";
-import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; // the event case: through the transition authority (wave 5, honesty 3)
+import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; // the event case: through the transition authority (wave 5, honesty 3)
 
 export interface Appeal {
   id: string;
@@ -436,60 +436,60 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
     }
 
     case "trip": {
-      // Restoring a moderated trip is a change to the Trip aggregate: it moves
-      // trips.status, which every crew member reads and which domain/trips/invariants/tripStatus.ts
-      // and the lifecycle rules in §3.1 govern. It is a Trip Command.
+      // No decision of a moderator changes the state of a trip: hiding one writes its visibility, and an appeal does not
+      // give that back (the appellant is told so, trip_not_changed below). This used to store `planning` for every trip,
+      // so an approved appeal opened a trip again that was over or cancelled, and took an upcoming or running one back to
+      // the plan. Nothing is written now. The trip must still be the appellant's own.
+      const { data, error } = await sc.from("trips").select("id").eq("id", target_id).eq("owner_id", appellant_id).maybeSingle();
+      if (error) return { ok: false, action: "noop", reason: `the trip could not be read: ${error.message}` };
+      if (!data) return matchedNothing(appeal, "trip restore");
+      return TRIP_NOT_CHANGED;
+      // (No statement follows. The empty lines keep the line numbers of this file: documents cite them.)
       //
-      // UPDATE_TRIP is the command, and its `owner` capability is EXACTLY the
-      // authorization the legacy statement expressed as `.eq("owner_id",
-      // appellant_id)` — the appellant restores their own trip, nobody else's.
-      // So the actor is the appellant, actor_role 'user'; this is not an admin
-      // command (the admin approved the appeal, they are not the one changing
-      // the trip) and there is no admin-family restore command to use.
       //
-      // expectedTripVersion is null on purpose. There is no client holding a
-      // version here — the trigger is an admin approving an appeal, out of band
-      // — so an If-Match would mean "abandon the restore if anyone touched the
-      // trip since we read it", which is not what an appeal resolution should
-      // do. The idempotency key is the APPEAL, so re-resolving the same appeal
-      // replays the receipt instead of emitting a second trip.updated.
-      const kernel = await tripKernelClient(sc);
-      if (kernel) {
-        const r = await executeTripCommand(kernel, {
-          commandId: randomUUID(),
-          tripId: target_id,
-          actorUserId: appellant_id,
-          actorRole: "user",
-          expectedTripVersion: null,
-          idempotencyKey: `appeal:${appeal.id}:trip`,
-          type: "UPDATE_TRIP",
-          payload: { patch: { status: "planning" }, updated_at: new Date().toISOString() },
-        });
-        // Two rejections are LOUDER than the legacy write, not weaker, and both
-        // are reported as the noop this function already has a contract for:
-        //   TRIP_AUTH_NOT_OWNER          the appellant does not own the trip —
-        //     the legacy UPDATE matched 0 rows and still answered
-        //     "trip_restored", so the appeal closed while nothing was restored.
-        //   TRIP_LIFECYCLE_INVALID_TRANSITION  the trip is cancelled or
-        //     archived. §3.1 makes those terminal; the legacy UPDATE walked
-        //     straight out of them, which is a state the kernel refuses to
-        //     produce and no other code path can produce either.
-        if (!r.ok) return { ok: false, action: "noop", reason: `trip restore refused: ${r.reason}` };
-        return { ok: true, action: "trip_restored", ...(r.duplicate ? { replayed: true as const } : {}) }; // the receipt of this appeal's own restore: it did take the decision back
-      }
-      // trip-kernel:legacy-path — the flag-off twin of UPDATE_TRIP above.
-      const { data, error } = await sc
-        .from("trips")
-        .update({ status: "planning", updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        .eq("owner_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `trip restore failed: ${error.message}` };
-      // The kernel path above refuses a non-owner with TRIP_AUTH_NOT_OWNER; with
-      // the flag OFF the same refusal has to come from the affected-row count,
-      // or the legacy twin stays a false success while the gated one is honest.
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "trip restore");
-      return { ok: true, action: "trip_restored" };
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
+      //
     }
 
     // ── Review restoration ──────────────────────────────────────────────────
@@ -540,7 +540,7 @@ import { liftOwnRestrictionOnAppeal } from "../trust/TrustRestrictionService.js"
 // ── trip_membership: the restore through ADMIN_RESTORE_PARTICIPANT ───────────
 // Appended below the foot so that no cited line above moves (census-trips §91).
 import { adminRestoreTripParticipant } from "../../domain/trips/commands/adminRestoreTripParticipant.js";
-import { authorizeAdminRestoreParticipant, planAppealRestoration } from "./adminRestoreParticipant.js";
+import { authorizeAdminRestoreParticipant, LIVE_TRIP_STATUSES, planAppealRestoration } from "./adminRestoreParticipant.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
 import { recoverRoleAtRemoval } from "./roleAtRemoval.js";
 
 /** The appeal a kernel restore stamped on the row it inserted (3974/3979: permissions.restored_by_appeal), else null. */
@@ -590,13 +590,13 @@ async function restoreTripMembershipOnAppeal(sc: any, appeal: Appeal): Promise<R
   const removal = await recoverRoleAtRemoval(sc, target_id, appellant_id);
   const { data: trip, error: tripErr } = await sc
     .from("trips")
-    .select("id, status")
+    .select("id, status, end_date, timezone")
     .eq("id", target_id)
     .maybeSingle();
   if (tripErr) return { ok: false, action: "noop", reason: `trip read failed: ${tripErr.message}` };
   if (!trip) return deferRestoration(appeal, "the trip no longer exists: there is no membership or retained record to restore");
 
-  const plan = planAppealRestoration(removal, String((trip as { status?: unknown }).status ?? ""));
+  const stored = String((trip as { status?: unknown }).status ?? ""), over = LIVE_TRIP_STATUSES.includes(stored) && tripHasEnded(trip as any), plan = planAppealRestoration(removal, over ? "completed" : stored); // over by its dates is over, though nothing stored it
   if (!plan.restore) {
     // An unreadable ledger is "we do not know", not "nothing to restore": retry.
     if (plan.reason === "removal_record_unreadable") {
@@ -605,20 +605,20 @@ async function restoreTripMembershipOnAppeal(sc: any, appeal: Appeal): Promise<R
     return deferRestoration(appeal, `nothing restorable under ${RESTORE_SEMANTICS_DECISION}: ${plan.reason} (${plan.detail})`);
   }
 
-  const r = await adminRestoreTripParticipant(sc, {
+  let access = plan.access; const restore = () => adminRestoreTripParticipant(sc, {
     tripId: target_id,
     userId: appellant_id,
     role: plan.role,
-    access: plan.access,
+    access,
     appealId: appeal.id,
     removalEventId: plan.removalEventId,
     adminActor,
     reason: appeal.resolution_note?.trim() || `appeal ${appeal.id} upheld`,
     idempotencyKey: `appeal:${appeal.id}:trip_membership`,
     expectedVersion: null,
-  });
+  }); let r = await restore(); if (over && !r.ok && r.reason === "TRIP_RESTORE_ACCESS_MISMATCH") { access = "membership"; r = await restore(); } // before 4473 the database knows only the stored state, and gives the place as it did
   if (r.ok) { if (r.duplicate) { const { data: again, error: againErr } = await sc.from("trip_members").select("role, status, permissions").eq("trip_id", target_id).eq("user_id", appellant_id).maybeSingle(); if (!againErr && again != null && restoredByAppeal(again) === appeal.id) return { ok: true, action: "trip_membership_restored", restored: true, replayed: true }; } if (r.duplicate) return deferRestoration(appeal, "the kernel replayed this appeal's recorded restore, but the member is absent again (a later removal or leave): nothing more is restorable under this appeal"); // a receipt replay writes nothing
-    return { ok: true, action: plan.access === "membership" ? "trip_membership_restored" : "trip_record_access_restored", restored: true };
+    return { ok: true, action: access === "membership" ? "trip_membership_restored" : "trip_record_access_restored", restored: true };
   }
   if (r.reason === "TRIP_PARTICIPANT_ALREADY_EXISTS") {
     // A row appeared between the read and the command. Nothing was written;
@@ -727,7 +727,7 @@ const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, pe
   review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
   trust_score_event: { read: (sc, id, person) => sc.from("trust_events").select("status").eq("id", id).eq("user_id", person), when: (r) => r.status !== "dismissed" },
   no_show:           { read: (sc, id, person) => sc.from("event_attendee_states").select("no_show_at").eq("event_id", id).eq("user_id", person), when: (r) => r.no_show_at != null },
-  trip:              { read: (sc, id, person) => sc.from("trips").select("status").eq("id", id).eq("owner_id", person), when: (r) => r.status !== "planning" },
+  // Not a trip: nothing is written for one (its case above).
 };
 
 /**
@@ -741,7 +741,7 @@ export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalRe
   if (error) return { ok: false, action: "noop", reason: `whether the decision is in force could not be read: ${error.message}` };
   const inForce = data == null || decision.when(data); // no row: the reversal refuses it
   const result = await reverseDecision(sc, appeal), { replayed, limitLifted } = result as ReversalApplied; // a dismissed event can still have its limit: then the approval did take something back
-  return inForce || !result.ok || replayed || limitLifted ? result : appeal.target_type === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE;
+  return inForce || !result.ok || replayed || limitLifted ? result : NOT_IN_FORCE;
 }
 
 // ── event: owed while something withholds it ─────────────────────────────────
