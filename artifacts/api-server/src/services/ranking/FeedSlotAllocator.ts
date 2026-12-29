@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SurfaceName, RankingInput, RankingOutput } from "./DiscoveryRankingService.js";
 import type { PipelineResult } from "../../compass/CompassPipeline.js";
 import type { FeedShares } from "./rankingConfig.js";
+import { logger } from "../../lib/logger.js";
 import { RankingEvent } from "./rankingAnalytics.js";
 import { loadBoostLiftWithheld } from "./boostLiftWithheld.js";
 
@@ -71,23 +72,22 @@ async function writeSlotAnalytics(db: SupabaseClient, rows: SlotEvent[]): Promis
   async function insert(batch: SlotEvent[]): Promise<void> {
     try {
       const { error } = await db.from("rank_events").insert(batch.map((row): SlotEvent => ({
-        event_type: row.event_type,
-        item_id: row.item_id,
-        content_type: row.content_type,
+        event_type: row.event_type, item_id: row.item_id, content_type: row.content_type,
         surface: row.surface,
-        user_id: row.user_id,
-        session_id: row.session_id,
-        served_at: row.served_at,
-        outcome: row.outcome,
+        user_id: row.user_id, session_id: row.session_id,
+        served_at: row.served_at, outcome: row.outcome,
       })));
-      // Only a definite data/constraint rejection makes it safe to split.
-      // Do not replay an ambiguous timeout or connection loss.
+      // Only split after a definite constraint or data rejection. Never replay an uncertain write.
       if (error && batch.length > 1 && /^(22|23)/.test(error.code)) {
         const mid = Math.floor(batch.length / 2);
         await insert(batch.slice(0, mid));
         await insert(batch.slice(mid));
+      } else if (error) {
+        logger.warn("Discovery slot analytics insert failed");
       }
-    } catch { /* Analytics are best effort. */ }
+    } catch {
+      logger.warn("Discovery slot analytics insert outcome unknown");
+    }
   }
   for (let start = 0; start < rows.length; start += 128) {
     await insert(rows.slice(start, start + 128));

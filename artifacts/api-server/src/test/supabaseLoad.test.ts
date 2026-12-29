@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { logger } from "../lib/logger.js";
 import { setImmediate } from "node:timers/promises";
 import { emitFeedSlotAnalytics } from "../services/ranking/FeedSlotAllocator.js";
 import { buildUnifiedStamps, getUnifiedStampCount } from "../services/passport/UnifiedStampService.js";
@@ -40,12 +41,17 @@ test("a rejected slot does not silence its valid neighbors", async () => {
   assert.deepEqual(accepted, ["0", "1", "3", "4", "5", "6", "7"]);
 });
 
-test("an uncertain insert is never replayed", async () => {
+test("an uncertain insert is never replayed", async t => {
+  const warn = t.mock.method(logger, "warn", () => {});
   let sends = 0;
   emit(80, async () => { sends++; throw new Error("timeout"); });
   emit(80, async () => { sends++; return { error: { code: "57014" } }; });
   await setImmediate();
   assert.equal(sends, 2);
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments), [
+    ["Discovery slot analytics insert outcome unknown"],
+    ["Discovery slot analytics insert failed"],
+  ]);
 });
 
 test("totals and yearbook preserve deduplication without requesting image bytes", async () => {
