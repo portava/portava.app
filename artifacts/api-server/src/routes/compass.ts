@@ -5449,7 +5449,7 @@ async function claimProposal(sc: SupabaseClient, conversationId: string, proposa
   if (unread || !data) return "unread";
   const first = ((data as any).payload?.proposalOutcome ?? {}) as ProposalOutcome;
   if (outcome.status !== "declined" || first.status !== "confirming" || !asked || Date.now() - Date.parse(String((data as any).created_at)) < CONFIRMING_MS) return first;
-  const { data: item, error: itemUnread } = await ownItemFrom(sc, sourceOf(asked.proposal), asked.userId);
+  const { data: item, error: itemUnread } = await ownItemId(sc, sourceOf(asked.proposal), asked.userId);
   if (itemUnread) return "unread";
   if (item) return { status: "confirmed" };
   const { data: replaced, error: failed } = await sc.from("compass_conversation_messages").update({ content, payload }).eq("id", id).eq("payload->proposalOutcome->>status", "confirming").select("id").maybeSingle();
@@ -5484,4 +5484,4 @@ const addedItem = (sc: SupabaseClient, userId: string, proposal: AddToTripPropos
 async function inThePlanAlready(sc: SupabaseClient, code: string | undefined, userId: string, proposal: AddToTripProposal): Promise<boolean> {
   return !!proposal.placeId && await addedMeanwhile(sc, code, proposal.tripId, userId, "place", proposal.placeId) !== null;
 }
-import { itemForItsAdder, ownItemFrom } from "../server/trips/decisionReads.js";
+import { itemForItsAdder, ownItemId } from "../server/trips/decisionReads.js";
