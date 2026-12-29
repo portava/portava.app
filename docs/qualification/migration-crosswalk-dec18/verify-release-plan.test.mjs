@@ -8,7 +8,8 @@ import { approvedPlan, qualificationPlan, reconciledPlan, recordedPlan, verifyRe
 
 function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  const name = plan === recordedPlan ? 'rollback-through-4406.csv' : 'rollback.csv';
+  const name = plan === recordedPlan ? 'rollback-through-4406.csv' :
+    plan === approvedPlan ? 'rollback-through-4484.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -70,7 +71,9 @@ test('preserves the December 21 order, historical digests and both original roll
 });
 
 test('the owner decision covers the current 4395 through 4484 and leaves inventory unread', () => {
-  assert.equal(approvedPlan, qualificationPlan);
+  assert.equal(createHash('sha256').update(approvedPlan).digest('hex'),
+    '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555');
+  assert.notEqual(approvedPlan, qualificationPlan);
   const rows = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(','));
   assert.equal(rows.length, 136);
   assert.equal(rows[74][1], '4395_trail_payment_cancellation.sql');
@@ -78,10 +81,19 @@ test('the owner decision covers the current 4395 through 4484 and leaves invento
   assert.equal(rows.at(-1)[2], 'bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7');
   assert.equal(rows[131][2], 'ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b');
   assert.ok(rows.every(row => row[4] === 'not read'));
-  for (const invalid of [recordedPlan, reconciledPlan, approvedPlan.replace('not read', '0')]) {
+  for (const invalid of [recordedPlan, reconciledPlan, qualificationPlan, approvedPlan.replace('not read', '0')]) {
     assert.throws(() => verifyReleasePlan(...fixture(), invalid), /Approved file list SHA-256/);
   }
   for (const major of [16, 17]) {
     assert.throws(() => verifyReleasePlan(...fixture(major + '.0', recordedPlan)), assert.AssertionError);
+  }
+});
+
+test('a successful 143-file rehearsal is outside the 136-file release approval', () => {
+  for (const server of ['16.0', '17.0']) {
+    const current = fixture(server, qualificationPlan);
+    assert.equal(current[0].stages[0].applied, 143);
+    assert.throws(() => verifyReleasePlan(...current), assert.AssertionError);
+    assert.throws(() => verifyReleasePlan(...current, qualificationPlan), /Approved file list SHA-256/);
   }
 });

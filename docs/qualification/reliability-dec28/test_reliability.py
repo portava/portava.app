@@ -16,16 +16,21 @@ class PlanTests(unittest.TestCase):
     def test_baseline(self):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
-        self.assertEqual((result["forward"], result["reverse"]), (136, 135))
+        self.assertEqual((result["forward"], result["reverse"]), (143, 142))
+        self.assertEqual(result["approved_forward"], 136)
+        self.assertEqual(result["qualification_only"], ["4476", "4477", "4480", "4482", "4483", "4491", "4492"])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
         self.assertTrue(result["release_hold"] and result["requires_backup"])
 
     def test_changed_file(self):
-        with (pf.ROOT / pf.CROSS / "dec28-through-4484.csv").open() as f:
-            first = next(csv.DictReader(f))
-        for path in [pf.MIG / first["migration"], pf.UNDO / first["rollback_file"]]:
+        with (pf.ROOT / pf.CROSS / "dec29-through-4492.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        samples = rows[:1] + [r for r in rows if r["migration"][:4] in pf.ADDITIONS]
+        self.assertEqual(len(samples), 8)
+        paths = [pf.MIG / r["migration"] for r in samples] + [pf.UNDO / r["rollback_file"] for r in samples]
+        for path in paths:
             with self.subTest(path=path):
 
                 def read(p):
@@ -55,6 +60,9 @@ class PlanTests(unittest.TestCase):
             "rollback.sha256",
             "dec28-through-4484.csv",
             "dec28-through-4484-rehearsal.jsonl",
+            "dec29-through-4492.csv",
+            "dec29-rollback-4492.sha256",
+            "dec29-through-4492-rehearsal.jsonl",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

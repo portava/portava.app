@@ -114,10 +114,17 @@ export const followupControls = new Map([
   ['4473', triggerGone('trip_members', 'trip_members_place_guard')],
   ['4474', fnGone('trip_plan_item_audience_decided(uuid, uuid, uuid[], text)')],
   ['4475', fnGone('memory_kernel_execute(jsonb)')],
+  ['4476', fnGone('telegraph_form_group(uuid, uuid, text, uuid[], timestamp with time zone, jsonb)')],
+  ['4477', fnGone('layover_session_start(uuid, jsonb, jsonb)')],
   ['4478', fnGone('layover_crew_join(uuid, uuid, uuid, text)')],
   ['4479', indexGone('trust_restrictions_one_active')],
+  ['4480', fnGone('meetup_invites_open_meetup()')],
   ['4481', triggerGone('shared_moment_memberships', 'shared_moment_memberships_open_guard')],
+  ['4482', constraintGone('rent_buddy_city_restrictions', 'rent_buddy_city_restrictions_key_nnd')],
+  ['4483', fnGone('rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text)')],
   ['4484', fnGone('replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)')],
+  ['4491', fnGone('rab_check_coordinated_charge()')],
+  ['4492', fnGone('rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

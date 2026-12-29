@@ -1,5 +1,9 @@
 # Evidence provenance
 
+## December 29 local reversals through 4492
+
+The [qualification](../dec29-through-4492.md) updates [rollback.csv](rollback.csv) for PostgreSQL 16.15 and [pg17/rollback.csv](pg17/rollback.csv) for 17.11. The approved 136-file list retains its original [16.15](rollback-through-4484.csv) and [17.11](pg17/rollback-through-4484.csv) records. This run used only the shared CI order. The other order comparisons keep their original dates.
+
 ## Local comparison on December 28 through 4472
 
 The [combined plan](../dec28-combined.md) adds six migrations. The two clean histories have the same inputs as the comparison at `414209b085`. The five mixed histories were replayed locally on PostgreSQL 17.11. The shared order also ran on PostgreSQL 16.15. A local order named `shared-ci` describes the sequence of files and supplies no hosted CI result.

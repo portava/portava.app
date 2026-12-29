@@ -14,8 +14,8 @@ export const earlierQualification = readFileSync(new URL('dec28-qualification.cs
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const reconciledPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
 export const through4475 = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
-export const qualificationPlan = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
-const pin = '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555';
+export const qualificationPlan = readFileSync(new URL('dec29-through-4492.csv', here), 'utf8');
+const pin = '06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca';
 
 // Approved for this ordered file list only, after the 16.15 and 17.11 rehearsals.
 // Keep approval pinned separately so refreshing a qualification cannot approve its successor.
@@ -30,7 +30,7 @@ export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
-  verifyPlan(run, rollback, plan, 136);
+  verifyPlan(run, rollback, plan, 143);
 }
 
 function verifyPlan(run, rollback, plan, files) {

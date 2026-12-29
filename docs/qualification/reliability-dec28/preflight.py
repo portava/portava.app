@@ -1,4 +1,4 @@
-"""Offline cross-check for the reviewed Dec 28 batch, including rollback bytes."""
+"""Offline cross-check for the approved list and the separate local qualification, including rollback bytes."""
 
 from pathlib import Path
 from hashlib import sha256
@@ -15,9 +15,13 @@ UNDO = Path("db/rollback")
 FORWARD_PIN = "6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555"
 ROLLBACK_PIN = "3e9d57850a85348ca1761bc0bffaccf6d6537a029ee1b9d12af9fe9b4e3ee838"
 RESTORE_PIN = "c1083702a82f5e735f70c2aca01a103207b434c2b53c9dea17db440b61e7d46e"
+QUALIFICATION_PIN = "06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca"
+QUALIFIED_ROLLBACK_PIN = "9c753ce6bd65eaf5330f79c9db7e38ce0043bde485a981c08f093e2ae2684101"
+QUALIFIED_RESTORE_PIN = "3c26a46fbe1f2e7af1d7677d959715019cd49b40535b0e64e61e8182dec1ea6e"
+ADDITIONS = ["4476", "4477", "4480", "4482", "4483", "4491", "4492"]
 INVENTORY = {
-    MIG: "8763d6bf3efbdb8563bbcec18b2cfb94caac312517ec45098fa44d7a2c05d5a6",
-    UNDO: "2bf36426933e2c7f3a32d52b5416069a0fee5ae472f88ad86c575f6b25b4724f",
+    MIG: "7cd83ae98756bf44f204415729850b3d7ff134f34b62373b5111adb12d313076",
+    UNDO: "eb0f510788484d437ceba3b9422569fccaa9d4eb305b8e3f5629b1f26753bab5",
 }
 
 
@@ -34,17 +38,42 @@ def inspect(root=ROOT, read=None):
         return p.read_bytes()
 
     read = read or local
-    csvdata = read(CROSS / "dec28-through-4484.csv")
-    pin(csvdata, FORWARD_PIN, "forward plan")
-    raw = read(CROSS / "dec28-through-4484-rehearsal.jsonl")
-    pin(raw, RESTORE_PIN, "restore results")
-    pins = read(HERE.relative_to(ROOT) / "rollback.sha256")
-    pin(pins, ROLLBACK_PIN, "rollback manifest")
-    reverse = {f: h for h, f in (line.split("  ") for line in pins.decode().splitlines())}
-    rows = list(csv.DictReader(io.StringIO(csvdata.decode())))
+
+    def checked(path, digest, label):
+        data = read(path)
+        pin(data, digest, label)
+        return data.decode()
+
+    def manifest(text):
+        return {f: h for h, f in (line.split("  ") for line in text.splitlines())}
+
+    # The approval is a frozen subset. Only the qualification follows the current files.
+    approved = checked(CROSS / "dec28-through-4484.csv", FORWARD_PIN, "forward plan")
+    checked(CROSS / "dec28-through-4484-rehearsal.jsonl", RESTORE_PIN, "restore results")
+    historical = manifest(checked(HERE.relative_to(ROOT) / "rollback.sha256", ROLLBACK_PIN, "rollback manifest"))
+    current = checked(CROSS / "dec29-through-4492.csv", QUALIFICATION_PIN, "qualification plan")
+    raw = checked(CROSS / "dec29-through-4492-rehearsal.jsonl", QUALIFIED_RESTORE_PIN, "qualification restore")
+    reverse = manifest(checked(CROSS / "dec29-rollback-4492.sha256", QUALIFIED_ROLLBACK_PIN, "qualification rollback"))
+    rows = list(csv.DictReader(io.StringIO(current)))
+    additions = [r["migration"][:4] for r in rows if r["migration"][:4] in ADDITIONS]
+    if additions != ADDITIONS:
+        raise ValueError("unexpected additions")
+    # The seven files interleave with the approved rows. Compare everything except position.
+    prior = list(csv.DictReader(io.StringIO(approved)))
+    retained = [r for r in rows if r["migration"][:4] not in ADDITIONS]
+    if len(prior) != 136 or [dict(r, position="") for r in retained] != [dict(r, position="") for r in prior]:
+        raise ValueError("approved rows changed")
+    if len(historical) != 135 or not historical.items() <= reverse.items():
+        raise ValueError("approved rollback scripts changed")
     names = [row["migration"] for row in rows]
     files = [row["rollback_file"] for row in rows]
-    if len(names) != 136 or len(set(names)) != 136 or set(files) != set(reverse) or len(reverse) != 135:
+    if (
+        len(names) != 143
+        or len(set(names)) != len(names)
+        or set(files) != set(reverse)
+        or len(reverse) != 142
+        or any(r["position"] != str(i) or r["missing_claims"] != "not read" for i, r in enumerate(rows, 1))
+    ):
         raise ValueError("plan membership")
     pair = [r["migration"][:4] for r in rows if files.count(r["rollback_file"]) > 1]
     if pair != ["4362", "4387"]:
@@ -101,11 +130,18 @@ def inspect(root=ROOT, read=None):
         if path.name not in reverse and any(f"-{n}-" in path.name for n in prefixes):
             errors.append(f"unreviewed rollback candidate: {path.name}")
     restore = [json.loads(s) for s in raw.splitlines()]
+    if [e["pg"].split(".")[0] for e in restore] != ["16", "17"]:
+        raise ValueError("missing restore engine")
     for evidence in restore:
         report = evidence["report"]
         reapply = report["reapply"]
         if (
             evidence["plan"] != "verified"
+            or evidence["arm"] != "shared-ci"
+            or evidence["ran"] != 138
+            or evidence["refused"] != 4
+            or evidence["receiptsLeft"] != 8
+            or reapply["pending"] != len(rows)
             or report["facts"]
             or report["tables"]
             or not report["receiptsSame"]
@@ -117,6 +153,8 @@ def inspect(root=ROOT, read=None):
         ):
             errors.append("restore or reapply mismatch")
     return dict(
+        approved_forward=len(prior),
+        qualification_only=additions,
         forward=len(rows),
         reverse=len(reverse),
         paired=pair,

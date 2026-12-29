@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-**Release held.** The [approved file list](dec28-through-4484.csv) covers 136 pending migrations through 4484, including the current 4395. See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
+**Production and beta held.** The [December 29 local qualification](dec29-through-4492.md) covers 143 files. The [approved file list](dec28-through-4484.csv) covers 136 pending migrations through 4484, including the current 4395. See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -69,9 +69,9 @@ Two results needed a second look, and neither came from a migration order:
 
 On December 28 the owner approved the **ordered file list only** after local PostgreSQL 16 and 17 rehearsals. The [list](dec28-through-4484.csv) has SHA-256 `6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555`. The [deployment proposal](dec28-proposal-4484.csv) remains held. Neither file replaces live inventory or authorizes release.
 
-The [December 21 plan](dec21-plan.csv) recorded 83 files with a previous checksum for 4395. The [December 27 proposal](dec27-plan-proposal.csv) ended at 4462. Both retain their original rollback records. The [earlier reconciliation](dec28-reconciled.md) covers 129 files through 4472. The [previous 130-file list](dec28-through-4475.csv) and its [rehearsals](dec28-through-4475-rehearsal.jsonl) remain available. The current plan inserts 4473 and 4474 before 4475 and adds 4478, 4479, 4481 and 4484. All 130 earlier inputs retain their hashes.
+The [December 21 plan](dec21-plan.csv) recorded 83 files with a previous checksum for 4395. The [December 27 proposal](dec27-plan-proposal.csv) ended at 4462. Both retain their original rollback records. The [earlier reconciliation](dec28-reconciled.md) covers 129 files through 4472. The [previous 130-file list](dec28-through-4475.csv) and its [rehearsals](dec28-through-4475-rehearsal.jsonl) remain available. The December 28 plan inserts 4473 and 4474 before 4475 and adds 4478, 4479, 4481 and 4484. All 130 earlier inputs retain their hashes.
 
-The [restore results](dec28-through-4484-rehearsal.jsonl) cover PostgreSQL 16.15 and 17.11. Each backup restored 36 populated tables and 1,072 receipts. Reapplying 136 files reproduced 26,387 catalog facts with zero differences. Both versions detected 53 of 53 deliberate changes. Each of the six new reversals removed its receipt with zero residual catalog changes. The independent read-only check covered 3,066 facts on 515 objects.
+The [December 28 restore results](dec28-through-4484-rehearsal.jsonl) cover PostgreSQL 16.15 and 17.11. Each backup restored 36 populated tables and 1,072 receipts. Reapplying 136 files reproduced 26,387 catalog facts with zero differences. Both versions detected 53 of 53 deliberate changes. Each of the six new reversals removed its receipt with zero residual catalog changes. The independent read-only check covered 3,066 facts on 515 objects.
 
 The local replay used synthetic rows and the shared CI order. It withheld 4383 and kept trial commission off. Both engines lacked vector for 3982. PostgreSQL 16 omitted 2490 because MAINTAIN was unavailable. The fixture retained two review items for ranking debug access and a synthetic sample with a viewer. A live inventory, the payment drain, target checks, hosted CI and deployment approval remain separate requirements.
 
@@ -652,13 +652,14 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ## Rollback
 
-**There is no SQL rollback for this set on a database in use.** Through 4484, 136 pending files share 135 rollback scripts. On December 28, on local PostgreSQL 16.15 and 17.11 servers, 131 ran, 4387 was paired with 4362, and the same four refused as the day before ([the record](dec28-through-4484-rehearsal.jsonl)). The thirteen newest removed their receipts without leaving catalog changes. The numbers that follow are of December 27, through 4462, when 123 files shared 122 scripts. On that day, on disposable PostgreSQL 16.15 and 17.11 servers, 118 scripts ran, 4387 was paired with 4362, and four refused. From 4462 down to 4395 every script ran. 4394 refuses because the replay holds a synthetic payout that may have been sent, and 4393, 4392 and 4386 refuse because 4394 is still there. The files below them went back. Eight receipts stayed: those four, and 4336, 4338, 4339 and 4341, whose scripts only suspend a feature. 1,964 catalog facts did not return on 16 and 1,962 on 17. Most of them belong to 4399, whose script gives no client rights back. The restored backup matched in every fact, row and receipt, and the 123 files then applied to it again with the same end. On December 21, with the 83 files through 4406, 78 scripts ran, the same four refused and 46 receipts stayed ([that record](evidence/rollback-through-4406.csv)). Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file through 4484, and [rollback-through-4462.csv](evidence/rollback-through-4462.csv) that of December 27.
+**There is no SQL rollback for this set on a database in use.** Through 4484, 136 pending files share 135 rollback scripts. On December 28, on local PostgreSQL 16.15 and 17.11 servers, 131 ran, 4387 was paired with 4362, and the same four refused as the day before ([the record](dec28-through-4484-rehearsal.jsonl)). The thirteen newest removed their receipts without leaving catalog changes. The numbers that follow are of December 27, through 4462, when 123 files shared 122 scripts. On that day, on disposable PostgreSQL 16.15 and 17.11 servers, 118 scripts ran, 4387 was paired with 4362, and four refused. From 4462 down to 4395 every script ran. 4394 refuses because the replay holds a synthetic payout that may have been sent, and 4393, 4392 and 4386 refuse because 4394 is still there. The files below them went back. Eight receipts stayed: those four, and 4336, 4338, 4339 and 4341, whose scripts only suspend a feature. 1,964 catalog facts did not return on 16 and 1,962 on 17. Most of them belong to 4399, whose script gives no client rights back. The restored backup matched in every fact, row and receipt, and the 123 files then applied to it again with the same end. On December 21, with the 83 files through 4406, 78 scripts ran, the same four refused and 46 receipts stayed ([that record](evidence/rollback-through-4406.csv)). Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback-through-4484.csv](evidence/rollback-through-4484.csv) lists the result for every pending file through 4484, and [rollback-through-4462.csv](evidence/rollback-through-4462.csv) that of December 27.
 
 **Without such rows the scripts do run.** On December 27 the same `shared-ci` order ran on PostgreSQL 16.15 without the synthetic rows, so with no payout that may have been sent. There all 121 files from 4462 down to 4318 went back, newest first, 4394 and the three behind it included. The planner then applied 117 of them again. Thirteen catalog facts differed at the end: the column order of two tables, and the server's right to call eleven functions of the four suspended features. Those four keep their receipt, so the planner leaves them alone, and only their resume scripts give the right back. [The table of that run](evidence/run-again-without-rows-2026-12-27.csv) has every file, and those thirteen in its last row. This does not make the scripts a way back for a database in use. There many of them refuse long before 4394.
 
 ### What stops a rollback on a database in use
 
-**Local integration only, December 29.** The combined worktree preserves the original 4467 receipt.
+**Local qualification only, December 29.** The [143-file rehearsal](dec29-through-4492.md) preserves the original 4467 receipt.
+All seven additional reversals ran on both engines. The same four older scripts refused. Full backup recovery remains necessary.
 Its additional files are outside the held December 28 proposal. On the disposable combined database,
 the reverse order starts with 4492, 4491, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475,
 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Back out 4492 before 4467.
@@ -668,9 +669,9 @@ The following checks apply in addition to those in the older list.
 | --- | --- |
 | 4492 | Unknown or mixed booking change functions, settings or grants. Accepted prices and payment records stay in place. |
 | 4491 | Unexpected charge or departure guards. The previous guards can refuse tax on confirmed bookings. |
-| 4483 | A missing or changed tip function. Reversing the function leaves past tips in place. |
+| 4483 | A missing or changed tip function. Past tips stay in place and the repeat protection for those tips is lost. |
 | 4482 | Missing city restriction constraint. Deleted duplicates stay deleted. |
-| 4480 | Missing or changed meetup or event functions. |
+| 4480 | Missing or changed meetup or event functions. Existing duplicate sources can prevent restoring the old unique index. |
 | 4477 | Missing or changed layover functions, or multiple Safe Return timers for one layover. |
 | 4476 | Missing or changed Telegraph functions, or an edit that cannot be reversed exactly once. |
 
@@ -883,9 +884,9 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup, compare it and apply the pending files to it again |
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
-| [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec28-proposal-4484.csv) from a completed rehearsal |
+| [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec29-proposal-4492.csv) from a completed rehearsal |
 | [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 136-file list and the separate qualification pin |
-| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [136-file list](dec28-through-4484.csv) |
+| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [143-file qualification](dec29-through-4492.csv) |
 
 ## Runs
 
