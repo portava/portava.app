@@ -74,6 +74,20 @@ function stub(routes: Routes) {
 }
 
 describe("beta-smoke", () => {
+  it("grants the Render wake-up allowance only to the staging health check", async (t) => {
+    const timeouts: number[] = [];
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    });
+    const s = stub(HEALTHY);
+    const render = "https://rumazi-staging.onrender.com";
+    const checks = await runBetaSmoke(render, (url, init) => s.fetch(url.replace(render, BASE), init));
+    assert.ok(checks.every(check => check.ok));
+    assert.equal(timeouts[0], 105_000);
+    assert.ok(timeouts.length > 1 && timeouts.slice(1).every(ms => ms === 15_000));
+  });
+
   it("a correctly configured beta passes every check, with GETs only", async () => {
     const s = stub(HEALTHY);
     const results = await runBetaSmoke(`${BASE}/`, s.fetch);

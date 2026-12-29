@@ -6,16 +6,18 @@
  * with owner controls. The back button returns to the previous screen
  * (typically /(tabs)/passport).
  */
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Link } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
-import { StampArtwork } from '../../src/components/StampArtwork';
+import { cityDesign } from '../../src/lib/cityStamps/catalog.ts';
+import { StampPersonalizer } from '../../src/components/stamps/StampPersonalizer.tsx';
 import { StampShareCard } from '../../src/components/StampShareCard';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -53,10 +55,11 @@ function StampDetailContent({
   const { pending, change, locked, notice, retry } = useStampSettings(stamp, isOwner, onStampUpdated);
   const [copied, setCopied] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
-  const { cardRef, share, sharing } = useStampShare(stamp, null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, null);
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
+  const city = cityDesign(legacy);
   const verification = VERIFICATION_META[deriveStampVerification(stamp.sourceType, stamp.verificationLevel)];
   const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
   const rarityColor = rarity ? RARITY_COLORS[rarity] : null;
@@ -70,7 +73,8 @@ function StampDetailContent({
 
   return (
     <>
-      <ScrollView
+      <FormScrollView automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.body}
         bounces={false}
@@ -78,7 +82,7 @@ function StampDetailContent({
         scrollEventThrottle={16}
       >
         <View style={styles.artworkWrap}>
-          <StampArtwork stamp={legacy} size={120} />
+          <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={city ? 180 : 120} />
         </View>
 
         <Text style={styles.name} numberOfLines={3}>
@@ -86,7 +90,7 @@ function StampDetailContent({
         </Text>
 
         {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
-        {legacy.universalArtworkUrl && rarity && rarityColor && (
+        {(legacy.universalArtworkUrl || city) && rarity && rarityColor && (
           <View style={[styles.rarityBadge, { backgroundColor: rarityColor.ring + '25' }]}>
             <Text style={[styles.rarityText, { color: rarityColor.text }]}>
               {rarity.toUpperCase()}
@@ -232,10 +236,10 @@ function StampDetailContent({
           </View>
         )}
         <NavBarFiller />
-      </ScrollView>
+      </FormScrollView>
 
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard stamp={legacy} visibility="public" />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </>
   );
@@ -382,7 +386,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     alignItems: 'center',
   },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

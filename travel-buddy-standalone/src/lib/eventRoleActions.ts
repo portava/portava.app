@@ -6,6 +6,8 @@
  * HostDashboardPanel and to assert that banned users are fully locked out.
  */
 
+import { CHECKIN_ASSUMED_DURATION_MS } from './eventCheckIn.ts';
+
 export type EventRole = 'host' | 'co_host' | 'moderator' | 'banned' | null;
 
 export type EventLifecycleState =
@@ -44,7 +46,7 @@ function isActive(state: EventLifecycleState): boolean {
  * Auto-promotion rules (evaluated in order):
  *  1. If `endsAt` has passed → `completed`.
  *  2. If `startsAt` has passed (and the event has not ended) → `started`
- *     ("Happening now"), regardless of whether `endsAt` is set.
+ *     for the same six-hour duration used by check-in when the end is unknown.
  *  3. Otherwise → stored state unchanged.
  */
 export function effectiveEventState(
@@ -59,10 +61,13 @@ export function effectiveEventState(
     const endMs = new Date(endsAt).getTime();
     if (!Number.isNaN(endMs) && endMs <= now) return 'completed';
   }
-  // Rule 2 — in-progress when startsAt has passed (endsAt absent or in the future).
+  // The two-hour check-in grace period does not extend the live event.
   if (startsAt) {
     const startMs = new Date(startsAt).getTime();
-    if (!Number.isNaN(startMs) && startMs <= now) return 'started';
+    if (Number.isFinite(startMs) && startMs <= now) {
+      if ((!endsAt || !Number.isFinite(Date.parse(endsAt))) && now >= startMs + CHECKIN_ASSUMED_DURATION_MS) return 'completed';
+      return 'started';
+    }
   }
   return state;
 }

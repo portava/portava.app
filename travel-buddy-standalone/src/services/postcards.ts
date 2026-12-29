@@ -63,6 +63,8 @@ export interface CompleteUploadParams {
    */
   stampOverlay?: {
     stampDefinitionId: string;
+    printId?: string;
+    printRevision?: number;
     style?: 'original' | 'white' | 'dark' | 'watermark';
     x: number;
     y: number;

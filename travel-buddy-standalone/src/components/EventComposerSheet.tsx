@@ -482,7 +482,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   accessibilityLabel="Title" placeholder="e.g. Sunset hike at Mount Batang"
                   placeholderTextColor={color.mute}
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={value => {
+                    setTitle(value);
+                    if (value.trim() && error === 'Title is required') setError(null);
+                  }}
                   maxLength={200}
                   autoFocus
                 />
@@ -943,9 +946,12 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
               </>
             )}
 
-            {error && !isTicketLinkRefusal(error) ? <Text style={s.errorText}>{error}</Text> : null}
           </FormScrollView>
 
+          {/* Keep validation visible beside the action, even with the keyboard up. */}
+          {error && !isTicketLinkRefusal(error) ? (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.errorText}>{error}</Text>
+          ) : null}
           {/* Navigation */}
           <View style={s.nav}>
             {!isFirst && (
@@ -1072,7 +1078,7 @@ const s = StyleSheet.create({
   publishBtnText:{ ...t.body, color: color.onInk, fontWeight: '700' },
   draftBtn:   { backgroundColor: color.paper, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
   draftBtnText:{ ...t.body, color: color.mute, fontWeight: '600' },
-  errorText:  { ...t.small, color: '#DC2626', textAlign: 'center', marginTop: space.sm },
+  errorText:  { ...t.small, color: '#B42318', textAlign: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   linkRefusal:{ marginTop: space.sm, gap: space.sm },
   linkRefusalText:{ ...t.small, color: '#DC2626' },
   linkRemoveBtn:{ alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },

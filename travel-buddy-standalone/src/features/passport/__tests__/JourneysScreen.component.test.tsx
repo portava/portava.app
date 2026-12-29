@@ -234,6 +234,8 @@ it('opens a stamp-linked journey only from the current visible projection', asyn
   mockGetJourneys.mockResolvedValue({ok: true, data: { journeys: projection, restricted: false }});
   const view = await render(<JourneysScreen targetUserId="mai" focusTripId="trip-2" />);
   expect(await view.findByLabelText('Selected journey: A second trip')).toBeTruthy();
+  expect(view.getByText('Travel history, year by year')).toBeTruthy();
+  expect(view.queryByText(/your travel history|your exact locations/i)).toBeNull();
   await view.rerender(<JourneysScreen targetUserId="mai" focusTripId="private-trip" />);
   expect(view.queryByLabelText(/Selected journey:/)).toBeNull();
   expect(view.getByText('This journey is unavailable.')).toBeTruthy();

@@ -43,6 +43,7 @@ import {
   readVisibleExplicitIntent,
   sharedItems,
 } from "../services/passport/PassportConsumerProjections.js";
+import { mapLimit } from "../services/telegraph/inboxReads.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
 import { isCompassEnabled, isEnabled, fetchCompassFlags, getFlagLoad } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
@@ -4471,25 +4472,17 @@ router.get("/compass/recommendations", async (req, res) => {
       //     have exactly one source for who someone is — which is the whole of
       //     §35's canonical architecture rule.
       //
-      // COST is bounded by the PAGE, never by the pool. The gate is two reads
-      // per ranked candidate (pool ≤ 24) and runs BEFORE the slice, so a denied
-      // person is replaced by the next-best candidate rather than silently
-      // shortening the page; the per-person projection — the expensive half,
-      // which `PassportConsumerProjections` warns must never be used in bulk —
-      // runs only for the ≤ `limit` (≤ 20) people actually returned.
-      const travGates = await Promise.all(
-        intentPool.map((s) => allowDiscoveryPersonCard(sc, s.id)),
-      );
+      // Preserve rank order and backfill denied candidates before slicing. Each
+      // viewer check fans out to several queries, so bound both stages per page.
+      const travGates = await mapLimit(intentPool, 4, (s) => allowDiscoveryPersonCard(sc, s.id));
       const topTravSlice = intentPool.filter((_, i) => travGates[i].allowed).slice(0, limit);
 
-      const travCards = await Promise.all(
-        topTravSlice.map((s) =>
-          buildConsumerProjection(sc, "discovery_card", s.id, user.id, { nowMs })
-            .catch((err: unknown) => {
-              req.log.warn({ err, userId: s.id }, "compass traveler card projection failed");
-              return null;
-            }),
-        ),
+      const travCards = await mapLimit(topTravSlice, 4, (s) =>
+        buildConsumerProjection(sc, "discovery_card", s.id, user.id, { nowMs }, "identityOnly")
+          .catch((err: unknown) => {
+            req.log.warn({ err, userId: s.id }, "compass traveler card projection failed");
+            return null;
+          }),
       );
 
       const travelerRecommendations = topTravSlice.flatMap((s, i) => {

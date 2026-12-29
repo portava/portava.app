@@ -879,6 +879,8 @@ export function CompassTripBrief({ tripId, city, startDate, endDate }: CompassTr
 /* ── Trip Stamps ── */
 export function TripStamps({ stamps }: { stamps: PassportStamp[] }) {
   const earned = stamps.filter((s) => !s.locked);
+  const time = (s: typeof stamps[number]) => s.earnedAt && Number.isFinite(Date.parse(s.earnedAt)) ? Date.parse(s.earnedAt) : Infinity;
+  const trail = [...earned].sort((a,b) => time(a)-time(b)).concat(stamps.filter(s=>s.locked));
   return (
     <View>
       <TravelSectionHeader title="Trip Stamps" onAction={() => router.push('/stamps')} actionLabel="View all" />
@@ -887,7 +889,12 @@ export function TripStamps({ stamps }: { stamps: PassportStamp[] }) {
       ) : (
         <View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ts.strip}>
-            {stamps.map((s, i) => <PassportStampCard key={s.id} stamp={s} rotate={((i % 3) - 1) * 2} onPress={() => router.push('/stamps')} />)}
+            {trail.map((s,i) => (
+              <View key={s.id} style={{alignItems:'center', gap:6}}>
+                <PassportStampCard stamp={s} rotate={((i % 3)-1)*2} onPress={() => s.locked ? router.push('/stamp-collections') : router.push({pathname:'/stamp/[stampId]',params:{stampId:s.id}})} />
+                <Text style={ts.note}>{s.locked ? 'To collect' : Number.isFinite(time(s)) ? new Date(time(s)).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Earned'}</Text>
+              </View>
+            ))}
           </ScrollView>
           <Text style={ts.note}>{earned.length} earned · {stamps.length - earned.length} to unlock</Text>
         </View>

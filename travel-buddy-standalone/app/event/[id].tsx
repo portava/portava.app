@@ -777,7 +777,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
           {(error.includes('404') || error.toLowerCase().includes('not found')) ? (
             <View style={styles.center}>
-              <Text style={styles.errorText}>This event is no longer available.</Text>
+              <Text style={styles.errorText}>This event is unavailable or your account may not meet its requirements.</Text>
               <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
                 <Text style={styles.retryText}>Go back</Text>
               </Pressable>

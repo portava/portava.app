@@ -176,7 +176,7 @@ function TrustScoreBar({
             <Text style={s.trustCardTotal}>/100</Text>
           </>
         ) : label ? (
-          <Text style={s.trustCardScore} numberOfLines={1} testID="passport-trust-label">{label}</Text>
+          <Text style={[s.trustCardScore, { flexShrink: 1 }]} testID="passport-trust-label">{label}</Text>
         ) : (
           <Text style={s.trustCardTotal}>Not yet rated</Text>
         )}
@@ -781,7 +781,7 @@ const s = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.5,
     color: GREEN_STAMP,
-    flex: 1,
+    flexShrink: 0,
   },
   trustCardScore: {
     fontSize: 13,

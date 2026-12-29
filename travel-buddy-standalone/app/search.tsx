@@ -49,6 +49,10 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'hashtags', label: 'Hashtags' },
 ];
 
+function recentLabel(item: SearchHistoryEntry): string {
+  const filter = TABS.find(t => t.key === item.search_type);
+  return filter && filter.key !== 'all' ? `${item.query} · ${filter.label}` : item.query;
+}
 const VALID_TAB_KEYS = new Set<string>(TABS.map((tb) => tb.key));
 
 const RECOVERY_CHIPS_BASE = [
@@ -899,16 +903,16 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   <Pressable
                     style={styles.repeatSearch}
                     accessibilityRole="button"
-                    accessibilityLabel={`Search again for ${item.query}`}
+                    accessibilityLabel={`Search again for ${recentLabel(item)}`}
                     onPress={() => handlePickRecent(item)}
                   >
                     <Clock size={14} color={color.mute} />
-                    <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
+                    <Text style={styles.historyRowText} numberOfLines={1} ellipsizeMode="middle">{recentLabel(item)}</Text>
                   </Pressable>
                   <Pressable
                     style={styles.removeSearch}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${item.query} from recent searches`}
+                    accessibilityLabel={`Remove ${recentLabel(item)} from recent searches`}
                     onPress={() => handleClearOneHistory(item.id)}
                   >
                     <X size={14} color={color.mute} />

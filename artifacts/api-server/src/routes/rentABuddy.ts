@@ -32,7 +32,7 @@ import { computeTrustScore } from "../lib/trustScore.js";
 // §21/§33: the buddy card requests its Passport consumer projection (identity,
 // verification, reputation summary, availability, §24 block/unavailable
 // propagation) from the ONE assembler instead of re-deriving privacy locally.
-import { buildConsumerProjection, type BuddyProjection } from "../services/passport/PassportConsumerProjections.js";
+import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import {
   adjustBuddyCounter,
   syncFavoritesCount,
@@ -1357,7 +1357,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
   if (audience === "closed") return res.json({ buddy: null, packages: [], addons: [], reviews: [], availability: [], savedByMe: false });
 
   // reviewee_id references profiles.id (user_id), not rent_buddy_profiles.id
-  const buddyUserIdForReviews: string = profileRes.data ? (profileRes.data as any).user_id : "";
+  const buddyOwnerId: string = profileRes.data ? (profileRes.data as any).user_id : "";
 
   // Profile-view counter. `rent_buddy_profiles.profile_views` is surfaced to the
   // buddy on GET /rent-a-buddy/me/dashboard (`profileViews`) and NOTHING in src/
@@ -1387,65 +1387,44 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
   ) {
     void adjustBuddyCounter(serviceClient, buddyId, "profile_views", 1);
   }
-  const reviewsRes = buddyUserIdForReviews
-    ? await serviceClient
+  // Once the viewer and profile are known, these reads are independent.
+  // Keep the viewer-specific projection scoped to this request. A failed
+  // enrichment must not hide the guide, or trigger a second profile fetch.
+  const [reviewsRes, savedRes, trust, passport] = await Promise.all([
+    buddyOwnerId
+      ? serviceClient
         .from("rent_buddy_reviews")
         .select("*")
-        .eq("reviewee_id", buddyUserIdForReviews)
+        .eq("reviewee_id", buddyOwnerId)
         .eq("is_public", true)
         .eq("role", "traveler")
         .lte("blind_until", new Date().toISOString())
         .in("moderation_status", ["approved", "auto_approved"])
         .order("created_at", { ascending: false })
         .limit(5)
-    : { data: [] };
-
-  let savedByMe = false;
-  if (userId && profileRes.data) {
-    const { data: savedRow } = await serviceClient
-      .from("rent_buddy_saved")
-      .select("buddy_id")
-      .eq("user_id", userId)
-      .eq("buddy_id", buddyId)
-      .maybeSingle();
-    savedByMe = !!savedRow;
-  }
-
-  // Compute trust score for the buddy — fail-open.
-  let trustScore: number | null = null;
-  let trustLabel: string | null = null;
-  let trustScoreBreakdown: { factors: Array<{ key: string; label: string; points: number; maxPoints: number; maxed: boolean; hint: null }> } | null = null;
-  // §21/§33 + §24: the canonical, privacy-aware Buddy Passport projection —
-  // identity, verification, reputation SUMMARY, availability, and per-viewer
-  // action eligibility — assembled ONCE by the shared assembler with block /
-  // unavailable propagation applied server-side. The numeric marketplace
-  // trustScore/breakdown above is the buddy-domain reputation (§20) and is
-  // retained; the projection carries the privacy-safe reputation label a viewer
-  // is permitted to see and never leaks a numeric score to a non-owner.
-  let passport: BuddyProjection | null = null;
-  if (profileRes.data) {
-    const buddyUserId = (profileRes.data as any).user_id as string;
-    try {
-      // Pass no preloaded row — profileRes.data is from rent_buddy_profiles, not profiles.
-      // computeTrustScore will fetch the correct profiles row (verified, id_verified_at,
-      // created_at, safety_flags_count) itself.
-      const ts = await computeTrustScore(buddyUserId, serviceClient);
-      trustScore = ts.score;
-      trustLabel = ts.label;
-      // Public breakdown — hints are stripped (they're only meaningful to the owner).
-      trustScoreBreakdown = {
-        factors: ts.breakdown.factors.map(f => ({ ...f, hint: null })),
-      };
-    } catch {
-      /* non-critical — buddy card still shown without trust breakdown */
-    }
-    try {
-      passport = await buildConsumerProjection(serviceClient, "buddy", buddyUserId, userId);
-    } catch {
-      /* non-critical — the buddy card renders without the Passport projection */
-      passport = null;
-    }
-  }
+      : { data: [] },
+    userId && profileRes.data
+      ? serviceClient
+        .from("rent_buddy_saved")
+        .select("buddy_id")
+        .eq("user_id", userId)
+        .eq("buddy_id", buddyId)
+        .maybeSingle()
+      : { data: null },
+    buddyOwnerId
+      ? computeTrustScore(buddyOwnerId, serviceClient).catch(() => null)
+      : null,
+    buddyOwnerId
+      ? buildConsumerProjection(serviceClient, "buddy", buddyOwnerId, userId).catch(() => null)
+      : null,
+  ]);
+  const savedByMe = !!savedRes.data;
+  const trustScore = trust?.score ?? null;
+  const trustLabel = trust?.label ?? null;
+  // The hint is for the owner only. Never expose it on a marketplace page.
+  const trustScoreBreakdown = trust ? {
+    factors: trust.breakdown.factors.map(f => ({ ...f, hint: null })),
+  } : null;
 
   return res.json({
     buddy: mapProfile(profileRes.data)

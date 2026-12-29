@@ -1,3 +1,4 @@
+import { publicPrints } from '../services/passport/publicPrints.js';
 import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
 /**
  * Postcards routes — structured media upload flow for Postcards.
@@ -68,6 +69,8 @@ const STAMP_OVERLAY_STYLES = ['original', 'white', 'dark', 'watermark'] as const
 
 const stampOverlaySchema = z.object({
   stampDefinitionId: z.string().uuid(),
+  printId: z.string().uuid().optional(),
+  printRevision: z.number().int().min(0).optional(),
   style:    z.enum(STAMP_OVERLAY_STYLES).optional().default('white'),
   /** Normalized center within the displayed media frame (cover rect), 0..1. */
   x:        z.number().min(0).max(1),
@@ -119,6 +122,20 @@ async function resolveStampOverlay(
   postId: string,
   input: StampOverlayInput,
 ): Promise<{ overlay: Record<string, unknown> | null; errorCode: string | null }> {
+  if (input.printId || input.printRevision !== undefined) {
+    if (!input.printId || input.printRevision === undefined || input.style !== 'original') {
+      return { overlay:null, errorCode:'stamp_not_eligible' };
+    }
+    const [copy] = await publicPrints(sc,userId,input.printId);
+    if (!copy || copy.printRevision !== input.printRevision || copy.stampDefinitionId !== input.stampDefinitionId) {
+      return { overlay:null, errorCode:'stamp_not_eligible' };
+    }
+    return { overlay:{
+      stampDefinitionId:copy.stampDefinitionId, label:'Passport stamp', city:null, country:null,
+      artworkUrl:copy.artworkUrl, artworkPinnedAt:new Date().toISOString(), style:'original',
+      x:roundTo(input.x), y:roundTo(input.y), scale:roundTo(input.scale), rotation:roundTo(input.rotation,2), opacity:roundTo(input.opacity ?? 1),
+    }, errorCode:null };
+  }
   let def: any = null;
   try {
     const { data, error } = await sc
@@ -1468,7 +1485,8 @@ router.get('/postcards/stamp-overlay-options', async (req, res) => {
     .slice(0, 100)
     .map(toOverlayOption);
 
-  res.status(200).json({ suggested, earned });
+  const prints = (await publicPrints(sc,user.id)).filter(matchesQ);
+  res.set('Cache-Control','private, no-store').status(200).json({ suggested, earned:[...prints, ...earned] });
 });
 
 /* ============================================================================

@@ -38,6 +38,8 @@ type Row = Record<string, unknown>;
 type Store = Record<string, Row[]>;
 
 interface FakeOpts {
+  /** Rows the database would send across the wire, before the graph's JS guards. */
+  behaviorPages?: Row[][];
   /** Tables whose SELECT resolves `{ data: null, error }`. */
   failSelect?: Set<string>;
   /** Tables whose DELETE resolves `{ data: null, error }` and removes nothing. */
@@ -120,6 +122,7 @@ class Q implements PromiseLike<Result> {
     }
     if (this.rng && !this.opts.ignoreRange?.has(t)) out = out.slice(this.rng[0], this.rng[1] + 1);
     if (this.lim !== null) out = out.slice(0, this.lim);
+    if (t === engine.GRAPH_BEHAVIOR_VIEW) this.opts.behaviorPages?.push(out);
     out = out.map((r) => ({ ...r }));
     if (this.cols) { const cols = this.cols; out = out.map((r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]))); }
     if (this.one) return { data: out[0] ?? null, error: null };
@@ -373,6 +376,25 @@ describe("DV-51 — a revoked or deleted source's edges do not survive a rebuild
 /* ── H–N: what the reconcile must NOT do ──────────────────────────────────── */
 
 describe("DV-51 guards — bounded, positive, fail-visible, weight-neutral, idempotent", () => {
+  it("build and support queries exclude telemetry before paging while preserving clicks", async () => {
+    const store = sources();
+    const click = store.rank_events![0]!;
+    // Same viewer and item as the real click to exercise the scoped support read.
+    store.rank_events!.push(
+      { ...click, id: "slot", outcome: "analytics" },
+      { ...click, id: "shown", outcome: "impression" },
+    );
+    const behaviorPages: Row[][] = [];
+    const { db } = makeDb(store, { behaviorPages });
+    await engine.buildGraphFromSources(db);
+    const built = behaviorPages.splice(0).flat();
+    await engine.reconcileEdgeSupport(db, { decay: null });
+    for (const rows of [built, behaviorPages.flat()]) {
+      assert.ok(rows.some(r => r.user_id === A && r.item_id === "place-1" && r.outcome === "click"));
+      assert.ok(rows.every(r => r.outcome !== "analytics" && r.outcome !== "impression"));
+    }
+  });
+
   it("H — an edge whose source exists but lies beyond the build's capped read is KEPT", async () => {
     const store = sources();
     // 5000 non-presence stamps fill the build's read; Z's presence stamp is row 5001.

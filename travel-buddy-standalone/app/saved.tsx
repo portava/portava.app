@@ -11,13 +11,14 @@ import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
-  ActivityIndicator, Pressable, Animated, Keyboard,
+  ActivityIndicator, Pressable, Animated, Keyboard, BackHandler,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput, useDraftDismiss } from '../src/components/ui/Modal.tsx';
 import { CachedImage } from '../src/components/CachedImage';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { getPlaceCategoryFallback } from '../src/utils/placeCategoryFallback';
 import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, shadow, type as t } from '../src/theme/tokens';
 import {
@@ -602,20 +603,37 @@ function SavedForViewer() {
     setRenameTarget(null);
   }, []);
 
+  // These lists replace the hub inline, including its inset-aware AppHeader.
+  const { top } = useSafeAreaInsets();
+  const inList = savedGemsOpen || savedPostsOpen || activeCollection !== null;
+  const backToCollections = useCallback(() => {
+    setSavedGemsOpen(false);
+    setSavedPostsOpen(false);
+    setActiveCollection(null);
+  }, []);
+  useFocusEffect(useCallback(() => {
+    if (!inList) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      backToCollections();
+      return true;
+    });
+    return () => sub.remove();
+  }, [inList, backToCollections]));
+
   const existingNames = collections.map((c) => c.name);
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View testID="saved-screen" style={{ flex: 1, backgroundColor: color.paper, paddingTop: inList ? top : 0 }}>
       {savedGemsOpen ? (
-        <SavedGemsList revision={contentsRevision} onBack={() => setSavedGemsOpen(false)} onOrganize={gemId => setOrganizeItem({ entityType: 'gem', entityId: gemId })} />
+        <SavedGemsList revision={contentsRevision} onBack={backToCollections} onOrganize={gemId => setOrganizeItem({ entityType: 'gem', entityId: gemId })} />
       ) : savedPostsOpen ? (
-        <SavedPostsList revision={contentsRevision} onBack={() => setSavedPostsOpen(false)} onOrganize={(postId) => setOrganizeItem({ entityType: 'post', entityId: postId })} />
+        <SavedPostsList revision={contentsRevision} onBack={backToCollections} onOrganize={(postId) => setOrganizeItem({ entityType: 'post', entityId: postId })} />
       ) : activeCollection ? (
         <CollectionItemsView
           key={activeCollection.id}
           collection={collections.find(item => item.id === activeCollection.id) ?? activeCollection}
           revision={contentsRevision}
-          onBack={() => setActiveCollection(null)}
+          onBack={backToCollections}
           onOrganize={setOrganizeItem}
         />
       ) : (

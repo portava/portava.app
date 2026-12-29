@@ -1,3 +1,4 @@
+import { hasPendingLinkLogin } from '../src/lib/postAuthRedirect.ts';
 import { Redirect } from 'expo-router';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { useSession } from '../src/context/SessionContext';
@@ -13,6 +14,7 @@ import { color, space, type as t } from '../src/theme/tokens';
  *                    booting into mock-data tabs would look like data loss.
  */
 export default function Index() {
+  'use no memo'; // A login can start or finish while the entry screen stays mounted.
   const { isAuthed, loading, configured } = useSession();
 
   if (configured && loading) {
@@ -40,7 +42,7 @@ export default function Index() {
   }
 
   // Dev builds without a backend fall back to the app on mock data (previous behavior).
-  if (configured && !isAuthed) {
+  if (configured && (!isAuthed || hasPendingLinkLogin())) {
     return <Redirect href="/(auth)/sign-in" />;
   }
 

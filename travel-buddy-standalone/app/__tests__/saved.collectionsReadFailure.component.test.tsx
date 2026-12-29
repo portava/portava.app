@@ -22,7 +22,7 @@ import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewe
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { Keyboard } from 'react-native';
+import { BackHandler, Keyboard } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import type { Collection, CollectionItem, CollectionsRead } from '../../src/services/collections.ts';
@@ -36,6 +36,11 @@ jest.mock('expo-router', () => {
     router: { back: jest.fn(), push: jest.fn() },
   };
 });
+
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 47, bottom: 0, left: 0, right: 0 }),
+}));
 
 const mockRead = jest.fn();
 const mockItems = jest.fn();
@@ -76,6 +81,25 @@ type Page = { ok: true; items: CollectionItem[]; hasMore: boolean; nextCursor: s
 const item = (id: string): CollectionItem => ({ id, entityType: 'memory', entityId: id, title: `Memory ${id}`, coverUrl: null, savedAt: '' });
 
 describe('Collection management', () => {
+  it('keeps the inline list below the status bar and uses system Back to return to Saved', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [] });
+    const remove = jest.fn();
+    const listen = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove });
+    try {
+      await render(<SavedScreen />);
+      await fireEvent.press(await screen.findByText('Saved posts'));
+      expect(screen.getByTestId('saved-screen')).toHaveStyle({ paddingTop: 47 });
+      const [event, back] = listen.mock.calls[listen.mock.calls.length - 1];
+      expect(event).toBe('hardwareBackPress');
+      await act(async () => { expect(back()).toBe(true); });
+      expect(remove).toHaveBeenCalled();
+      expect(screen.getByTestId('saved-screen')).toHaveStyle({ paddingTop: 0 });
+      expect(screen.getByText('Saved gems')).toBeTruthy();
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
   it('prefills a suggested collection, submits once, and lets a failed create be retried', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [] });
     const request = deferred<Collection | null>();

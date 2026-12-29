@@ -22,6 +22,8 @@ export interface StampDefinition {
 }
 
 export interface PassportStampNew {
+  personalStyle?: import('../lib/cityStamps/personal.ts').StampStyle | null;
+  styleVersion?: number;
   id: string;
   stampDefinitionId: string | null;
   definition: StampDefinition | null;

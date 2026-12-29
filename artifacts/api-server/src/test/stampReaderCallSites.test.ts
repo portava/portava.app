@@ -62,6 +62,20 @@ const GATED = ["user_id", "source_type", "source_id", "slug"] as const;
 
 const REGISTRY: readonly ReadSite[] = [
   {
+    file: "routes/stamps.ts",
+    select: /^"id, user_id, is_revoked, city, source_type, source_id, stamp_definitions\(slug\)"$/,
+    verdict: "gated",
+    guard: /if \(!view\.mayShowPlace\(row\)\)[\s\S]*?sc\.rpc\("save_passport_stamp_style"/,
+    why: "The owner may only personalize a stamp whose existing evidence supports the place.",
+  },
+  {
+    file: "services/passport/publicPrints.ts",
+    select: /^'id,user_id,city,country,visibility,is_revoked,stamp_definition_id,source_type,source_id,stamp_definitions\(slug\)'$/,
+    verdict: "gated", mustSelect: GATED,
+    guard: /presence\.presenceClaimHolds\(r\) && presence\.mayShowPlace\(r\)/,
+    why: "Postcard print options require public profile and stamp visibility, active awards and evidenced cities before decoration is resolved.",
+  },
+  {
     file: "lib/rentBuddyEndingNotices.ts",
     select: /^"user_id, stamp_definitions\(slug\)"$/,
     verdict: "no_place",
@@ -141,7 +155,7 @@ const REGISTRY: readonly ReadSite[] = [
     file: "routes/stampShowcase.ts",
     select: /^STAMP_FIELDS$/,
     verdict: "gated",
-    guard: /withPresencePlaces\(view, \(data \?\? \[\]\) as any\[\], \["city", "country"\]\)\.map\(\(r\) => \[r\.id, \{ \.\.\.r, presenceClaimHolds: view\.presenceClaimHolds\(r\) \}\]\)/,
+    guard: /const placed = withPresencePlaces\(view, \(data \?\? \[\]\) as any\[\], \["city", "country"\]\);[\s\S]*?placed\.map\(r => \[r\.id,[\s\S]*?presenceClaimHolds: view\.presenceClaimHolds\(r\)/,
     why: "own and public stamp showcase: place withheld; the public showcase drops an unevidenced presence claim (s.presenceClaimHolds !== false)",
   },
   {
@@ -323,11 +337,12 @@ const LITERALS: Readonly<Record<string, number>> = {
   "routes/stampAdmire.ts": 1,
   "routes/stampCatalog.ts": 4,
   "routes/stampShowcase.ts": 2,
-  "routes/stamps.ts": 12,
+  "routes/stamps.ts": 13,
   "routes/wellKnownShare.ts": 1,
   "scripts/fix-demo-stamps.ts": 1,
   "scripts/lib/postconditionAmendments.ts": 2, "scripts/rlsDispositions.ts": 1,
   "scripts/seed-demo-profile.ts": 1,
+  "services/passport/publicPrints.ts": 1,
   "services/passport/PassportJourneyService.ts": 1,
   "services/passport/PassportMapService.ts": 2,
   "services/passport/SharedContextService.ts": 1,
@@ -514,6 +529,7 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
     "compass/CompassStructuredContext.ts": "the owner's own assistant",
     "domain/trips/projections/TripPostTripProjections.ts": "the owner's stamps of a trip; none is earned with a post",
     "routes/stampAdmire.ts": "a notice to the owner",
+    "routes/stamps.ts": "only the authenticated owner can edit an award",
     "services/passport/PassportMapService.ts": "numbers only",
     "services/passport/PassportJourneyService.ts": "only stamps earned with a trip are kept",
   };
@@ -524,10 +540,10 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
       if (who) named.set(file, [...(named.get(file) ?? []), call[0]]); else silent.add(file);
     }
     assert.deepEqual([...silent].sort(), Object.keys(FOR_NOBODY_ELSE).sort());
-    assert.deepEqual([...named.keys()].sort(), ["routes/passport.ts", "routes/stampShowcase.ts", "routes/stamps.ts", "routes/wellKnownShare.ts", "services/passport/SharedContextService.ts", "services/passport/UnifiedStampService.ts", "services/telegraph/shareables.ts"]);
+    assert.deepEqual([...named.keys()].sort(), ["routes/passport.ts", "routes/stampShowcase.ts", "routes/stamps.ts", "routes/wellKnownShare.ts", "services/passport/SharedContextService.ts", "services/passport/UnifiedStampService.ts", "services/passport/publicPrints.ts", "services/telegraph/shareables.ts"]);
     const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
     assert.match(read("services/passport/PassportProjectionService.ts"), /buildUnifiedStamps\(sc, userId, isSelf \? undefined : \{ shownTo: viewerId \}\)/);
-    assert.match(read("services/passport/PassportYearbookService.ts"), /buildUnifiedStamps\(sc, userId, perms\.isSelf \? undefined : \{ shownTo: perms\.viewerId \}\)/);
+    assert.match(read("services/passport/PassportYearbookService.ts"), /buildUnifiedStamps\(sc, userId, \{ shownTo: perms\.isSelf \? userId : perms\.viewerId, includeArtwork: false \}\)/);
     for (const call of read("routes/stamps.ts").match(/formatStamps\(sc, [^;]*?\{[^}]*\}\)/g) ?? []) assert.ok(/thirdParty|placeKeyed: true/.test(call) === /shownTo/.test(call), call);
   });
 
@@ -538,6 +554,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 8, count_only: 3, no_place: 9, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 25, writer: 8, count_only: 3, no_place: 9, admin_raw: 3, maintenance: 6 });
   });
 });

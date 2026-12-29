@@ -7,6 +7,9 @@ import React, { useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Image,
 } from 'react-native';
+import { useStampStyle } from '../../hooks/useStampStyle.ts';
+import { cityDesign } from '../../lib/cityStamps/catalog.ts';
+import { CityStampArtwork } from '../stamps/CityStampArtwork.tsx';
 import { Compass } from 'lucide-react-native';
 import type { PassportStamp, StampVerification } from '../../types/models.ts';
 import { PP, PP_LABEL, PP_VALUE, fmtMonthYear } from '../../theme/passportTokens.ts';
@@ -73,7 +76,8 @@ function VerificationMark({ verification }: { verification: StampVerification })
   );
 }
 
-function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => void }) {
+function StampChit({ stamp: base, isOwner, onPress }: { stamp: PassportStamp; isOwner?: boolean; onPress?: () => void }) {
+  const { stamp } = useStampStyle(base, isOwner);
   const accent = kindAccent(stamp.kind);
   // Load state belongs to ONE artwork source. Each source change starts a new
   // attempt (`attempt`), so a failure of old artwork (including one delivered
@@ -91,7 +95,8 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
   const onArtError = () =>
     setArt((cur) => (cur.attempt === attempt
       ? { ...cur, attempt: attempt + 1, failures: cur.failures + 1 } : cur));
-  const showArt = !!artUri && art.failures < (thumb ? 2 : 1);
+  const showArt = !cityDesign(stamp)?.scene && !stamp.personalStyle && !!artUri && art.failures < (thumb ? 2 : 1);
+  const city = showArt ? null : cityDesign(stamp);
   const verification = stampVerification(stamp);
   const handlePress = () => {
     // §32 stamp_viewed — ids/enums only, never the stamp label text.
@@ -104,17 +109,21 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
       onPress={handlePress}
       accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`} accessibilityValue={spokenValue([!showArt && stamp.sublabel, stamp.earnedAt && fmtMonthYear(stamp.earnedAt)].filter(Boolean).join(', '))}
     >
-      {/* Top artwork area — AI artwork when available, colored placeholder otherwise */}
+      {/* Use the same destination print as the grid after either image fails. */}
       {showArt ? (
         <View style={[ch.artArea, { backgroundColor: accent, padding: 0 }]}>
           <Image
             key={attempt}
             source={{ uri: artUri }}
             style={ch.artImage}
-            resizeMode="cover"
+            resizeMode="contain"
             onError={onArtError}
             accessibilityIgnoresInvertColors
           />
+        </View>
+      ) : city ? (
+        <View style={[ch.artArea, { padding: 0 }]}>
+          <CityStampArtwork personal={stamp.personalStyle ?? undefined} design={city} size={ART_H} />
         </View>
       ) : (
         <View style={[ch.artArea, { backgroundColor: accent }]}>
@@ -225,6 +234,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
           <>
             {shown.map((stamp) => (
               <StampChit
+                isOwner={isOwner}
                 key={stamp.id}
                 stamp={stamp}
                 onPress={() => onStampPress?.(stamp)}

@@ -29,7 +29,9 @@ export function mapInvitePreviewToScreenState(result: InvitePreviewResult): Scre
     if (result.goneReason === 'trip_inactive') {
       return { kind: 'gone_inactive', tombstone: result.goneTripInfo };
     }
-    const message = 'This invite link has expired or been revoked.';
+    const message = result.goneReason === 'missing'
+      ? 'This invitation is invalid or no longer available.'
+      : 'This invite link has expired or been revoked.';
     return { kind: 'gone', message };
   }
   if (!result.data) {

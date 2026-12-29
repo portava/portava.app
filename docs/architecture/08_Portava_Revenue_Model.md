@@ -134,14 +134,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8803#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8820#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8782#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8799#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:7447#const isNightlife` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7426#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
@@ -167,7 +167,7 @@ A scheduled fee alone provides no evidence that a traveller was charged.
 writers:
 
 - `PATCH /rent-a-buddy/admin/buddies/:buddyId/level` — which validates against
-  `['standard', 'pro', 'elite']` (`routes/rentABuddy.ts:4649`), and
+  `['standard', 'pro', 'elite']` (`artifacts/api-server/src/routes/rentABuddy.ts:6583#if (!['standard', 'pro', 'elite'].includes(level))`), and
 - `POST /rent-a-buddy/admin/profiles/:id/city-ambassador` — which sets
   `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2507`).
 
@@ -232,7 +232,7 @@ of any pricing floor that would protect the take rate.
 ### 3.2 In-app and cash amounts
 
 The booking route maps `deposit_plus_cash` to a zero in-app share and a prepaid booking to
-the full amount (`routes/rentABuddy.ts:2344#const { depositUsd, cashBalanceUsd } = splitBookingPayment(`).
+the full amount (`routes/rentABuddy.ts:2323#const { depositUsd, cashBalanceUsd } = splitBookingPayment(`).
 The shared calculation rounds the total to cents and assigns the whole amount to one side
 (`services/rentBuddy/PricingService.ts:208#export function splitBookingPayment(`).
 Marketplace pricing uses that same calculation for full and cash bookings
@@ -240,7 +240,7 @@ Marketplace pricing uses that same calculation for full and cash bookings
 `services/rentBuddy/PricingService.ts:279#splitBookingPayment(input.totalUsd`).
 
 A city rule can require full in-app payment. The booking guard checks `require_full_in_app`
-(`routes/rentABuddy.ts:1730#if (r.require_full_in_app`) and returns the error code
+(`routes/rentABuddy.ts:1709#if (r.require_full_in_app`) and returns the error code
 `full_payment_required` for an incompatible mode. The split itself does not establish collection.
 
 ### 3.3 No money moves

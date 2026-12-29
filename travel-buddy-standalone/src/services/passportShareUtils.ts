@@ -14,7 +14,7 @@ export function makeDeepLink(username: string): string {
 }
 
 export function makeWebFallback(username: string): string {
-  return canonicalUrl(`/u/${encodeURIComponent(username)}`);
+  return canonicalUrl('/u/' + encodeURIComponent(username));
 }
 
 /** Ensure the URI has exactly one file:// prefix regardless of what captureRef returns. */

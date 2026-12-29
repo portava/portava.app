@@ -60,15 +60,15 @@
  * Exit 0 → every writerless read is on the ratchet with a stated reason.
  * Exit 1 → a new one appeared, or a ratcheted one was fixed and not struck off.
  */
-import { resolve, dirname, relative } from "node:path"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; // one line so cited lines hold
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
-  extractTableAccess,
-  collectStringLiterals,
+  extractTableAccess, collectStringLiterals,
   listSourceFiles,
-  extractSqlWrittenTables,
-  extractViewNames,
-  listSqlFiles,
+  extractSqlWrittenTables, extractViewNames, listSqlFiles,
 } from "./lib/tableAccessExtract.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -373,6 +373,35 @@ export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): S
   }));
 }
 
+/**
+ * The stamp save RPC lives in separately reviewed SQL outside the release list.
+ * Count only the table written by that exact body, and only while the server
+ * calls it. Attribution here says nothing about installation in a given DB.
+ */
+export function stampStyleWriters(root = API_ROOT): Set<string> {
+  const sql = resolve(root, "qualification/app-links/4463_passport_stamp_styles.sql");
+  const digest = createHash("sha256").update(readFileSync(sql)).digest("hex");
+  if (digest !== "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2") {
+    throw new Error("Stamp style RPC differs from the reviewed 4463 SQL");
+  }
+  const route = resolve(root, "src/routes/stamps.ts");
+  const source = ts.createSourceFile(route, readFileSync(route, "utf8"), ts.ScriptTarget.Latest);
+  function callsSave(node: ts.Node): boolean {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const { expression: client, name } = node.expression;
+      const rpc = node.arguments[0];
+      if (ts.isIdentifier(client) && client.text === "sc" && name.text === "rpc" &&
+          rpc && ts.isStringLiteralLike(rpc) && rpc.text === "save_passport_stamp_style") {
+        return true;
+      }
+    }
+    return ts.forEachChild(node, callsSave) === true;
+  }
+  const table = "passport_stamp_styles";
+  return callsSave(source) && extractSqlWrittenTables([sql]).has(table)
+    ? new Set([table]) : new Set<string>();
+}
+
 async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose");
 
@@ -380,6 +409,7 @@ async function main(): Promise<void> {
   const elsewhere = extractTableAccess(WRITER_ONLY_DIRS, REPO_ROOT);
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
+  const stampWriters = stampStyleWriters();
   // A VIEW is never written directly; reading one with no writer is not a defect.
   const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
@@ -387,6 +417,7 @@ async function main(): Promise<void> {
     ...server.writes.keys(),
     ...elsewhere.writes.keys(),
     ...sqlWritten,
+    ...stampWriters,
     ...views,
   ]);
 
@@ -396,6 +427,9 @@ async function main(): Promise<void> {
       `(${server.writes.size} server TS, ${elsewhere.writes.size} client/scripts TS, ${sqlWritten.size} SQL, ` +
       `${views.size} view(s) excluded).`,
   );
+  if (stampWriters.size) {
+    console.log("  passport_stamp_styles has a save RPC in separate SQL 4463 outside the approved migration list.");
+  }
   if (server.sawDynamicFrom || elsewhere.sawDynamicFrom) {
     console.log(
       "  note: at least one dynamic .from(expr) was seen, so writer attribution is incomplete.\n" +

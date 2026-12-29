@@ -3,16 +3,18 @@
  * Owner sees visibility controls (Public / Friends only / Private)
  * and a display_on_passport toggle. Non-owner view is read-only.
  */
+import { FormScrollView } from '../ui/FormScrollView.tsx';
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { X, Link, Route, Globe } from 'lucide-react-native';
 import { journeysHref, myWorldHref } from '../../features/passport/passportNav.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
-import { StampArtwork } from '../StampArtwork.tsx';
+import { cityDesign } from '../../lib/cityStamps/catalog.ts';
+import { StampPersonalizer } from './StampPersonalizer.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
 import { useStampSettings } from '../../hooks/useStampSettings.ts';
@@ -48,7 +50,7 @@ interface Props {
 
 export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpdated, username }: Props) {
   const { pending, notice, locked, change, retry } = useStampSettings(visible ? stamp : null, isOwner, onStampUpdated);
-  const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
 
   // The hero and share card already use the same expo-image cache.
@@ -98,14 +100,15 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             <X size={20} color={color.ink} />
           </Pressable>
 
-          <ScrollView
+          <FormScrollView automaticallyAdjustKeyboardInsets
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.body}
             bounces={false}
           >
             {/* Artwork */}
             <View style={styles.artworkWrap}>
-              <StampArtwork stamp={legacy} size={120} />
+              <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={cityDesign(legacy) ? 180 : 120} />
             </View>
 
             {/* Name + rarity */}
@@ -295,13 +298,13 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 </Pressable>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
         </Pressable>
       </Pressable>
 
       {/* Off-screen StampShareCard — captured by useStampShare for the native share sheet */}
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard key={stamp.id} stamp={legacy} visibility="public" username={username ?? undefined} onArtworkSettled={onArtworkSettled} />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} username={username ?? undefined} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </Modal>
   );
@@ -325,7 +328,7 @@ const styles = StyleSheet.create({
   },
   closeBtn: { position: 'absolute', right: space.md, top: space.md, zIndex: 10, padding: 4 },
   body: { padding: space.xl, paddingTop: space.xl + 8, gap: space.sm, alignItems: 'center' },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

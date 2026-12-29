@@ -7,7 +7,8 @@ import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
-import { requestDeadline } from '../lib/requestDeadline.ts'; import { beginVisiblePage, readInBackground, visiblePagesSettled } from './discoveryRequests.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts'; import { beginVisiblePage, readFirstPage, readInBackground, visiblePagesSettled } from './discoveryRequests.ts';
+import { stagingStartup } from '../lib/stagingWake.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
@@ -807,7 +808,11 @@ export async function getDiscoveryPlaces(
   });
   if (walk) params.set('walk', walk);
   const requested = currentDiscoveryScope();
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal); const endVisiblePage = request?.onScreen ? beginVisiblePage() : undefined;
+  const foreground = page === 1 && request?.onScreen;
+  const endVisiblePage = request?.onScreen ? beginVisiblePage() : undefined;
+  const startup = stagingStartup(request?.signal);
+  if (startup) await startup;
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal);
   try {
     const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -823,11 +828,21 @@ export async function getDiscoveryPlaces(
       }
       return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
     };
-    const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: deadline.signal };
-    const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+    const read = async (budget: typeof deadline) => {
+      const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: budget.signal };
+      const res = await budget.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+      const body: unknown = res.ok ? await budget.wait(() => res.json()) : undefined;
+      return { res, body };
+    };
+    const { res, body } = foreground
+      ? await readFirstPage(deadline, read, ({ res, body }) => {
+          if (!res.ok) return [502, 503, 504].includes(res.status);
+          const places = (body as { places?: unknown } | null)?.places;
+          return Array.isArray(places) && !places.length && parseRefusal(body)?.code === 'overpass_unavailable';
+        }, () => isCurrentDiscoveryScope(lease.scope))
+      : await read(deadline);
     if (walk && page > 1 && res.status === 409) return restart();
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    const body = (await deadline.wait(() => res.json())) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.

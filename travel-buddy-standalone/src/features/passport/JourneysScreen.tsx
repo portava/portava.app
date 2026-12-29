@@ -399,7 +399,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Gathering your journeys…</Text>
+      <Text style={s.centerText}>Loading journeys…</Text>
     </View>
   );
 }
@@ -417,14 +417,14 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   );
 }
 
-function EmptyView() {
+function EmptyView({ visiting }: { visiting: boolean }) {
   return (
     <View style={s.center}>
       <RouteIcon size={icon.s26} color={color.mute} />
       <Text style={s.centerTitle}>No journeys yet</Text>
       <Text style={s.centerText}>
-        As you complete Trips and root memories and stamps to them, your travel
-        history — year by year, country by country — appears here.
+        {visiting ? 'There are no journeys to show for this traveler.' :
+          'Completed trips and their memories and stamps will appear here.'}
       </Text>
       <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel="Explore the Map">
         <Compass size={icon.s16} color={color.paper} />
@@ -512,7 +512,7 @@ function JourneyContent({
         contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.subtitle}>Your travel history, year by year</Text>
+        <Text style={s.subtitle}>{targetUserId ? 'Travel history, year by year' : 'Your travel history, year by year'}</Text>
 
         {loading ? (
           <LoadingView />
@@ -525,14 +525,15 @@ function JourneyContent({
             <Text style={s.centerText}>These journeys aren&apos;t viewable right now.</Text>
           </View>
         ) : isEmpty ? (
-          <EmptyView />
+          <EmptyView visiting={!!targetUserId} />
         ) : (
           <>
             {/* Coarse-location assurance (§23 / TABLE 25) */}
             <View style={s.privacyNote}>
               <MapPin size={icon.s14} color={color.mute} />
               <Text style={s.privacyText}>
-                Countries, cities and places only — your exact locations are never shown.
+                {targetUserId ? 'Only countries, cities and places are shown. Exact locations stay private.' :
+                  'Countries, cities and places only — your exact locations are never shown.'}
               </Text>
             </View>
 

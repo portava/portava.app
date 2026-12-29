@@ -19,13 +19,13 @@
  * Association files
  * ─────────────────
  * Apple and Google verify deep links by fetching these two files over HTTPS
- * from the web origin baked into app.json. The identifiers live in the EAS
- * credential store, not the repo, so they come from deployment env vars:
+ * from the web origin baked into app.json. Deployment settings identify
+ * the signed apps that may handle links:
  *
- *   APPLE_APP_ID_PREFIX   Apple Developer Team ID (e.g. "A1B2C3D4E5"),
+ *   APPLE_APP_ID_PREFIX   App ID prefix from the signed application-identifier,
  *                         prefixed onto the bundle id to form the AASA appID.
- *   ANDROID_CERT_SHA256   Signing-cert SHA-256 fingerprint(s), colon-separated
- *                         hex; comma-separate multiple certs.
+ *   ANDROID_CERT_SHA256   SHA-256 of each installed APK signer, comma separated.
+ *                         Check Play App Signing separately from direct APKs.
  *
  * When a value is missing we return 503 rather than a syntactically valid
  * file with placeholder IDs: a wrong appID/fingerprint makes Apple and Google
@@ -66,7 +66,10 @@ const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"];
+const APP_LINK_PATHS = [
+  "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*", "/trips/*",
+  "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+];
 
 /** Shared-cache lifetime for share pages (~5 min). */
 const SHARE_PAGE_CACHE = "public, max-age=300";
@@ -95,16 +98,21 @@ function requestOrigin(req: any): string {
 
 // ── /.well-known/apple-app-site-association ──────────────────────────────────
 
-router.get("/.well-known/apple-app-site-association", (_req, res) => {
-  const teamId = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+export function hasAppleAppIdPrefix(prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim()) {
+  return /^[A-Z0-9]{10}$/.test(prefix);
+}
 
-  if (!teamId) {
+router.get("/.well-known/apple-app-site-association", (_req, res) => {
+  const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+
+  if (!hasAppleAppIdPrefix(prefix)) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "APPLE_APP_ID_PREFIX (Apple Team ID) is not set on this deployment.",
+        message: "APPLE_APP_ID_PREFIX is missing or invalid.",
       });
     return;
   }
@@ -113,7 +121,7 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
     applinks: {
       // `details` supersedes the legacy `apps` key, which must stay empty.
       apps: [],
-      details: [{ appID: `${teamId}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
+      details: [{ appID: `${prefix}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
     },
   };
 
@@ -131,16 +139,17 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
 router.get("/.well-known/assetlinks.json", (_req, res) => {
   const fingerprints = (process.env.ANDROID_CERT_SHA256 || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
-  if (fingerprints.length === 0) {
+  if (!fingerprints.length || fingerprints.some((fp) => !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fp))) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "ANDROID_CERT_SHA256 (signing certificate fingerprint) is not set on this deployment.",
+        message: "ANDROID_CERT_SHA256 is missing or invalid.",
       });
     return;
   }
@@ -178,6 +187,26 @@ interface SharePageData {
   kicker?: string;
 }
 
+// Temporary bridge for iOS personal-team builds. Keep it same-origin for Helmet's
+// script policy. The server already validated and encoded the button destination.
+// Never reconstruct an app URL from the page query or store invitation tokens.
+const IOS_OPEN_SCRIPT = `(() => {
+  if (location.hostname !== "rumazi.com" || window.top !== window || document.visibilityState !== "visible") return;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!ios) return;
+  const nav = performance.getEntriesByType?.("navigation")[0];
+  if (nav && nav.type !== "navigate") return;
+  const link = document.querySelector("a[data-open-rumazi]");
+  if (!link || !link.href.startsWith("travelbuddy://")) return;
+  try { location.assign(link.href); } catch {}
+})();`;
+
+router.get("/open-rumazi.js", (_req, res) => {
+  res.type("application/javascript").set("Cache-Control", "no-store")
+    .send(hasAppleAppIdPrefix() ? "" : IOS_OPEN_SCRIPT);
+});
+
 function buildSharePageHtml(d: SharePageData): string {
   const safeTitle = escapeHtml(d.title);
   const safeDesc = escapeHtml(d.description);
@@ -191,6 +220,7 @@ function buildSharePageHtml(d: SharePageData): string {
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${safeTitle}</title>
+${hasAppleAppIdPrefix() ? "" : '<script defer src="/open-rumazi.js" referrerpolicy="no-referrer"></script>'}
 <meta name="description" content="${safeDesc}"/>
 ${robots}
 <meta property="og:type" content="${escapeHtml(d.ogType ?? "profile")}"/>
@@ -218,10 +248,11 @@ ${robots}
 <body>
 <div class="card">
   <div class="kicker">${escapeHtml(d.kicker ?? `${APP_NAME.toUpperCase()} · PASSPORT`)}</div>
+  ${!d.noindex && !d.ogType ? '<img style="width:100%;height:auto;margin-top:18px" width="1200" height="630" src="' + safeImage + '" alt="Shared Passport artwork"/>' : ""}
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
-  <a class="btn" href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
-  <p class="store">Don&#39;t have the app yet? Get ${escapeHtml(APP_NAME)} from the App Store or Google Play, then open this link again.</p>
+  <a class="btn" data-open-rumazi href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
+  <p class="store">Open this link on a device with ${escapeHtml(APP_NAME)} installed.</p>
 </div>
 </body>
 </html>`;
@@ -315,7 +346,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     title = `${name} · ${APP_NAME} Passport`;
     const bio = (((profile as any).bio as string | null) ?? "").trim();
     description = bio ? bio.slice(0, 200) : `Check out @${handle}'s travel passport on ${APP_NAME}.`;
-    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png`;
+    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png${stampQuery}`;
   }
 
   res
@@ -353,12 +384,12 @@ router.get("/passport/:username", shareHandler);
 // existence *is* the secret. (The profile pages above may 404 because handles
 // are a public, enumerable namespace — a different trade-off, made earlier.)
 //
-// og:image is the same generic branded render for every entity. Per-entity OG
-// images are explicitly out of scope; /api/users/_/og-image.png resolves no
-// profile and so returns renderOgPng(null), the brand card, cached 600s.
+// A public stamp can link to its own preview. All other entities use the
+// generic brand image, which resolves no profile.
 
 /** Anonymous-visible facts about an entity. Absent ⇒ render the generic card. */
 interface ResolvedEntity {
+  stampOwner?: string;
   title: string;
   description: string;
 }
@@ -484,12 +515,19 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at, host_id")
+        .select("title, description, visibility, state, city, country, starts_at, age_min, age_max, trust_score_min, verified_only, host_id")
         .eq("id", id)
         .maybeSingle();
       if (!data || data.host_id === null) return null; // without a host it is open to nobody new
       if (data.visibility !== "public" || await ownerRefused(sc, data.host_id, "event link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
+      // A preview has no signed-in viewer to check against the host's restrictions.
+      if (data.verified_only || data.age_min != null || data.age_max != null || Number(data.trust_score_min) > 0) {
+        return {
+          title: `Event · ${APP_NAME}`,
+          description: `Open ${APP_NAME} to check whether this event is available to your account.`,
+        };
+      }
       const where = joinPlace(data.city, data.country);
       const blurb = clamp(data.description, 200);
       return {
@@ -566,6 +604,11 @@ const ENTITY_SPECS: EntitySpec[] = [
 
       if (!await mayShowCollectedStamps(sc, data.user_id) || await passportAudience(sc, data.user_id, null) !== "open") return null; // nor out of a passport that is closed to visitors, as GET /stamps/:stampId
       let name = clamp(data.title_override, 60);
+      const { data: owner, error: ownerError } = await sc.from("profiles")
+        .select("id, handle, passport_visibility, is_private, account_status").eq("id", data.user_id).maybeSingle();
+      if (ownerError || !owner) return null;
+      const audience = await resolveProfileVisibility(sc, null, data.user_id, owner);
+      if (audience.visibility !== "full" || audience.privacySettings?.show_stamps === false) return null;
       if (!name && data.stamp_definition_id) {
         // One extra primary-key lookup, only for stamps already proven public.
         const { data: def } = await sc
@@ -578,6 +621,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       const view = await readStampPresenceView(sc, [data as any], undefined, { shownTo: null }); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
+        stampOwner: typeof owner?.handle === "string" && /^[a-z0-9_]+$/i.test(owner.handle) ? owner.handle : undefined,
         title: `${name || "Stamp"} · ${APP_NAME} Passport`,
         description: where
           ? `A passport stamp earned in ${where} on ${APP_NAME}.`
@@ -704,7 +748,9 @@ function makeEntityShareHandler(spec: EntitySpec) {
             resolved?.description ??
             `Open this link in ${APP_NAME} to see it. Trips, stamps, events and postcards from travelers around the world.`,
           pageUrl,
-          imageUrl: `${origin}/api/users/_/og-image.png`,
+          imageUrl: resolved?.stampOwner
+            ? `${origin}/api/users/${encodeURIComponent(resolved.stampOwner)}/og-image.png?stamp=${encodeURIComponent(id)}`
+            : `${origin}/api/users/_/og-image.png`,
           deepLink,
           noindex: resolved === null || share.sent,
           ogType: "website",

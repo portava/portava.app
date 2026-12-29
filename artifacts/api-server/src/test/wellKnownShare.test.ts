@@ -211,7 +211,10 @@ describe("A: /.well-known/apple-app-site-association", () => {
     assert.deepEqual(body.applinks.apps, [], "legacy apps key must stay empty");
     assert.equal(body.applinks.details.length, 1);
     assert.equal(body.applinks.details[0].appID, "A1B2C3D4E5.com.passporttravelbuddy.app");
-    assert.deepEqual(body.applinks.details[0].paths, ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"]);
+    assert.deepEqual(body.applinks.details[0].paths, [
+      "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*",
+      "/trips/*", "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+    ]);
   });
 });
 
@@ -227,7 +230,8 @@ describe("B: /.well-known/assetlinks.json", () => {
   });
 
   it("returns the statement list with all comma-separated fingerprints when configured", async () => {
-    process.env.ANDROID_CERT_SHA256 = "AA:BB:CC, DD:EE:FF";
+    const signers = ["AA", "DD"].map(byte => Array(32).fill(byte).join(":"));
+    process.env.ANDROID_CERT_SHA256 = signers.join(", ").toLowerCase();
     const { status, headers, text } = await getReq("/.well-known/assetlinks.json");
     assert.equal(status, 200);
     assert.match(headers["content-type"] ?? "", /application\/json/);
@@ -235,7 +239,7 @@ describe("B: /.well-known/assetlinks.json", () => {
     assert.equal(body.length, 1);
     assert.deepEqual(body[0].relation, ["delegate_permission/common.handle_all_urls"]);
     assert.equal(body[0].target.package_name, "com.passporttravelbuddy.app");
-    assert.deepEqual(body[0].target.sha256_cert_fingerprints, ["AA:BB:CC", "DD:EE:FF"]);
+    assert.deepEqual(body[0].target.sha256_cert_fingerprints, signers);
   });
 });
 
@@ -258,7 +262,8 @@ describe("C: GET /u/:username for a public profile", () => {
     assert.match(text, /<meta property="og:description" content="Chasing sunsets\."\/>/);
     assert.match(text, /og:image" content="[^"]*\/api\/users\/wanderer\/og-image\.png"/);
     assert.match(text, /href="travelbuddy:\/\/passport\/@wanderer"/, "deep-link button present");
-    assert.match(text, /App Store or Google Play/, "store-fallback copy present");
+    assert.match(text, /Open this link on a device with/, "install guidance");
+    assert.match(text, /<img [^>]*src="[^"]*\/api\/users\/wanderer\/og-image\.png"/, "public web preview visible");
   });
 
   it("shows @handle (not the real name) when the owner has not opted in", async () => {
@@ -386,6 +391,18 @@ describe("E: entity share landing pages", () => {
     assert.match(text, new RegExp(`og:url" content="http[^"]*/trips/${EID}"`), "og:url keeps the web segment");
   });
 
+  it("keeps restricted event details out of previews while preserving the app link", async () => {
+    for (const gate of [{ age_min: 18 }, { age_max: 30 }, { trust_score_min: "65.00" }, { verified_only: true }]) {
+      _setTestServiceClient(makeEntitySc({
+        events: [{ id: EID, title: "SECRET-EVENT", description: "SECRET-DESC", visibility: "public", state: "open", ...gate }],
+      }) as any);
+      const r = await getReq(`/event/${EID}`);
+      assert.doesNotMatch(r.text, /SECRET-/);
+      assert.match(r.text, /available to your account/);
+      assert.ok(r.text.includes(`travelbuddy://event/${EID}`));
+    }
+  });
+
   it("renders a public event, place, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({
       events: [{ id: EID, title: "Jazz Night", description: "Live sets until 2am.", visibility: "public", state: "open", city: "Lisbon", country: "PT" }],
@@ -410,12 +427,23 @@ describe("E: entity share landing pages", () => {
     _setTestServiceClient(makeEntitySc({
       user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
       stamp_definitions: [{ id: "def-1", name: "Lisbon Explorer" }],
+      profiles: [publicProfile()],
     }) as any);
     r = await getReq(`/stamp/${EID}`);
     assert.match(r.text, /og:title" content="Lisbon Explorer · Rumazi Passport"/, "falls back to the catalog name");
+    assert.ok(r.text.includes(`/api/users/wanderer/og-image.png?stamp=${EID}`));
   });
 
   // ── private entities ──────────────────────────────────────────────────────
+
+  it("does not reveal an owner handle or stamp art in a private passport link", async () => {
+    _setTestServiceClient(makeEntitySc({
+      profiles: [publicProfile({ is_private: true, passport_visibility: "private" })],
+      user_stamps: [{ id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" }],
+    }) as any);
+    const { text } = await getReq(`/stamp/${EID}`);
+    assert.doesNotMatch(text, /Withheld stamp|wanderer|og-image\.png\?stamp=/);
+  });
 
   it("withholds the stamp title when its owner hides their collection", async () => {
     _setTestServiceClient(makeEntitySc({
@@ -927,11 +955,18 @@ describe("H: trip invite landing page", () => {
 // ── I. stamp links open the app, and the button keeps what the link carried ──
 
 describe("I: stamp app links", () => {
-  it("app.json lists the stamp path for Android beside the Apple paths", () => {
-    const config = JSON.parse(readFileSync(new URL("../../../../travel-buddy-standalone/app.json", import.meta.url), "utf8"));
-    const verified = config.expo.android.intentFilters.filter((f: any) => f.autoVerify).flatMap((f: any) => f.data);
-    assert.deepEqual(verified.filter((d: any) => d.pathPrefix === "/stamp"),
-      [{ scheme: "https", host: "rumazi.com", pathPrefix: "/stamp" }]);
+  it("keeps the two mobile platforms on the same Rumazi routes", async () => {
+    const { expo } = JSON.parse(readFileSync(new URL("../../../../travel-buddy-standalone/app.json", import.meta.url), "utf8"));
+    assert.deepEqual(expo.ios.associatedDomains, ["applinks:rumazi.com"]);
+    const filters = expo.android.intentFilters.filter((f: any) => f.autoVerify);
+    assert.equal(filters.length, 1);
+    const data = filters[0].data;
+    assert.deepEqual(data.map((d: any) => d.host).filter(Boolean), ["rumazi.com"]);
+    assert.deepEqual(data.map((d: any) => d.scheme).filter(Boolean).sort(), ["http", "https"]);
+    const routes = data.flatMap((d: any) => d.pathPrefix ? [d.pathPrefix + "*"] : d.path ? [d.path] : []);
+    process.env.APPLE_APP_ID_PREFIX = "A1B2C3D4E5";
+    const { text } = await getReq("/.well-known/apple-app-site-association");
+    assert.deepEqual(routes, JSON.parse(text).applinks.details[0].paths);
   });
 });
 
@@ -944,6 +979,7 @@ describe("I: the app button keeps the stamp id", () => {
 
   it("carries a valid stamp id into the deep link and og:url", async () => {
     const { text } = await open(`?stamp=${STAMP}`);
+    assert.ok(text.includes(`/api/users/wanderer/og-image.png?stamp=${STAMP}`));
     assert.match(text, new RegExp(`href="travelbuddy://passport/@wanderer\\?stamp=${STAMP}"`));
     assert.match(text, new RegExp(`og:url" content="http[^"]*/u/wanderer\\?stamp=${STAMP}"`));
   });

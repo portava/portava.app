@@ -10,6 +10,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { ExpoConfig } from 'expo/config';
 import appConfig, { isPersonalTeamBuild, withPersonalTeam, PERSONAL_TEAM_ENTITLEMENTS_DROPPED } from '../../../app.config.ts';
 
@@ -65,6 +66,24 @@ describe('withPersonalTeam', () => {
 });
 
 describe('app.config.ts default export', () => {
+  it('uses Rumazi in iOS open prompts for both personal and distribution builds', () => {
+    const config: ExpoConfig = JSON.parse(readFileSync(new URL('../../../app.json', import.meta.url), 'utf8')).expo;
+    const saved = process.env.PORTAVA_PERSONAL_TEAM;
+    try {
+      for (const enabled of ['0', '1']) {
+        process.env.PORTAVA_PERSONAL_TEAM = enabled;
+        const out = appConfig({ config, projectRoot: '/', staticConfigPath: null, packageJsonPath: null });
+        assert.equal(out.ios?.infoPlist?.CFBundleDisplayName, 'Rumazi');
+        assert.equal(out.ios?.infoPlist?.CFBundleName, 'Rumazi');
+        assert.equal(out.ios?.bundleIdentifier, 'com.passporttravelbuddy.app');
+        assert.equal(out.scheme, 'travelbuddy');
+        assert.deepEqual(out.ios?.infoPlist?.LSApplicationQueriesSchemes, ['travelbuddy']);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.PORTAVA_PERSONAL_TEAM; else process.env.PORTAVA_PERSONAL_TEAM = saved;
+    }
+  });
+
   it('with the switch OFF the config is untouched: domains, plugins and no entitlements mod (store builds)', () => {
     const saved = process.env.PORTAVA_PERSONAL_TEAM;
     delete process.env.PORTAVA_PERSONAL_TEAM;

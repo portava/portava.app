@@ -92,7 +92,7 @@ const SHOWCASE_ITEM: ShowcaseStamp = {
   userStampId: 'us-001',
   rank: 1,
   earnedAt: '2024-06-01T00:00:00Z',
-  city: 'Kyoto',
+  city: null, // Non-localized award keeps its catalog image.
   country: 'Japan',
   titleOverride: null,
   definition: {

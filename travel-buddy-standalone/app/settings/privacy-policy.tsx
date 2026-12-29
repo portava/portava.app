@@ -50,22 +50,18 @@ export default function PrivacyInformationScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxxl }]}
       >
         <View style={styles.notice}>
-          <Section title={policy ? 'Published privacy policy' : 'Not an approved privacy policy'}>
+          <Section title={policy ? 'Published privacy policy' : 'About identity checks'}>
             {policy ? <>
               <Paragraph>Read the published privacy policy below. This screen also explains the documented identity-check flow.</Paragraph>
               {externalLink('Read privacy policy', policy)}
             </> : <Paragraph>
-              The available policy text is a draft awaiting owner and legal review. This page explains
-              only the documented identity-check flow; it is not a full privacy policy.
+              This page explains identity checks only. A full privacy policy is not available here yet.
             </Paragraph>}
           </Section>
         </View>
         {linkError ? <Text accessibilityRole="alert" style={styles.body}>{linkError}</Text> : null}
         {providerPolicy ? <Section title="Verification service privacy">{externalLink('Verification service privacy policy', providerPolicy)}</Section> : null}
-        <Section title="Privacy contact">
-          {privacyContact ? externalLink('Contact about privacy', privacyContact)
-            : <Paragraph>A privacy contact has not been supplied here yet.</Paragraph>}
-        </Section>
+        {privacyContact ? <Section title="Privacy contact">{externalLink('Contact about privacy', privacyContact)}</Section> : null}
 
         <Section title="How an identity check works">
           <Paragraph>
@@ -115,18 +111,9 @@ export default function PrivacyInformationScreen() {
           </Paragraph>
         </Section>
 
-        {!policy ? <Section title="What is still awaiting approval">
-          <Paragraph>
-            A full policy needs reviewed text or a published policy URL, the company’s legal name,
-            mailing address, privacy contact and effective date, plus the verification provider’s
-            privacy-policy link. Age-policy choices and retention statements also need review.
-          </Paragraph>
-          <Paragraph>
-            No approved policy is supplied here. Reading this
-            information does not give consent to a new use of your data or start an identity check.
-          </Paragraph>
-        </Section> : null}
-        {!providerPolicy ? <Paragraph>The verification service’s privacy-policy link has not been supplied here yet.</Paragraph> : null}
+        <Paragraph>
+          Reading this information does not give consent to a new use of your data or start an identity check.
+        </Paragraph>
 
         <Section title="Related settings">
           <Pressable

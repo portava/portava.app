@@ -81,7 +81,7 @@ export function PassportQrSheet({
   const [bump, setBump] = useState<BumpState>('idle');
   const [copied, setCopied] = useState(false);
 
-  const { cardRef, share } = usePassportShare(username);
+  const { cardRef, prints, share } = usePassportShare(username);
 
   const payload = username ? buildQrPayload(username) : '';
   const urls = username ? buildShareUrls(username) : null;
@@ -220,6 +220,7 @@ export function PassportQrSheet({
           <View style={s.offscreen} pointerEvents="none">
             <PassportShareCard
               ref={cardRef}
+              prints={prints}
               displayName={projection.firstName}
               username={projection.handle}
               avatarUrl={projection.avatarUrl}

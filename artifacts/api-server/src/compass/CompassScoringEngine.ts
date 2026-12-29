@@ -484,13 +484,36 @@ function finalizeScore(c: ScoreComponents): number {
   return Math.min(100, Math.max(0, raw));
 }
 
-/** Fire-and-forget log to DB. Never throws. */
+export interface ScoreLogRow {
+  viewer_id: string;
+  item_id: string;
+  item_type: string;
+  final_score: number;
+  score_components: Record<string, number>;
+  context_state: string;
+}
+
+// One buffer per ranking run. Keep a bounded request size and at most one
+// outstanding insert per run. This audit trail remains off the response path.
+export async function writeScoreLogs(db: SupabaseClient | null, rows: ScoreLogRow[]): Promise<void> {
+  if (!db) return;
+  const limit = 100;
+  for (let start = 0; start < rows.length; start += limit) {
+    try {
+      await db.from("compass_recommendation_scores").insert(rows.slice(start, start + limit));
+    } catch {
+      // Best effort. Never replay a request with an unknown commit outcome.
+    }
+  }
+}
+
 function logScore(
   db: SupabaseClient | null,
   viewerId: string,
   item: CompassItem,
   result: ScoreResult,
   contextState: string,
+  batch?: ScoreLogRow[],
 ): void {
   if (!db) return;
   const top5 = Object.entries(result.components)
@@ -499,16 +522,16 @@ function logScore(
     .slice(0, 5)
     .reduce((acc, [k, v]) => ({ ...acc, [k]: Math.round(v * 100) / 100 }), {});
 
-  db.from("compass_recommendation_scores")
-    .insert({
-      viewer_id:        viewerId,
-      item_id:          item.id,
-      item_type:        item.type,
-      final_score:      result.finalScore,
-      score_components: top5,
-      context_state:    contextState,
-    })
-    .then(() => {}, () => {});
+  const row = {
+    viewer_id: viewerId,
+    item_id: item.id,
+    item_type: item.type,
+    final_score: result.finalScore,
+    score_components: top5,
+    context_state: contextState,
+  };
+  if (batch) batch.push(row);
+  else void writeScoreLogs(db, [row]);
 }
 
 /**
@@ -530,6 +553,7 @@ export function scoreItem(
   profile: CompassProfile,
   context: CompassContext,
   db: SupabaseClient | null = null,
+  batch?: ScoreLogRow[],
 ): ScoreResult {
   try {
     const components = computeComponents(item, profile, context);
@@ -551,7 +575,7 @@ export function scoreItem(
     }
 
     const result: ScoreResult = { finalScore, components };
-    logScore(db, profile.userId, item, result, context.contextState);
+    logScore(db, profile.userId, item, result, context.contextState, batch);
     return result;
   } catch {
     return {

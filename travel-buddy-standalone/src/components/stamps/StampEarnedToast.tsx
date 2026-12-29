@@ -1,3 +1,5 @@
+import { StampArtwork } from '../StampArtwork.tsx';
+import { toLegacyStamp } from '../../services/passportStampMappers.ts';
 /**
  * StampEarnedToast — bottom-slide celebration toast shown when
  * a new stamp has been earned. Deduplicates seen stamp IDs via
@@ -80,6 +82,7 @@ export function useStampToast() {
 export function StampEarnedToastProvider({ children }: { children: React.ReactNode }) {
   const [queue, setQueue] = useState<PassportStampNew[]>([]);
   const [current, setCurrent] = useState<PassportStampNew | null>(null);
+  const imprint = useRef(new Animated.Value(1)).current;
   const slideAnim = useRef(new Animated.Value(120)).current;
   const timerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,6 +96,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
   }
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);
+    imprint.stopAnimation();
     slideAnim.setValue(120);
   }, [account, slideAnim]);
 
@@ -111,6 +115,11 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
     const [next, ...rest] = queue;
     setQueue(rest);
     setCurrent(next);
+    if (reduceMotion.current) imprint.setValue(1);
+    else {
+      imprint.setValue(0);
+      Animated.timing(imprint, {toValue:1,duration:370,useNativeDriver:true}).start();
+    }
     if (reduceMotion.current) {
       slideAnim.setValue(0); // snap in — no motion
     } else {
@@ -215,9 +224,16 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
           pointerEvents="box-none"
         >
           <View style={styles.inner}>
-            <View style={[styles.iconWrap, { backgroundColor: rarityColor }]}>
+            {current.city && !current.isRevoked ? (
+              <Animated.View style={{opacity:imprint,transform:[
+                {scale:imprint.interpolate({inputRange:[0,.72,1],outputRange:[1.6,.91,1]})},
+                {rotate:imprint.interpolate({inputRange:[0,1],outputRange:['-16deg','-5deg']})}
+              ]}}>
+                <StampArtwork stamp={toLegacyStamp(current)} size={62}/>
+              </Animated.View>
+            ) : <View style={[styles.iconWrap, { backgroundColor: rarityColor }]}>
               <Award size={20} color="#fff" />
-            </View>
+            </View>}
 
             <View style={styles.textWrap}>
               <Text style={styles.title}>Passport Stamp Earned 🌍</Text>

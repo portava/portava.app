@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   REDIRECT_TTL_MS,
   beginSignInRoute,
+  hasPendingLinkLogin,
   routeSignedInViewer,
   clearPostAuthRedirect,
   getPostAuthRedirect,
@@ -28,6 +29,21 @@ describe('postAuthRedirect', () => {
     assert.equal(postAuthDestination(3_000), '/invite/tok123', 'reading twice is safe');
     clearPostAuthRedirect();
     assert.equal(postAuthDestination(4_000), '/(tabs)');
+  });
+
+  it('resumes the post once if the home screen takes over during sign-in', async () => {
+    const paths: string[] = [];
+    setPostAuthRedirect('/post/example');
+    assert.equal(hasPendingLinkLogin(), false);
+    const finish = beginSignInRoute();
+    assert.equal(hasPendingLinkLogin(), true);
+    const unmount = routeSignedInViewer('me', value => paths.push(value));
+    unmount?.();
+    routeSignedInViewer('me', value => paths.push(value));
+    finish({ userId: 'me', onboarding: false });
+    await Promise.resolve();
+    assert.deepEqual(paths, ['/post/example']);
+    assert.equal(hasPendingLinkLogin(), false);
   });
 
   it('waits across a remount and ignores an older attempt even if it finishes last', async () => {

@@ -1,3 +1,4 @@
+import { overlayUri } from '../lib/stampOverlay.ts';
 /**
  * StampPickerSheet — bottom sheet for choosing an optional passport stamp to
  * place on a postcard photo.
@@ -125,7 +126,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
                 <>
                   <Text style={sp.section}>FOR THIS LOCATION</Text>
                   {shownSuggested.map((o) => (
-                    <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
+                    <OptionRow key={o.printId ?? o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}
                 </>
               )}
@@ -133,7 +134,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
                 <>
                   <Text style={sp.section}>YOUR STAMPS</Text>
                   {shownEarned.map((o) => (
-                    <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
+                    <OptionRow key={o.printId ?? o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}
                 </>
               )}
@@ -155,7 +156,7 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
           <ProceduralStamp size={40} label={option.name} ink={color.deep} />
         ) : (
           <Image
-            source={{ uri: option.artworkUrl }}
+            source={{ uri: overlayUri(option.artworkUrl), cache: option.printId ? "reload" : "default" }}
             style={sp.artImg}
             resizeMode="cover"
             onError={() => setArtFailed(true)}
@@ -163,7 +164,7 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
         )}
       </View>
       <View style={sp.rowBody}>
-        <Text style={sp.rowName} numberOfLines={1}>{option.name}</Text>
+        <Text style={sp.rowName} numberOfLines={1}>{option.name}{option.printId ? ' · Passport print' : ''}</Text>
         {place ? <Text style={sp.rowPlace} numberOfLines={1}>{place}</Text> : null}
       </View>
       {option.rarity ? (

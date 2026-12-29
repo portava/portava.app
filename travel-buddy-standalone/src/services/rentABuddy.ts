@@ -345,7 +345,7 @@ export async function searchBuddies(params: BuddySearchParams): Promise<ApiResul
 
 // ── Buddy profile ─────────────────────────────────────────────────────────────
 
-export async function getBuddyProfile(buddyId: string): Promise<ApiResult<{
+export async function getBuddyProfile(buddyId: string, limitMs = READ_ANSWER_MS): Promise<ApiResult<{
   buddy: BuddyProfile | null;
   packages: BuddyPackage[];
   addons: BuddyAddon[];
@@ -353,7 +353,7 @@ export async function getBuddyProfile(buddyId: string): Promise<ApiResult<{
   availability: BuddyAvailability[];
   savedByMe: boolean;
 }>> {
-  return apiFetch(`/api/rent-a-buddy/buddies/${buddyId}`);
+  return apiFetch(`/api/rent-a-buddy/buddies/${buddyId}`, { limitMs });
 }
 
 export async function getBuddyProfileByUserId(userId: string): Promise<ApiResult<{

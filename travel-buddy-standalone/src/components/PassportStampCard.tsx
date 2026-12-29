@@ -1,3 +1,5 @@
+import { StampArtwork } from './StampArtwork.tsx';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
@@ -50,6 +52,7 @@ function toView(s: PassportStamp): StampView {
 }
 
 export function PassportStampCard({ stamp, rotate = 0, onPress }: { stamp: PassportStamp; rotate?: number; onPress?: () => void }) {
+  if (cityDesign(stamp)) return <StampArtwork stamp={stamp} size={86} rotate={rotate} onPress={onPress} />;
   const v = toView(stamp);
   const tint = v.locked ? color.mute : color.deep;
   return (

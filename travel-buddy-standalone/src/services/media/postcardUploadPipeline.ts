@@ -46,6 +46,8 @@ export const TERMINAL_STAGES: ReadonlySet<PostcardUploadStage> = new Set(['done'
 
 export interface StampOverlayPayload {
   stampDefinitionId: string;
+    printId?: string;
+    printRevision?: number;
   style?: 'original' | 'white' | 'dark' | 'watermark';
   x: number;
   y: number;

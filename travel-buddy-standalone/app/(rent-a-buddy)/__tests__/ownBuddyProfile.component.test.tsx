@@ -49,3 +49,12 @@ it('checkout for myself says so instead of showing the form', async () => {
   expect(await screen.findByText('You cannot book yourself as a Buddy.')).toBeTruthy();
   expect(screen.queryByText('Request Booking')).toBeNull();
 });
+
+it('can show a recovered profile while its calendar is still pending', async () => {
+  const read = jest.mocked(service.getBuddyProfile).mockClear();
+  read.mockResolvedValueOnce({ ok: false, error: 'no_answer', transportFailed: true } as never);
+  jest.mocked(service.getBuddyBlockedDates).mockImplementationOnce(() => new Promise(() => {}));
+  await show(<Profile />, 'me');
+  expect(await screen.findByRole('button', { name: 'Your dashboard' })).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(2);
+});

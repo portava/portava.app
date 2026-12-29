@@ -124,3 +124,11 @@ describe('effectiveEventState — already-started state stays started until ends
     assert.equal(effectiveEventState('started', PAST, PAST), 'completed');
   });
 });
+
+it('ends undated live events after six hours but respects an explicit longer duration', () => {
+  const start = '2026-09-17T05:00:00Z';
+  const end = Date.parse('2026-09-17T11:00:00Z');
+  assert.equal(effectiveEventState('started', start, null, end - 1), 'started');
+  assert.equal(effectiveEventState('started', start, null, end), 'completed');
+  assert.equal(effectiveEventState('started', start, '2026-09-17T16:00:00Z', end), 'started');
+});

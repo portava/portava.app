@@ -6624,10 +6624,10 @@ rows stay W with the reason narrowed to the gate alone.
   the result carries `attention` (consulted, mode, suppressed, reason,
   withheld) and both tool declarations name `tripId`. The trip brief —
   `GET /compass/recommendations?surface=trip&tripId=` — consults the same
-  switch (`routes/compass.ts:4660#tripAttention = await readTripAttention(sc, tripId, user.id);`)
+  switch (`routes/compass.ts:4653#tripAttention = await readTripAttention(sc, tripId, user.id);`)
   after the member partition and before the static safety note, which is
   therefore never withheld, and returns the reading
-  (`routes/compass.ts:4798#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
+  (`routes/compass.ts:4791#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
   (`travel-buddy-standalone/src/components/TripPage.tsx:865#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
@@ -6653,10 +6653,10 @@ rows stay W with the reason narrowed to the gate alone.
   turns a booking's date and start time into an instant in the trip's own
   zone (UTC, and said so, when the trip declares none). The Buddy booking
   route consults it when a `tripId` rides on the request
-  (`routes/rentABuddy.ts:2372#tripFit = await readSlotFit(serviceClient, {`) and
+  (`routes/rentABuddy.ts:2351#tripFit = await readSlotFit(serviceClient, {`) and
   refuses a CONFLICT with `409 trip_time_conflict`, reason
   `TRIP_TEMPORAL_CONFLICT`, the commitments named
-  (`routes/rentABuddy.ts:2382#error: "trip_time_conflict"`); every other verdict
+  (`routes/rentABuddy.ts:2361#error: "trip_time_conflict"`); every other verdict
   rides on the 201. Discovery search takes `tripId`
   (`routes/discoverySearch.ts:192#tripId: ctxTripId,`), reads the windows once
   (`lib/inputAssistance/searchCandidates.ts:801#const read = await readTripWindows(sc, ctx.tripId, userId);`),
@@ -10363,7 +10363,7 @@ count public rows only; each door back on its raw read) each turn the named case
   CompassLiveEngine, planItemAccess) interpolate `PLAN_ITEM_PRIVACY_COLUMNS` and sit outside both that checker and
   this guard. `compass/` is lane L's; nothing regressed (it was never under the live-column check).
 - **F8 (closed in the server; restated 2026-12-28).** The sixth D-65 duplicate door, the Compass proposal confirm in `routes/compass.ts`,
-  asks `findVisibleSourcedPlanItem` like the five Trips doors of §87.3 (`artifacts/api-server/src/routes/compass.ts:2480#findVisibleSourcedPlanItem(sc, proposal.tripId, user.id, "place", proposal.placeId)`): another member's PRIVATE item that the caller may not see is not counted as a duplicate and is not named. The caller's own item is then added on a database with 4480. One without it keeps one live item per trip and source, so there the add fails as not saved, without naming the other item, and the proposal stays open.
+  asks `findVisibleSourcedPlanItem` like the five Trips doors of §87.3 (`artifacts/api-server/src/routes/compass.ts:2481#findVisibleSourcedPlanItem(sc, proposal.tripId, user.id, "place", proposal.placeId)`): another member's PRIVATE item that the caller may not see is not counted as a duplicate and is not named. The caller's own item is then added on a database with 4480. One without it keeps one live item per trip and source, so there the add fails as not saved, without naming the other item, and the proposal stays open.
 - **D-24 sentences.** `lib/discoveryTrustGate.ts` (merged from #640) reads `restrictionSentence()` and keeps no copy;
   `artifacts/api-server/src/test/trustRestrictionDoors.test.ts:563#S3. the gate keeps NO copy of them` pins it, and
   lib/tripTrustGate.ts's header no longer quotes the retired wording.
@@ -11902,7 +11902,7 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 | who liked it, a collection that holds it, the Wall | `artifacts/api-server/src/lib/postLikersGate.ts:172#return await isLiveTripMember(sc, tripId, viewerId);`, `artifacts/api-server/src/routes/collections.ts:539#tripMember.set(key, await isLiveTripMember(`, `artifacts/api-server/src/routes/wall.ts:298#if (isAcceptedMembership(r) && retainedAccessOf(r)` |
 | like, comment, answer, react, bookmark, share, stamp; a comment that only the trip's crew may write | `artifacts/api-server/src/routes/posts.ts:2442#async function checkEngagePermission(`, `artifacts/api-server/src/routes/contentStamps.ts:99#await isLiveTripMember(userClient, p.trip_id, userId)` |
 | being told that somebody mentioned them in such a post | `artifacts/api-server/src/services/tagging/TaggingService.ts:162#const memberSet = new Set((memberRows ?? []).filter(` |
-| a new post or postcard on the trip: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/posts.ts:692#await refuseRetainedTripWrite(res, flagSc, tripId, user.id)`, `artifacts/api-server/src/routes/postcards.ts:304#await refuseRetainedTripWrite(res, sc, p.tripId, user.id)` |
+| a new post or postcard on the trip: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/posts.ts:692#await refuseRetainedTripWrite(res, flagSc, tripId, user.id)`, `artifacts/api-server/src/routes/postcards.ts:321#await refuseRetainedTripWrite(res, sc, p.tripId, user.id)` |
 | an event for a trip: the page, the saved list, collections, translation, calls, an answer, a seat, the queue, a stamp, and every notice about it | `artifacts/api-server/src/lib/eventViewAccess.ts:99#return member?.status === "accepted"`, `artifacts/api-server/src/lib/eventViewAccess.ts:149#TRIP_ROLES.includes(String(m.role)) && retainedAccessOf(m)`, `artifacts/api-server/src/routes/events.ts:4599#retainedAccessOf(row) !== "retained_record_only"` |
 | the crew's view of a passport, read by either of the two: stamps for the crew, availability for the crew, `trip_crew` and `trip_host` | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:517#async function resolveSharedTripRole(` |
 | "we share a trip" as the reason why two people may write to each other; the people offered to write to, and those reachable nearby | `artifacts/api-server/src/lib/messagingPermissions.ts:228#const both = (shared ?? []).some(`, `artifacts/api-server/src/services/interactionPermissions.ts:651#return (shared ?? []).some(`, `artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts:140#const tripIds = [...new Set(`, `artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts:364#retainedAccessOf(row) === "retained_record_only") continue;` |
@@ -12068,8 +12068,8 @@ Every file this report counts and that the repairs of December 28 changed was re
 No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
 Nothing was run on a device or on a hosted database for this review.
 
-- Lines 6651, 6659, 6711 and 6724. A CONFLICT is no longer the only verdict that stops a Buddy booking on a trip. A request sent with `appointmentProtocol` 1, which the app's checkout sends whenever a time is chosen and it is not a layover booking (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:354#appointmentProtocol: 1 as const`), is refused with 409 `trip_fit_unverified` for every verdict except FITS, NOT_CONSULTED included (`artifacts/api-server/src/routes/rentABuddy.ts:2378#if (req.body.appointmentProtocol===1 && tripFit.verdict!=="FITS")`, `artifacts/api-server/src/routes/rentABuddy.ts:2379#return res.status(409).json({error:"trip_fit_unverified",tripFit});`). Only a request without it can still go on with a verdict other than FITS: a CONFLICT is refused there too, and any other verdict is carried on the 201.
-- Lines 6653 and 6731. For a request with `appointmentProtocol` 1 the slot is not placed in the trip's zone or in UTC, but at the exact start in the time zone sent with the booking (`artifacts/api-server/src/routes/rentABuddy.ts:2364#civilAppointment(bookingDate, startTime, req.body.timeZone, req.body.fold)`). TR133 stays W in the count until it is read again.
+- Lines 6651, 6659, 6711 and 6724. A CONFLICT is no longer the only verdict that stops a Buddy booking on a trip. A request sent with `appointmentProtocol` 1, which the app's checkout sends whenever a time is chosen and it is not a layover booking (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:354#appointmentProtocol: 1 as const`), is refused with 409 `trip_fit_unverified` for every verdict except FITS, NOT_CONSULTED included (`artifacts/api-server/src/routes/rentABuddy.ts:2357#if (req.body.appointmentProtocol===1 && tripFit.verdict!=="FITS")`, `artifacts/api-server/src/routes/rentABuddy.ts:2358#return res.status(409).json({error:"trip_fit_unverified",tripFit});`). Only a request without it can still go on with a verdict other than FITS: a CONFLICT is refused there too, and any other verdict is carried on the 201.
+- Lines 6653 and 6731. For a request with `appointmentProtocol` 1 the slot is not placed in the trip's zone or in UTC, but at the exact start in the time zone sent with the booking (`artifacts/api-server/src/routes/rentABuddy.ts:2343#civilAppointment(bookingDate, startTime, req.body.timeZone, req.body.fold)`). TR133 stays W in the count until it is read again.
 
 ## Source review, 29 December 2026
 

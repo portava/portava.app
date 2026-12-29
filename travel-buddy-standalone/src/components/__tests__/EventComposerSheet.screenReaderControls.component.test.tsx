@@ -120,6 +120,17 @@ describe('Header close', () => {
   });
 });
 
+it('announces a missing event title and clears the warning as the title is corrected', async () => {
+  await mountCreate();
+  await fireEvent.press(button('Next'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+  await fireEvent.changeText(titleInput(), '  ');
+  expect(screen.getByText('Title is required')).toBeTruthy();
+  await fireEvent.changeText(titleInput(), 'Walk in the park');
+  expect(screen.queryByText('Title is required')).toBeNull();
+  expectNothingSaved();
+});
+
 describe('Cover removal', () => {
   it.each([
     ['image', 'Remove cover image', true],

@@ -1,3 +1,4 @@
+import { wakeStagingApi, stagingStartup } from '../../lib/stagingWake.ts';
 import { getDiscoveryPlaces, getDiscoveryCategoryCounts, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_FEED_TIMEOUT_MS } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 
@@ -106,17 +107,38 @@ describe('the page on screen goes before the badges', () => {
     expect(await counts).toEqual({ food: 4 });
   });
 
-  it.each(['fails', 'stalls', 'is left'])('lets the badges go when the page %s', async (how) => {
+  it.each(['fails', 'stalls', 'is left', 'is left during retry'])('lets the badges go when the page %s', async (how) => {
     const leave = new AbortController();
     const page = pageOnScreen(leave.signal);
     const counts = badges();
     await flush();
-    if (how === 'fails') sent[0].answer({ ok: false, status: 503 } as Response);
-    if (how === 'stalls') await jest.advanceTimersByTimeAsync(DISCOVERY_FEED_TIMEOUT_MS + 1);
-    if (how === 'is left') { leave.abort(); expect(sent[0].signal?.aborted).toBe(true); }
+    expect(categories()).toEqual(['food']);
+    const attempts = how === 'is left' ? 1 : 2;
+    const unavailable = { ok: false, status: 503 } as Response;
+    if (how === 'stalls') {
+      await jest.advanceTimersByTimeAsync(DISCOVERY_FEED_TIMEOUT_MS + 1);
+      expect(sent[0].signal?.aborted).toBe(true);
+      expect(sent[1].signal?.aborted).toBe(true);
+    } else {
+      if (attempts === 2) {
+        sent[0].answer(unavailable);
+        await flush();
+        expect(categories()).toEqual(['food', 'food']);
+        expect(sent[1].url.href).toBe(sent[0].url.href);
+      }
+      if (how === 'fails') sent[1].answer(unavailable);
+      else {
+        leave.abort();
+        expect(sent[attempts - 1].signal?.aborted).toBe(true);
+      }
+    }
     expect((await page).ok).toBe(false);
-    for (let i = 1; i < 8; i++) { await flush(); sent[i].answer(answer(2)); }
+    for (let i = 0; i < EVERY_CATEGORY.length; i++) {
+      await flush();
+      sent[attempts + i].answer(answer(2));
+    }
     expect(Object.keys(await counts).sort()).toEqual(EVERY_CATEGORY);
+    expect(sent).toHaveLength(attempts + EVERY_CATEGORY.length);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -161,4 +183,109 @@ describe('the page on screen goes before the badges', () => {
     expect(await counts).toEqual({});
     expect(sent).toHaveLength(4);
   });
+});
+
+const filters = { radiusKm: 10, openNow: false, minRating: null };
+function visibleFood(controller = new AbortController()) {
+  return getDiscoveryPlaces('Melbourne', 'food', filters, 1, 'in_city', 'any', null, null,
+    -37.81, 144.96, null, null, false, 'start', { onScreen: true, signal: controller.signal });
+}
+const page = (places: unknown[] = [{ id: 'node/1' }], refusal?: unknown) =>
+  ({ ok: true, status: 200, json: async () => ({ places, total: places.length, refusal }) } as Response);
+const unavailable = { class: 'upstream_unavailable', code: 'overpass_unavailable', coverage: 'partial' };
+
+it('gives the visible page priority, limits background reads to two and cancels stale city counts', async () => {
+  const stop = new AbortController();
+  let show!: (res: Response) => void;
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { show = resolve; }));
+  const food = visibleFood();
+  const badges = getDiscoveryCategoryCounts('Melbourne', filters, 'near_me', 'any', null, null,
+    -37.81, 144.96, stop.signal);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  show(page());
+  expect((await food).ok).toBe(true);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  stop.abort();
+  expect(await badges).toEqual({});
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [, init] of jest.mocked(fetch).mock.calls.slice(1)) expect(init?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('recovers from a stalled Melbourne first page before the original deadline', async () => {
+  globalThis.fetch = jest.fn(async () => page()).mockImplementationOnce(() => new Promise<Response>(() => {}));
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(10_001);
+  expect(await result).toMatchObject({ ok: true, data: { total: 1 } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('keeps both attempts inside the original deadline', async () => {
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(DISCOVERY_FEED_TIMEOUT_MS + 1);
+  expect(await result).toMatchObject({ ok: false, error: expect.stringContaining('too long') });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('does not retry after a city change', async () => {
+  const controller = new AbortController();
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const result = visibleFood(controller);
+  await jest.advanceTimersByTimeAsync(50);
+  controller.abort();
+  expect((await result).ok).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('retries an empty upstream failure once but preserves real results and non-retryable responses', async () => {
+  globalThis.fetch = jest.fn(async () => page()).mockResolvedValueOnce(page([], unavailable));
+  expect(await visibleFood()).toMatchObject({ ok: true, data: { total: 1 } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const response of [page([]), page([{ id: 'node/2' }], unavailable),
+    { ok: false, status: 403 } as Response, { ok: false, status: 429 } as Response]) {
+    globalThis.fetch = jest.fn(async () => response);
+    await visibleFood();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }
+});
+
+it('shares one staging wake-up, cancels stale screens, and leaves the normal deadline for the list', async () => {
+
+  expect(wakeStagingApi()).toBeUndefined();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-staging.onrender.com';
+  let wake!: (res: Response) => void;
+  globalThis.fetch = jest.fn(async () => page()).mockImplementationOnce(() => new Promise<Response>(ok => { wake = ok; }));
+  const ready = wakeStagingApi();
+  expect(wakeStagingApi()).toBe(ready);
+  const stop = new AbortController();
+  const old = stagingStartup(stop.signal);
+  stop.abort();
+  await old;
+  const result = visibleFood();
+  await jest.advanceTimersByTimeAsync(76_000);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(fetch).mock.calls[0][0]).toBe('https://rumazi-staging.onrender.com/api/healthz');
+  wake({ ok: true, json: async () => ({ status: 'ok' }) } as Response);
+  expect((await result).ok).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(wakeStagingApi()).toBeUndefined();
+  expect(jest.getTimerCount()).toBe(0);
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-production-api.onrender.com';
+  await jest.advanceTimersByTimeAsync(901_000);
+  expect(wakeStagingApi()).toBeUndefined();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://rumazi-staging.onrender.com';
+  globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+  const stalled = wakeStagingApi();
+  await jest.advanceTimersByTimeAsync(105_001);
+  await stalled;
+  expect(jest.mocked(fetch).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(jest.getTimerCount()).toBe(0);
 });

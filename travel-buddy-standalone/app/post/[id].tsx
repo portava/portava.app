@@ -11,6 +11,7 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
 import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
 import { SaveButton } from '../../src/components/SaveButton.tsx';
 import { PostSharePreview, postShareTarget } from '../../src/components/PostReferenceCard.tsx';
+import { getPostAuthRedirect, setPostAuthRedirect, clearPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts';
 import { useLocalSearchParams, router } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -303,6 +304,8 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 300);
   }, []);
 
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const returnPath = '/post/' + encodeURIComponent(id ?? '');
   const [retry, setRetry] = useState(0);
   const readEpoch = useRef(0);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -312,6 +315,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
 
   usePrivateFocusEffect(useCallback(() => {
     const epoch = ++readEpoch.current;
+    setNeedsLogin(false);
     setLoading(!!id);
     setPost(null);
     setFetchError(id ? null : 'Post not found.');
@@ -320,9 +324,15 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
         .then(result => {
           if (epoch !== readEpoch.current) return;
           if (result.ok && result.data) {
+            if (getPostAuthRedirect() === returnPath) clearPostAuthRedirect();
             setPost(result.data);
             setCommentCount(result.data.commentCount);
           } else {
+            if (result.errorKind === 'unauthenticated') {
+              setNeedsLogin(true);
+              setFetchError('Sign in to see this post.');
+              return;
+            }
             setFetchError(result.errorKind === 'not_found' ? 'Post not found.' : 'Could not load this post.');
           }
         })
@@ -343,7 +353,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
       setShareMounted(false);
       setImageUnderstandingOpen(false);
     };
-  }, [id, userId, retry]));
+  }, [id, userId, retry, returnPath]));
 
   useEffect(() => () => {
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
@@ -452,7 +462,14 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
           ) : fetchError ? (
             <View style={{gap:space.sm}}>
               <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ ...t.body, color: color.mute }}>{fetchError}</Text>
-              {!!id && <Pressable accessibilityRole="button" style={ov.row} onPress={() => { setFetchError(null); beginAttempt(); setRetry(value => value + 1); }}>
+              {needsLogin ? (
+                <Pressable accessibilityRole="button" style={ov.row} onPress={() => {
+                  setPostAuthRedirect(returnPath);
+                  router.replace('/(auth)/sign-in');
+                }}>
+                  <Text style={ov.rowLabel}>Sign In</Text>
+                </Pressable>
+              ) : !!id && <Pressable accessibilityRole="button" style={ov.row} onPress={() => { setFetchError(null); beginAttempt(); setRetry(value => value + 1); }}>
                 <Text style={ov.rowLabel}>Try Again</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" style={ov.row} onPress={leavePost}>

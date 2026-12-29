@@ -20,6 +20,7 @@ import {
   type BuddyBlockedRange,
 } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { READ_ANSWER_MS } from '../../../src/lib/answerWithin.ts';
 import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -127,10 +128,15 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 }
 
 export default function BuddyProfileScreen() {
-  'use no memo'; const insets = useSafeAreaInsets();
-  const { inset: barInset, onBarLayout } = useStickyBarInset();
   const { userId } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <BuddyDetails key={JSON.stringify([id, userId])} id={id} userId={userId} />;
+}
+
+function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
+  'use no memo';
+  const insets = useSafeAreaInsets();
+  const { inset: barInset, onBarLayout } = useStickyBarInset();
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
     packages: BuddyPackage[];
@@ -146,21 +152,38 @@ export default function BuddyProfileScreen() {
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
   const [reportSheetVisible, setReportSheetVisible] = useState(false);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true); setError(null);
-    const [res, blockedRes] = await Promise.all([
-      getBuddyProfile(id),
-      getBuddyBlockedDates(id),
-    ]);
-    setLoading(false);
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
-    setData(res.data);
-    setSaved(res.data.savedByMe);
-    // Blocked dates are supplementary — a failure here shouldn't block the profile.
-    setBlockedRanges(blockedRes.ok ? blockedRes.data.blocked : []);
+    const current = ++request.current;
+    setLoading(true);
+    setError(null);
+    setBlockedRanges([]);
+    // Vacation dates are supplementary. A slow calendar should not hide the profile.
+    void getBuddyBlockedDates(id).then(result => {
+      if (request.current === current && result.ok) setBlockedRanges(result.data.blocked);
+    }).catch(() => { /* Calendar unavailable. Booking still checks dates on the server. */ });
+    try {
+      const deadline = Date.now() + READ_ANSWER_MS;
+      let res = await getBuddyProfile(id);
+      if (request.current !== current) return;
+      // A fast network failure may retry once, within the original read deadline.
+      const remaining = deadline - Date.now();
+      if (!res.ok && noReply(res) && remaining > 0) res = await getBuddyProfile(id, remaining);
+      if (request.current !== current) return;
+      if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+      setData(res.data);
+      setSaved(res.data.savedByMe);
+    } catch {
+      if (request.current === current) setError('Please try again.');
+    } finally {
+      if (request.current === current) setLoading(false);
+    }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { request.current++; };
+  }, [load]);
 
   // A slow block can finish after the traveler has moved on. Replacing the route then would
   // take them off whatever screen they are using, so wait until they come back here.

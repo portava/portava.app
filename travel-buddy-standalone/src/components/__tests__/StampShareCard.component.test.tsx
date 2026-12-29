@@ -116,7 +116,7 @@ describe('StampShareCard', () => {
 
   it('renders the artwork Image with correct accessibilityLabel when universalArtworkUrl is set', async () => {
     mockResolveArtwork.mockReturnValue(makeArt('rare', 'City'));
-    const stamp = makeStamp({ universalArtworkUrl: 'https://example.com/art.png' });
+    const stamp = makeStamp({ city: null, universalArtworkUrl: 'https://example.com/art.png' });
 
     await render(<StampShareCard stamp={stamp} />);
 

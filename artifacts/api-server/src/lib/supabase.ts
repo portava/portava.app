@@ -19,7 +19,7 @@ export function getServiceClient(fetchOverride?: typeof fetch): SupabaseClient |
   if (!isServiceClientReady) return null; if (builtServiceClient && !fetchOverride) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below); a transport of the caller's own gets a client of its own
   return auditedLayoverClient(createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: { fetch: withV2SchemaCapability(supabaseUrl, fetchOverride ?? globalThis.fetch) },
+    global: { fetch: withV2SchemaCapability(supabaseUrl, limitPostgrestReads(supabaseUrl, fetchOverride ?? globalThis.fetch)) },
   }, !fetchOverride));
 }
 
@@ -113,6 +113,7 @@ let builtServiceClient: SupabaseClient | null = null;
 
 import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPathCache.js";
 
+import { limitPostgrestReads } from "./postgrestReadLimit.js";
 import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
 
 import { guardStorageAddresses } from "./media/storageAddressGuard.js";

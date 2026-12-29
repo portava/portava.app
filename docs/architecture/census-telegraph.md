@@ -10854,7 +10854,7 @@ reverted. No migration, no flag, no database.
   how the interaction engine reads one
   (`artifacts/api-server/src/services/interactionPermissions.ts:788#directMsgOk = viewerFollowsTarget`),
   and how Compass reads a window
-  (`artifacts/api-server/src/routes/compass.ts:4440#const edges = { viewerFollowsOwner: followingSet.has(entry.id), ownerFollowsViewer: followedBySet.has(entry.id) };` — it read `followingSet.has(entry.id) || friendSet.has(entry.id) ? "follower"` when this was written; lead ruling D-103 since, verifier F2 on dc0107eda5, and the raw edges since verifier F1 on 1a0f6b7219).
+  (`artifacts/api-server/src/routes/compass.ts:4441#const edges = { viewerFollowsOwner: followingSet.has(entry.id), ownerFollowsViewer: followedBySet.has(entry.id) };` — it read `followingSet.has(entry.id) || friendSet.has(entry.id) ? "follower"` when this was written; lead ruling D-103 since, verifier F2 on dc0107eda5, and the raw edges since verifier F1 on 1a0f6b7219).
   Two other readers of the same windows run it the other way. Passport maps an inbound follow,
   where the OWNER follows the viewer
   (`artifacts/api-server/src/services/interactionPermissions.ts:742#relationshipLabel = "follower";`),
@@ -11467,7 +11467,7 @@ Telegraph is lane C's again (lanes T1 and T2 merged and closed). This section re
   (`artifacts/api-server/src/routes/telegraphSharedContext.ts:444#return windowRelationshipFromEdges(`,
   `artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts:167#return windowRelationshipFromEdges(`),
   and so does Compass. Passport maps its follow relationship through it too
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2543#export function windowRelationshipFor(`),
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2570#export function windowRelationshipFor(`),
   so §48's "Passport admits no one to a followers window" no longer holds: it admits mutual follows.
 
 ## §50 — Lane C (2026-10-06, wave 5): Compass's direct-thread availability under D-103, and the trip's thread under the retained-record rule. NO ROW MOVES
@@ -11718,9 +11718,9 @@ NOT applied anywhere; no flag, no database write.
   by-handle) and the public profile preview, and lane C's D-103 window door skipped the read; all four are
   closed under ruling P-T1a in §62]**
   (`artifacts/api-server/src/services/telegraph/availabilityInvisibility.ts:108#export async function ownerAvailabilityWithheld(`):
-  Passport — the traveller state (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2230#const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc));`)
-  and the availability and intent aggregate (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2234#permissions.canSeeAvailability && !ownerWithheld`);
-  its consumer variants (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:499#if (await ownerAvailabilityWithheld(ownerId, sc)) return [];`);
+  Passport — the traveller state (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2257#const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc));`)
+  and the availability and intent aggregate (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2261#permissions.canSeeAvailability && !ownerWithheld`);
+  its consumer variants (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:500#if (await ownerAvailabilityWithheld(ownerId, sc)) return [];`);
   shared context's "Both free tonight" (`artifacts/api-server/src/services/passport/SharedContextService.ts:316#!(await ownerAvailabilityWithheld(ownerId, sc))`);
   and the trip and circle availability lists and the trip's best days
   (`artifacts/api-server/src/routes/availability.ts:842#async function crewAvailabilityWithholding(`,
@@ -11962,7 +11962,7 @@ makes the same trade; the release instant is the thing withheld.]**
 
 Separately, and with no behaviour change: §52's P-T1 check in the Passport consumer variants moved three
 lines down, onto the `return` of the same function, so it no longer sits on the line lane C's open diff
-rewrites (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:499#if (await ownerAvailabilityWithheld(ownerId, sc)) return [];`);
+rewrites (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:500#if (await ownerAvailabilityWithheld(ownerId, sc)) return [];`);
 `telegraphInvisibleAvailabilitySiblings` is unchanged and green.
 
 ### 55.2 Row
@@ -12345,12 +12345,12 @@ the route; mutations). No migration, no flag.
   `GET /users/by-handle/:handle`, anonymous callers included
   (`artifacts/api-server/src/routes/follows.ts:1912#buildPassportResponse(!isOwnProfile && (await ownerAvailabilityWithheld(target, sc as any)) ? { ...p, open_to_meet: false } : p,`),
   the public profile preview and the approved follower's full view
-  (`artifacts/api-server/src/routes/passport.ts:362#const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc))`),
+  (`artifacts/api-server/src/routes/passport.ts:365#const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc))`),
   and Travel DNA, which no longer says "Open to meeting travelers"
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2313#buildTravelIdentity(sc, userId, ownerWithheld ? { ...profile, open_to_meet: false } : profile, signals`).
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2340#buildTravelIdentity(sc, userId, ownerWithheld ? { ...profile, open_to_meet: false } : profile, signals`).
   Found while fixing them: lane C's D-103 explicit-window door (merged with #650) did not ask the
   invisibility read at all; a mutual follow read an invisible owner's followers window
-  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2240#const w = ownerWithheld ? null : await loadActiveExplicitWindow(`).
+  (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2267#const w = ownerWithheld ? null : await loadActiveExplicitWindow(`).
   Every door: an unreadable consent read withholds; the owner sees their own
   (`artifacts/api-server/src/test/telegraphOpenToMeetInvisible.test.ts:122#P-T1a`).
 - **F2 → T366 goes to W.** Under the prohibition rule a guard counts only if it covers the full scope; this
@@ -14165,7 +14165,7 @@ re-checked, when, and what is not.
   (`travel-buddy-standalone/src/components/MessageMediaBubble.tsx:128#openMessageVideo({ mediaRef: mediaUrl`).
   `travel-buddy-standalone/src/features/telegraph/media/CompactPlaybackHost.tsx:187#<SharedVideoPlayer` renders it,
   and the root layout mounts the host once, AFTER the Stack and outside every screen and list
-  (`travel-buddy-standalone/app/_layout.tsx:381#<CallSurface /><CompactPlaybackHost />` — line-neutral, import at the
+  (`travel-buddy-standalone/app/_layout.tsx:391#<CallSurface /><CompactPlaybackHost />` — line-neutral, import at the
   foot), the pattern the shipped call pill already uses. §82 declared the root layout NOT-GRADED for this census, and
   that declaration is left standing: T62's verdict is pinned instead by a scoped suite that READS the layout and fails
   if the mount is removed or moved inside the Stack (90.3), so a change that breaks the mount fails CI rather than
@@ -15632,7 +15632,7 @@ Owner ruling 2026-10-17: "Allow users to unarchive conversations." This closes t
 
 **Tests.** `telegraphUnarchive.test.ts` (18 cases), `TelegraphInboxArchived.component.test.tsx` (8) and `inboxArchive.component.test.ts` (9). They were red first, against an empty route and stub modules. Ten server mutations and seven client mutations each turned a case red.
 
-**Rent-a-Buddy: an open question for the owner.** When a booking completes, its thread is archived for both parties unless BOTH chose "stay connected" (`artifacts/api-server/src/routes/rentABuddy.ts:3996#Both parties must call before completion fires`). The code enforces one consequence of that: a completed booking can be called only when both opted in (`artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:80#!!b.stay_connected_traveler && !!b.stay_connected_buddy`).
+**Rent-a-Buddy: an open question for the owner.** When a booking completes, its thread is archived for both parties unless BOTH chose "stay connected" (`artifacts/api-server/src/routes/rentABuddy.ts:3975#Both parties must call before completion fires`). The code enforces one consequence of that: a completed booking can be called only when both opted in (`artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:80#!!b.stay_connected_traveler && !!b.stay_connected_buddy`).
 - Here, unarchive reopens only the caller's own view. The other party stays archived, the booking row is unchanged, and calling is still refused (`artifacts/api-server/src/test/telegraphUnarchive.test.ts:287#calling stays refused after it`).
 - What is unclear: that file's comment says "calls end with messaging". But nothing refuses a message in a completed booking thread without mutual stay-connected, either before this change or after it. Archive has never blocked sends.
 - The question: should messaging after completion, without mutual stay-connected, be refused? If it should, it needs a send gate on the booking's state, not on archived_at. That is not built.

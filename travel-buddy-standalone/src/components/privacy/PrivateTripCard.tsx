@@ -64,7 +64,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
   const ownerHandle = trip.ownerHandle && trip.ownerDisplayName ? `@${trip.ownerHandle}` : null; const open = trip.visitor;
 
   async function handleRequest() {
-    if (pending || busy) return;
+    if (pending || busy || open?.closed) return;
     setBusy(true);
     try {
       setNotice(null);
@@ -105,6 +105,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
           <CachedImage
             source={{ uri: trip.coverImageUrl }}
             style={s.coverImage}
+            fallbackBg={color.deep}
             accessibilityLabel="Trip cover"
           />
         ) : (
@@ -160,7 +161,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
               {busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.cancelLinkText}>Withdraw request</Text>}
             </Pressable>
           </>
-        ) : open && !open.allowJoinRequests ? null : (
+        ) : open && (open.closed || !open.allowJoinRequests) ? null : (
           <Pressable
             style={({ pressed }) => [s.btn, s.btnRequest, pressed && { opacity: 0.8 }]}
             onPress={handleRequest}
@@ -189,6 +190,7 @@ function wallMessage(pending: boolean, open?: VisitorTripDetails): string {
       ? 'Your request is pending. The trip owner must approve you before you can see trip details.'
       : 'This is a private trip. Request access to see the itinerary, dates, and members.';
   }
+  if (open.closed) return 'This trip has ended. Requests to join are closed.';
   if (pending) return 'You asked to join. The host decides who comes along.';
   return open.allowJoinRequests
     ? 'You can see the plans and the people once you are on this trip.'
@@ -203,7 +205,7 @@ function OpenTripFacts({ trip }: { trip: VisitorTripDetails }) {
     <View testID="open-trip-facts">
       {trip.destination ? <Text style={s.wallText}>{trip.destination}</Text> : null}
       {dates ? <Text style={s.wallText}>{dates}</Text> : null}
-      {trip.openToMeet ? <Text style={s.wallText}>Open to meeting other travelers</Text> : null}
+      {!trip.closed && trip.openToMeet ? <Text style={s.wallText}>Open to meeting other travelers</Text> : null}
     </View>
   );
 }
