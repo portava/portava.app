@@ -895,6 +895,8 @@ export async function getDiscoveryCategoryCounts(
   customMinAge?: number | null,
   customMaxAge?: number | null,
   lat?: number | null, lng?: number | null, signal?: AbortSignal,
+  /** Called with the row so far after each category that was counted. The answer at the end stays the one that holds. */
+  onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -938,7 +940,10 @@ export async function getDiscoveryCategoryCounts(
     // "not counted". `coverage: "partial"` is NOT this case — the total it
     // carries is reported if valid, under the same rules as the batch.
     const { refusal, total } = result.data;
-    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[category] = total;
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) {
+      counts[category] = total;
+      if (wanted()) onCount?.({ ...counts });
+    }
   });
   return wanted() ? counts : {};
 }

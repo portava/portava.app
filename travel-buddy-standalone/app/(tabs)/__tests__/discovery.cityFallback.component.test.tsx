@@ -38,6 +38,8 @@ let mockCity: unknown;
 let mockCategory: string | undefined;
 let mockCompassPlace: string | undefined;
 let mockForYouAdd: (card: object) => void;
+/** The filters of the open list, as it was drawn: another object makes it read its places again. */
+const mockListFilters: object[] = [];
 jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
   ...jest.requireActual('../../../src/services/ownedApiRequest.ts'),
   fetchOwnedApi: jest.fn(),
@@ -189,7 +191,7 @@ jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverMo
 // NOTE: intentional stub — must stay exhaustive; the screen imports FilterStrip
 // + SORT_LABELS from this module too (missing exports crash the filters panel).
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: Null, FilterStrip: Null, SORT_LABELS: {},
+  DiscoveryCategoryTab: ({ filters }: { filters: object }) => { mockListFilters.push(filters); return null; }, FilterStrip: Null, SORT_LABELS: {},
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/discovery/PlaceDetailSheet', () => ({
@@ -410,19 +412,83 @@ describe('DiscoveryHub — the fallback is the last known city', () => {
 
 describe('Category link', () => {
   const counts = () => (require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock).mock.calls;
-  beforeEach(() => { mockLocationState = { place: { city: 'Tokyo', country: 'Japan' }, coords: { lat: 35.68, lng: 139.69 } }; });
+  const every = { places: 9, food: 12, nightlife: 7, activities: 3, events: 0, beaches: 4, transport: 5 };
+  const answer = () => require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock;
+  const open = (tab: RegExp) => act(async () => { await fireEvent.press(screen.getByText(tab)); });
+  beforeEach(() => {
+    mockLocationState = { place: { city: 'Tokyo', country: 'Japan' }, coords: { lat: 35.68, lng: 139.69 } };
+    answer().mockResolvedValue(every); // a whole round: no tab is left without its count
+  });
+  afterEach(() => { answer().mockReset().mockResolvedValue({}); });
 
   it('counts from the same destination as the selected tab', async () => {
     await renderHub();
-    expect(counts()[0].slice(6)).toEqual([35.68, 139.69, expect.any(AbortSignal)]);
+    expect(counts()[0].slice(6)).toEqual([35.68, 139.69, expect.any(AbortSignal), expect.any(Function)]);
   });
 
   it('counts nothing again when another tab with the same sort is opened', async () => {
     await renderHub();
     expect(counts()).toHaveLength(1);
-    await act(async () => { await fireEvent.press(screen.getByText('Nightlife')); });
+    await open(/^Nightlife/);
     expect(screen.queryByTestId('tab-coords')).toBeNull(); // the tab did change
     expect(counts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['the whole round failed', () => Promise.resolve({})],
+    ['one category failed', () => Promise.resolve({ ...every, food: undefined })],
+    ['the round broke off', () => Promise.reject(new Error('offline'))],
+  ])('asks again at the next change of tab when %s, and then no more', async (_how, failed) => {
+    answer().mockImplementationOnce(failed);
+    await renderHub();
+    expect(counts()).toHaveLength(1);
+    expect(screen.queryByText('Food · 12')).toBeNull();
+    await open(/^Nightlife/);
+    expect(counts()).toHaveLength(2);
+    const question = (call: any[]) => [call[0], { ...call[1], sortBy: call[1].sortBy ?? null }, ...call.slice(2, 8)];
+    expect(question(counts()[1])).toEqual(question(counts()[0])); // the same question
+    expect(screen.getByText('Food · 12')).toBeTruthy();
+    await open(/^Food/);
+    expect(counts()).toHaveLength(2);
+  });
+
+  it('leaves the open list and the counts alone when its own tab is tapped, also without a count', async () => {
+    answer().mockResolvedValue({ ...every, beaches: undefined });
+    await renderHub();
+    await open(/^Food/);
+    const asked = counts().length, list = mockListFilters.at(-1);
+    await open(/^Food/);
+    expect(mockListFilters.at(-1)).toBe(list);
+    expect(counts()).toHaveLength(asked);
+    expect(screen.getByText('Food · 12')).toBeTruthy();
+  });
+
+  it('asks again as well when a link opens the other tab', async () => {
+    answer().mockResolvedValueOnce({});
+    mockCategory = 'food';
+    const view = await renderHub();
+    mockCategory = 'events';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts()).toHaveLength(2);
+    expect(screen.getByText('Food · 12')).toBeTruthy();
+  });
+
+  it('shows each count as it arrives, and never one of a city that was left', async () => {
+    let finish!: (counts: object) => void;
+    answer().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const view = await renderHub();
+    const arrived = counts()[0][9] as (some: object) => void;
+    await act(async () => { arrived({ food: 12, events: 0 }); });
+    expect(screen.getByText('Food · 12')).toBeTruthy();
+    expect(screen.getByText('Events · 0')).toBeTruthy();
+    expect(screen.getByText('Nightlife')).toBeTruthy(); // not counted yet: no number, and no zero
+    mockLocationState = { place: { city: 'Osaka', country: 'Japan' }, coords: { lat: 34.69, lng: 135.5 } };
+    await view.rerender(<DiscoveryHub />);
+    expect(screen.getByText('Food')).toBeTruthy();
+    await act(async () => { arrived({ food: 12, nightlife: 7 }); finish(every); });
+    expect(screen.getByText('Food')).toBeTruthy();
+    expect(screen.getByText('Nightlife')).toBeTruthy();
   });
 
   it('stops counting a city as soon as another one is chosen, and counts that one once it has settled', async () => {

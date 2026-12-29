@@ -132,6 +132,25 @@ describe('the page on screen goes before the badges', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('hands each count over as it arrives, and none once the city was left or the account changed', async () => {
+    for (const end of ['whole', 'left', 'account']) {
+      sent = [];
+      const leave = new AbortController(); const rows: object[] = [];
+      const counts = getDiscoveryCategoryCounts('Lisbon', filters, 'near_me', 'any', null, null, 38.72, -9.14, leave.signal, (some) => { rows.push(some); });
+      await flush();
+      sent[0].answer(answer(3)); await flush();
+      expect(rows).toEqual([{ places: 3 }]);
+      sent[1].answer({ ok: false, status: 503 } as Response); await flush();
+      expect(rows).toHaveLength(1); // a read that failed adds nothing
+      if (end === 'left') leave.abort();
+      if (end === 'account') setDiscoveryViewerFromSession('00000000-0000-4000-8000-000000000003');
+      for (let i = 2; i < sent.length; i++) { sent[i].answer(answer(i)); await flush(); }
+      const row = await counts;
+      if (end === 'whole') { expect(rows).toHaveLength(6); expect(rows.at(-1)).toEqual(row); expect(rows[0]).toEqual({ places: 3 }); }
+      else { expect(rows).toHaveLength(1); expect(row).toEqual({}); }
+    }
+  });
+
   it('never puts the counts of two accounts in one row', async () => {
     const counts = badges();
     await flush();

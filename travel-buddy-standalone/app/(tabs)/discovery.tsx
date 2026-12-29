@@ -420,6 +420,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [categoryCounts, setCategoryCounts] = useState<Partial<Record<DiscoveryCategory, number>>>({});
   const [countsLoading, setCountsLoading] = useState(false);
+  const countsMissing = useRef(false); // the last round left a tab without its count: the next change of tab asks again
+  const [recount, setRecount] = useState(0); // of its own, so that the open list keeps its filters and its places
   // Count of featured posts fetched on mount — shown in the banner subtitle.
   // Null means loading/unavailable; falls back to the static subtitle.
   const [featuredCount, setFeaturedCount] = useState<number | null>(null);
@@ -640,6 +642,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     }
     if (ageDebounceRef.current) clearTimeout(ageDebounceRef.current);
     ageDebounceRef.current = setTimeout(() => {
+      ageDebounceRef.current = null;
       setDebouncedAgeRange(customAgeRange);
     }, 500);
     return () => {
@@ -662,23 +665,25 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // mode, or age filter changes. Both the city (debouncedDestination) and custom
   // age inputs use debounced values: city to guard Foursquare quota on rapid
   // picker scrolling, age to avoid a new round of badge reads per keystroke.
-  // countsLoading gates tab dimming so no tab flickers "dimmed" before the full
-  // batch resolves.
+  // countsLoading keeps the row without numbers until the first count arrives. A
+  // tab not counted yet has no number, so none flickers "dimmed" in the meantime.
   useEffect(() => {
-    setCategoryCounts({});
+    setCategoryCounts({}); countsMissing.current = false;
     if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
     // Another city was chosen and has not settled: nothing more is asked about the one before it.
     if (destination !== debouncedDestination || destinationLat !== debouncedDestLat || destinationLng !== debouncedDestLng) return;
     const asking = new AbortController(); const { signal } = asking;
     getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters,
-      contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal).then((counts) => {
-      if (!signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); }
+      contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal, (some) => {
+        if (!signal.aborted && ageDebounceRef.current === null) { setCategoryCounts(some); setCountsLoading(false); } // not while another age is being typed
+      }).then((counts) => {
+      if (!signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
     }).catch(() => {
-      if (!signal.aborted) setCountsLoading(false);
+      if (!signal.aborted) { setCountsLoading(false); countsMissing.current = true; }
     });
     return () => asking.abort();
-  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch]);
+  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch, recount]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
@@ -724,6 +729,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       setActiveTab(cat);
       const sortBy = hasCachedSortForCategory(cat) ? getCachedSortForCategory(cat) : null;
       // The count and place queries depend on filter identity.
+      if (countsMissing.current) setRecount((n) => n + 1);
       setActiveFilters(prev => (prev.sortBy ?? null) === (sortBy ?? null) ? prev : { ...prev, sortBy });
     }
   }, [params.category]);
@@ -737,6 +743,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setViewMode('list');
     const savedSort = getCachedSortForCategory(key);
     // The same sort is the same question: a new object here would count every category again at each change of tab.
+    // That is wanted only after a round that left a tab without its count.
+    if (key !== activeTab && countsMissing.current) setRecount((n) => n + 1);
     setActiveFilters((prev) => (prev.sortBy ?? null) === (savedSort ?? null) ? prev : { ...prev, sortBy: savedSort });
   };
 
