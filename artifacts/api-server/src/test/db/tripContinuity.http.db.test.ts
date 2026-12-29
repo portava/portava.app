@@ -98,9 +98,15 @@ it('serves accepted succession, private copies and dated exports over the instal
       VALUES('${booking}','${trip}','${owner}','activity','Original','confirmed','${start}','${end}')`);
     const linked=issue(owner,'ADD_PLAN',{source_type:'manual',source_id:booking,title:'Private title',notes:'Personal note',starts_at:start,ends_at:end}).result.id;
     const reviewed={version:0,type:'activity',title:'Reviewed import',startsAt:'2031-02-14T16:00:00Z',endsAt:'2031-02-14T17:00:00Z'};
-    const sync=async()=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
-      method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed})});
-    const done=await sync();assert.equal(done.status,200,await done.text());assert.equal((await sync()).status,409);
+    const sync=async(review:object=reviewed)=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
+      method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed:review})});
+    const done=await sync();assert.equal(done.status,200,await done.text());
+    // The same review again, because its answer was lost: the same yes, and nothing is written a second time.
+    const stands=()=>scalar(`SELECT r.version||' '||r.title||' '||r.updated_at||' '||t.version||' '||(SELECT string_agg(i.id||' '||i.version,',') FROM trip_plan_items i WHERE i.trip_id=t.id AND i.source_id='${booking}')
+      FROM trip_reservations r JOIN trips t ON t.id=r.trip_id WHERE r.id='${booking}'`);
+    const confirmed=stands();assert.equal((await sync()).status,200);assert.equal(stands(),confirmed);
+    // Another review of the version that is gone is refused, and it changes nothing.
+    assert.equal((await sync({...reviewed,title:'Another import'})).status,409);assert.equal(stands(),confirmed);
     assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE id='${linked}' AND starts_at='${reviewed.startsAt}' AND ends_at='${reviewed.endsAt}' AND notes='Personal note' AND title='Private title'`),'1');
     const dest=randomUUID();assert.ok(kernel(command({actor_user_id:owner,trip_id:dest,type:'CREATE_TRIP',payload:{title:'Other itinerary',destination_city:'Lisbon'}})).ok);
     async function linkCall(actor:string,target:string,path:string,body?:object){
