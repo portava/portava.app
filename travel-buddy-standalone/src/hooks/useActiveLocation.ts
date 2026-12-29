@@ -414,7 +414,7 @@ export function useActiveLocation(): UseActiveLocationResult {
       const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
       const decided = decisionsOf(read.account), kept = await keepUnsent(read.account, { city: undefined, positionAt: Date.parse(next.lastUpdatedAt ?? '') }); // the position replaces a city chosen before
-      await saveInTurn(read, () => (decided === decisionsOf(read.account) ? { body: buildGpsSavePayload(next, gps, observedAt, Date.now() - askedAt), heard: kept } : null)); // null: decided otherwise since
+      await saveInTurn(read, () => (decided === decisionsOf(read.account) ? { body: buildGpsSavePayload(next, gps, observedAt, Date.now() - (gps.grantedAtMs ?? askedAt)), heard: kept } : null)); // null: decided otherwise since
     } finally {
       if (mountedRef.current && ticket === revision.current) {
         acquiring.current = false;

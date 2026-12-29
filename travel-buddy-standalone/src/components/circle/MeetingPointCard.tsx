@@ -16,7 +16,7 @@ import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
 import type { MeetingPoint } from '../../services/circle.ts';
-import { postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
+import { getMeetingPoint, postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../../lib/location/placeTypes.ts';
 import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
@@ -25,7 +25,7 @@ interface Props {
   meetingPoint: MeetingPoint | null;
   contextType: 'trip' | 'event';
   contextId: string;
-  onUpdate: (mp: MeetingPoint) => void;
+  onUpdate: (mp: MeetingPoint | null) => void;
   showUpdateAction?: boolean;
 }
 
@@ -124,6 +124,13 @@ export function MeetingPointCard({
         setEditOpen(false);
       } else if (res.status === 403) {
         showAlert('Not allowed', 'Only the host can update the meeting point.');
+        setEditOpen(false);
+      } else if (res.status === 409 || res.status === 404) {
+        // Changed or removed from somewhere else meanwhile: show what is there now.
+        const now = await getMeetingPoint(contextType, contextId);
+        if (now.ok) onUpdate(now.data.meetingPoint ?? null);
+        showAlert('Not saved', now.ok ? 'The meeting point was just changed. Take a look before you change it again.'
+          : 'The meeting point was just changed, and the new one could not be loaded. Refresh this page before you change it again.');
         setEditOpen(false);
       } else {
         showAlert('Could not save', 'Please try again.');

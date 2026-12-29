@@ -8,7 +8,7 @@ import {
   normalizedFriendshipPair,
   isUuid, inLowerCase,
 } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided } from "../lib/friendRequestAnswer.js";
+import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided, sameAnswerAgain, answeredMeanwhile } from "../lib/friendRequestAnswer.js";
 import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { announceDeparture, closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
@@ -203,7 +203,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
 
   const { data: fr } = await getRequest(sc, requestId);
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideAcceptRequest(user.id, fr.recipient_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -212,6 +212,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.requester_id);
     if (!perms.canAcceptFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId }); return; }
       sendError(res, "forbidden", "Cannot accept this friend request");
       return;
     }
@@ -245,6 +246,8 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
   if (decided.result !== "friends") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "accept", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "friends", requestId }); return; }
     refuseFriendAnswer(res, decided, "accept");
     return;
   }
@@ -269,7 +272,7 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
 
   const { data: fr } = await getRequest(sc, requestId);
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideDeclineRequest(user.id, fr.recipient_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -278,6 +281,7 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.requester_id);
     if (!perms.canDeclineFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; }
       sendError(res, "forbidden", "Cannot decline this friend request");
       return;
     }
@@ -308,6 +312,8 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
     return;
   }
   if (decided.result !== "declined") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "decline", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; }
     refuseFriendAnswer(res, decided, "decline");
     return;
   }
@@ -337,7 +343,7 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
 
   const { data: fr } = await getRequest(sc, requestId);
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideCancelRequest(user.id, fr.requester_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -346,6 +352,7 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.recipient_id);
     if (!perms.canCancelFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId }); return; }
       sendError(res, "forbidden", "Cannot cancel this friend request");
       return;
     }
@@ -368,6 +375,8 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
     return;
   }
   if (decided.result !== "cancelled") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "cancel", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "cancelled", requestId }); return; }
     refuseFriendAnswer(res, decided, "cancel");
     return;
   }
@@ -820,6 +829,11 @@ router.post("/circle-invites", async (req, res) => {
     .insert({ owner_id: user.id, recipient_id: recipientId })
     .select("id").single();
 
+  if (error?.code === "23505") { // the same invitation arrived twice at once: the other one is stored and told
+    const { data: first, error: firstErr } = await sc.from("circle_invites").select("id, status").eq("owner_id", user.id).eq("recipient_id", recipientId).maybeSingle();
+    if (!firstErr && (first as any)?.status === "pending") { res.status(200).json({ inviteId: (first as any).id, status: "pending", idempotent: true }); return; }
+    sendError(res, "degraded_unavailable", "We could not check your existing circle invites right now. Please try again shortly."); return;
+  }
   if (error) { req.log.error({ err: error }, "circle_invites insert failed"); sendError(res, "db_error", error.message); return; }
   // Phase 14 — inviting a recommended traveler to your circle is a realized
   // outcome; link it back to the originating Compass recommendation.
@@ -968,7 +982,12 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
     sendError(res, "degraded_unavailable", "We could not check that membership right now. Please try again shortly.");
     return;
   }
-  if (!membership) { sendError(res, "not_found", "Membership not found"); return; }
+  if (!membership) {
+    // A second tap, or a lost reply: the removal ended the invitation, and that is what is left of it.
+    const { data: ended } = await sc.from("circle_invites").select("status").eq("owner_id", circleOwnerId).eq("recipient_id", memberId).maybeSingle();
+    if ((ended as any)?.status === "cancelled") { res.status(200).json({ status: "removed", memberId }); return; }
+    sendError(res, "not_found", "Membership not found"); return;
+  }
 
   // The invitation ends with the membership. An accepted one is the member's consent (lib/circleConsent.ts), and a
   // pending one belongs to an acceptance that stopped halfway: with it the person could put themselves back. It is
@@ -1041,7 +1060,7 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
  * DELETE /me/friends/:friendId  — remove a friendship (unfriend)
  * ===========================================================================
  * Either party may remove the friendship.  Deletes the normalized row from
- * user_friendships; its request closes with it (friend_pair_parted, 4469), so both can ask again.  Returns 404 if no friendship exists.
+ * user_friendships; its request closes with it (friend_pair_parted, 4469), so both can ask again.  When there is none (any more), what was asked for is so: the same answer.
  */
 router.delete("/me/friends/:friendId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1053,15 +1072,6 @@ router.delete("/me/friends/:friendId", async (req, res) => {
   if (friendId === user.id) { sendError(res, "invalid_payload", "Cannot unfriend yourself"); return; }
 
   const [a, b] = normalizedFriendshipPair(user.id, friendId);
-
-  const { data: existing } = await sc
-    .from("user_friendships")
-    .select("user_a")
-    .eq("user_a", a)
-    .eq("user_b", b)
-    .maybeSingle();
-
-  if (!existing) { sendError(res, "not_found", "Friendship not found"); return; }
 
   const { error } = await sc
     .from("user_friendships")

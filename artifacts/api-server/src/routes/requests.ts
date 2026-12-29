@@ -22,7 +22,7 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
-import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided } from "../lib/friendRequestAnswer.js";
+import { isUuid } from "../lib/friendDecisions"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided, sameAnswerAgain, answeredMeanwhile } from "../lib/friendRequestAnswer.js";
 import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
   // One function for both accept routes and one for the cancel and both declines
@@ -301,7 +301,7 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
   const { data: fr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may accept this request"); return; }
 
   // Permission engine — suspended recipient cannot accept; requester may have blocked recipient
@@ -310,6 +310,7 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(permSc, user.id, fr.requester_id);
     if (!perms.canAcceptFriendRequest) {
+      const again = await answeredMeanwhile(permSc, fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId: id }); return; }
       sendError(res, "forbidden", "Cannot accept this friend request");
       return;
     }
@@ -331,6 +332,8 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
     return;
   }
   if (decision.result !== "friends") {
+    const again = decision.result === "answered" ? await answeredMeanwhile(permSc, fr, user.id, "accept", decision.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "friends", requestId: id }); return; }
     refuseFriendAnswer(res, decision, "accept");
     return;
   }
@@ -354,7 +357,7 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
   const { data: fr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may decline this request"); return; }
 
   // Permission engine — suspended recipient cannot decline
@@ -363,6 +366,7 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(permScD, user.id, fr.requester_id);
     if (!perms.canDeclineFriendRequest) {
+      const again = await answeredMeanwhile(permScD, fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId: id }); return; }
       sendError(res, "forbidden", "Cannot decline this friend request");
       return;
     }
@@ -381,6 +385,8 @@ router.post("/me/requests/friend_request/:id/decline", async (req, res) => {
     return;
   }
   if (decision.result !== "declined") {
+    const again = decision.result === "answered" ? await answeredMeanwhile(permScD, fr, user.id, "decline", decision.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "declined", requestId: id }); return; }
     refuseFriendAnswer(res, decision, "decline");
     return;
   }
@@ -406,7 +412,7 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
   const { data: fr } = await sc.from("friend_requests")
     .select("id, requester_id, recipient_id, status").eq("id", id).maybeSingle();
   if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(getServiceClient(), fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId: id }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
   if (fr.requester_id !== user.id) { sendError(res, "forbidden", "Only the requester may cancel this request"); return; }
 
   // Permission engine — verify requester still owns an outgoing request (canCancelFriendRequest)
@@ -415,6 +421,7 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(permScC, user.id, fr.recipient_id);
     if (!perms.canCancelFriendRequest) {
+      const again = await answeredMeanwhile(permScC, fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId: id }); return; }
       sendError(res, "forbidden", "Cannot cancel this friend request");
       return;
     }
@@ -434,6 +441,8 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
     return;
   }
   if (decision.result !== "cancelled") {
+    const again = decision.result === "answered" ? await answeredMeanwhile(permScC, fr, user.id, "cancel", decision.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "cancelled", requestId: id }); return; }
     refuseFriendAnswer(res, decision, "cancel");
     return;
   }

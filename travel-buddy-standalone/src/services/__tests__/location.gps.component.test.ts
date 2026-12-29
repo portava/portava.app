@@ -592,6 +592,16 @@ describe('foreground location checks on a return from Settings', () => {
     expect(check).not.toHaveBeenCalled();
   });
 
+  it('says when the permission was given, not when it was asked for', async () => {
+    const asked = Date.now();
+    ask.mockImplementationOnce(async () => { jest.setSystemTime(asked + 5_000); return permission('granted'); });
+    fix.mockImplementationOnce(async () => { jest.setSystemTime(asked + 7_000); return position; });
+    expect(await getCurrentGps()).toMatchObject({ granted: true, grantedAtMs: asked + 5_000 });
+    fix.mockRejectedValueOnce(new Error('no fix'));
+    cached.mockResolvedValue(position);
+    expect(await getCurrentGps()).toMatchObject({ cached: true, grantedAtMs: asked + 7_000 });
+  });
+
   it('retains the age and accuracy limits and the original measurement time on timeout', async () => {
     fix.mockImplementationOnce(() => new Promise(() => {}));
     cached.mockResolvedValue(position);

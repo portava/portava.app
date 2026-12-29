@@ -37,13 +37,23 @@ function makeClient(initial: Row | null, concurrentFix?: Row) {
         maybeSingle: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         single: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         update: (patch: Row) => ({
-          eq: (key: string, id: string) => ({
-            or: (filter: string) => ({
+          eq: (key: string, id: string) => {
+            // The guard of a switched-off location comes with every write of a fix. The rest of a request whose fix lost carries that guard alone.
+            const filters: string[] = [];
+            const query = {
+              or: (filter: string) => { filters.push(filter); return query; },
               select: async () => {
                 assert.equal(table, "user_location_state");
                 assert.equal(key, "user_id");
                 assert.equal(id, USER_ID);
-                assert.equal(filter, `last_known_at.is.null,last_known_at.lte.${patch.last_known_at}`);
+                assert.match(filters.pop()!, /^lat\.not\.is\.null,permission_status\.is\.null,and\(permission_status\.neq\.denied,permission_status\.neq\.unavailable\),updated_at\.lt\./);
+                if (!("last_known_at" in patch)) {
+                  assert.deepEqual([filters, "lat" in patch], [[], false]);
+                  if (state.row) { state.writes.push(patch); state.row = { ...state.row, ...patch }; }
+                  return { data: state.row ? [{ user_id: id }] : [], error: null };
+                }
+                if (filters.length === 0) assert.ok(Math.abs(Date.now() - Date.parse(patch.last_known_at)) < 5_000, "only a position without its own time is written without asking for a newer one");
+                else assert.deepEqual(filters, [`last_known_at.is.null,last_known_at.lte.${patch.last_known_at}`]);
                 if (concurrentFix) { state.row = concurrentFix; concurrentFix = undefined; }
                 if (!state.row || Date.parse(state.row.last_known_at) > Date.parse(patch.last_known_at)) {
                   return { data: [], error: null };
@@ -52,8 +62,9 @@ function makeClient(initial: Row | null, concurrentFix?: Row) {
                 state.row = { ...state.row, ...patch };
                 return { data: [{ user_id: id }], error: null };
               },
-            }),
-          }),
+            };
+            return query;
+          },
         }),
         upsert: (patch: Row, options?: { ignoreDuplicates?: boolean }) => {
           const applied = table === "user_location_state" && !(options?.ignoreDuplicates && state.row);

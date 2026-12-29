@@ -255,7 +255,7 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
     it(`two accepts in the ${door} make one friendship and one notice`, async () => {
       const a = await person(), b = await person(), id = await asked(a, b);
       const [one, two] = await meet(THIS_REQUEST, [id], () => answer(b, "accept", id, door), () => answer(b, "accept", id, door));
-      assert.deepEqual([one.said, two.said], [[200, "friends"], [400, "Request is already accepted"]]);
+      assert.deepEqual([one.said, two.said], [[200, "friends"], [200, "friends"]]);
       assert.deepEqual([await stored(a, b), await told(a)], [{ requests: ["a:accepted"], friends: 1 }, ["friend_accepted"]]);
     });
 

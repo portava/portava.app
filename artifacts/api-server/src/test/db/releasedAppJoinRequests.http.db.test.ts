@@ -546,8 +546,11 @@ describe("the released app's join requests and invitations, answered by today's 
       const [mine, other] = action === "cancel" ? [from, to] : [to, from];
       assert.deepEqual([say(await released(other).friend(id, action)), await status()], ["forbidden", "pending"], action);
       assert.deepEqual([say(await released(mine).friend(id, action)), await status()], [said, stored], action);
+      // The same answer again (the first reply was lost) is confirmed again; another one is refused.
       for (const [who, late] of [[to, "accept"], [to, "decline"], [from, "cancel"]] as const) {
-        assert.deepEqual(await released(who).friend(id, late), { ok: false, errorKind: "invalid_payload", message: `Request is already ${stored}` });
+        const repeat = await released(who).friend(id, late);
+        if (late === action) assert.equal(say(repeat), said, `${action} again`);
+        else assert.deepEqual(repeat, { ok: false, errorKind: "invalid_payload", message: `Request is already ${stored}` });
       }
       assert.deepEqual([await status(), await w.root.one("SELECT count(*)::int FROM public.user_friendships WHERE user_a IN ($1,$2) AND user_b IN ($1,$2)", [from, to])], [stored, action === "accept" ? 1 : 0]);
     }
@@ -584,11 +587,11 @@ describe("the released app's join requests and invitations, answered by today's 
         assert.deepEqual([answer.ok, answer.ok ? answer.data.status : answer], [true, action === "accept" ? k.said : stored[action]], what);
         const left = [stored[action], joined];
         assert.deepEqual([await status(id), await w.root.one(k.joined, [from, to])], left, what);
-        // A closed circle invitation confirms the same answer again, and the owner's cancel does not learn of a decline
+        // The same answer again is confirmed again. The owner's cancel of a circle invitation does not learn of a decline
         // (lib/circleStanding.ts, closeCircleInvite). Everything else is refused as already answered.
-        const closed = type === "circle_invite" && action !== "accept", said = (r: ReturnType<typeof inbox>) => r.ok ? r.data.status : r.errorKind;
+        const closed = action !== "accept" && (type === "circle_invite" || action === "cancel"), said = (r: ReturnType<typeof inbox>) => r.ok ? r.data.status : r.errorKind;
         assert.deepEqual([said(await released(to).decline(type, id)), said(await released(from).cancel(type, id))],
-          [closed && action === "decline" ? "declined" : "invalid_payload", closed ? "cancelled" : "invalid_payload"], `after ${what}`);
+          [action === "decline" ? "declined" : "invalid_payload", closed ? "cancelled" : "invalid_payload"], `after ${what}`);
         assert.deepEqual([await status(id), await w.root.one(k.joined, [from, to])], left, `after ${what}`);
       }
     }

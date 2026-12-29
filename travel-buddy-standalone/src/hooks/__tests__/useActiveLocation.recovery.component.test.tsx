@@ -310,6 +310,16 @@ it('tells how long ago it asked for the position, also when finding it took a wh
   expect(writes[0]).toMatchObject({ manualCity: null, coords: { askedAgoMs: 7_000, observedAt: new Date(start - 60_000).toISOString() } });
 });
 
+it('counts from the moment the permission was given, so that an older withdrawal that arrives meanwhile does not take the position', async () => {
+  const hook = await mount();
+  const clock = jest.spyOn(Date, 'now'); const start = Date.now();
+  // The question stands for five seconds, and finding the position takes two more.
+  gps.mockImplementationOnce(async () => { clock.mockReturnValue(start + 7_000); return { ...fix, granted: true, grantedAtMs: start + 5_000, observedAtMs: start + 6_000 }; });
+  clock.mockReturnValue(start);
+  try { await act(async () => { await hook.result.current.requestLocation(); }); } finally { clock.mockRestore(); }
+  expect(writes[0]).toMatchObject({ coords: { askedAgoMs: 2_000 } });
+});
+
 describe('what the server did not hear', () => {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map(key => AsyncStorage.getItem(key)))).join();

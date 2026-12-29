@@ -558,7 +558,7 @@ async function collectPresence(
       access: accessById.get(targetId) ?? { allowed: false as const },
     }));
 
-    const visible = results.filter((r) => r.access.allowed && (r.access as any).presenceRow);
+    const visible = results.filter((r) => r.access.allowed && (r.access as any).presenceRow && (r.access as any).presenceRow.status !== "paused"); // paused: not sharing
     if (visible.length === 0) continue;
 
     const ids = visible.map((r) => r.targetId);

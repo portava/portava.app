@@ -128,7 +128,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
     async (silent = false) => {
       if (!contextId || loadingRef.current) return;
       loadingRef.current = true;
-      if (!silent) setScreenState('loading');
+      if (!silent) { setScreenState('loading'); setMeetingPoint(null); }
 
       if (contextEndDate) {
         const end = new Date(contextEndDate);
@@ -182,7 +182,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         setContextPaused(isCtxPaused);
         setMembers(membersRes.data.members ?? []);
         setViewerPresence(myPresenceRes.ok ? myPresenceRes.data : null);
-        setMeetingPoint(mpRes.ok ? (mpRes.data.meetingPoint ?? null) : null);
+        if (mpRes.ok || mpRes.status === 403) setMeetingPoint(mpRes.ok ? (mpRes.data.meetingPoint ?? null) : null); // not read is not "none": the one on the screen stays
 
         // Show banner when OS location permission is not granted
         setLocationPermBanner(locPerm.status !== 'granted');
@@ -217,7 +217,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
     void load(true);
   }
 
-  function handleMeetingPointUpdate(mp: MeetingPoint) {
+  function handleMeetingPointUpdate(mp: MeetingPoint | null) {
     setMeetingPoint(mp);
   }
 

@@ -345,18 +345,19 @@ function makeClient(userId: string) {
           const filters = this._filters;
           function rowMatchesFilters(row: any): boolean {
             return filters.every(([op, col, val]) =>
-              op === "neq" ? row[col] !== val : row[col] === val,
+              op === "neq" ? row[col] !== val : op === "lte" ? row[col] <= val : row[col] === val,
             );
           }
           if (t === "circle_presence") {
-            const ids = this._inFilters.find(([col]) => col === "id")?.[1] ?? [];
+            const ids = this._inFilters.find(([col]) => col === "id")?.[1] ?? [], changed: any[] = [];
             for (const row of state.circlePresence) {
               if (ids.length > 0 && ids.includes(row.id)) {
                 Object.assign(row, this._updateData);
               } else if (filters.length > 0 && rowMatchesFilters(row)) {
-                Object.assign(row, this._updateData);
+                changed.push(Object.assign(row, this._updateData));
               }
             }
+            if (!this._maybeSingle) return { data: changed.map((r) => ({ ...r })), error: null };
           }
           if (t === "circle_meeting_points") {
             for (const row of state.circleMeetingPoints) {
@@ -565,7 +566,7 @@ function makeClient(userId: string) {
     // The kill switch now flips through the audited toggle (tm-followups A4);
     // this simulates toggle_feature_flag_with_audit over the same fake flags.
     async rpc(name: string, args: any) {
-      if (name === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; if (name !== "toggle_feature_flag_with_audit") return { data: null, error: null };
+      if (name === "circle_meeting_point_decide") return { data: null, error: { code: "PGRST202", message: "this double models the store before 4479" } }; if (name === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; if (name !== "toggle_feature_flag_with_audit") return { data: null, error: null };
       const row = state.featureFlags[args.p_flag];
       if (!row) return { data: null, error: { message: "Flag not found", code: "P0002" } };
       const old = row.enabled;
@@ -1376,7 +1377,7 @@ describe("POST /circle/pause-on-session-end", () => {
       id: "pres-viewer-trip",
       user_id: VIEWER_ID, context_type: "trip", context_id: TRIP_ID,
       status: "active", needs_help: false, last_seen_at: new Date().toISOString(),
-      is_stale: false, stale_after_secs: 1800,
+      is_stale: false, stale_after_secs: 1800, updated_at: new Date(Date.now() - 1000).toISOString(),
     });
     const r = await req("POST", "/circle/pause-on-session-end", {});
     assert.equal(r.status, 200);
@@ -1433,7 +1434,7 @@ describe("the audit line of a pause", () => {
     _setTestServiceClient(c as any);
     state.circlePresence.push({
       id: "pres-viewer-trip", user_id: VIEWER_ID, context_type: "trip", context_id: TRIP_ID, status: "active",
-      needs_help: false, last_seen_at: new Date().toISOString(), is_stale: false, stale_after_secs: 1800,
+      needs_help: false, last_seen_at: new Date().toISOString(), is_stale: false, stale_after_secs: 1800, updated_at: new Date(Date.now() - 1000).toISOString(),
     });
   });
   /** What stands in the list, in the words that keep the three kinds of pause apart. */

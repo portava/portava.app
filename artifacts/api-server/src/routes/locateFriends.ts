@@ -302,42 +302,8 @@ export async function startOrJoinSession(
     .is("ended_at", null);
   if (existingError) return { ok: false, code: "db_error", detail: "Could not read sessions." };
 
-  const active = ((existingRows as SessionRow[]) ?? []).find((r) => isSessionActive(r, nowMs)) ?? null;
-
-  if (active) {
-    const { row: existingMembership, unreadable } = await loadMembership(sc, active.id, userId);
-    if (unreadable) return { ok: false, code: "db_error", detail: "Could not read membership." };
-
-    if (isMembershipLive(existingMembership, nowMs)) {
-      return { ok: true, session: active, joined: false, auditWritten: true };
-    }
-
-    // Either a first join, or a re-join after leaving. Both are a fresh opt-in,
-    // so both re-stamp the consent moment and clear left_at.
-    const { error: joinError } = await sc.from("locate_friends_members").upsert(
-      {
-        session_id: active.id,
-        user_id: userId,
-        opted_in_at: new Date(nowMs).toISOString(),
-        consent_source: "group_join",
-        left_at: null,
-      },
-      { onConflict: "session_id,user_id" },
-    );
-    if (joinError) return { ok: false, code: "db_error", detail: "Could not join session." };
-
-    // Attribution is the point of the audit row, but refusing a join whose
-    // consent has already been recorded on the membership row would strand a
-    // member who did opt in. So the failure is REPORTED to the caller (which
-    // logs it), never swallowed and never fatal.
-    const audit = await writeAudit(sc, {
-      event: "member_joined",
-      sessionId: active.id,
-      actorId: userId,
-      nowMs,
-    });
-    return { ok: true, session: active, joined: true, auditWritten: audit.ok };
-  }
+  const active = oldestActive(existingRows, nowMs);
+  if (active) return joinSession(sc, active, userId, nowMs);
 
   const { data: created, error: createError } = await sc
     .from("locate_friends_sessions")
@@ -354,11 +320,21 @@ export async function startOrJoinSession(
     })
     .select("id, group_scope_kind, group_scope_id, created_by, started_at, expires_at, ended_at, ceiling, label")
     .single();
+  // Somebody of the group started one at the same moment (4479 lets only one in): theirs is the group's session.
+  if (createError?.code === "23505") {
+    const theirs = await groupSession(sc, v.groupScopeKind, v.groupScopeId, nowMs);
+    if (theirs) return joinSession(sc, theirs, userId, nowMs);
+  }
   if (createError || !created) {
     return { ok: false, code: "db_error", detail: "Could not create session." };
   }
 
   const session = created as SessionRow;
+  const first = await groupSession(sc, v.groupScopeKind, v.groupScopeId, nowMs, session.id); // without 4479 both can be stored
+  if (first && first.id !== session.id) {
+    const { error: endError } = await sc.from("locate_friends_sessions").update({ ended_at: new Date(nowMs).toISOString() }).eq("id", session.id);
+    if (!endError) return joinSession(sc, first, userId, nowMs);
+  }
 
   const { error: memberError } = await sc.from("locate_friends_members").insert({
     session_id: session.id,
@@ -400,6 +376,7 @@ export async function publishPosition(
   sessionId: string,
   body: unknown,
   nowMs: number,
+  arrivedMs: number = nowMs,
 ): Promise<PositionOutcome> {
   const parsed = positionSchema.safeParse(body);
   if (!parsed.success) {
@@ -422,6 +399,8 @@ export async function publishPosition(
   if (!isMembershipLive(membership, nowMs)) {
     return { ok: false, code: "forbidden", detail: "You are not a member of that session." };
   } if (!(await verifyScopeMembership(sc, session.group_scope_kind as GroupScopeKind, String(session.group_scope_id), userId))) return { ok: false, code: "forbidden", detail: "You are no longer in that group." }; // census-map M93 (verifier 2026-10-24): the group is re-checked on every publish; unreadable is a refusal
+  // They left and came back while this request waited: it is from before that, and they did not share again with it.
+  if (Date.parse(membership!.opted_in_at) > arrivedMs) return { ok: false, code: "forbidden", detail: "You are not a member of that session." };
 
   // The device's own clock never decides its freshness. A timestamp far ahead
   // of the server is REFUSED — the future is the one direction skew can be
@@ -488,6 +467,15 @@ export async function publishPosition(
       { onConflict: "session_id,user_id" },
     );
   if (writeError) return { ok: false, code: "db_error", detail: "Could not store position." };
+
+  // Whoever leaves closes their membership first and takes the position away then, so a position that was still on its
+  // way is found here. It goes again, also when they have come back meanwhile: it is from before that.
+  const now = await loadMembership(sc, sessionId, userId);
+  if (now.unreadable || !now.row || now.row.left_at || Date.parse(now.row.opted_in_at) !== Date.parse(membership!.opted_in_at)) {
+    const { error: staysError } = await sc.from("locate_friends_positions").delete().eq("session_id", sessionId).eq("user_id", userId).eq("written_at", new Date(nowMs).toISOString());
+    if (staysError || now.unreadable) return { ok: false, code: "db_error", detail: "Could not store position." };
+    return { ok: false, code: "forbidden", detail: "You are not a member of that session." };
+  }
 
   const audit = await writeAudit(sc, {
     event: "position_written",
@@ -561,7 +549,7 @@ router.post(
 router.post(
   "/locate-friends/sessions/:id/position",
   asyncHandler(async (req, res) => {
-    const auth = await requireUser(req, res);
+    const arrivedMs = Date.now(); const auth = await requireUser(req, res);
     if (!auth) return;
     const { user } = auth;
 
@@ -587,7 +575,7 @@ router.post(
       return;
     }
 
-    const outcome = await publishPosition(sc, user.id, String(req.params.id), req.body, nowMs);
+    const outcome = await publishPosition(sc, user.id, String(req.params.id), req.body, nowMs, arrivedMs);
     if (!outcome.ok) {
       sendError(res, outcome.code, outcome.detail);
       return;
@@ -708,3 +696,64 @@ export default router;
 import { DEFAULT_FUSED_READ_DEPS, type FusedReadDeps } from "../lib/locateFriendsSession.js";
 /** The read's dependencies: the default guard, plus the group-scope re-check (census-map M93, verifier 2026-10-24). */
 export const LOCATE_READ_DEPS: FusedReadDeps = Object.freeze({ ...DEFAULT_FUSED_READ_DEPS, scopeMember: (db: any, kind: string, scopeId: string, userId: string) => verifyScopeMembership(db, kind as GroupScopeKind, scopeId, userId) });
+
+/** Not ended and not over. One that began after this request arrived counts too: it is the group's session. */
+const isOpen = (r: SessionRow, nowMs: number): boolean => !r.ended_at && Date.parse(r.expires_at) > nowMs;
+
+/** The group's session of those that are open now: the one that began first. */
+function oldestActive(open: unknown, nowMs: number): SessionRow | null {
+  return ((open as SessionRow[]) ?? []).filter((r) => isOpen(r, nowMs))
+    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at) || (a.id < b.id ? -1 : 1))[0] ?? null;
+}
+
+/** The session a group is in now, read again. `mine` was just stored: one that somebody is in already goes before it. */
+async function groupSession(sc: any, kind: string, scopeId: string, nowMs: number, mine?: string): Promise<SessionRow | null> {
+  const { data, error } = await sc.from("locate_friends_sessions")
+    .select("id, group_scope_kind, group_scope_id, created_by, started_at, expires_at, ended_at, ceiling, label")
+    .eq("group_scope_kind", kind).eq("group_scope_id", scopeId).is("ended_at", null);
+  if (error || !Array.isArray(data)) return null;
+  const others = data.filter((r: SessionRow) => r.id !== mine && isOpen(r, nowMs));
+  if (mine === undefined || others.length === 0) return oldestActive(data, nowMs);
+  const { data: members } = await sc.from("locate_friends_members").select("session_id").in("session_id", others.map((r: SessionRow) => r.id)).is("left_at", null);
+  const taken = new Set(((members as { session_id: string }[]) ?? []).map((m) => m.session_id));
+  return oldestActive(others.filter((r: SessionRow) => taken.has(r.id)), nowMs) ?? oldestActive(data, nowMs);
+}
+
+/** Opts the person into the session their group already has. */
+async function joinSession(sc: any, active: SessionRow, userId: string, nowMs: number): Promise<StartOutcome> {
+  const { row: existingMembership, unreadable } = await loadMembership(sc, active.id, userId);
+  if (unreadable) return { ok: false, code: "db_error", detail: "Could not read membership." };
+
+  if (isMembershipLive(existingMembership, nowMs)) {
+    return { ok: true, session: active, joined: false, auditWritten: true };
+  }
+
+  // A position from before they left is not shown again. (A reader ignores one that is older than the opt-in, too.)
+  if (existingMembership) await sc.from("locate_friends_positions").delete().eq("session_id", active.id).eq("user_id", userId);
+
+  // Either a first join, or a re-join after leaving. Both are a fresh opt-in,
+  // so both re-stamp the consent moment and clear left_at.
+  const { error: joinError } = await sc.from("locate_friends_members").upsert(
+    {
+      session_id: active.id,
+      user_id: userId,
+      opted_in_at: new Date(nowMs).toISOString(),
+      consent_source: "group_join",
+      left_at: null,
+    },
+    { onConflict: "session_id,user_id" },
+  );
+  if (joinError) return { ok: false, code: "db_error", detail: "Could not join session." };
+
+  // Attribution is the point of the audit row, but refusing a join whose
+  // consent has already been recorded on the membership row would strand a
+  // member who did opt in. So the failure is REPORTED to the caller (which
+  // logs it), never swallowed and never fatal.
+  const audit = await writeAudit(sc, {
+    event: "member_joined",
+    sessionId: active.id,
+    actorId: userId,
+    nowMs,
+  });
+  return { ok: true, session: active, joined: true, auditWritten: audit.ok };
+}

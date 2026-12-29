@@ -48,6 +48,7 @@ function makeClient(initial: Row | null) {
         maybeSingle: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         single: async () => ({ data: table === "user_location_state" ? state.row : null, error: null }),
         upsert: (patch: Row) => { if (table === "user_location_state") { state.writes.push(patch); state.row = { ...(state.row ?? {}), ...patch }; } return { then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }; },
+        update: (patch: Row) => { const q: any = { eq: () => q, or: () => q, select: async () => { if (table === "user_location_state" && state.row) { state.writes.push(patch); state.row = { ...state.row, ...patch }; } return { data: state.row ? [{ user_id: USER_ID }] : [], error: null }; } }; return q; },
         insert: () => ({ then: (f: any) => Promise.resolve({ data: null, error: null }).then(f) }),
         then: (f: any, r: any) => Promise.resolve({ data: [], error: null }).then(f, r),
       };

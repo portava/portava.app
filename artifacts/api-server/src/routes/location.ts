@@ -152,7 +152,7 @@ router.get("/me/location-state", async (req, res) => {
 
 // ── POST /api/me/location-state ──────────────────────────────────────────────
 router.post("/me/location-state", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const arrivedMs = Date.now(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { client: sc, user } = auth;
 
@@ -200,7 +200,7 @@ router.post("/me/location-state", async (req, res) => {
   const countryCode = placeGiven ? sanitizeText(place.countryCode, 8) : undefined;
   const formatted = placeGiven ? sanitizeText(place.formatted, 256) : undefined;
 
-  // ONE clock read for this handler. `now` stamps the location row and `nowMs`
+  // One clock read for what is stored (arrivedMs above only says when the request reached the server). `now` stamps the location row and `nowMs`
   // opens the precise-share binding's TTL; taking them from two separate reads
   // let the two straddle a tick, so a binding could be stamped a millisecond
   // before or after the row it binds — and the binding's expiry is judged
@@ -262,13 +262,22 @@ router.post("/me/location-state", async (req, res) => {
   // stands. The phone says how long ago it asked, and not when, because its clock can be wrong. The measurement cannot
   // tell: a phone that asks after the pick can be given an older one. An app that does not say it replaces the city.
   const askedAgoMs = lat != null && patch.manual_city === null ? body.coords?.askedAgoMs : null;
-  const askedAt = typeof askedAgoMs === "number" && askedAgoMs >= 0 && askedAgoMs <= nowMs ? new Date(nowMs - askedAgoMs).toISOString() : null;
-  const { error, overtakenBy, cityKept } = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt);
+  const askedAt = typeof askedAgoMs === "number" && askedAgoMs >= 0 && askedAgoMs <= arrivedMs ? new Date(arrivedMs - askedAgoMs).toISOString() : null;
+  // When this position was asked for, or reached the server: location that was switched off after that stays off
+  // (stillShared), however long this request has waited since.
+  const agoMs = body.coords?.askedAgoMs, fixAt = lat == null ? null : new Date(arrivedMs - (typeof agoMs === "number" && agoMs >= 0 && agoMs <= arrivedMs ? agoMs : 0)).toISOString();
+  const { error, overtakenBy, cityKept, withdrawn } = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt, fixAt);
   if (overtakenBy) staleObservation = { observedAt: observedFix!, storedLastKnownAt: overtakenBy };
 
   if (error) {
     req.log.error({ err: error }, "location-state: upsert failed");
     sendError(res, "db_error", error.message);
+    return;
+  }
+
+  if (withdrawn) {
+    if (manualCity !== undefined) invalidateCompassHomeCache(user.id);
+    res.status(200).json({ ok: true, observation: "withdrawn_ignored", reasonCode: "LOCATION_WITHDRAWN", detail: "location was switched off after this position was asked for, so it was not stored" });
     return;
   }
 
@@ -360,8 +369,9 @@ router.post("/me/location-state", async (req, res) => {
    * contact sees), unless the request also carries a city the traveller picked.
    */
   async function saveLocationPatch(
-    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean, askedAt: string | null,
-  ): Promise<{ error: { message: string } | null; overtakenBy?: string; cityKept?: boolean }> {
+    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean, askedAt: string | null, fixAt: string | null,
+  ): Promise<{ error: { message: string } | null; overtakenBy?: string; cityKept?: boolean; withdrawn?: boolean }> {
+    const stillShared = `lat.not.is.null,permission_status.is.null,and(permission_status.neq.denied,permission_status.neq.unavailable),updated_at.lt.${fixAt}`;
     const withoutFix = async () => {
       const rest = { ...patch };
       for (const c of FIX_COLUMNS) {
@@ -369,10 +379,19 @@ router.post("/me/location-state", async (req, res) => {
         delete rest[c];
       }
       if (!patch.manual_city) { delete rest.manual_city; delete rest.manual_country; }
-      return (await sc.from("user_location_state").upsert(rest, { onConflict: "user_id" })).error;
+      if (fixAt === null) return { error: (await sc.from("user_location_state").upsert(rest, { onConflict: "user_id" })).error };
+      const { data, error } = await sc.from("user_location_state").update(rest).eq("user_id", patch.user_id as string).or(stillShared).select("user_id");
+      return error || (Array.isArray(data) && data.length > 0) ? { error } : switchedOff();
     };
-    if (alreadyStale) return { error: await withoutFix() };
-    if (observedAt === null && askedAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
+    // Location was switched off since. Of this request only a city that the traveller picked still counts.
+    const switchedOff = async () => {
+      if (!patch.manual_city) return { error: null, withdrawn: true };
+      const picked = { ...patch };
+      for (const c of ["lat", "lng", "accuracy_meters", "last_known_at", "permission_status"]) delete picked[c];
+      return { error: (await sc.from("user_location_state").update(picked).eq("user_id", patch.user_id as string)).error, withdrawn: true };
+    };
+    if (alreadyStale) return withoutFix();
+    if (fixAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
 
     const besideCity = { ...patch };
     for (const c of ["manual_city", "manual_country", "source", ...PLACE_COLUMNS]) delete besideCity[c];
@@ -380,6 +399,7 @@ router.post("/me/location-state", async (req, res) => {
       // Two updates instead of one with its columns handed in, so that check:write-path-columns can read them.
       let row = (besideAPick ? sc.from("user_location_state").update(besideCity) : sc.from("user_location_state").update(patch)).eq("user_id", patch.user_id as string);
       if (observedAt !== null) row = row.or(`last_known_at.is.null,last_known_at.lte.${observedAt}`);
+      row = row.or(stillShared);
       if (askedAt) row = besideAPick ? row.or("manual_city.not.is.null") : row.or(`manual_city.is.null,manual_selected_at.is.null,manual_selected_at.lte.${askedAt}`);
       return row.select("user_id");
     };
@@ -393,9 +413,10 @@ router.post("/me/location-state", async (req, res) => {
       if (error) return { error };
       if (Array.isArray(data) && data.length > 0) return { error: null, cityKept: step === "beside" };
     }
-    const { data: held, error: heldErr } = await sc.from("user_location_state").select("last_known_at").eq("user_id", patch.user_id as string).maybeSingle();
+    const { data: held, error: heldErr } = await sc.from("user_location_state").select("last_known_at, lat, permission_status, updated_at").eq("user_id", patch.user_id as string).maybeSingle();
+    if (!heldErr && held && held.lat === null && ["denied", "unavailable"].includes(held.permission_status) && Date.parse(held.updated_at) >= Date.parse(fixAt)) return switchedOff();
     if (heldErr || typeof held?.last_known_at !== "string") return { error: heldErr ?? { message: "the location row could not be read back" } };
-    return { error: await withoutFix(), overtakenBy: held.last_known_at };
+    return { ...(await withoutFix()), overtakenBy: held.last_known_at };
   }
 });
 

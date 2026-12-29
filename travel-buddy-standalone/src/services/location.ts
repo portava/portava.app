@@ -19,7 +19,7 @@ export interface GpsResult {
   lng: number | null;
   accuracyMeters: number | null;
   /** true when the fix came from getLastKnownPositionAsync (cached), false for a fresh fix */
-  cached?: boolean; /** OS measurement time, retained even for a last-known fallback; never stamped as a fresh observation. */ observedAtMs?: number;
+  cached?: boolean; /** OS measurement time, retained even for a last-known fallback; never stamped as a fresh observation. */ observedAtMs?: number; /** When the permission was there and the position was asked for. The question before it can stand for a while. */ grantedAtMs?: number;
   error?: string;
 }
 
@@ -48,7 +48,7 @@ export async function getCurrentGps(options?: { prompt?: boolean }): Promise<Gps
       : await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
       return { granted: false, lat: null, lng: null, accuracyMeters: null, error: 'permission_denied' };
-    }
+    } const grantedAtMs = Date.now();
 
     // Race a live fix against a hard timeout so GPS never stalls the UI indefinitely.
     const liveFixPromise = Location.getCurrentPositionAsync({
@@ -66,7 +66,7 @@ export async function getCurrentGps(options?: { prompt?: boolean }): Promise<Gps
         lat: pos.coords.latitude,
         lng: pos.coords.longitude,
         accuracyMeters: pos.coords.accuracy ?? null,
-        cached: false, observedAtMs: pos.timestamp,
+        cached: false, observedAtMs: pos.timestamp, grantedAtMs,
       };
     } catch {
       // Live fix timed out or failed — fall back to the last known position.
@@ -86,7 +86,7 @@ export async function getCurrentGps(options?: { prompt?: boolean }): Promise<Gps
           lat: last.coords.latitude,
           lng: last.coords.longitude,
           accuracyMeters: last.coords.accuracy ?? null,
-          cached: true, observedAtMs: last.timestamp,
+          cached: true, observedAtMs: last.timestamp, grantedAtMs,
         };
       }
     } catch {
