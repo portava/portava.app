@@ -16,7 +16,8 @@
 #                                       exactly https://emfpckykpzfturllshly.supabase.co
 #                                       (optional trailing slash), and no variable may
 #                                       name production — its ref, one of its API hosts
-#                                       portava.replit.app / rumazi.com (case-insensitively)
+#                                       portava.replit.app / rumazi.com /
+#                                       rumazi-production-api.onrender.com (case-insensitively)
 #                                       or its publishable key (the one .replit commits) — or
 #                                       hold a LIVE-mode provider credential (Stripe
 #                                       sk_live_/rk_live_/pk_live_, Persona
@@ -88,15 +89,15 @@ if [ "$LABEL" = "beta" ]; then
   NAMING=""
   LIVE=""
   PROD_KEY_LC="$(printf '%s' "$PROD_PUBLISHABLE_KEY" | tr 'A-Z' 'a-z')"
-  while IFS= read -r name; do
-    [ -n "$name" ] || continue
+  # No here-document: bash writes one to a temporary file, and where it cannot, the loop would check nothing and pass.
+  for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
     value="$(printenv "$name" 2>/dev/null)" || continue
     # Case-insensitive, like the API rule (namesProduction): production's ref
     # or publishable key anywhere, or one of production's API hosts as a host
     # (portava-beta.replit.app is not it, nor notrumazi.com). grep -E, so the
     # boundary is the same expression in both places; the host list is
     # PRODUCTION_API_HOSTS in lib/deploymentEnvironment.ts.
-    if printf '%s' "$value" | tr 'A-Z' 'a-z' | grep -qE "$PROD_REF|$PROD_KEY_LC|(^|[^a-z0-9-])(portava\.replit\.app|rumazi\.com)([^a-z0-9-]|\$)"; then
+    if printf '%s' "$value" | tr 'A-Z' 'a-z' | grep -qE "$PROD_REF|$PROD_KEY_LC|(^|[^a-z0-9-])(portava\.replit\.app|rumazi\.com|rumazi-production-api\.onrender\.com)([^a-z0-9-]|\$)"; then
       NAMING="${NAMING:+$NAMING, }$name"
     fi
     # Case-SENSITIVE, like the API rule (holdsLiveCredential): documented live prefixes.
@@ -107,10 +108,8 @@ if [ "$LABEL" = "beta" ]; then
         SUMSUB_*) if printf '%s' "$value" | grep -qE '^[[:space:]]*prd:'; then LIVE="${LIVE:+$LIVE, }$name"; fi ;;
       esac
     fi
-  done <<EOF
-$(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort -u)
-EOF
-  [ -z "$NAMING" ] || refuse "$VAR=beta but these variables name production (its project ref, portava.replit.app / rumazi.com or its publishable key): $NAMING. Replace each with its portava-beta value (values are not printed)."
+  done
+  [ -z "$NAMING" ] || refuse "$VAR=beta but these variables name production (its project ref, portava.replit.app / rumazi.com / rumazi-production-api.onrender.com or its publishable key): $NAMING. Replace each with its portava-beta value (values are not printed)."
   case "${PAYMENTS_ALLOW_LIVE-}" in
     ""|false) ;;
     *) case ", $LIVE," in *", PAYMENTS_ALLOW_LIVE,"*) ;; *) LIVE="${LIVE:+$LIVE, }PAYMENTS_ALLOW_LIVE" ;; esac ;;

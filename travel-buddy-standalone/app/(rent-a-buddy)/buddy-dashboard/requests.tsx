@@ -36,21 +36,27 @@ const DECLINE_REASONS = [
 // ── Decline sheet ─────────────────────────────────────────────────────────────
 
 function DeclineSheet({
-  visible, onClose, onConfirm,
+  bookingId, onClose, onConfirm,
 }: {
-  visible: boolean;
+  /** The request that is being declined, or null while the sheet is closed. */
+  bookingId: string | null;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
   const [custom, setCustom] = useState('');
+  const [about, setAbout] = useState(bookingId);
   const insets = useSafeAreaInsets();
+  const clear = () => { setReason(''); setCustom(''); };
+  // A reason that was not sent is there for another try, but never for the request of somebody else.
+  if (bookingId !== null && bookingId !== about) { setAbout(bookingId); clear(); }
+  const close = () => { clear(); onClose(); };
   return (
-    <Modal visible={visible} dirty={custom !== ''} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={bookingId !== null} dirty={custom !== ''} draftFor={bookingId ?? undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
             <X size={20} color={color.mute} />
           </DraftDismiss>
         </View>
@@ -612,7 +618,7 @@ export default function BuddyRequests() {
       )}
 
       <DeclineSheet
-        visible={declineId != null}
+        bookingId={declineId}
         onClose={() => setDeclineId(null)}
         onConfirm={handleDecline}
       />

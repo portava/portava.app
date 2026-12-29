@@ -887,7 +887,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 }) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const { id, muted } = params;
-  const keyboardOpen = useKeyboardVisible();
+  const keyboardOpen = useKeyboardVisible(); const [composing, setComposing] = useState(false); // the message field has the focus
   const insets = useSafeAreaInsets();
   const telegraphHeader = useConversationHeader(id);
   const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event or a trip keeps its id while this chat is open
@@ -1211,13 +1211,33 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const openDrawerMessage = (messageId: string) => {
     const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
     openedResult.current = shown ? messageId : null;
-    shownFromCopy.current = null;
+    shownFromCopy.current = null; comeBackTo.current = null;
     setChosen({ messageId, thread: id, linked });
     setLookAgain(n => n + 1); // ends a search that is still running
     if (shown) jump.open(messageId);
   };
+  // Reading the conversation again brings only its end. Who was further up is taken back to the same place, without a word.
+  const comeBackTo = useRef<string | null>(null);
+  const readAgainHere = useCallback((gone?: string) => {
+    const seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
+    comeBackTo.current = viewport.away && (!target || openedResult.current === target) ? seen[seen.length >> 1] ?? null : null;
+    void reload();
+  }, [reload, target, viewport.away, viewport.visibleMessageIds]);
   useFocusEffect(useCallback(() => {
-    if (!target || !id || loading || error || openedResult.current === target) return;
+    if (!id || loading || error) return;
+    if (target && openedResult.current !== target) comeBackTo.current = null; // a new link goes before the way back
+    const back = comeBackTo.current;
+    if (back) {
+      let here = true;
+      const arrive = (result: MessageSeek) => {
+        if (!here || result === 'left') return;
+        comeBackTo.current = null;
+        if (result === 'found') jump.open(back, true); else viewport.jumpToLatest(); // the list was built anew, and stands at its top
+      };
+      void seekMessage(back, () => here && activeRoute.current).then(arrive, () => arrive('failed'));
+      return () => { here = false; };
+    }
+    if (!target || openedResult.current === target) return;
     const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
     if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
     if (shown && shownFromCopy.current === target) {
@@ -1250,7 +1270,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish('failed'));
     }
     return () => { active = false; setLooking(false); };
-  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open]));
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, viewport.jumpToLatest]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1384,8 +1404,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
     const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
-    reload();
-  }, [reload]);
+    readAgainHere(deleted.ok ? msgId : undefined);
+  }, [readAgainHere]);
 
   async function handleSend() {
     const text = input.trim(); if (!text && mediaPicker.media === null) return;
@@ -1780,7 +1800,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
           canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id && !keyboardOpen ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
+      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <View style={keyboardOpen && { display: 'none' }}><SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /></View> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
       {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
         CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
         ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
@@ -1793,7 +1813,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id && !keyboardOpen ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
+      {id ? <CoordinationPanel writing={keyboardOpen && composing} threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
@@ -2148,7 +2168,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => readAgainHere()} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
         onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
         onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
@@ -2218,7 +2238,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           placeholderTextColor={palette.mute}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
-          onBlur={() => notifyTyping(false)}
+          onFocus={() => setComposing(true)} onBlur={() => { setComposing(false); notifyTyping(false); }}
           onSubmitEditing={handleSend}
           returnKeyType="send"
           editable={!sendBusy && !isWaitingForReply}
@@ -2346,7 +2366,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!id) return;
           keepMessage(id, msg.id);
         }}
-        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={readAgainHere} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
         receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}

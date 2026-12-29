@@ -164,7 +164,7 @@ function LongPressActionSheet({
   ];
   if (showReport) {
     return (
-      <Modal visible dirty={reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <Modal visible dirty={!reportSending && reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
         <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
         <DraftEscapeView style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
@@ -210,15 +210,15 @@ function LongPressActionSheet({
     );
   }
   return (
-    <Modal visible dirty={reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-      <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
-      <View style={las.sheet} onAccessibilityEscape={onCancel}>
+    <Modal visible dirty={!reportSending && reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+      <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+      <DraftEscapeView style={las.sheet} onAccessibilityEscape={onCancel}>
         <View style={las.handle} />
         {text.length > 0 && (
           <Text style={las.preview} numberOfLines={2}>{text}</Text>
         )}
-        {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => (
-          <Pressable
+        {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => { const Row = key === 'report' ? Pressable : DraftDismiss; /* the others leave the sheet, and a report begun in it */ return (
+          <Row
             key={key} accessibilityRole="button" accessibilityLabel={label}
             style={las.row}
             onPress={async () => {
@@ -242,8 +242,8 @@ function LongPressActionSheet({
           >
             <Icon size={18} color={palette.recvText} />
             <Text style={las.rowLabel}>{label}</Text>
-          </Pressable>
-        ))}
+          </Row>
+        ); })}
         {mine && (
           <Pressable
             style={las.row} accessibilityRole="button"
@@ -263,7 +263,7 @@ function LongPressActionSheet({
             <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for me</Text>
           </Pressable>
         )}
-      </View>
+      </DraftEscapeView>
     </Modal>
   );
 }

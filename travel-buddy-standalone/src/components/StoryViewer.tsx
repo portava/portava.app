@@ -24,7 +24,7 @@ import {
   ActivityIndicator, Animated, AppState, Easing, Pressable,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
-} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss, DraftEscapeView } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
@@ -471,7 +471,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
       testID="story-viewer-modal"
     >
       <KeyboardSafeScrollView style={s.root}>
-      <View
+      <DraftEscapeView
         testID="story-viewer"
         style={[s.root, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
         onAccessibilityEscape={onRequestClose}
@@ -706,7 +706,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             subjectName={primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}
           />
         )}
-      </View>
+      </DraftEscapeView>
       </KeyboardSafeScrollView>
     </Modal>
   );

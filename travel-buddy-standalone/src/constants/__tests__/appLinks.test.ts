@@ -11,6 +11,7 @@ import { legacySharedPostId } from '../postReference.ts';
 const ID = '7f3c1a52-9d0e-4b6f-8a21-0c5d9e7b1f43';
 const API = 'https://rumazi-production-api.onrender.com';
 const SITE = 'https://rumazi.com';
+const EARLIER = 'https://portava.replit.app'; // what builds shared under until October 2026
 const before = { web: process.env.EXPO_PUBLIC_WEB_ORIGIN, api: process.env.EXPO_PUBLIC_API_BASE_URL };
 const set = (name: string, value?: string) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 const build = (web?: string, api?: string) => { set('EXPO_PUBLIC_WEB_ORIGIN', web); set('EXPO_PUBLIC_API_BASE_URL', api); };
@@ -24,16 +25,17 @@ const readers = {
 for (const [name, read] of Object.entries(readers)) {
   describe(name, () => {
     for (const [web, api] of [[API, API], [SITE, API], [undefined, API], [undefined, undefined]] as const) {
-      it(`shared under ${web ?? 'no origin'}: a link of either production address is the app's`, () => {
+      it(`shared under ${web ?? 'no origin'}: a link of any production address, now or earlier, is the app's`, () => {
         build(web, api);
         assert.equal(read(`${SITE}/posts/${ID}`), ID);
+        assert.equal(read(`${EARLIER}/posts/${ID}`), ID);
         if (api) assert.equal(read(`${API}/posts/${ID}`), ID);
       });
     }
     it('any other address is not', () => {
       build(SITE, API);
       for (const url of [`https://rumazi.com.example.org/posts/${ID}`, `https://notrumazi.com/posts/${ID}`, `https://rumazi.com@example.org/posts/${ID}`,
-        `https://rumazi-staging.onrender.com/posts/${ID}`, `http://rumazi.com/posts/${ID}`, `${SITE}/posts/${ID}/edit`, `${SITE}/posts/none`]) assert.equal(read(url), null, url);
+        `https://rumazi-staging.onrender.com/posts/${ID}`, `https://portava-beta.replit.app/posts/${ID}`, `http://rumazi.com/posts/${ID}`, `${SITE}/posts/${ID}/edit`, `${SITE}/posts/none`]) assert.equal(read(url), null, url);
     });
   });
 }

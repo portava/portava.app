@@ -125,6 +125,9 @@ type DraftProps = {
   draftFor?: string;
 };
 
+/** A second press within this time belongs to a double tap: the question is still coming up. */
+const LOST_AFTER_MS = 1000;
+
 export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalProps & DraftProps) {
   const shown = props.visible !== false;
   const now = useRef({ back: props.onRequestClose, keepsText, dirty });
@@ -135,16 +138,18 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
     const focused = new Set<object>();
     const gone = new Map<string, { start: string; text: string }>();
     let active = false;
-    let asking = false;
+    let asking: { since: number } | null = null;
     const changed = () => !now.current.keepsText && (now.current.dirty ?? fields.size + choices.size > 0);
     // A field that reports here is known to be unchanged. Any other one with the focus may hold something.
     const unknown = () => now.current.dirty === undefined && focused.size === 0 && writing();
-    const confirm = async () => {
-      if (!active || asking) return false;
-      asking = true;
+    // No press reaches the sheet through an open question. One that comes later than a double tap shows that the phone lost it
+    // (Android built its window anew, or showed another notice instead), so it is asked again and only the new answer counts.
+    const confirm = async (pressed: boolean) => {
+      if (!active || (asking && !(pressed && Date.now() - asking.since > LOST_AFTER_MS))) return false;
+      const mine = asking = { since: Date.now() };
       const login = captureObservedOwnerSnapshot({ loginOnly: true });
-      try { return await mayDrop(now.current.dirty === true || fields.size > 0 || choices.size === 0) && active && (!login || login.isCurrent()); }
-      finally { asking = false; }
+      try { return await mayDrop(now.current.dirty === true || fields.size > 0 || choices.size === 0) && active && asking === mine && (!login || login.isCurrent()); }
+      finally { if (asking === mine) asking = null; }
     };
     return {
       mount() { active = true; return () => { active = false; fields.clear(); choices.clear(); focused.clear(); gone.clear(); }; },
@@ -156,9 +161,9 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
       back(name: string) { const field = gone.get(name); gone.delete(name); return field; },
       dismiss(close: () => void) {
         if (!changed()) { close(); return; }
-        void confirm().then(ok => { if (ok) close(); });
+        void confirm(true).then(ok => { if (ok) close(); });
       },
-      mayGo: async () => now.current.keepsText || !now.current.back || (!changed() && !unknown()) || confirm(),
+      mayGo: async () => now.current.keepsText || !now.current.back || (!changed() && !unknown()) || confirm(false),
     };
   }, [shown, draftFor]); // eslint-disable-line react-hooks/exhaustive-deps -- one opening, about one thing
   useLayoutEffect(() => editing.mount(), [editing]);

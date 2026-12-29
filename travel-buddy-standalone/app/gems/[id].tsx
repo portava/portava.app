@@ -194,12 +194,13 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
     );
   }
 
+  const close = () => { setReason(''); setNotes(''); onClose(); };
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet ground="#0A1628" />
       <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={close}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
           </DraftDismiss>
         </View>

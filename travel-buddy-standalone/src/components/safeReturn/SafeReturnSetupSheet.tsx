@@ -342,7 +342,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   return (
-    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
+    <Modal visible={modalVisible} dirty={saving ? false : undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
       {pendingTimer ? null : <DraftChoices now={[timerMinutes, escalationLevel, [...selectedContacts], liveShareEnabled, notifyHostEnabled, notifyTripCrewEnabled]} saved={[30, 0, [], false, false, false]} />}
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}

@@ -72,6 +72,9 @@ const CASES: Case[] = [
   { name: "beta with production's public domain as its API origin", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi.com" }, api: false, build: false },
   { name: "beta with production's public domain in its CORS list, upper-cased", vars: { ...BETA_OK, ALLOWED_ORIGINS: "https://portava-beta.replit.app,https://RUMAZI.COM" }, api: false, build: false },
   { name: "beta: a host that merely ends in the public domain's letters is not it", vars: { ...BETA_OK, EXPO_PUBLIC_WEB_ORIGIN: "https://notrumazi.com" }, api: true, build: true },
+  { name: "beta with production's Render API", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi-production-api.onrender.com" }, api: false, build: false },
+  { name: "beta with the staging Render API", vars: { ...BETA_OK, EXPO_PUBLIC_API_BASE_URL: "https://rumazi-staging.onrender.com" }, api: true, build: true },
+  { name: "production on its Render API", vars: { SUPABASE_URL: PROD, EXPO_PUBLIC_SUPABASE_URL: PROD, EXPO_PUBLIC_API_BASE_URL: "https://rumazi-production-api.onrender.com" }, api: true, build: true },
   { name: "production on its public domain (unchanged)", vars: { SUPABASE_URL: PROD, EXPO_PUBLIC_SUPABASE_URL: PROD, EXPO_PUBLIC_API_BASE_URL: "https://rumazi.com", REPLIT_DOMAINS: "portava.replit.app,rumazi.com" }, api: true, build: true },
   { name: "beta with production's API origin in upper case, one variable only", vars: { PORTAVA_DEPLOYMENT_ENV: "beta", SUPABASE_URL: BETA, EXPO_PUBLIC_SUPABASE_URL: BETA, EXPO_PUBLIC_API_BASE_URL: "https://PORTAVA.REPLIT.APP" }, api: false, build: false },
   { name: "beta with the beta origins everywhere", vars: { PORTAVA_DEPLOYMENT_ENV: "beta", NODE_ENV: "production", SUPABASE_URL: BETA, EXPO_PUBLIC_SUPABASE_URL: BETA, EXPO_PUBLIC_API_BASE_URL: "https://portava-beta.replit.app", EXPO_PUBLIC_WEB_ORIGIN: "https://portava-beta.replit.app", ALLOWED_ORIGINS: "https://portava-beta.replit.app" }, api: true, build: true },
@@ -232,7 +235,7 @@ describe("the .replit a beta fork inherits — every production value in it is c
 
   it("the inherited production values are the ones the runbook names (not vacuous)", () => {
     // Pinned so a parse that silently finds nothing cannot pass the per-key test below.
-    for (const k of ["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "ALLOWED_ORIGINS"]) {
+    for (const k of ["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "ALLOWED_ORIGINS", "EXPO_PUBLIC_API_BASE_URL"]) {
       assert.ok(productionKeys().includes(k), `${k} is not detected as a production value in .replit`);
     }
   });

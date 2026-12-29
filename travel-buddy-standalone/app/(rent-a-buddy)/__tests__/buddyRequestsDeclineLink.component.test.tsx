@@ -99,6 +99,41 @@ it('names the place where the traveller wants to meet, before the Buddy answers'
   expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
 });
 
+it('what was written about one request is not in the sheet of the next one', async () => {
+  mockParams = { decline: 'bk-1' };
+  await open();
+  await fireEvent.press(screen.getByText('Other'));
+  await fireEvent.changeText(screen.getByLabelText('Tell us more (optional)'), 'I do not trust him');
+  await fireEvent.press(screen.getByLabelText('Close'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alert.mock.calls[0]![2].find((b: { text: string }) => b.text === 'Stop').onPress(); });
+  expect(screen.queryByText('Decline booking')).toBeNull();
+
+  await fireEvent.press(screen.getAllByText('Decline').at(-1)!);
+  expect(screen.getByText('Select a reason')).toBeTruthy();
+  expect(screen.queryByDisplayValue('I do not trust him')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Close'));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(declineBooking).not.toHaveBeenCalled();
+});
+
+it('a reason that was not sent is still there for the same request, and not for another one', async () => {
+  mockParams = { decline: 'bk-1' };
+  await open();
+  await fireEvent.press(screen.getByText('Other'));
+  await fireEvent.changeText(screen.getByLabelText('Tell us more (optional)'), 'My car broke down');
+  jest.mocked(declineBooking).mockResolvedValue({ ok: false, error: 'db_error' } as any);
+  await fireEvent.press(screen.getByText('Decline request'));
+  expect(declineBooking).toHaveBeenCalledWith('bk-1', 'My car broke down');
+  await fireEvent.press(screen.getAllByText('Decline')[0]!);
+  expect(screen.getByDisplayValue('My car broke down')).toBeTruthy();
+  jest.mocked(declineBooking).mockResolvedValue({ ok: true, data: { ok: true } } as any);
+  await fireEvent.press(screen.getByText('Decline request'));
+  await fireEvent.press(screen.getAllByText('Decline')[0]!);
+  expect(screen.getByText('Select a reason')).toBeTruthy();
+  expect(screen.queryByDisplayValue('My car broke down')).toBeNull();
+});
+
 it('does not open the Decline sheet without a decline link', async () => {
   await open();
   expect(screen.queryByText('Decline booking')).toBeNull();

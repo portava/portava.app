@@ -118,9 +118,12 @@ function CardMenu({
     ]);
   };
 
+  const leaveNote = () => { setNoteText(card.note ?? ''); setNoteMode(false); };
+  const close = () => { leaveNote(); onClose(); };
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-      <DraftDismiss accessible={false} style={mn.overlay} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <DraftDismiss accessible={false} style={mn.overlay} onPress={close} />
       <View style={mn.sheet}>
         {noteMode ? (
           <>
@@ -136,7 +139,7 @@ function CardMenu({
               autoFocus
             />
             <View style={mn.noteActions}>
-              <DraftDismiss accessibilityRole="button" style={mn.noteBtn} onPress={() => { setNoteText(card.note ?? ''); setNoteMode(false); }}><Text style={mn.noteBtnText}>Cancel</Text></DraftDismiss>
+              <DraftDismiss accessibilityRole="button" style={mn.noteBtn} onPress={leaveNote}><Text style={mn.noteBtnText}>Cancel</Text></DraftDismiss>
               <Pressable accessibilityRole="button" style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
             </View>
             {card.note && (
@@ -166,7 +169,7 @@ function CardMenu({
             <Pressable accessibilityRole="button" style={mn.item} onPress={doDelete}>
               <Text style={[mn.itemText, mn.danger]}>Delete post</Text>
             </Pressable>
-            <DraftDismiss accessibilityRole="button" style={[mn.item, mn.cancelItem]} onPress={onClose}>
+            <DraftDismiss accessibilityRole="button" style={[mn.item, mn.cancelItem]} onPress={close}>
               <Text style={mn.itemText}>Cancel</Text>
             </DraftDismiss>
           </>

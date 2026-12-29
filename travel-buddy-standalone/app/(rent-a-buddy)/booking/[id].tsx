@@ -327,8 +327,9 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
 
 function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: BuddyBooking['cancelTerms']; visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
+  const close = () => { setReason(''); onClose(); }; // dropped is dropped; after changed terms the reason stays for the second look
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
@@ -346,7 +347,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             multiline
           />
           <View style={modal.actions}>
-            <DraftDismiss accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
+            <DraftDismiss accessibilityRole="button" style={modal.cancelBtn} onPress={close}>
               <Text style={modal.cancelBtnText}>Keep booking</Text>
             </DraftDismiss>
             <Pressable accessibilityRole="button" style={modal.confirmBtn} onPress={() => onConfirm(reason)}>

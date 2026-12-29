@@ -3,7 +3,8 @@
  * every menu "Postcard options". Each says its own caption or place now, and what its small signs show.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { PostcardsTab } from '../PostcardsTab.tsx';
 
 const mockPush = jest.fn();
@@ -42,4 +43,20 @@ it('names each menu after its postcard, and a tile still opens the post', async 
   expect(screen.getByRole('button', { name: 'Options, Postcard from Porto' })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Postcard from Porto' }));
   expect(mockPush).toHaveBeenCalledWith('/post/b');
+});
+
+it('a note that was dropped is not there the next time, and the menu opens on its first step', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await show(card('a', { caption: 'Lantern night' }));
+  const menu = () => fireEvent.press(screen.getByRole('button', { name: 'Options, Postcard: Lantern night' }));
+  await menu();
+  await fireEvent.press(screen.getByText('Add note'));
+  await fireEvent.changeText(screen.getByLabelText('Note'), 'With Ana');
+  await fireEvent(screen.getByLabelText('Note'), 'requestClose', {});
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  await menu();
+  await fireEvent.press(screen.getByText('Add note'));
+  expect(screen.getByLabelText('Note').props.value).toBe('');
+  alert.mockRestore();
 });

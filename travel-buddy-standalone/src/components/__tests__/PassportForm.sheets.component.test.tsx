@@ -5,6 +5,7 @@
  * The page is the real one. Played are the stored passports and the phone itself (iphoneSheets.tsx).
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { addPassport } from '../../services/entryRequirements.ts';
 import PassportManagerScreen from '../../../app/profile/edit/passports.tsx';
@@ -72,6 +73,22 @@ describe.each([
     await wait(4 * MOVE_MS);
     expect([countries(), calendar(), phone.page.up?.state ?? 'none', phone.frozen]).toEqual([false, false, 'none', false]);
   });
+});
+
+it('asks before a chosen country is dropped, and not when nothing was chosen', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await choose();
+  await pressLabel('Close');
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Discard your changes?']);
+  expect(phone.page.up?.state).toBe('open');
+  await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Discard')!.onPress!(); });
+  await wait(2 * MOVE_MS);
+  await pressId('add-passport-btn');
+  await wait(MOVE_MS + 50);
+  await pressLabel('Close');
+  await wait(2 * MOVE_MS);
+  expect([alert.mock.calls.length, phone.page.up?.state ?? 'none']).toEqual([1, 'none']);
+  alert.mockRestore();
 });
 
 it('the expiry date comes up over the form', async () => {

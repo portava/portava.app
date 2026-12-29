@@ -271,7 +271,7 @@ export function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemor
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[photoUri, removePhoto]} saved={[null, false]} />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[photoUri, removePhoto, city, country]} saved={[null, false, memory.city ?? '', memory.country ?? '']} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
@@ -666,7 +666,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const isBusy = saving || uploading;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet /><DraftChoices now={[category, chosenVisibility, photoUri]} saved={['city', null, null]} />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet /><DraftChoices now={[category, chosenVisibility, photoUri, city, country]} saved={['city', null, null, '', '']} />
       <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>

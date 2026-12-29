@@ -263,7 +263,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   const canSubmit = !!mediaUri && !submitting;
 
   return (
-    <Modal dirty={Boolean(caption) || undefined} visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal dirty={submitting ? false /* closing stops the sharing, and must do so at once */ : Boolean(caption) || undefined} visible={visible} transparent animationType="slide" onRequestClose={close}>
       <DraftChoices now={[vis, expiresInHours, loc]} saved={['public', 24, { source: 'none' }]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
         <DraftDismiss style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />

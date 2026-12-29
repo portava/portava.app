@@ -197,7 +197,10 @@ function PlaceImageReviewSheet({
   const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
-    if (!visible || !visualId) { setDetail(null); setShowReplace(false); return; }
+    if (!visible || !visualId) { // nothing begun about this picture is there for the next one
+      setDetail(null); setShowReplace(false); setReplaceUrl(''); setReplaceType('official'); setShowRejectForm(false); setRejectReason('');
+      return;
+    }
     setLoading(true);
     getPlaceImageDetail(visualId).then((res) => {
       if (res.ok) setDetail(res.data);

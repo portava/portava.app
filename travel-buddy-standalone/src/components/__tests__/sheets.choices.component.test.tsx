@@ -52,6 +52,7 @@ const item = {
   createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z',
 } as unknown as TripPlanItem;
 const memory = { id: 'm1', title: 'Old town', description: null, city: 'Hoi An', country: 'Vietnam', photoUrl: 'https://x.test/a.jpg', mediaType: 'image' } as never;
+const noCity = { id: 'm2', title: 'Somewhere', description: null, city: null, country: null, photoUrl: null, mediaType: null } as never;
 const stops = [0, 1].map((n): RouteStopDraft => ({ id: `s${n}`, title: `Stop ${n}`, lat: n, lng: n, sourceType: 'place', sourceId: `s${n}` } as RouteStopDraft));
 
 const tap = async (text: string | RegExp) => { await fireEvent.press(screen.getByText(text)); };
@@ -67,6 +68,8 @@ const CASES: Case[] = [
   ['a suggested memory, who sees it', (close) => <SuggestedMemoryModal visible suggestion={{ id: 's', title: 'A day', type: 'place' } as never} onClose={close} onAccepted={() => {}} onDismissed={() => {}} {...({} as object)} />, () => tap(/^Public/), 'Close suggested memory'],
   ['a new memory, a category', (close) => <CreateMemoryModal visible onClose={close} onCreated={() => {}} />, () => tap(/Food/), 'Close new memory'],
   ['a new memory, a photo', (close) => <CreateMemoryModal visible onClose={close} onCreated={() => {}} />, async () => { await act(async () => mockPhoto.pick!({ uri: 'file:///a.jpg', mimeType: 'image/jpeg' })); }, 'Close new memory'],
+  ['a new memory, its city', (close) => <CreateMemoryModal visible onClose={close} onCreated={() => {}} />, async () => { await tap('Search for a place'); await act(async () => mockPlace.pick!({ name: 'Porto', displayName: 'Porto', city: 'Porto', country: 'Portugal' })); }, 'Close new memory'],
+  ['a memory, the city it had none of', (close) => <EditMemoryModal visible memory={noCity} onClose={close} onSaved={() => {}} />, async () => { await tap('Search for a place'); await act(async () => mockPlace.pick!({ name: 'Porto', displayName: 'Porto', city: 'Porto', country: 'Portugal' })); }, 'Close memory editor'],
   ['a memory, another photo', (close) => <EditMemoryModal visible memory={memory} onClose={close} onSaved={() => {}} />, async () => { await act(async () => mockPhoto.pick!({ uri: 'file:///b.jpg', mimeType: 'image/jpeg' })); }, 'Close memory editor'],
   ['a route, its style', (close) => <RouteBuilderSheet visible onClose={close} onRouteCreated={() => {}} initialStops={stops} />, () => tapName('Scenic'), 'Close route builder'],
   ['Where should I stay, the nights', (close) => <NeighborhoodMatchSheet visible tripId="t1" onClose={close} />, () => tap('Inside the Action'), 'Close'],

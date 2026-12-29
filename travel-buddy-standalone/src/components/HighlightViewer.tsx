@@ -493,12 +493,12 @@ export function HighlightViewer({
   const cssFilter = shouldApplyFilter
     ? buildCssFilter(getMediaFilter(current.filterId), current.filterIntensity ?? 100)
     : 'none';
-
+  const NextPress = index === localHighlights.length - 1 ? DraftDismiss : Pressable; // after the last one Next closes the viewer
   return (
     <Modal visible={visible} dirty={replyText.trim() !== ''} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={s.container} pointerEvents={share.covered ? 'none' : 'auto'} onTouchStart={share.touched}>
         {/* Media — web <video> on web, expo-av Video on native, Image for photos */}
-        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><Pressable accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></Pressable></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
+        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><NextPress accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></NextPress></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
           // Web video fallback: HTML <video> element with progress/auto-advance wired
           // via onTimeUpdate / onEnded; paused and muted are synced via useEffect above.
           // src is the hydrated URL — signed URLs are self-authenticating, so no
@@ -658,7 +658,7 @@ export function HighlightViewer({
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
           />
-          <Pressable
+          <NextPress
             {...pauseAction} style={s.tapRight} accessibilityRole="button" accessibilityLabel="Next highlight" accessibilityHint={index === localHighlights.length - 1 ? 'Last highlight. Closes the viewer.' : undefined}
             onPress={goNext}
             onLongPress={() => setPaused(true)}

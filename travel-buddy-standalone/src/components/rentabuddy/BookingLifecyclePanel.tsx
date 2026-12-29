@@ -108,8 +108,9 @@ function NoShowAccountModal({ visible, busy, onClose, onSend }: {
 }) {
   const [account, setAccount] = useState('');
   const ready = account.trim().length > 0 && !busy;
+  const close = () => { setAccount(''); onClose(); };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView>
         <View style={m.overlay}>
           <View style={m.sheet}>
@@ -121,7 +122,7 @@ function NoShowAccountModal({ visible, busy, onClose, onSend }: {
               accessibilityLabel="What happened" testID="no-show-account"
             />
             <View style={m.actions}>
-              <DraftDismiss style={m.cancel} onPress={onClose} accessibilityRole="button"><Text style={m.cancelText}>Never mind</Text></DraftDismiss>
+              <DraftDismiss style={m.cancel} onPress={close} accessibilityRole="button"><Text style={m.cancelText}>Never mind</Text></DraftDismiss>
               <Pressable
                 style={[m.send, !ready && { opacity: 0.4 }]} disabled={!ready} accessibilityRole="button"
                 onPress={() => onSend(account.trim())} testID="no-show-account-send"

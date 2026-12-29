@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, TextInput, ActivityIndicator, Linking, AppState,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
@@ -71,6 +71,7 @@ function ReasonSheet({
   onClose,
   onConfirm,
   plain,
+  sent = 0,
 }: {
   visible: boolean;
   title: string;
@@ -84,17 +85,23 @@ function ReasonSheet({
   onConfirm: (reason: string, detail: string) => void;
   /** Only the choice, without words of the person. */
   plain?: boolean;
+  /** How many were sent. What was sent is not there for the next one. */
+  sent?: number;
 }) {
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState('');
   const insets = useSafeAreaInsets();
+  /** The next time it may be about another person. What could not be sent stays, to try again. */
+  const clear = () => { setReason(''); setDetail(''); };
+  useEffect(clear, [sent]);
+  const close = () => { clear(); onClose(); };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>{title}</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12}>
             <X size={20} color={color.mute} />
           </DraftDismiss>
         </View>
@@ -172,7 +179,7 @@ function SafetyActionButton({
 
 export default function BuddySafetyTools() {
   const insets = useSafeAreaInsets();
-  const [reportOpen, setReportOpen] = useState<Shown | null>(null);
+  const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0);
   const [endOpen, setEndOpen] = useState<Shown | null>(null);
   const [choosing, setChoosing] = useState<Choosing | null>(null);
 
@@ -277,6 +284,7 @@ export default function BuddySafetyTools() {
   const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => {
     const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason, details: detail || undefined }); if (loginEnded(account)) return; // nothing of this is told to another account
     if (res.ok) {
+      setReportsSent((n) => n + 1);
       Alert.alert('Report submitted', `Thank you for reporting. Our safety team will review it. It is about ${describeSafetyBooking(found)}.`);
     } else {
       Alert.alert(...changeNotice(res, 'Could not submit report', 'Please try again.', REPORT_AGAIN));
@@ -552,7 +560,7 @@ export default function BuddySafetyTools() {
         title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
         sub="Tell us what happened. This report is confidential and reviewed by our safety team."
         reasons={REPORT_REASONS}
-        confirmLabel="Submit report"
+        confirmLabel="Submit report" sent={reportsSent}
         confirmVariant="secondary"
         onClose={() => setReportOpen(null)}
         onConfirm={handleReport}

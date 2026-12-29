@@ -425,3 +425,17 @@ test('asks before chosen people and hours are dropped, and not when nothing was 
   expect(alert.mock.calls.map(([title]) => title)).toEqual(['Discard your changes?']);
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+test('asks nothing while the timer is being started: the form closes when that has succeeded', async () => {
+  let answer!: (r: unknown) => void;
+  create = () => new Promise((done) => { answer = done; });
+  await render(sheet('trip'));
+  await chooseFull();
+  await act(async () => { void fireEvent.press(screen.getByText('Start Safe Return')); });
+  await fireEvent(screen.getByText('Safe Return'), 'requestClose', {});
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => { answer(response({ok:true, session:{id:'timer-a',status:'pending'}},201)); });
+  expect(started).toHaveBeenCalledWith('timer-a');
+  expect(close).toHaveBeenCalledTimes(1);
+});

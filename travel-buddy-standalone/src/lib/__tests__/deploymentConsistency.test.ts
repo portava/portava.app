@@ -218,6 +218,14 @@ describe('app/_layout.tsx wires the gate around the whole app', () => {
   });
 });
 
+it("the web bundle that .replit publishes runs, and calls the API the installed app calls", () => {
+  const replit = readFileSync(pathResolve(__dir, '../../../../.replit'), 'utf8');
+  const value = (name: string) => new RegExp(`^${name}\\s*=\\s*"([^"]+)"`, 'm').exec(replit)?.[1];
+  const production = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8')).build.production.env;
+  assert.equal(value('EXPO_PUBLIC_API_BASE_URL'), production.EXPO_PUBLIC_API_BASE_URL);
+  assert.equal(problem({ supabaseUrl: value('EXPO_PUBLIC_SUPABASE_URL'), apiBaseUrl: value('EXPO_PUBLIC_API_BASE_URL'), webOrigin: value('EXPO_PUBLIC_WEB_ORIGIN'), publishableKey: value('EXPO_PUBLIC_SUPABASE_ANON_KEY') }), null);
+});
+
 it('ships both API and share links on the matching Render service, never the marketing site', () => {
   const builds = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8')).build;
   for (const profile of ['preview', 'production', 'beta', 'beta-store']) {

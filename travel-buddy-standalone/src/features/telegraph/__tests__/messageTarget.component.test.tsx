@@ -13,6 +13,8 @@ import { fetchConversationHeader } from '../sharedContext/api.ts';
 import { fetchSafetyMode } from '../safety/safetyModeApi.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
+import { fetchCoordination, postQuickState } from '../coordination/coordinationApi.ts';
 import * as messaging from '../../../services/messaging.ts';
 
 const mockParams: Record<string, string> = {};
@@ -51,6 +53,13 @@ jest.mock('../conversation/conversationProjection.ts', () => ({
 }));
 jest.mock('../sharedContext/api.ts', () => ({ ...jest.requireActual('../sharedContext/api.ts'), fetchConversationHeader: jest.fn() }));
 jest.mock('../safety/safetyModeApi.ts', () => ({ ...jest.requireActual('../safety/safetyModeApi.ts'), fetchSafetyMode: jest.fn() }));
+jest.mock('../coordination/coordinationApi.ts', () => ({ ...jest.requireActual('../coordination/coordinationApi.ts'), fetchCoordination: jest.fn(async () => ({ ok: false })), postQuickState: jest.fn() }));
+/** Says to the screen that an edit was saved. The sheets themselves are the real ones. */
+let mockEdited: () => void = () => {};
+jest.mock('../messageActions/ThreadActionSheets.tsx', () => {
+  const real = jest.requireActual('../messageActions/ThreadActionSheets.tsx');
+  return { ...real, ThreadActionSheets: (p: { onEdited: () => void }) => { mockEdited = p.onEdited; return real.ThreadActionSheets(p); } };
+});
 
 // NOTE: intentional stubs — the drawer and Ask read the server and have their own suites; here each hands back what was tapped in it.
 const mockTapped: Record<'drawer' | 'ask', (id: string) => void> = { drawer: () => {}, ask: () => {} };
@@ -340,6 +349,112 @@ it('the safety controls stay while somebody writes; what is only handy gives way
   expect(screen.queryByText('View Trip')).toBeNull();
   expect(screen.getByTestId('telegraph-safety-affordance-OFFICIAL_HELP')).toBeTruthy();
   expect(screen.getByTestId('telegraph-safety-affordance-BLOCK_OR_REPORT')).toBeTruthy();
+});
+
+describe('the panel for the plan, while the keyboard opens', () => {
+  const keyboard: Record<string, () => void> = {};
+  beforeEach(() => {
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, run: () => void) => { keyboard[name] = run; return { remove() {} }; }) as never);
+    jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', threadType: 'trip', title: 'Porto', context: { kind: 'trip', id: 't' }, availabilityEnabled: false, participants: [] } } as never);
+    jest.mocked(fetchCoordination).mockClear().mockResolvedValue({ ok: true, data: { stateProvenance: 'DERIVED_FROM_PLAN_TIMELINE', scanned: 1, coordination: {
+      threadId: 'thread', generatedAt: 'x', plan: { objectId: 'plan', title: 'Dinner', startsAt: 'x', endsAt: 'y', leaveByAt: 'z' }, state: 'ACTIVE', coordinating: true,
+      legalNext: [], quickStates: [], arrivedCount: 0, onMyWayCount: 0, decisions: [], commitments: [], rendezvous: [],
+    } } } as never);
+    // A notice can be posted only where the conversation is known not to be encrypted.
+    jest.mocked(fetchConversationProjection).mockResolvedValue({ conversationId: 'thread', conversationType: 'trip', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 3, isE2ee: false, degraded: false } });
+  });
+  afterEach(() => { jest.mocked(fetchConversationProjection).mockResolvedValue(null as never); jest.mocked(fetchCoordination).mockResolvedValue({ ok: false } as never); });
+  const composer = () => screen.getByPlaceholderText('Write a Telegraph…');
+  const title = () => screen.getByTestId('telegraph-announcement-title');
+
+  it('an announcement can be written: its field and its words stay', async () => {
+    await open(undefined, 500);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent(title(), 'focus');
+    await act(async () => { keyboard.keyboardDidShow!(); });
+    await fireEvent.changeText(title(), 'We meet at eight');
+    await device.run(300);
+    expect(title().props.value).toBe('We meet at eight');
+    await act(async () => { keyboard.keyboardDidHide!(); });
+    expect(title().props.value).toBe('We meet at eight');
+  });
+
+  it('gives way to the message being written, keeps what was begun in it, and is not read again', async () => {
+    await open(undefined, 500);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent.changeText(title(), 'We meet at eight');
+    const reads = jest.mocked(fetchCoordination).mock.calls.length;
+    await fireEvent(composer(), 'focus');
+    await act(async () => { keyboard.keyboardDidShow!(); });
+    expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+    await act(async () => { keyboard.keyboardDidHide!(); });
+    await device.run(300);
+    expect(title().props.value).toBe('We meet at eight');
+    expect(fetchCoordination).toHaveBeenCalledTimes(reads);
+  });
+
+  it('help can be asked for while a message is written, and what became of it is told there', async () => {
+    jest.mocked(postQuickState).mockResolvedValue({ ok: false, error: 'rejected', message: 'Not possible.' } as never);
+    await open(undefined, 500);
+    await fireEvent(composer(), 'focus');
+    await act(async () => { keyboard.keyboardDidShow!(); });
+    await fireEvent.press(screen.getByTestId('telegraph-quick-state-NEED_HELP'));
+    await device.run(100);
+    expect(postQuickState).toHaveBeenCalledWith('thread', 'NEED_HELP');
+    expect(screen.getByText(/contact someone you trust directly/)).toBeTruthy();
+    await act(async () => { keyboard.keyboardDidHide!(); });
+    await act(async () => { keyboard.keyboardDidShow!(); });
+    expect(screen.getByText(/contact someone you trust directly/)).toBeTruthy();
+  });
+});
+
+/** An answer that takes a while, as every one from the server does. */
+const slowly = (ms = 100) => pages.mockImplementation(async (before?: number) => { await new Promise((r) => setTimeout(r, ms)); return page(before); });
+
+it('an older message that was changed is still in front of the reader when the conversation is read again', async () => {
+  await open('m90');
+  slowly();
+  history = history.map((m) => m.id === 'm90' ? row(90, { body: 'row 90. changed', displayBody: 'row 90. changed', originalBody: 'row 90. changed' }) : m);
+  await act(async () => { mockEdited(); });
+  device = new Device(); // the list is built anew
+  await device.run(3000);
+  expect(screen.getByText('row 90. changed')).toBeTruthy();
+  expect(device.offCentre('m90')).toBeLessThan(2);
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('an older message that was taken back meanwhile brings no further notice', async () => {
+  await open('m90');
+  slowly();
+  history = history.filter((m) => m.id !== 'm90');
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(3000);
+  expect(screen.getByText('row 200.')).toBeTruthy();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it.each(['m30', 'm170'])('another message chosen on the way back is the one that is opened: %s', async (id) => {
+  await open('m90');
+  slowly(1000);
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(1200); // the end is there again, the older pages are on their way
+  await act(async () => { mockTapped.drawer(id); });
+  await device.run(9000);
+  expect(device.offCentre(id)).toBeLessThan(2);
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('at the end of the conversation, reading it again looks for nothing further back', async () => {
+  await open();
+  slowly();
+  const reads = pages.mock.calls.length;
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(1000);
+  expect(pages.mock.calls.slice(reads).every(([before]) => before === undefined)).toBe(true);
+  expect(device.offset).toBeCloseTo(device.content - device.height);
 });
 
 it('a link that is not a message id looks for nothing', async () => {

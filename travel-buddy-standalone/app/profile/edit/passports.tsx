@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Modal, DraftDismiss } from '../../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { Modal, DraftChoices, DraftDismiss } from '../../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { notDone } from '../../../src/lib/notDone';
 import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
@@ -315,7 +315,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={onClose}
-      ><ClockRoom sheet />
+      ><ClockRoom sheet /><DraftChoices now={[form.country?.code, form.expiryDate, form.isPrimary]} saved={[initial.country?.code, initial.expiryDate, initial.isPrimary]} />
         <View style={fm.root}>
           {/* Header */}
           <View style={fm.header}>

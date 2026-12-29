@@ -302,3 +302,43 @@ describe('what was chosen and not typed', () => {
     expect(question).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a question that the phone lost', () => {
+  /** Android can build its window anew, or show another notice in place of this one: then nobody can answer any more. */
+  const lose = () => { jest.setSystemTime(Date.now() + 5000); };
+  const typed = async (close: () => void) => {
+    jest.useFakeTimers();
+    await render(<Sheet close={close} />);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'x');
+  };
+
+  it('is asked again when the sheet is pressed later, and only the new answer counts', async () => {
+    const close = jest.fn();
+    await typed(close);
+    await back();
+    await fireEvent.press(screen.getByTestId('x'));
+    await back();
+    expect(question).toHaveBeenCalledTimes(1); // a double tap is one question
+    lose();
+    await fireEvent.press(screen.getByTestId('x'));
+    expect(question).toHaveBeenCalledTimes(2);
+    await answer('Stop', 0);
+    expect(close).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('x'));
+    expect(question).toHaveBeenCalledTimes(2); // the late answer to the first did not end the second
+    await answer('Stop');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not put a second time by a link that arrives meanwhile', async () => {
+    const close = jest.fn();
+    await typed(close);
+    await back();
+    lose();
+    const gone = closeCovers();
+    await act(async () => { await jest.advanceTimersByTimeAsync(COVER_GONE_MS); });
+    await gone;
+    expect(question).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+});

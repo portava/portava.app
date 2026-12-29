@@ -52,7 +52,7 @@ function when(iso: string): string {
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(''), [asked, setAsked] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
     const r = await askConversation(threadId, question);
     setBusy(false);
     if (!r.ok) { setError(askErrorCopy(r.error)); return; }
-    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded });
+    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded }); setAsked(question);
   }
 
   const renderHit = (h: SearchHit, kind: 's' | 'p') => (
@@ -87,7 +87,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   const empty = answer && answer.structured.length === 0 && answer.prose.length === 0;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
+    <Modal visible dirty={question === asked ? false : undefined /* answered: nothing is lost */} animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
       <DraftDismiss accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
