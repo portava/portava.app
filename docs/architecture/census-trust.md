@@ -1933,15 +1933,14 @@ birthday they typed and can RSVP to an 18+ meetup, accept an 18+ circle invite, 
 age-restricted event and its waitlist, be served adult media, and appear in age-restricted
 discovery. **`TV-5b` stays `NB`.**
 
-**A sibling booking route bypasses the gate that was fixed.**
-`artifacts/api-server/src/routes/rentABuddySpec.ts:399#router.post(` inserts a
-`rent_buddy_bookings` row and never calls `enforceBookingCreationGates`, so it never reaches the
-new refusal; every age check it has sits inside its `if (launchCtrl)` branch. Verification proved
-a booking is seated for a verified minor when no launch control matches. The file states the
-invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1767#no`.
-**Exposure is latent, not live:** the bypass branch requires `rent_buddy_launch_controls` to be
-empty and production holds 13 rows — and `identity_verifications` holds 0 rows with no configured
-provider, so the rule has never fired against real data at all.
+**The request route now shares the booking checks.**
+The earlier test demonstrated that the request route could accept a verified minor
+when no launch control matched. The route at
+`artifacts/api-server/src/routes/rentABuddySpec.ts:391#router.post(` now calls
+`artifacts/api-server/src/routes/rentABuddySpec.ts:498#if (!await enforceBookingCreationGates({`.
+The shared gate checks age and both parties’ eligibility at
+`artifacts/api-server/src/routes/rentABuddy.ts:1847#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false;`.
+This review covers the server change. It makes no claim about current production data.
 
 ### 18.3 A test that did not notice its own mutation
 
@@ -3092,7 +3091,7 @@ line-neutrally (kill-switch refusal body names the switch; offer withdraw is
 compare-and-set on `pending`); the per-file argument is in this census's entry in
 `CENSUS_STALENESS_ACKNOWLEDGED.json`. The lines this census cites in them — the
 marketplace trust-score read behind A16, A17 and TV-U1, and
-`rentABuddySpec.ts:399#router.post(` — did not move.
+`rentABuddySpec.ts:391#router.post(` — stayed in place then. The reference now follows the shared booking checks.
 
 **Controlled evidence only.** Route tests on a fake client
 (`artifacts/api-server/src/test/rentBuddyTestingModeWiring.test.ts`, RED 22/29 →
@@ -3961,9 +3960,9 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
    (`fail_closed`) is a 503 "try again", never a restriction message
    (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:128#if (travelerRestrictions.degradedReason === "fail_closed"`).
    It is called from the shared gate stack
-   (`artifacts/api-server/src/routes/rentABuddy.ts:1847#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
-   and from the spec request path
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:510#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
+   (`artifacts/api-server/src/routes/rentABuddy.ts:1847#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`).
+   The request route uses that same stack
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:498#if (!await enforceBookingCreationGates({`).
    **Which restriction type covers booking is this lane's reading** of OD-TRUST-5's "limit each
    restriction to the actions … needed" (a booked meetup is hosted by the buddy and is a private plan
    for the traveller); it is recorded as a reading, not as an owner ruling.
@@ -6076,4 +6075,4 @@ Nothing was run on a device or on a hosted database for this review.
 
 The host visibility guard can exclude a state that changed while a decision was pending. Events that have started refuse new RSVPs. A repeated invitation response can return before any newer pending request is closed. See `artifacts/api-server/src/lib/eventModerationClaim.ts:627#if (g.notState)`, `artifacts/api-server/src/routes/events.ts:8396#const ALREADY_STARTED =` and `artifacts/api-server/src/routes/requests.ts:597#if (r.duplicate)`.
 
-With migration 4485 the server can store the Buddy application decision, page change and decision record together. A self-paused page stays closed. Resuming a city respects its earlier stage and checks readiness or the override reason before opening to everyone. Neither decision alone authorizes a booking. See `artifacts/api-server/src/routes/rentABuddy.ts:10586#callDecision(client, "rab_decide_application"` and `artifacts/api-server/src/routes/rentABuddyRollout.ts:1561#function whereToResume`.
+With migration 4485 the server can store the Buddy application decision, page change and decision record together. A self-paused page stays closed. Resuming a city respects its earlier stage and checks readiness or the override reason before opening to everyone. Neither decision alone authorizes a booking. See `artifacts/api-server/src/routes/rentABuddy.ts:10587#callDecision(client, "rab_decide_application"` and `artifacts/api-server/src/routes/rentABuddyRollout.ts:1561#function whereToResume`.
