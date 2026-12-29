@@ -381,7 +381,7 @@ async function syncAttendee(sc: any, eventId: string, userId: string, status: st
       .delete()
       .eq("event_id", eventId)
       .eq("user_id", userId)
-      .then(undefined, () => {});
+      .then((r: any) => { if (r?.error) logger.error({ err: r.error, eventId, userId }, "attendee row left behind after leaving"); }, () => {});
   } if (status !== "going" && status !== "maybe") { await withdrawFromEventCall(sc, eventId, userId); await leaveEventChat(sc, eventId, userId); }
 }
 
@@ -511,7 +511,7 @@ async function offerSeatFreedBeforeQueueing(sc: any, eventId: string, req?: any)
 /**
  * A retry, or a duplicate delivery, of an admission whose seat is already
  * committed: complete what a lost reply skipped that is still stale — the
- * count, and the open -> full/waitlist move of a seat that filled the event.
+ * count, and the state where it does not fit the count: an open event that is full, or a full one with a free place for the queue.
  * A consistent event is not written (a retry stays a no-op), nothing is logged
  * twice, and an unreadable event leaves everything as it is.
  */
@@ -521,7 +521,7 @@ async function settleCommittedSeat(sc: any, eventId: string): Promise<void> {
   if (error) { logger.warn({ err: error, eventId }, "admission retry: event unreadable — its count and state are left as they are"); return; }
   if (!ev || going === null) return;  // census-trust §30.8: an unread count is not stamped
   if ((ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);
-  if ((ev as any).state === "open" && (ev as any).max_attendees != null && going >= (ev as any).max_attendees) await syncEventState(sc, eventId);
+  const full = (ev as any).max_attendees != null && going >= (ev as any).max_attendees; if (full === ((ev as any).state === "open")) await syncEventState(sc, eventId);
 }
 
 /** The release a removed Going RSVP owes, run again where it may have been skipped: count, then the flag-aware sync. */
@@ -530,7 +530,7 @@ async function settleReleasedSeat(sc: any, eventId: string): Promise<void> {
   const { data: ev, error } = await sc.from("events").select("going_count").eq("id", eventId).maybeSingle();
   if (error) logger.warn({ err: error, eventId }, "release retry: event unreadable — the count is left as it is; the sync below decides the seat");
   else if (ev && going !== null && (ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);  // census-trust §30.8: an unread count is not stamped
-  await syncEventState(sc, eventId);  // writes only a changed state, and offers only a seat really free
+  await syncEventState(sc, eventId); await offerEachPlace(sc, eventId, ["full", "waitlist"]);  // writes only a changed state; every seat really free is offered, also while another offer is live
 }
 
 /** The refusal every caller of addToEventWaitlist sends when it returns !ok. */
@@ -3002,7 +3002,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
   // If status is 'going' and event is full/waitlist, redirect to waitlist
   if (status === "going" && ["full", "waitlist"].includes((ev as any).state)) {
     // A retry can arrive after our own last seat changed the event to full.
-    if (await isGoingAttendee(sc, id, user.id)) { res.json({ status, eventId: id }); return; }
+    if (await isGoingAttendee(sc, id, user.id)) { await finishComing(sc, id, user.id); res.json({ status, eventId: id }); return; }
     // Waitlist disabled → hard reject
     if (!(ev as any).waitlist_enabled) {
       sendError(res, "forbidden", "This event is full and waitlist is not available"); return;
@@ -3173,14 +3173,14 @@ router.delete("/events/:id/rsvp", async (req, res) => {
     .eq("user_id", user.id)
     .maybeSingle(); if (existingErr) throw new EventAccessUnavailableError("event_rsvps", existingErr); // wave 5 (event reads): was 404 "No RSVP found"
 
-  if (!existing) { if (await leftBefore(sc, id, user.id)) { await leaveEventChat(sc, id, user.id); res.json({ ok: true }); return; } sendError(res, "not_found", "No RSVP found"); return; }
+  if (!existing) { await finishLeaving(sc, id, user.id); if (await leftBefore(sc, id, user.id)) { res.json({ ok: true }); return; } sendError(res, "not_found", "No RSVP found"); return; }
 
   const { error: removalError, had } = await leaveEvent(req, sc, id, user.id, "place");
   if (removalError) { sendAdmissionFailure(res, removalError); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
-  await syncAttendee(sc, id, user.id, null);
+  await endAttendance(sc, id, user.id);
 
   // Promote the next waitlisted user BEFORE syncing state: promotion sets an
   // active offer_expires_at, which reserves the freed seat. If we synced state
@@ -3190,7 +3190,7 @@ router.delete("/events/:id/rsvp", async (req, res) => {
   let seatHeld: boolean | "offered" = false; if ((had ?? (existing as any).status) === "going") {
     const waitlistFlag = await readWaitlistFlagForFreedSeat(sc, id, req); seatHeld = waitlistFlag === "unknown";
     if (waitlistFlag === "on") {
-      seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
+      seatHeld = await offerLeftPlace(sc, id, req);
     }
   }
   await syncEventState(sc, id, seatHeld);
@@ -3221,7 +3221,7 @@ router.post("/events/:id/join", async (req, res) => {
   if (["draft","cancelled","archived"].includes(evData.state)) {
     sendError(res, "not_found", "Event not available"); return;
   }
-  if (evData.state === "started") { if (await isGoingAttendee(sc, id, user.id)) res.json({ ok: true }); else sendError(res, "forbidden", ALREADY_STARTED); return; } if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; } if (evData.host_id === null) evData.visibility = "public"; // as in /rsvp: checkEventEligibility asks below who is part of it
+  if (evData.state === "started") { if (await isGoingAttendee(sc, id, user.id)) { await finishComing(sc, id, user.id); res.json({ ok: true }); } else sendError(res, "forbidden", ALREADY_STARTED); return; } if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; } if (evData.host_id === null) evData.visibility = "public"; // as in /rsvp: checkEventEligibility asks below who is part of it
   if (evData.visibility === "invite_only") {
     sendError(res, "forbidden", "This event requires an invitation to join"); return;
   }
@@ -3241,7 +3241,7 @@ router.post("/events/:id/join", async (req, res) => {
 
   // Capacity enforcement: if full/waitlist, redirect to waitlist (same logic as RSVP POST)
   if (["full", "waitlist"].includes(evData.state)) {
-    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; }
+    if (await isGoingAttendee(sc, id, user.id)) { await finishComing(sc, id, user.id); res.json({ ok: true }); return; }
     if (!evData.waitlist_enabled) {
       sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
     }
@@ -3258,7 +3258,7 @@ router.post("/events/:id/join", async (req, res) => {
   if (evData.max_attendees != null) {
     const currentGoing = await getGoingCount(sc, id); if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "join"); return; }  // census-trust §30.8
     if (currentGoing >= evData.max_attendees) {
-      if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; } // a retry after a lost reply: the seat is committed, the count and state it skipped are not
+      if (await isGoingAttendee(sc, id, user.id)) { await finishComing(sc, id, user.id); res.json({ ok: true }); return; } // a retry after a lost reply: the seat is committed, the count and state it skipped are not
       if (!evData.waitlist_enabled) {
         sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
       }
@@ -3314,9 +3314,9 @@ router.post("/events/:id/leave", async (req, res) => {
 
   if (!existing) {
     // A retry whose first delivery removed the RSVP and then lost its reply (a
-    // worker that died) skipped the release: the count, the offer to the queue
-    // and the state. The sync is idempotent and offers only a seat really free.
-    await settleReleasedSeat(sc, id); if (await leftBefore(sc, id, user.id)) { await leaveEventChat(sc, id, user.id); res.json({ ok: true }); return; }
+    // worker that died) skipped the release: the count, the offer to the queue,
+    // the state, and the person's place in the list, the call and the chat.
+    await finishLeaving(sc, id, user.id); if (await leftBefore(sc, id, user.id)) { res.json({ ok: true }); return; }
     sendError(res, "not_found", "No active RSVP found"); return;
   }
 
@@ -3324,12 +3324,12 @@ router.post("/events/:id/leave", async (req, res) => {
   if (removalError) { sendAdmissionFailure(res, removalError); return; }
   if (had === null) {
     // A duplicate delivery: another request removed this RSVP after our read.
-    // That request owns the release effects and the "left" entry.
-    await settleReleasedSeat(sc, id);
+    // That request owns the "left" entry, but it may have stopped after that.
+    await finishLeaving(sc, id, user.id);
     res.json({ ok: true }); return;
   }
 
-  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); } await withdrawFromEventCall(sc, id, user.id); await leaveEventChat(sc, id, user.id);
+  await endAttendance(sc, id, user.id);
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3338,7 +3338,7 @@ router.post("/events/:id/leave", async (req, res) => {
   // offer (see DELETE /rsvp) — otherwise syncEventState reopens to a walk-in.
   let seatHeld: boolean | "offered" = false; if (had === "going") {
     const waitlistFlag = await readWaitlistFlagForFreedSeat(sc, id, req); seatHeld = waitlistFlag === "unknown";
-    if (waitlistFlag === "on") seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
+    if (waitlistFlag === "on") seatHeld = await offerLeftPlace(sc, id, req);
   }
   await syncEventState(sc, id, seatHeld);
 
@@ -3513,7 +3513,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   if (!wlEntry) {
     // Retrying the last seat returns the existing Going status: the accept that
     // seated them removed the queue row, and its reply may have been lost.
-    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ status: "going", eventId: id }); return; }
+    if (await isGoingAttendee(sc, id, user.id)) { await finishComing(sc, id, user.id); res.json({ status: "going", eventId: id }); return; }
     sendError(res, "not_found", "Not on waitlist for this event"); return;
   }
 
@@ -3926,7 +3926,7 @@ router.post("/events/:id/roles", async (req, res) => {
     { event_id: id, user_id: targetId, role },
     { onConflict: "event_id,user_id" },
   );
-  if (error) { sendError(res, "db_error", error.message); return; }
+  if (error) { sendError(res, "db_error", error.message); return; } if (role !== "banned") await leaveEventChat(sc, id, targetId); // a co-host who becomes a moderator is in the chat only with a place
 
   // If banning: remove RSVP and waitlist entry, remove from chat, recompute counts
   let banSeatError: unknown = null; let banWlDelErr: unknown = null; let banChatErr: unknown = null; if (role === "banned") {  // census-trust §30.7: the waitlist delete's error is bound and answered below
@@ -3968,7 +3968,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (myRole !== "host") { sendError(res, "forbidden", "Only the host can remove roles"); return; }
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
-  const role = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (role.error) { sendError(res, "db_error", role.error.message); return; } const cohost = await sc.from("event_cohosts").delete().eq("event_id", id).eq("user_id", userId); if (cohost.error) { sendError(res, "db_error", cohost.error.message); return; } // the rights of a former co-host go too, and last: a co-host without that row has every right
+  const role = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (role.error) { sendError(res, "db_error", role.error.message); return; } const cohost = await sc.from("event_cohosts").delete().eq("event_id", id).eq("user_id", userId); if (cohost.error) { sendError(res, "db_error", cohost.error.message); return; } await leaveEventChat(sc, id, userId); // the rights of a former co-host go too, and last: a co-host without that row has every right
   res.json({ ok: true, eventId: id, userId });
 });
 
@@ -4382,7 +4382,7 @@ router.post("/events/:id/chat/join", async (req, res) => {
   }
 
   if (!await addUserToChatThread(sc, threadId, user.id)) { sendError(res, "degraded_unavailable", "We could not let you into the chat just now. Please try again."); return; } const { error: returnErr } = await sc.from("message_thread_members").update({ left_at: null, joined_at: new Date().toISOString() }).eq("thread_id", threadId).eq("user_id", user.id).not("left_at", "is", null); if (returnErr) throw new EventAccessUnavailableError("message_thread_members", returnErr); // who left the chat and opens it again is let back in: their closed row made the insert above do nothing
-  if (!isStaff && !await leaveEventChat(sc, id, user.id)) { sendError(res, "forbidden", "You must have a Going RSVP to join the chat"); return; } res.json({ threadId });
+  if (!await leaveEventChat(sc, id, user.id)) { sendError(res, "forbidden", "You must have a Going RSVP to join the chat"); return; } res.json({ threadId });
 });
 
 // ── POST /api/events/:id/updates ──────────────────────────────────────────────
@@ -5423,16 +5423,16 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
   if (!result.success) {
     sendError(res, "degraded_unavailable", "Attendee removal could not be confirmed. Refresh the event."); return;
   }
-  if (!result.data.removed) { res.json({ ok: true }); return; }
+  if (!result.data.removed) { await finishLeaving(sc, id, userId); res.json({ ok: true }); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
-  await syncAttendee(sc, id, userId, null);
+  await endAttendance(sc, id, userId);
 
   // Promote BEFORE syncing state so the freed seat is reserved by an active
   // offer (see DELETE /rsvp) — otherwise syncEventState reopens to a walk-in.
   const waitlistFlag = result.data.prior_status === "going" ? await readWaitlistFlagForFreedSeat(sc, id, req) : null; let seatHeld: boolean | "offered" = waitlistFlag === "unknown";
-  if (waitlistFlag === "on") seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
+  if (waitlistFlag === "on") seatHeld = await offerLeftPlace(sc, id, req);
   await syncEventState(sc, id, seatHeld);
 
   const { data: ev, error: attChatErr } = await sc.from("events").select("chat_thread_id").eq("id", id).maybeSingle(); if (attChatErr) req.log?.error({ err: attChatErr, eventId: id, userId }, "attendee removal: the event chat could not be read — they were not removed from it");
@@ -5541,7 +5541,7 @@ async function approveRequest(req: any, res: any, sc: any, id: string, userId: s
   // Capacity is the OUTER condition; waitlist_enabled only selects WHICH full-event outcome is returned, and every branch
   // returns: a full event with waitlisting DISABLED must not fall through to the seat.
   if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(ev))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
-    if (await isGoingAttendee(sc, id, userId)) { door.say("approved"); return; } // the seat may be their own, from another approval at the same time
+    if (await isGoingAttendee(sc, id, userId)) { await finishComing(sc, id, userId); door.say("approved"); return; } // the seat may be their own, from another approval at the same time
     if (ev.waitlist_enabled) {
       const { error, outcome } = await queueApproved(req, sc, id, userId, approvedAt, actorId);
       if (error) { sendWaitlistFailure(req, res, id, door.where, { ok: false, error }, "Request approved. "); return; }
@@ -5714,7 +5714,7 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
   const { data: invite, error: inviteErr } = await sc.from("event_invites").select("*").eq("id", inviteId).eq("event_id", id).maybeSingle(); if (inviteErr) throw new EventAccessUnavailableError("event_invites", inviteErr); // wave 5 (event reads): was 404
   if (!invite) { sendError(res, "not_found", "Invite not found"); return; }
   if ((invite as any).invitee_id !== user.id) { sendError(res, "forbidden", "This invite is not for you"); return; }
-  let again: string | null = (invite as any).status === "accepted" ? (invite as any).updated_at : null; const answered = async () => { const has = await placeSince(sc, id, user.id, again!); if (has) res.json({ ok: true, status: has }); return !!has; }; /* again: the same tap again. Whoever has their place, or gave it up since, is told as before; whoever never got it gets it now */ if (!["pending", "accepted"].includes((invite as any).status)) { sendError(res, "invalid_payload", "Invite is no longer pending"); return; }
+  let again: string | null = (invite as any).status === "accepted" ? (invite as any).updated_at : null; const answered = async () => { const has = await placeSince(sc, id, user.id, again!); if (has === "accepted" && await isGoingAttendee(sc, id, user.id)) await finishComing(sc, id, user.id); if (has) res.json({ ok: true, status: has }); return !!has; }; /* again: the same tap again. Whoever has their place, or gave it up since, is told as before; whoever never got it gets it now */ if (!["pending", "accepted"].includes((invite as any).status)) { sendError(res, "invalid_payload", "Invite is no longer pending"); return; }
 
   // Check eligibility BEFORE marking the invite as accepted — rejected users must
   // not receive an "accepted" outcome even if a previous invite exists.
@@ -5891,7 +5891,7 @@ router.delete("/events/:id/cohosts/:userId", async (req, res) => {
   if (typeof removed !== "boolean") {
     sendError(res, "degraded_unavailable", "Co-host removal could not be confirmed. Refresh the event."); return;
   }
-  if (!removed) { res.json({ ok: true, eventId: id, userId }); return; }
+  await leaveEventChat(sc, id, userId); if (!removed) { res.json({ ok: true, eventId: id, userId }); return; }
 
   await logEventActivity(sc, id, user.id, "cohost_removed", { targetUserId: userId });
 
@@ -7602,7 +7602,7 @@ export async function notifyWaitlistOffer(sc: any, eventId: string, userId: stri
   try {
     const { NotificationService } = await import("../services/notifications/NotificationService.js");
     const out = await new NotificationService(sc).createDetailed({
-      userId,
+      idempotentId: secretOnceId("waitlist_offer", eventId, userId, String(Date.parse(offerExpiresAt))) ?? undefined, userId, // one notice for one offer, whoever writes it
       eventType: "event.waitlist_offer",
       category: "plans",
       priority: "important",
@@ -7652,10 +7652,10 @@ export async function notifyWaitlistOffer(sc: any, eventId: string, userId: stri
  * catch-up, and the claim is atomic (promoteNextWaitlisted re-asserts
  * `offer_expires_at IS NULL`). A capacity raised by N seats is therefore
  * offered one seat at a time — the next when this offer is accepted (accept
- * syncs) or lapses (the sweeper promotes the next). The doors make their own
+ * syncs) or lapses (the sweeper promotes the next). Only leaving again (settleReleasedSeat), or
+ * at the same moment as somebody else (offerLeftPlace), offers every free seat at once. The doors make their own
  * offer and pass `"offered"`, so their sync does not offer the same seat twice.
- * Closed on the press of 3906: two passes at the same instant can both read
- * "no live offer" and each offer one person. claim_waitlist_seat counts going
+ * Closed by 3906: two passes at once can both read "no live offer" and each offer one person. claim_waitlist_seat counts going
  * plus live offers under the event row's lock, for the routes, the catch-up and
  * the sweeper alike. Until 3906 is applied the window remains, and an unlocked
  * accept can seat past capacity (census-trust's waitlist-race correction).
@@ -8344,7 +8344,7 @@ async function earlierApproval(res: any, sc: any, eventId: string, userId: strin
     sc.from("event_waitlist").select("user_id").eq("event_id", eventId).eq("user_id", userId).limit(1),
   ]);
   if (seat.error || queue.error) throw new EventAccessUnavailableError("event_rsvps", seat.error ?? queue.error);
-  if (seat.data?.status === "going") { await settleCommittedSeat(sc, eventId); door.say("approved"); return null; }
+  if (seat.data?.status === "going") { await finishComing(sc, eventId, userId); door.say("approved"); return null; }
   if (queue.data?.length) { door.say("waitlisted"); return null; }
   const hadAPlace = Date.parse(seat.data?.updated_at ?? "") >= since // their own answer, given after the approval
     || [...(own.data ?? []), ...(about.data ?? [])].some((row: any) => row.metadata?.outcome !== "pending_capacity" && (Date.parse(row.created_at) >= since || Date.parse(row.metadata?.approvedAt) === since));
@@ -8518,21 +8518,21 @@ function offerPlacesToQueue(sc: any, eventId: string): void {
   void offerEachPlace(sc, eventId).catch((err) => logger.error({ err, eventId }, "open event: the offers to the queue stopped"));
 }
 
-async function offerEachPlace(sc: any, eventId: string): Promise<void> {
+export async function offerEachPlace(sc: any, eventId: string, states = ["open"]): Promise<void> { // `states`: the event has to be in one of them. Somebody who leaves again also has the places of a full event offered (settleReleasedSeat)
   const flag = await readFlagState(sc, "events_waitlist_enabled");
-  if (flag !== "on") { if (flag === "unreadable") logger.warn({ eventId }, "open event: events_waitlist_enabled could not be read — nobody in the queue was offered a place, everybody may still answer"); return; }
+  if (flag !== "on") { if (flag === "unreadable") logger.warn({ eventId }, "offers to the queue: events_waitlist_enabled could not be read — nobody was offered a place"); return; }
   for (let offers = 0; offers < 500; offers += 1) {
     const { data: ev, error } = await sc.from("events").select("state, max_attendees, waitlist_enabled").eq("id", eventId).maybeSingle();
-    if (error) { logger.warn({ err: error, eventId, offers }, "open event: it could not be read again, so not everybody in the queue was offered a place"); return; }
-    if (ev?.state !== "open") return; // it is full again, or it is over
+    if (error) { logger.warn({ err: error, eventId, offers }, "offers to the queue: the event could not be read again, so not everybody in the queue was offered a place"); return; }
+    if (!states.includes(ev?.state)) return; // it is full again, or it is over
     if (ev.max_attendees !== null) { // a limit is back
       const free = await freePlaces(sc, eventId, ev.max_attendees);
-      if (free === null) { logger.warn({ eventId, offers }, "open event: its free places could not be counted, so not everybody in the queue was offered one"); return; }
-      if (free <= 0) { await closeForQueue(sc, eventId, ev.waitlist_enabled); return; }
+      if (free === null) { logger.warn({ eventId, offers }, "offers to the queue: the free places could not be counted, so not everybody in the queue was offered one"); return; }
+      if (free <= 0) { if (ev.state === "open") await closeForQueue(sc, eventId, ev.waitlist_enabled); return; }
     }
     const { outcome } = await promoteNextWaitlisted(sc, eventId, { log: logger });
     if (outcome === "stranded") return; // nobody is left who waits
-    if (outcome !== "promoted" && outcome !== "contended") { logger.warn({ eventId, outcome, offers }, "open event: not everybody in the queue was offered a place"); return; }
+    if (outcome !== "promoted" && outcome !== "contended") { logger.warn({ eventId, outcome, offers }, "offers to the queue: not everybody in the queue was offered a place"); return; }
   }
 }
 
@@ -8563,13 +8563,13 @@ export async function settleAfterLapsedOffers(sc: any, eventId: string): Promise
 
 /**
  * After the start nobody gets a new seat, but whoever answered may still say that they can't come. `false` without an
- * answer sent: refuse as before. An answer that is the stored one already is answered here.
+ * answer sent: refuse as before. An answer that is the stored one already is answered here, and what a stopped request left is finished.
  */
 async function mayStillCancel(res: any, sc: any, ev: any, userId: string, status: string): Promise<boolean> {
   if (ev.state !== "started") return false;
   const { data, error } = await sc.from("event_rsvps").select("status").eq("event_id", ev.id).eq("user_id", userId).maybeSingle();
   if (error) throw new EventAccessUnavailableError("event_rsvps", error);
-  if ((data as any)?.status === status) { res.json({ status, eventId: ev.id }); return false; }
+  if ((data as any)?.status === status) { await settleReleasedSeat(sc, ev.id); await syncAttendee(sc, ev.id, userId, status); res.json({ status, eventId: ev.id }); return false; }
   return !!data && status === "cant_go";
 }
 
@@ -8741,4 +8741,38 @@ async function idForEvent(sc: any, hostId: string, asked: Record<string, any>): 
 function secretOnceId(...parts: string[]): string | null {
   const secret = process.env.SESSION_SECRET;
   return secret ? onceId(createHmac("sha256", createHmac("sha256", secret).update("event-once-id:v1").digest()).update(JSON.stringify(parts)).digest("hex")) : null;
+}
+
+/** Whoever left is out of the list of attendees, the call and the chat. Read after that: who has answered again meanwhile stays on the list. */
+async function endAttendance(sc: any, eventId: string, userId: string): Promise<void> {
+  await syncAttendee(sc, eventId, userId, null);
+  const { data, error } = await sc.from("event_rsvps").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) logger.warn({ err: error, eventId, userId }, "after leaving: a new answer could not be read — whoever answered again may miss from the list of attendees");
+  else if (data) await syncAttendee(sc, eventId, userId, data.status);
+}
+
+/** The answer is gone already. The request that ended it may have stopped after that, so the rest is done here. Safe to repeat. */
+async function finishLeaving(sc: any, eventId: string, userId: string): Promise<void> {
+  await endAttendance(sc, eventId, userId);
+  await settleReleasedSeat(sc, eventId);
+}
+
+/**
+ * They are coming already. The request that gave them the place may have stopped after that, so the rest is done here: the
+ * count, the state, and their place on the list of attendees. Writes only what is missing; who has left meanwhile is off the list again.
+ */
+async function finishComing(sc: any, eventId: string, userId: string): Promise<void> {
+  await settleCommittedSeat(sc, eventId);
+  const { data: listed, error } = await sc.from("event_attendees").select("user_id").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) logger.warn({ err: error, eventId, userId }, "admission retry: the list of attendees could not be read — it is left as it is");
+  if (error || listed) return;
+  await syncAttendee(sc, eventId, userId, "going");
+  if (!await isGoingAttendee(sc, eventId, userId)) await endAttendance(sc, eventId, userId);
+}
+
+/** Offers the place that somebody left to the queue. Another request was faster with the next person ("contended"): then every place that is still free is offered. */
+async function offerLeftPlace(sc: any, eventId: string, req: any): Promise<true | "offered"> {
+  const promotion = await promoteNextWaitlisted(sc, eventId, req);
+  if (promotion.outcome === "contended") await offerEachPlace(sc, eventId, ["full", "waitlist"]);
+  return freedSeatAfterPromotion(promotion, eventId, req);
 }
