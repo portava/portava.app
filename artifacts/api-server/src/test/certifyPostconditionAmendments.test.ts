@@ -310,9 +310,9 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 76 blocks and 119 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329, + the client rights 4399 took away)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 76);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 119);
+  it("anti-vacuity: the 77 blocks and 120 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 2401:160 and 2402:225 by 4324 and 4329, + the client rights 4399 took away, + 4471:50 by 4473)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 77);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 120);
   });
 
   it("2401 keeps the original checks until their specific successors are recorded", () => {

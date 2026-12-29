@@ -849,4 +849,27 @@ $reassert$;`,
   CLIENT_ACCESS("3942_profiles_avatar_url_storage_only.sql", 145, "3a0bad11b55824ea", [], [
     [157, 159, "POSTCONDITION FAILED (3942): anon lost UPDATE on public.profiles.bio; this file narrows one column only."],
   ]),
+  {
+    file: "4471_trip_proposal_expiry.sql",
+    blockLine: 50,
+    blockSha256: "6ea81b19e5f01d85",
+    kind: "superseded",
+    drops: [
+      { lines: [52, 54], failsWith: "POSTCONDITION FAILED (4471): trip_kernel_execute was not written as expected", supersededBy: "4473_trip_places_under_the_lock.sql" },
+    ],
+    reassert: `DO $reassert$
+DECLARE body text; n int;
+BEGIN
+  SELECT prosrc INTO body FROM pg_proc WHERE oid = 'public.trip_kernel_execute(jsonb)'::regprocedure;
+  n := (length(body) - length(replace(body, 'WHERE id = v_proposal_id AND expires_at <= clock_timestamp()) THEN', '')))
+       / length('WHERE id = v_proposal_id AND expires_at <= clock_timestamp()) THEN');
+  IF n IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'RE-ASSERTION FAILED (4471): trip_kernel_execute asks % times whether a proposal has expired, expected 2', n;
+  END IF;
+END
+$reassert$;`,
+    why:
+      "The statement compares the whole text of the kernel with the one that 4471 wrote; 4473 and 4474 add their own passages to that text. " +
+      "What 4471 brought is asked again: a vote and an acceptance each look at the end of the proposal. Its check of who may run the kernel is still re-run.",
+  },
 ];
