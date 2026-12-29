@@ -4175,7 +4175,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemPlanItems.ts": "4ee33741e07ff2da58ac05a0d28ccf2960636db7",
         "artifacts/api-server/src/services/hiddenGems/gemViewer.ts": "246272559c46fd5725f3549906a5df6222665290",
         "artifacts/api-server/src/services/hiddenGems/gemWithdrawal.ts": "37753e6929aab7bee8ccc2124d28d81078ca3b19",
-        "artifacts/api-server/src/services/media/MediaViewRequestService.ts": "bd8ecf0c5c19ed22c3b3c3c89ff91ad7478cc91b",
+        "artifacts/api-server/src/services/media/MediaViewRequestService.ts": "bff3416d01832308260f31fe48324d7e4a7769e3",
         "travel-buddy-standalone/src/features/media/components/PerspectiveMosaic.tsx": "c78933af0ca3979b8b625dd89367113bb7a8d631",
         "artifacts/api-server/src/lib/postReleaseEffects.ts": "25e2e740fc68fb3115c2d685e3b9481c14315814",
         "artifacts/api-server/src/lib/media/generation/lease.ts": "5d1274130ca9764a54d920d19fec0201bf7fff5b",
@@ -4557,7 +4557,7 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, mediaCanonicalLayers.test.ts, mediaPeopleLensPopulations.test.ts, mediaVisibility.ts, schemaStrictSupabase.ts, sharedMoments.ts, sharedMoments.ts, smallListsAcrossABlock.test.ts.",
       "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners.",
       "review20261228MemoryTag": "A removed memory tag now stays removed during an overlapping approval. No change to media ownership or the from-post writer. Its citations follow the same lines.",
-      "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision."
+      "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision. The media request insertion now names its ledger payload explicitly, distinct from the opt-in record. The written values and request ID are unchanged."
     },
     {
       "census": "census-sensing.md",

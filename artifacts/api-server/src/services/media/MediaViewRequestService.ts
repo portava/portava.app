@@ -374,12 +374,12 @@ async function closeWhatIsOver(sc: any, ledger: LedgerRow[]): Promise<LedgerRow[
 }
 
 /** Stores the row after the newest one that was read. `first` is the open request that was stored before it, if there is one. */
-async function storeOnce(sc: any, row: Record<string, unknown>, ledger: LedgerRow[]): Promise<{ ledgerRes: any; first: LedgerRow | null }> {
-  const family = [String(row.subject_id).toLowerCase(), String(row.claim_family).trim().toLowerCase()];
+async function storeOnce(sc: any, ledgerRow: Record<string, unknown>, ledger: LedgerRow[]): Promise<{ ledgerRes: any; first: LedgerRow | null }> {
+  const family = [String(ledgerRow.subject_id).toLowerCase(), String(ledgerRow.claim_family).trim().toLowerCase()];
   let before = ledger[0]?.id ?? null, ledgerRes: any;
   for (let step = 0; step < 20; step += 1) {
     const id = derivedUuid("media-view-request-v1", JSON.stringify([...family, before]));
-    ledgerRes = await sc.from("media_view_requests").insert({ id, ...row }).select().single();
+    ledgerRes = await sc.from("media_view_requests").insert({ id, ...ledgerRow }).select().single();
     if (ledgerRes.error?.code !== "23505") break;
     const stored = await sc.from("media_view_requests").select(LEDGER_COLUMNS).eq("id", id).maybeSingle();
     if (stored.error || !stored.data) break;
