@@ -127,7 +127,7 @@ export interface SessionRecalc {
   missedConnection: MissedConnectionAssessment | null;
   state: StateWrite | null;
   /** The terminal at the connection changed on THIS session's side of it. */
-  terminalChange: { side: "arrival" | "departure"; from: string | null; to: string | null } | null;
+  terminalChange: { side: "arrival" | "departure"; from: string | null; to: string | null } | null; /** The session has the flight's time, and a Safe Return timer that is running may still end too late. */ safeReturnTimer?: "not_tightened";
 }
 
 export interface SegmentOutcome {
@@ -356,7 +356,7 @@ async function recalcSession(
       }
     }
   }
-  if (airport) { const certified = await certifiedRecordFor(db, airport, session, opts.nowMs); out.after = windowOf(certified); if (out.synced) await syncLayoverSafeReturnDeadline(db, sessionId, certified); } // a running timer never ends later than the new deadline
+  if (airport) { const certified = await certifiedRecordFor(db, airport, session, opts.nowMs); out.after = windowOf(certified); if (opts.recalculate !== false && !out.syncRefusal && !(await syncLayoverSafeReturnDeadline(db, sessionId, certified)).ok) out.safeReturnTimer = "not_tightened"; } // a running timer never ends later than the deadline; also when the session had this time already, because an earlier try may have failed
 
   // 5. missed-connection risk, on the TWO FLIGHTS' best-known times (not the session's, which a
   // refused sync leaves where it was) and their statuses. A flight not linked: the session's own time.
@@ -403,6 +403,18 @@ export function lifecycleEventFor(role: "arrival" | "departure", c: FlightChange
  */
 async function certifiedRecordFor(db: SupabaseClient, airport: AirportProfile, session: LayoverSession, nowMs: number) {
   return (await consumerLayoverRecord(db, airport, session, nowMs)) ?? certifySessionFeasibility(airport, session, { nowMs, entry: null });
+}
+
+/** For layovers that have their flight's times already: tries once more what may have failed when they got them. False: a running Safe Return timer may still end too late. */
+export async function timersFollow(db: SupabaseClient, rows: ReadonlyArray<Record<string, any>>, nowMs: number): Promise<boolean> {
+  let all = true;
+  for (const row of rows) {
+    const [airport, loaded] = [await sessionAirport(db, row), await readSessionsByIds(db, [String(row.id)], 1)];
+    if (!loaded.ok) { all = false; continue; }
+    const session = loaded.sessions[0];
+    if (airport && session && !(await syncLayoverSafeReturnDeadline(db, session.id, await certifiedRecordFor(db, airport, session, nowMs))).ok) all = false;
+  }
+  return all;
 }
 
 async function sessionAirport(db: SupabaseClient, row: Record<string, any>): Promise<AirportProfile | null> {

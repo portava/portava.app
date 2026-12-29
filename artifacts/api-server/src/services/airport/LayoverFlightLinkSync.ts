@@ -37,7 +37,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { bestKnownArrival, bestKnownDeparture, type FlightSegment } from "../../domain/trips/services/TripFlightSegments.js";
 import { afterTheAnswer, layoversFollowFlights, LINKED_LIMIT, othersOnFlight, tellOthersOfChange, tellOthersOfRemoval, type FlightSide, type OthersLayover } from "./LayoverFlightNotice.js";
-import { flightChanges, recalculateLinkedSessions, type ApplyOptions, type SegmentOutcome } from "./LayoverFlightStatus.js";
+import { flightChanges, recalculateLinkedSessions, timersFollow, type ApplyOptions, type SegmentOutcome } from "./LayoverFlightStatus.js";
 import { emitLayoverEvent, LAYOVER_LIVE_SESSION_STATUSES } from "./LayoverSessionService.js";
 
 const logger = rootLogger.child({ service: "LayoverFlightLinkSync" });
@@ -48,7 +48,7 @@ export type { FlightSide };
 export interface LayoverCounts { updated: number; notUpdated: number }
 export const NO_LAYOVERS: LayoverCounts = { updated: 0, notUpdated: 0 };
 
-/** `unreadable`: the caller's own layovers could not be read or followed, so the counts say nothing. Never shown as "no layovers". */
+/** `unreadable`: the caller's own layovers could not be read or followed, so the counts say nothing; or one has the flight's times and its running Safe Return timer may not. Never shown as "no layovers". */
 export type FollowReport = { ok: true; layovers: LayoverCounts } | { ok: false; reason: "layovers_unreadable"; layovers: LayoverCounts };
 
 type LinkedRead = { ok: true; rows: Array<Record<string, any>> } | { ok: false };
@@ -78,6 +78,8 @@ async function readOwnLayovers(db: SupabaseClient, segmentId: string, userId: st
 }
 
 const sideOf = (row: Record<string, any>, segmentId: string): FlightSide => (row.departure_segment_id === segmentId ? "departure" : "arrival");
+
+const running = (row: Record<string, any>): boolean => row.status === "active" || row.status === "returning";
 
 /** Does this layover have another time than the flight, on the side they share? A time the flight does not have is no disagreement. */
 function disagrees(row: Record<string, any>, flight: FlightSegment): boolean {
@@ -117,14 +119,16 @@ async function moveOwnLayovers(db: SupabaseClient, a: FlightChange, opts: Pick<A
     const own = await readOwnLayovers(db, after.id, actorUserId);
     if (!own.ok) return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
     const concerned = own.rows.filter((r) => asked.has(sideOf(r, after.id)));
-    const rows = concerned.filter((r) => (r.status === "active" || r.status === "returning") && moved.has(sideOf(r, after.id)));
+    const rows = concerned.filter((r) => running(r) && moved.has(sideOf(r, after.id)));
     const outcome: SegmentOutcome = { segmentId: after.id, tripId: after.tripId, recorded: true, duplicate: false, changes, replan: [], sessions: [] };
     await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: "traveller", observedAt: new Date(opts.nowMs).toISOString() }, { ...opts, cause: "flightEdit" });
     for (const s of outcome.sessions) {
       if (s.syncRefusal) logger.info({ sessionId: s.sessionId, segmentId: after.id, side: s.role, refusal: s.syncRefusal }, "a layover kept its times: the flight's new ones do not make a layover");
     }
     const followed = new Set(outcome.sessions.filter((s) => s.synced).map((s) => s.sessionId));
-    return { ok: true, layovers: { updated: followed.size, notUpdated: concerned.filter((r) => !followed.has(String(r.id)) && disagrees(r, after)).length } };
+    const layovers = { updated: followed.size, notUpdated: concerned.filter((r) => !followed.has(String(r.id)) && disagrees(r, after)).length };
+    const had = concerned.filter((r) => running(r) && !rows.includes(r) && !disagrees(r, after)); // the same change sent again
+    return !await timersFollow(db, had, opts.nowMs) || outcome.sessions.some((s) => s.safeReturnTimer) ? { ok: false, reason: "layovers_unreadable", layovers } : { ok: true, layovers };
   } catch (err) {
     logger.warn({ err, segmentId: after.id }, "following a changed flight threw — the flight is saved, its layovers may still have the old times");
     return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
@@ -132,8 +136,9 @@ async function moveOwnLayovers(db: SupabaseClient, a: FlightChange, opts: Pick<A
 }
 
 /**
- * The same counts without moving anything: the answer to a request that was already carried out (the
+ * The same counts without moving a layover: the answer to a request that was already carried out (the
  * kernel recognised its Idempotency-Key). The caller's layovers that have the flight's times did follow it.
+ * Whether their running timers did is not known from that, so these are tried again.
  */
 export async function layoversOnFlight(db: SupabaseClient, a: { flight: FlightSegment; actorUserId: string; sides: readonly FlightSide[] }): Promise<FollowReport> {
   try {
@@ -141,8 +146,9 @@ export async function layoversOnFlight(db: SupabaseClient, a: { flight: FlightSe
     const own = await readOwnLayovers(db, a.flight.id, a.actorUserId);
     if (!own.ok) return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
     const concerned = own.rows.filter((r) => a.sides.includes(sideOf(r, a.flight.id)));
-    const behind = concerned.filter((r) => disagrees(r, a.flight)).length;
-    return { ok: true, layovers: { updated: concerned.length - behind, notUpdated: behind } };
+    const have = concerned.filter((r) => !disagrees(r, a.flight));
+    const layovers = { updated: have.length, notUpdated: concerned.length - have.length };
+    return await timersFollow(db, have.filter(running), Date.now()) ? { ok: true, layovers } : { ok: false, reason: "layovers_unreadable", layovers };
   } catch (err) {
     logger.warn({ err, segmentId: a.flight.id }, "layovers linked to a flight could not be counted");
     return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };

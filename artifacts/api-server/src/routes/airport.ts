@@ -213,7 +213,7 @@ import {
 // window-edit correction and the honest recovery posture.
 import {
   readDisruptionState,
-  recordDisruptionState,
+  recordDisruptionState, moveDepartureAndRecord, type StoredReport,
   disruptionAfterWindowEdit,
   recoveryPosture,
 } from "../services/airport/layoverSafeReturnDisruption.js";
@@ -1516,7 +1516,7 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
   }
 
   const nowMs = Date.now();
-  let from = session; // the layover this report changes
+  let from = session, stored: StoredReport | undefined, timerFollows = true; // the layover this report changes; its report, once stored; whether a running Safe Return timer has the new deadline
 
   if (newDepartureIso !== null) {
     // The same whole-window validation the PATCH edit applies. A disruption is
@@ -1554,7 +1554,7 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
   let recompute: ReturnType<typeof recomputeForDisruption> | null = null;
   const snapRecord = await consumerLayoverRecord(sc, airport, session, nowMs); let record = snapRecord ?? certifySessionFeasibility(airport, session, { nowMs, entry: await sessionEntry(sc, airport, session) });
 
-  if (newDepartureIso !== null) {
+  if (newDepartureIso !== null) { const departureTime = newDepartureIso;
     recompute = recomputeForDisruption(airport, session, {
       state: reported(prior).state, ...(snapRecord ? { before: snapRecord } : {}), // census-discovery §81: the snapshot's record IS the current session's, so it is not certified twice
       newDepartureTime: newDepartureIso,
@@ -1563,9 +1563,9 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
     });
     record = recompute.after;
 
-    // (3) Persist the schedule BEFORE recording the transition.
-    const edited = await updateSessionTimes(sc, session, user.id, {
-      departureTime: newDepartureIso,
+    const countFrom = (last: typeof prior & { ok: true }, now: typeof session) => { if (now !== from) { from = now; recompute = recomputeForDisruption(airport, now, { state: reported(last).state, newDepartureTime: departureTime, newBoardingTime: newBoardingIso, nowMs, entry: record.inputs.entry }); record = recompute.after; } }; // another edit was stored meanwhile
+    const edited: Awaited<ReturnType<typeof updateSessionTimes>> & { report?: StoredReport } = await moveDepartureAndRecord(sc, session, { departureTime, boardingTime: newBoardingIso, nowMs }, prior, (last, now) => { countFrom(last, now); return { ...reported(last), certification: certificationHeader(record) }; }) ?? await updateSessionTimes(sc, session, user.id, { // (3) The schedule together with its report; a database that cannot do that yet: the schedule BEFORE the report.
+      departureTime,
       ...(newBoardingIso === undefined ? {} : { boardingTime: newBoardingIso }),
     }, { live: true });
     if (!edited.ok) {
@@ -1575,10 +1575,10 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
     if (edited.refusal) { sendError(res, "invalid_payload", edited.refusal); return; } if (!edited.session) {
       sendError(res, "not_found", "Session not found or already closed");
       return;
-    } if (edited.before !== session) { from = edited.before; recompute = recomputeForDisruption(airport, from, { state: reported(prior).state, newDepartureTime: newDepartureIso, newBoardingTime: newBoardingIso, nowMs, entry: record.inputs.entry }); record = recompute.after; } // another edit was stored meanwhile
-    await mirrorSessionToTrip(sc, auth.client, edited.session, airport.iataCode === "UNK" ? null : airport, user.id); await syncLayoverSafeReturnDeadline(sc, session.id, record); } // the trip's plan row follows the new departure, and so does a running Safe Return timer when it is earlier
+    } countFrom(prior, edited.before); stored = edited.report;
+    await mirrorSessionToTrip(sc, auth.client, edited.session, airport.iataCode === "UNK" ? null : airport, user.id); timerFollows = (await syncLayoverSafeReturnDeadline(sc, session.id, record)).ok; } // the trip's plan row follows the new departure, and so does a running Safe Return timer when it is earlier
   // What is answered is what is stored.
-  const report = await recordDisruptionState(sc, {
+  const report = stored ?? await recordDisruptionState(sc, {
     sessionId: session.id,
     userId: user.id,
     // What happened, from which state to which, and the departure it is counted
@@ -1634,13 +1634,13 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
     res.status(500).json({
       ok: false,
       error: "db_error",
-      message: "We applied this change but could not record it. Check your flight status again in a moment.",
+      message: `We applied this change but could not record it. ${timerFollows ? "Check your flight status again in a moment." : TIMER_BEHIND}`,
       ...payload,
     });
     return;
   }
 
-  const replanSnapshot = recompute ? await settleDisruptionRecompute(sc, user.id, session.id, record) : null; const reportedCancellation = body.kind === "cancellation" ? await lifecycleForReportedEvent(sc, session.id, "DEPARTURE_CANCELLED") : null; res.json({ ok: true, ...payload, ...(replanSnapshot ? { replanSnapshot } : {}), ...(reportedCancellation ? { reportedCancellation } : {}) }); // L39 cancellation is a session event even when no Trips flight is linked; L44 stores schedule recertification.
+  const replanSnapshot = recompute ? await settleDisruptionRecompute(sc, user.id, session.id, record) : null; const reportedCancellation = body.kind === "cancellation" ? await lifecycleForReportedEvent(sc, session.id, "DEPARTURE_CANCELLED") : null; if (!timerFollows) res.status(503); res.json({ ...(timerFollows ? { ok: true } : { ok: false, error: "degraded_unavailable", retryable: true, message: `Your new flight time is saved. ${TIMER_BEHIND}` }), ...payload, ...(replanSnapshot ? { replanSnapshot } : {}), ...(reportedCancellation ? { reportedCancellation } : {}) }); // L39 cancellation is a session event even when no Trips flight is linked; L44 stores schedule recertification.
 });
 
 // ── POST /api/airport/sessions/:id/return-deadline ───────────────────────────
@@ -6335,3 +6335,6 @@ async function putBackIfInThisTrip(sc: any, sessionId: string, tripId: string, u
   if (!resolved.ok) logger.warn({ sessionId, tripId }, "layover trip mirror: the row is written again without its airport, which could not be read");
   await mirrorSessionToTrip(sc, sc, session, resolved.ok && resolved.airport.iataCode !== "UNK" ? resolved.airport : null, userId, true);
 }
+
+/** Said with a new flight time when nobody knows that a running Safe Return timer has its deadline. Sent again, it is tried again. */
+const TIMER_BEHIND = "Your Safe Return timer could not be checked against it. If one is running, it may end too late. Go by the return time shown here, and send the new flight time again in a moment.";
