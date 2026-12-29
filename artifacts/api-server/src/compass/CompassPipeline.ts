@@ -36,7 +36,7 @@ import type { CompassItem, CompassProfile, CompassContext } from "./types.js";
 import { runSafetyFilter } from "./CompassSafetyFilter.js";
 import { runEligibilityCheck } from "./CompassEligibilityEngine.js";
 import { sanitizeItem } from "./CompassPrivacyGuard.js";
-import { kernelRankingForItem, scoreItem, type ScoreResult } from "./CompassScoringEngine.js";
+import { kernelRankingForItem, scoreItem, writeScoreLogs, type ScoreLogRow, type ScoreResult } from "./CompassScoringEngine.js";
 import { currentAskProjections, type AskRankingProjections } from "./CompassPlatformContext.js";
 import {
   annotateCandidate,
@@ -320,6 +320,7 @@ export async function runPipeline(
   const liveExcluded: LiveExclusionRecord[] = [];
   const liveDemoted: PipelineLiveConstraintsSummary["demoted"] = [];
 
+  const scoreLogs: ScoreLogRow[] = [];
   for (const item of attended) {
     const liveIntel = liveStage?.annotations.get(item.id);
 
@@ -335,7 +336,7 @@ export async function runPipeline(
     const sanitized = sanitizeItem(item, profile, db);
 
     // Gate 4: Scoring Engine
-    const scored = scoreFn(sanitized, profile, context, db);
+    const scored = scoreFn(sanitized, profile, context, db, scoreLogs);
 
     // Phase 7 — Compass Match / Community Score / grounded ranking factors.
     // The memory-derived preference boost is bounded (0–5) so memories can
@@ -387,6 +388,8 @@ export async function runPipeline(
     if (liveIntel) result.liveIntel = liveIntel;
     results.push(result);
   }
+
+  void writeScoreLogs(db, scoreLogs);
 
   // Sort by finalScore descending
   results.sort((a, b) => b.finalScore - a.finalScore);
