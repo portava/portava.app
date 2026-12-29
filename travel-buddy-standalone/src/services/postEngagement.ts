@@ -5,7 +5,7 @@
  * Mirrors the pattern from posts.ts: never call supabase directly.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { newClientEventId } from './clientEventId.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -83,7 +83,7 @@ function isNetworkError(e: unknown): boolean {
 async function apiCall<T>(
   method: 'GET' | 'POST' | 'DELETE' | 'PATCH',
   path: string,
-  body?: object,
+  body?: object, headers?: Record<string, string>,
 ): Promise<{ ok: true; data: T } | { ok: false; message: string; code?: string }> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, message: 'Backend not configured' };
@@ -91,7 +91,7 @@ async function apiCall<T>(
   try {
     // Pin every read/write to the initiating session, including token refresh
     // and response decoding. A replaced account cannot inherit this action.
-    const res = await fetchOwnedApi(path, { method, ...(body ? { body } : {}) });
+    const res = await fetchOwnedApi(path, { method, ...(body ? { body } : {}), ...(headers ? { headers } : {}) });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       return { ok: false, message: err?.message ?? `HTTP ${res.status}`, code: err?.error };
@@ -196,7 +196,7 @@ export async function addComment(
 ): Promise<CommentResult | null | { error: 'comments_disabled' | 'comments_limited' }> {
   const trimmed = body.trim();
   if (!trimmed || trimmed.length > 1000) return null;
-  const res = await apiCall<CommentResult>('POST', `/api/posts/${postId}/comments`, {
+  const res = await writeOnce<CommentResult>(`/api/posts/${postId}/comments`, {
     body: trimmed,
   });
   if (res.ok) return res.data;
@@ -300,8 +300,8 @@ export async function addReply(
 ): Promise<{ reply: EngagementReply } | null | { error: 'comments_disabled' | 'comments_limited' }> {
   const trimmed = body.trim();
   if (!trimmed || trimmed.length > 1000) return null;
-  const res = await apiCall<{ ok: boolean; reply: EngagementReply }>(
-    'POST',
+  // Sent under a key of its own: see writeOnce, at the end of this file.
+  const res = await writeOnce<{ ok: boolean; reply: EngagementReply }>(
     `/api/posts/${postId}/comments/${commentId}/replies`,
     { body: trimmed },
   );
@@ -352,4 +352,26 @@ export async function getEditHistory(postId: string): Promise<EditHistoryEntry[]
     `/api/posts/${postId}/edit-history`,
   );
   return res.ok ? (res.data.edits ?? []) : [];
+}
+
+// ── The same words sent again ─────────────────────────────────────────────────
+
+/** What was written and is not known to be stored, with the key it was sent with and when that was first. */
+const unanswered = new Map<string, { key: string; since: number }>();
+/** After this long the same words are meant as a new comment: by then the first one can be seen, if it was stored. */
+const SENT_AGAIN_MS = 10 * 60 * 1000;
+
+/**
+ * Sends a comment or a reply. If its answer is lost, the person sends the same words once more: they go out with the same
+ * key, so the server stores them once and tells nobody twice. When they were stored, or the server says that they are gone,
+ * the key is done, and the same words are a new comment.
+ */
+async function writeOnce<T>(path: string, body: { body: string }): ReturnType<typeof apiCall<T>> {
+  const what = JSON.stringify([path, body.body]);
+  const open = unanswered.get(what), again = open && Date.now() - open.since < SENT_AGAIN_MS;
+  const { key } = again ? open : { key: newClientEventId() };
+  if (!again) unanswered.set(what, { key, since: Date.now() });
+  const res = await apiCall<T>('POST', path, body, { 'Idempotency-Key': key });
+  if (res.ok || res.code === 'not_found') unanswered.delete(what);
+  return res;
 }

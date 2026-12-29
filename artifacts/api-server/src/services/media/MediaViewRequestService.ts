@@ -13,8 +13,8 @@
  *
  *   1. FLAG GATE      media_request_a_view_enabled off / unreadable ⇒ refuse.
  *   2. THROTTLE       per-viewer AND per-place fixed windows (lib/rateLimit);
- *      + DEDUPE       a near-duplicate OPEN request for the same (place, family)
- *                     is refused, and an UNREADABLE ledger is refused too.
+ *      + DEDUPE       somebody else's OPEN request for the same (place, family)
+ *                     refuses it, and so does an UNREADABLE ledger. See the end.
  *   3. SAFETY         a request at or near a restrictive Hidden Gem is delivered
  *                     to nobody, and answered as any other (a refusal would name
  *                     the place). An UNDETERMINED gem lookup is refused.
@@ -26,7 +26,7 @@
  * request is still recorded with recipient_count 0 — a graceful, non-erroring
  * outcome, marked `recipientsDetermined: false` when the registry was unread.
  */
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled } from "../../lib/featureFlags.js"; import { derivedUuid } from "../memory/memoryIdentity.js";
 import { checkRateLimit } from "../../lib/rateLimit.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { buildMissionCandidate } from "../../lib/missionGeneration.js";
@@ -37,7 +37,7 @@ import {
 import {
   selectEligibleRecipients,
   isDuplicateOpenRequest,
-  requestSafetyDecision,
+  requestSafetyDecision, viewRequestState, VIEW_REQUEST_OPEN_MS,
   VIEW_REQUEST_PER_VIEWER_LIMIT,
   VIEW_REQUEST_PER_PLACE_LIMIT,
   VIEW_REQUEST_WINDOW_MS,
@@ -144,7 +144,7 @@ export async function createViewRequest(
   const openRows = await readOpenRequests(sc, input.subjectId, input.claimFamily);
   // `null` ⇒ the ledger was UNREADABLE. It used to arrive as `[]`, which isDuplicateOpenRequest reads as "not a duplicate" — the ONE control of the four whose read failure OPENED it.
   if (openRows === null) return { ok: false, reason: "db_error" };
-  if (isDuplicateOpenRequest(openRows, { subjectId: input.subjectId, claimFamily: input.claimFamily })) return { ok: false, reason: "duplicate" };
+  const sentBefore = openRows.find((r) => isSameRequest(r, input)); if (!sentBefore && isDuplicateOpenRequest(openRows, { subjectId: input.subjectId, claimFamily: input.claimFamily })) return { ok: false, reason: "duplicate" };
 
   // ── 3. OPT-IN-ONLY recipient selection (fail-closed on block read) ─────────
   const candidates = await readOptedInContributors(sc, input.city ?? null);
@@ -153,7 +153,7 @@ export async function createViewRequest(
     candidates: candidates ?? [], // null ⇒ registry unreadable ⇒ ask nobody (unchanged)
     requesterId: input.requesterId,
     blocked,
-  });
+  }); if (sentBefore) return answerFor(sentBefore, recipients, candidates !== null);
 
   // ── 4. Create the NON-CASH coverage task in the EXISTING mission store ─────
   const candidate = buildMissionCandidate({
@@ -192,11 +192,11 @@ export async function createViewRequest(
     zone_id: input.zoneId ?? null,
     question: input.question,
     mission_candidate_id: missionCandidateId ?? null,
-    status: "open",
+    status: "open", expires_at: new Date(Date.now() + VIEW_REQUEST_OPEN_MS).toISOString(),
     recipient_count: delivered ? recipients.length : 0,
   };
-  const ledgerRes = await sc.from("media_view_requests").insert(ledgerRow).select().single();
-  if (ledgerRes.error) return { ok: false, reason: "db_error" };
+  const { ledgerRes, first } = await storeOnce(sc, ledgerRow, openRows); if (ledgerRes.error) await withdrawTask(sc, missionCandidateId);
+  if (ledgerRes.error) return !first ? { ok: false, reason: "db_error" } : isSameRequest(first, input) ? answerFor(first, recipients, candidates !== null) : { ok: false, reason: "duplicate" };
 
   return {
     ok: true,
@@ -226,20 +226,20 @@ async function readOpenRequests(
   sc: any,
   subjectId: string,
   claimFamily: string,
-): Promise<OpenRequestRow[] | null> {
+): Promise<LedgerRow[] | null> {
   try {
     const { data, error } = await sc
       .from("media_view_requests")
-      .select("subject_id, claim_family, status")
-      .eq("subject_id", subjectId)
-      .eq("status", "open")
+      .select(LEDGER_COLUMNS)
+      .eq("subject_id", subjectId).ilike("claim_family", containing(claimFamily)) // judged exactly below; here so that other questions about the place do not use up the 200
+      .order("created_at", { ascending: false })
       .limit(200);
     if (error || !Array.isArray(data)) return null;
-    return (data as any[]).map((r) => ({
-      subjectId: r.subject_id,
-      claimFamily: r.claim_family,
-      status: r.status,
-    }));
+    const family = claimFamily.trim().toLowerCase();
+    const ledger = (data as any[]).map(ledgerRowOf);
+    return await closeWhatIsOver(sc,
+      ledger.filter((r) => r.claimFamily.trim().toLowerCase() === family),
+    );
   } catch {
     return null;
   }
@@ -324,4 +324,73 @@ export async function setContributorOptIn(
 export interface ViewRequestRecipientDetermination {
   /** false ⇒ the opt-in registry was unreadable, so `recipientCount` is not a measurement. */
   recipientsDetermined?: boolean;
+}
+
+// ── One open request for a place, and for how long ─────────────────────────────
+//
+// A request is over when its task was completed, declined or ran out, or when its time is up (viewRequestState); then the
+// place can be asked about again. Until then the person who asked gets the answer they had, and everybody else hears that
+// one is open. Two at the same moment: the id of a new row follows from the row before it, so the primary key lets one of
+// them store it, and the other takes its own task back.
+
+const LEDGER_COLUMNS = "id, requester_id, subject_id, claim_family, question, status, created_at, expires_at, mission_candidate_id";
+
+interface LedgerRow extends OpenRequestRow {
+  id: string; requesterId: string; question: string; createdAt: string | null; expiresAt: string | null; missionCandidateId: string | null;
+}
+
+const ledgerRowOf = (r: any): LedgerRow => ({
+  id: r.id, requesterId: r.requester_id, subjectId: r.subject_id, claimFamily: String(r.claim_family ?? ""), question: r.question,
+  status: r.status, createdAt: r.created_at ?? null, expiresAt: r.expires_at ?? null, missionCandidateId: r.mission_candidate_id ?? null,
+});
+
+const isSameRequest = (r: LedgerRow, input: CreateViewRequestInput): boolean =>
+  r.status === "open" && r.requesterId === input.requesterId && r.question === input.question;
+
+/** The answer to a request that is stored already: as the first one, with who could be asked now. */
+const answerFor = (r: LedgerRow, recipients: string[], recipientsDetermined: boolean): CreateViewRequestResult => ({
+  ok: true, requestId: r.id, missionCandidateId: r.missionCandidateId ?? undefined, recipientCount: recipients.length, recipients, recipientsDetermined,
+});
+
+/** For ILIKE: contains this text, taken literally. */
+const containing = (text: string) => `%${text.trim().replace(/[\\%_]/g, "\\$&")}%`;
+
+/** The rows with what they are by now; an open one that is over is closed in the ledger too, after its task. A task that cannot be read ends nothing. */
+async function closeWhatIsOver(sc: any, ledger: LedgerRow[]): Promise<LedgerRow[]> {
+  const tasks = ledger.filter((r) => r.status === "open" && r.missionCandidateId).map((r) => r.missionCandidateId!);
+  const read = tasks.length ? await sc.from("intel_mission_candidates").select("id, status").in("id", tasks) : null;
+  const taskStatus = new Map<string, string>((Array.isArray(read?.data) ? read.data : []).map((t: any) => [t.id, t.status]));
+  const out: LedgerRow[] = [];
+  for (const r of ledger) {
+    const state = r.status === "open" ? viewRequestState({ ...r, taskStatus: taskStatus.get(r.missionCandidateId ?? "") ?? null }, Date.now()) : r.status;
+    if (state !== r.status && state === "expired" && r.missionCandidateId) { // nobody is asked any more for what nobody waits for; who was asked already may still answer
+      const { error } = await sc.from("intel_mission_candidates").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", r.missionCandidateId).eq("status", "candidate");
+      if (error) { out.push(r); continue; } // then the request keeps its place too: never two tasks to hand out
+    }
+    if (state !== r.status) await sc.from("media_view_requests").update({ status: state, updated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "open");
+    out.push({ ...r, status: state });
+  }
+  return out;
+}
+
+/** Stores the row after the newest one that was read. `first` is the open request that was stored before it, if there is one. */
+async function storeOnce(sc: any, row: Record<string, unknown>, ledger: LedgerRow[]): Promise<{ ledgerRes: any; first: LedgerRow | null }> {
+  const family = [String(row.subject_id).toLowerCase(), String(row.claim_family).trim().toLowerCase()];
+  let before = ledger[0]?.id ?? null, ledgerRes: any;
+  for (let step = 0; step < 20; step += 1) {
+    const id = derivedUuid("media-view-request-v1", JSON.stringify([...family, before]));
+    ledgerRes = await sc.from("media_view_requests").insert({ id, ...row }).select().single();
+    if (ledgerRes.error?.code !== "23505") break;
+    const stored = await sc.from("media_view_requests").select(LEDGER_COLUMNS).eq("id", id).maybeSingle();
+    if (stored.error || !stored.data) break;
+    const [now] = await closeWhatIsOver(sc, [ledgerRowOf(stored.data)]);
+    if (now!.status === "open") return { ledgerRes, first: now! };
+    before = id; // that one is over already: the next place in the row
+  }
+  return { ledgerRes, first: null };
+}
+
+/** Nobody is asked for a request that was not stored. */
+async function withdrawTask(sc: any, id: string | undefined): Promise<void> {
+  if (id) await sc.from("intel_mission_candidates").update({ status: "aborted", updated_at: new Date().toISOString() }).eq("id", id).eq("status", "candidate");
 }

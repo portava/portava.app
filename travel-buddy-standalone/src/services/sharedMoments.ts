@@ -55,8 +55,8 @@ export async function inviteToSharedMoment(id: string, userId: string, originMed
 export function respondToSharedMomentInvite(id: string, response: 'accept' | 'decline'): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/respond`, { method: 'POST', body: JSON.stringify({ response }) }).then((v) => v?.ok === true);
 }
-export function requestToJoinSharedMoment(id: string): Promise<boolean> {
-  return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/request`, { method: 'POST' }).then((v) => v?.ok === true);
+export function requestToJoinSharedMoment(id: string): Promise<string | null> {
+  return request<{ ok: boolean; status?: string }>(`/api/shared-moments/${encodeURIComponent(id)}/request`, { method: 'POST' }).then((v) => (v?.ok === true ? v.status ?? 'requested' : null)); // where they stand now: an invitation, or the organiser's yes, may have come first
 }
 export function respondToSharedMomentJoinRequest(id: string, userId: string, response: 'accept' | 'decline'): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/respond`, { method: 'POST', body: JSON.stringify({ response }) }).then((v) => v?.ok === true);

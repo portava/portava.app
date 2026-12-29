@@ -63,7 +63,7 @@ function makeDb(cfg: {
       eq(k: string, v: any) { st.filters[k] = v; return b; },
       in(k: string, v: any) { st.filters["in:" + k] = v; return b; },
       or(expr: string) { st.ors = expr; return b; },
-      order() { return b; },
+      order() { return b; }, ilike() { return b; }, // it asks for the kind; the service judges it again
       limit() { return b; },
       maybeSingle() { st.single = true; return Promise.resolve(run()); },
       single() { st.single = true; return Promise.resolve(run()); },

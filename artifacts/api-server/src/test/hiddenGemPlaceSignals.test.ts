@@ -174,7 +174,7 @@ function client(world: World): any {
       single: async () => answer(true),
       then: (ok: any, no: any) => Promise.resolve(answer(false)).then(ok, no),
     };
-    for (const chained of ["select", "order", "range", "not", "is", "lt", "lte", "gte"]) b[chained] = () => b;
+    for (const chained of ["select", "order", "range", "not", "is", "lt", "lte", "gte", "ilike"]) b[chained] = () => b;
     return b;
   };
   return {
@@ -282,17 +282,21 @@ describe("over HTTP", () => {
     assert.ok(!world.reads.includes("intel_observations"));
   });
 
-  const ask = (subjectId: string) => call("POST", "/v1/media/view-requests", { subjectId, claimFamily: "crowd.level", question: "Is it busy?", city: "Hoi An" });
+  /** The id of a request follows from its place, which the caller names; everything else has to be the same. */
+  const ask = async (subjectId: string, question = "Is it busy?") => {
+    const { status, headers, text } = await call("POST", "/v1/media/view-requests", { subjectId, claimFamily: "crowd.level", question, city: "Hoi An" });
+    return { status, headers: { ...headers, etag: undefined }, text: text.replace(/"requestId":"[0-9a-f-]{36}"/, '"requestId":"its id"') };
+  };
   const flag = { feature_flags: [{ flag: "media_request_a_view_enabled", enabled: true }] };
 
   it("POST view-requests: a protected place is answered as an ordinary one, and nobody is given the request", async () => {
     const run = async (id: string) => {
       use({ ...flag, hidden_gems: [gemRow({ canonical_place_id: PLACE })] });
-      return { answers: [await ask(id), await ask(id)], reads: world.reads, tasks: world.tables.intel_mission_candidates! };
+      return { answers: [await ask(id), await ask(id), await ask(id, "Is it raining?")], reads: world.reads, tasks: world.tables.intel_mission_candidates! };
     };
     const held = await run(PLACE), plain = await run(PLAIN);
-    assert.deepEqual(held.answers, plain.answers, "the first is taken and the second is a duplicate, for both");
-    assert.deepEqual(held.answers.map((a) => a.status), [201, 409]);
+    assert.deepEqual(held.answers, plain.answers, "the first is taken, the same again gets its answer, and another one is a duplicate, for both");
+    assert.deepEqual(held.answers.map((a) => a.status), [201, 201, 409]);
     assert.deepEqual(held.reads, plain.reads);
     assert.doesNotMatch(held.answers[0]!.text, /protect|gem|hidden|safe|quiet/i);
     assert.deepEqual([held.tasks.map((t) => t.status), plain.tasks.map((t) => t.status)], [["aborted"], ["candidate"]]);

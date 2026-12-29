@@ -1285,8 +1285,8 @@ export async function proposeTrail(
 ): Promise<ProposeTrailResult> {
   const none: ProposeTrailResult = { refusal: null, trail: null, canonicalisation: [], suggestedParentTrailId: null };
   if (!sc) return { ...none, refusal: "no_service_client" };
-  // §84: the daily allowance, BEFORE anything else is read. An unreadable count is not "none started".
-  if (proposerId) {
+  // §84: the daily allowance, BEFORE anything but the same proposal is read. An unreadable count is not "none started".
+  const sent = await sameProposal(sc, input, proposerId); if (sent) return { ...none, trail: sent }; if (proposerId) {
     const recent = await sc.from("trails").select("id").eq("created_by", proposerId)
       .gt("created_at", new Date(Date.now() - 86_400_000).toISOString()).limit(TRAIL_PROPOSALS_PER_DAY); // the rolling 24 h, exclusive: a Trail started exactly a day ago no longer counts
     if (recent.error) return { ...none, refusal: isAbsentTableError(recent.error) ? "trails_unavailable" : "allowance_unreadable" };
@@ -1374,7 +1374,7 @@ export async function proposeTrail(
     parentTrailId: parentId,
     proposerId,
   });
-  if (committed.kind === "unavailable") return { ...none, refusal: "trails_unavailable" };
+  if (committed.kind === "unavailable") return { ...none, refusal: "trails_unavailable" }; if (committed.kind !== "created") { const stored = await sameProposal(sc, input, proposerId); if (stored) return { ...none, trail: stored }; } // sent twice at the same moment: the other one was first
   if (committed.kind === "invalid_parent") return { ...none, refusal: "invalid_request" };
   if (committed.kind === "rate_limited") return { ...none, refusal: "rate_limited" };
   if (committed.kind === "refused") {
@@ -1447,7 +1447,7 @@ export async function attachContentToTrail(
   sc: any,
   trailId: string,
   labels: ReadonlyArray<{ sourceType: string; sourceId: string; relationship: string; signal?: string | null }>,
-  actor: { userId: string | null; mode: "attach" | "suggest" },
+  actor: { userId: string | null; mode: "attach" | "suggest" }, lookedAgain = false,
 ): Promise<AttachResult> {
   if (!sc) return { refusal: "no_service_client", attached: 0, capRefusals: [] };
   if (!Array.isArray(labels) || labels.length === 0) {
@@ -1494,18 +1494,18 @@ export async function attachContentToTrail(
     if (list) list.push(proposed[i]!); else groups.set(key, [proposed[i]!]);
   });
   const accepted: TrailLabel[] = [];
-  const refused: LabelRefusal[] = [];
+  const refused: LabelRefusal[] = []; let alreadyIn = 0; // labels that this Trail holds for this content from before: asked for again, and there
   for (const [key, group] of groups) {
     const existingLabels: TrailLabel[] = ((held.data ?? []) as any[])
       .filter((r) => contentKey(r.source_type, r.source_id) === key)
       .map((r) => ({ relationship: r.relationship, trailId: r.trail_id, signal: r.signal ?? null }));
     const judged = capTrailLabels(existingLabels, group);
     accepted.push(...judged.accepted);
-    refused.push(...judged.refusals);
+    for (const r of judged.refusals) if (r.reason === "duplicate" && isHeld(existingLabels, r.label)) alreadyIn += 1; else refused.push(r);
   }
   const capped = { accepted, refusals: refused };
   if (capped.accepted.length === 0) {
-    return { refusal: null, attached: 0, capRefusals: capped.refusals, sourceRefusals, ...suggested };
+    return { refusal: null, attached: alreadyIn, capRefusals: capped.refusals, sourceRefusals, ...suggested };
   }
 
   const confidence = actor.mode === "attach" ? 0.8 : 0.4;
@@ -1539,7 +1539,7 @@ export async function attachContentToTrail(
     // 23505 (the label unique index) and 23514 (the §4 trigger) are both "the
     // database refused this label", and both are reported as cap refusals
     // rather than as server errors: the caller did something the rules forbid.
-    if (String(error.code) === "23505" || String(error.code) === "23514") {
+    if (String(error.code) === "23505" || String(error.code) === "23514") { if (!lookedAgain) return attachContentToTrail(sc, trailId, labels, actor, true); // another request was first: judged once more over what is stored now
       return {
         refusal: null, attached: 0, sourceRefusals,
         capRefusals: [...capped.refusals, ...capped.accepted.map((label) => ({ label, reason: "duplicate" as const }))],
@@ -1568,7 +1568,7 @@ export async function attachContentToTrail(
     }
   }
 
-  return { refusal: null, attached: rows.length, capRefusals: capped.refusals, sourceRefusals, ...suggested };
+  return { refusal: null, attached: rows.length + alreadyIn, capRefusals: capped.refusals, sourceRefusals, ...suggested };
 }
 
 /** `11` §3 action 6 (detach half). Only the contributor of the row may detach it. */
@@ -2618,4 +2618,28 @@ export async function readTrendReviewVerdicts(
       }
     } catch { /* Only this batch stays unread. */ }
   }
+}
+
+// ── The same request again ───────────────────────────────────────────────────
+
+const isHeld = (held: readonly TrailLabel[], l: TrailLabel) =>
+  held.some((h) => h.trailId === l.trailId && h.relationship === l.relationship && (h.signal ?? null) === (l.signal ?? null));
+
+const oneLine = (s: unknown) => (typeof s === "string" ? s.trim().toLowerCase().replace(/\s+/g, " ") : "");
+
+/**
+ * The Trail that this very proposal has already made: started by the same person, not decided yet, with the same title,
+ * destination, description and parent. A proposal that is sent again because its answer was lost gets that Trail as its
+ * answer, and not "it already exists". Other words are another proposal, and are judged as before. What cannot be read is
+ * not claimed.
+ */
+async function sameProposal(sc: any, input: Parameters<typeof proposeTrail>[1], proposerId: string | null): Promise<TrailRow | null> {
+  if (!proposerId || !oneLine(input?.title)) return null;
+  const { data, error } = await sc.from("trails").select(TRAIL_COLUMNS).eq("created_by", proposerId)
+    .eq("review_state", "pending").neq("lifecycle_status", "archived").limit(200);
+  if (error || !Array.isArray(data)) return null;
+  return (data as TrailRow[]).find((t) => t.created_by === proposerId && t.review_state === "pending"
+    && oneLine(t.title) === oneLine(input.title) && oneLine(t.destination) === oneLine(input.destination)
+    && (t.description ?? "").trim() === (input.description ?? "").trim()
+    && (t.parent_trail_id ?? null) === (input.parentTrailId || null)) ?? null;
 }

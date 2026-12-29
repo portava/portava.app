@@ -253,8 +253,8 @@ describe("I — DC-20: attach and suggest name real content the actor may see", 
     const real = [one("post", post(u), "primary")];
     assert.equal((await attach(t, u, real)).status, 201);
     const again = await attach(t, u, real);
-    assert.equal(again.status, 409, "a retried attach is not a second label");
-    assert.equal(again.body.refusals[0].reason, "duplicate");
+    assert.equal(again.status, 201, "a retried attach says that it is in it");
+    assert.equal(again.body.attached, 1, "and is not a second label");
     assert.equal(members(t), 1);
   });
 

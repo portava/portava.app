@@ -121,18 +121,18 @@ router.post("/shared-moments/:id/invites", asyncHandler(async (req, res) => {
   const barred = await blockedFromMoment(ctx, role, params.data.id, parsed.data.userId); if (barred === null) { sendError(res, "degraded_unavailable", "This invitation could not be checked right now. Please try again."); return; }
   if (barred) { sendError(res, "forbidden", "This invitation is unavailable"); return; }
   const { data: existing, error: existingError } = await ctx.sc.from("shared_moment_memberships")
-    .select("role, status").eq("moment_id", params.data.id).eq("user_id", parsed.data.userId).maybeSingle();
+    .select("role, status, invited_by").eq("moment_id", params.data.id).eq("user_id", parsed.data.userId).maybeSingle();
   if (existingError) { sendError(res, "db_error", existingError.message); return; }
-  if ((existing as any)?.status === "accepted") {
-    res.json({ ok: true, status: "accepted", idempotent: true });
-    return;
-  }
-  const { error } = await ctx.sc.from("shared_moment_memberships").upsert({
+  // Somebody who is in it, or already invited, stays as they are: a second
+  // invitation on its way must not put a member back.
+  const placed = await placeInMoment(ctx.sc, (existing as any)?.status ?? null, await invitedByOther(ctx.sc, params.data.id, existing, ctx.userId, role) ? ["accepted"] : ["accepted", "invited"], {
     moment_id: params.data.id, user_id: parsed.data.userId, role: "member", status: "invited", invited_by: ctx.userId, responded_at: null, removed_at: null, updated_at: new Date().toISOString(),
-  }, { onConflict: "moment_id,user_id" });
-  if (error) { sendError(res, "db_error", error.message); return; }
-  await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "invited", { userId: parsed.data.userId });
-  res.status(201).json({ ok: true }); recordMediaInviteIfAttributable(ctx.sc, { inviterId: ctx.userId, momentId: params.data.id, originMediaId: parsed.data.originMediaId ?? null }); void notifyMomentPerson(ctx.sc, { recipientId: parsed.data.userId, actorId: ctx.userId, momentId: params.data.id, eventType: "shared_moment.invited" }); // testing-mode WP-07: the invitee is told
+  });
+  if (placed.kind === "refused") { sendError(res, placed.code, placed.message); return; }
+  if (placed.kind === "stands" && placed.status === "accepted") { res.json({ ok: true, status: "accepted", idempotent: true }); return; }
+  const written = placed.kind === "written";
+  if (written) await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "invited", { userId: parsed.data.userId });
+  res.status(201).json({ ok: true }); if (written) recordMediaInviteIfAttributable(ctx.sc, { inviterId: ctx.userId, momentId: params.data.id, originMediaId: parsed.data.originMediaId ?? null }); void notifyMomentPerson(ctx.sc, { recipientId: parsed.data.userId, actorId: ctx.userId, momentId: params.data.id, eventType: "shared_moment.invited" }); // testing-mode WP-07: the invitee is told
 }));
 
 router.post("/shared-moments/:id/request", asyncHandler(async (req, res) => {
@@ -152,12 +152,12 @@ router.post("/shared-moments/:id/request", asyncHandler(async (req, res) => {
   // error; match it.
   const { data: existing, error: existingErr } = await ctx.sc.from("shared_moment_memberships").select("status").eq("moment_id", row.id).eq("user_id", ctx.userId).maybeSingle();
   if (existingErr) { sendError(res, "db_error", existingErr.message); return; }
-  if ((existing as any)?.status === "accepted") { res.json({ ok: true, status: "accepted", idempotent: true }); return; }
-  const { error: requestError } = await ctx.sc.from("shared_moment_memberships").upsert({
+  const placed = await placeInMoment(ctx.sc, (existing as any)?.status ?? null, ["accepted", "invited", "requested"], {
     moment_id: row.id, user_id: ctx.userId, role: "member", status: "requested", invited_by: null, responded_at: null, removed_at: null, updated_at: new Date().toISOString(),
-  }, { onConflict: "moment_id,user_id" });
-  if (requestError) { sendError(res, "db_error", requestError.message); return; }
-  await appendMomentAudit(ctx.sc, row.id, ctx.userId, "join_requested");
+  });
+  if (placed.kind === "refused") { sendError(res, placed.code, placed.message); return; }
+  if (placed.kind === "stands" && placed.status !== "requested") { res.json({ ok: true, status: placed.status, idempotent: true }); return; } // approved or invited meanwhile: asking again takes nothing back
+  if (placed.kind === "written") await appendMomentAudit(ctx.sc, row.id, ctx.userId, "join_requested");
   res.status(201).json({ ok: true, status: "requested" }); void notifyMomentPerson(ctx.sc, { recipientId: row.owner_id, actorId: ctx.userId, momentId: row.id, eventType: "shared_moment.join_requested" }); // testing-mode WP-07: the owner is told
 }));
 
@@ -166,8 +166,8 @@ router.post("/shared-moments/:id/respond", asyncHandler(async (req, res) => {
   const params = idParams.safeParse(req.params), parsed = responseSchema.safeParse(req.body);
   if (!params.success || !parsed.success) { sendError(res, "invalid_payload"); return; }
   const { data: membership, error: unread } = await ctx.sc.from("shared_moment_memberships").select("status").eq("moment_id", params.data.id).eq("user_id", ctx.userId).maybeSingle();
-  if (unread) { sendError(res, "degraded_unavailable", "Your invitation could not be checked right now. Please try again."); return; } if ((membership as any)?.status !== "invited") { sendError(res, "not_found", "No pending invitation"); return; }
-  const status = parsed.data.response === "accept" ? "accepted" : "declined"; if (status === "accepted") { const open = await openMomentIds(ctx.sc, ctx.userId, [params.data.id]); if (!open) { sendError(res, "degraded_unavailable", "Your invitation could not be checked right now. Please try again."); return; } if (!open.has(params.data.id)) { sendError(res, "not_found", "No pending invitation"); return; } } // the list of invitations no longer shows it either; saying no stays possible
+  if (unread) { sendError(res, "degraded_unavailable", "Your invitation could not be checked right now. Please try again."); return; } const status = parsed.data.response === "accept" ? "accepted" : "declined", before = (membership as any)?.status; if (before !== "invited" && before !== status) { sendError(res, "not_found", "No pending invitation"); return; }
+  if (status === "accepted") { const open = await openMomentIds(ctx.sc, ctx.userId, [params.data.id]); if (!open) { sendError(res, "degraded_unavailable", "Your invitation could not be checked right now. Please try again."); return; } if (!open.has(params.data.id)) { sendError(res, "not_found", "No pending invitation"); return; } } if (before === status) { res.json({ ok: true, status, idempotent: true }); return; } if (status === "accepted") { const refused = await momentClosed(ctx.sc, params.data.id); if (refused) { sendError(res, refused.code, refused.message); return; } } // the list of invitations no longer shows it either; saying no stays possible. The same answer again is a repeat
   // `.eq("status","invited")` is a compare-and-swap against a value read a
   // moment ago, and LOSING it is not an error — supabase-js resolves a zero-row
   // update as `{ data: null, error: null }`. If the invitation was revoked or
@@ -179,8 +179,8 @@ router.post("/shared-moments/:id/respond", asyncHandler(async (req, res) => {
   // sibling owner-side handler below already answers exactly this way.
   const { data: responded, error } = await ctx.sc.from("shared_moment_memberships").update({ status, responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("moment_id", params.data.id).eq("user_id", ctx.userId).eq("status", "invited").select("user_id").maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return; }
-  if (!responded) { sendError(res, "not_found", "No pending invitation"); return; }
+  if (error) { const refused = momentWriteRefused(error); sendError(res, refused.code, refused.message); return; }
+  if (!responded) { if (await standsInMoment(ctx.sc, params.data.id, ctx.userId, status)) res.json({ ok: true, status, idempotent: true }); else sendError(res, "not_found", "No pending invitation"); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, `invite_${status}`);
   res.json({ ok: true, status });
 }));
@@ -189,11 +189,11 @@ router.post("/shared-moments/:id/requests/:userId/respond", asyncHandler(async (
   const ctx = await guard(req, res); if (!ctx) return;
   const params = z.object({ id: uuid, userId: uuid }).safeParse(req.params), parsed = responseSchema.safeParse(req.body);
   const role = params.success && parsed.success ? await ownerOrManager(ctx.sc, params.data.id, ctx.userId) : null; if (!params.success || !parsed.success || !role) { sendError(res, "forbidden"); return; }
-  const status = parsed.data.response === "accept" ? "accepted" : "declined"; if (status === "accepted") { const barred = await blockedFromMoment(ctx, role, params.data.id, params.data.userId); if (barred === null) { sendError(res, "degraded_unavailable", "This request could not be checked right now. Please try again."); return; } if (barred) { sendError(res, "not_found", "No pending join request"); return; } }
+  const status = parsed.data.response === "accept" ? "accepted" : "declined"; if (status === "accepted") { const barred = await blockedFromMoment(ctx, role, params.data.id, params.data.userId); if (barred === null) { sendError(res, "degraded_unavailable", "This request could not be checked right now. Please try again."); return; } if (barred) { sendError(res, "not_found", "No pending join request"); return; } if (await standsInMoment(ctx.sc, params.data.id, params.data.userId, status)) { res.json({ ok: true, status, idempotent: true }); return; } const refused = await momentClosed(ctx.sc, params.data.id); if (refused) { sendError(res, refused.code, refused.message); return; } }
   const { data, error } = await ctx.sc.from("shared_moment_memberships").update({ status, responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("moment_id", params.data.id).eq("user_id", params.data.userId).eq("status", "requested").select("user_id").maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return; }
-  if (!data) { sendError(res, "not_found", "No pending join request"); return; }
+  if (error) { const refused = momentWriteRefused(error); sendError(res, refused.code, refused.message); return; }
+  if (!data) { if (await standsInMoment(ctx.sc, params.data.id, params.data.userId, status)) res.json({ ok: true, status, idempotent: true }); else sendError(res, "not_found", "No pending join request"); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, `join_request_${status}`, { userId: params.data.userId });
   res.json({ ok: true, status });
 }));
@@ -202,12 +202,12 @@ router.post("/shared-moments/:id/leave", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
   const role = await momentRole(ctx.sc, params.data.id, ctx.userId); const takeBack = req.body?.takeBack === true; // what they added goes with them, if they ask for it
-  if (!role) { sendError(res, "not_member"); return; }
+  if (!role && !(await standsInMoment(ctx.sc, params.data.id, ctx.userId, "left"))) { sendError(res, "not_member"); return; } // whoever has left already, and did not hear it, gets the same answer
   if (role === "owner") { sendError(res, "invalid_payload", "Archive the Moment or transfer ownership before leaving"); return; } if (takeBack) { const { error: kept } = await ctx.sc.from("shared_moment_contributions").update({ status: "removed", removed_at: new Date().toISOString() }).eq("moment_id", params.data.id).eq("contributor_id", ctx.userId).in("status", ["pending", "approved"]); if (kept) { sendError(res, "db_error", kept.message); return; } } // first: whoever has left finds no way back to it
-  const { error } = await ctx.sc.from("shared_moment_memberships").update({ status: "left", removed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq("moment_id", params.data.id).eq("user_id", ctx.userId);
+  const { data: gone, error } = await ctx.sc.from("shared_moment_memberships").update({ status: "left", removed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq("moment_id", params.data.id).eq("user_id", ctx.userId).eq("status", "accepted").select("user_id").maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return; }
-  await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "left");
+  if (gone) await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "left"); // else they had left before this request, or in another one at the same moment
   res.json({ ok: true, ...(takeBack ? { takenBack: true } : {}) });
 }));
 
@@ -247,11 +247,11 @@ router.post("/shared-moments/:id/contributions", asyncHandler(async (req, res) =
     const { data: asset, error: unread } = await ctx.sc.from("media_assets").select("id").eq("id", parsed.data.mediaAssetId).eq("owner_user_id", ctx.userId).maybeSingle();
     if (unread) { sendError(res, "degraded_unavailable", "Your media could not be checked right now. Please try again."); return; } if (!asset) { sendError(res, "forbidden", "You can only contribute your own media"); return; }
   }
-  const { data, error } = await ctx.sc.from("shared_moment_contributions").upsert({
+  const added = await addToMoment(ctx.sc, {
     moment_id: params.data.id, contributor_id: ctx.userId, post_id: parsed.data.postId ?? null,
     media_asset_id: parsed.data.mediaAssetId ?? null, caption: parsed.data.caption ?? null, status: "pending",
-  }, { onConflict: "moment_id,contributor_id,post_id,media_asset_id" }).select("*").maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return; }
+  });
+  if (added.kind === "refused") { sendError(res, added.code, added.message); return; } const data = added.row;
   // Canonical dual-write (flag-gated OFF; fail-soft). The asset already exists
   // (verified above) and is FK'd on the contribution row; this adds the §6.1
   // media_attachments(entityType=shared_moment) link so the asset joins the
@@ -263,7 +263,7 @@ router.post("/shared-moments/:id/contributions", asyncHandler(async (req, res) =
       entityId: params.data.id,
     });
   }
-  await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "contribution_submitted", { contributionId: (data as any)?.id });
+  if (added.kind === "written") await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "contribution_submitted", { contributionId: (data as any)?.id });
   res.status(201).json({ contribution: data });
 }));
 
@@ -276,7 +276,7 @@ router.post("/shared-moments/:id/contributions/:contributionId/approve", asyncHa
     .eq("id", params.data.contributionId).eq("moment_id", params.data.id).eq("status", "pending")
     .select("id").maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!data) { sendError(res, "not_found", "Contribution is not pending"); return; }
+  if (!data) { if (await contributionStands(ctx.sc, params.data.id, params.data.contributionId, "approved")) res.json({ ok: true }); else sendError(res, "not_found", "Contribution is not pending"); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "contribution_approved", { contributionId: params.data.contributionId });
   res.json({ ok: true });
 }));
@@ -289,7 +289,7 @@ router.delete("/shared-moments/:id/contributions/:contributionId", asyncHandler(
     status: "removed", removed_at: new Date().toISOString(),
   }).eq("id", params.data.contributionId).eq("moment_id", params.data.id).in("status", ["pending", "approved"]).select("id").maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!data) { sendError(res, "not_found", "Contribution is not available"); return; }
+  if (!data) { if (await contributionStands(ctx.sc, params.data.id, params.data.contributionId, "removed")) res.json({ ok: true }); else sendError(res, "not_found", "Contribution is not available"); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, "contribution_removed", { contributionId: params.data.contributionId });
   res.json({ ok: true });
 }));
@@ -621,3 +621,92 @@ router.get("/me/closed-shared-moments", asyncHandler(async (req, res) => {
   if (blocked === null) { unread(); return; }
   res.json({ closed: ((data ?? []) as any[]).filter((m) => m.shared_moments && !isRemovedMoment(m.shared_moments) && blocked.has(m.shared_moments.owner_id)).map((m) => ({ id: m.moment_id })) });
 }));
+
+// ── Decisions that arrive late, twice, or after the Moment was archived ──────
+// Nobody joins an archived Moment and nothing is added to it. The server looks before it writes; a trigger (4481) looks
+// again while it writes, so an archiving at the same moment is seen as well.
+
+type MomentRefusal = { kind: "refused"; code: "conflict" | "not_found" | "db_error" | "degraded_unavailable"; message: string };
+const refuse = (code: MomentRefusal["code"], message: string): MomentRefusal => ({ kind: "refused", code, message });
+const ARCHIVED = "This Moment has been archived, so nothing can be added to it any more.";
+const CHANGED = "This changed while you decided. Please look again.";
+
+/** Null: it is open for new people and new contributions. */
+async function momentClosed(sc: any, momentId: string): Promise<MomentRefusal | null> {
+  const { row, error } = await readMoment(sc, momentId);
+  if (error) return refuse("degraded_unavailable", "This Moment could not be checked right now. Please try again.");
+  if (!row) return refuse("not_found", "Moment not found");
+  return row.status === "active" ? null : refuse("conflict", ARCHIVED);
+}
+
+const momentWriteRefused = (error: any): MomentRefusal =>
+  String(error?.message ?? "").includes("shared_moment_closed") ? refuse("conflict", ARCHIVED) : refuse("db_error", error?.message ?? "");
+
+/** Does somebody already stand where this request wants to put them? Only for the answer: nothing is written on it. */
+async function standsInMoment(sc: any, momentId: string, userId: string, status: string): Promise<boolean> {
+  const { data, error } = await sc.from("shared_moment_memberships").select("status").eq("moment_id", momentId).eq("user_id", userId).maybeSingle();
+  return !error && (data as any)?.status === status;
+}
+
+/**
+ * Invites somebody, or stores that they ask to join. `before` is the status that the caller read and `stays` the ones
+ * that this request leaves alone. The write names what it replaces: an answer that is stored meanwhile is newer and stays.
+ */
+async function placeInMoment(sc: any, before: string | null, stays: string[], row: Record<string, unknown> & { moment_id: string; user_id: string }):
+  Promise<{ kind: "written" } | { kind: "stands"; status: string } | MomentRefusal> {
+  if (before !== null && stays.includes(before)) return { kind: "stands", status: before };
+  const closed = await momentClosed(sc, row.moment_id);
+  if (closed) return closed;
+  const table = sc.from("shared_moment_memberships");
+  const { data, error } = before === null
+    ? await table.insert(row).select("user_id").maybeSingle()
+    : await table.update(row).eq("moment_id", row.moment_id).eq("user_id", row.user_id).eq("status", before).select("user_id").maybeSingle();
+  if (error && String(error.code) !== "23505") return momentWriteRefused(error);
+  if (!error && data) return { kind: "written" };
+  const { data: now, error: unread } = await sc.from("shared_moment_memberships").select("status").eq("moment_id", row.moment_id).eq("user_id", row.user_id).maybeSingle();
+  if (unread) return refuse("db_error", unread.message);
+  return now && stays.includes((now as any).status) ? { kind: "stands", status: (now as any).status } : refuse("conflict", CHANGED);
+}
+
+/**
+ * Adds something of one's own. The same again changes nothing: an approval stays, and there is one record. Other words
+ * for it, or something that was taken out before, wait for an approval again.
+ */
+async function addToMoment(sc: any, row: { moment_id: string; contributor_id: string; post_id: string | null; media_asset_id: string | null; caption: string | null; status: "pending" }):
+  Promise<{ kind: "written" | "stands"; row: any } | MomentRefusal> {
+  const read = () => {
+    let q = sc.from("shared_moment_contributions").select("*").eq("moment_id", row.moment_id).eq("contributor_id", row.contributor_id);
+    q = row.post_id ? q.eq("post_id", row.post_id) : q.is("post_id", null);
+    return (row.media_asset_id ? q.eq("media_asset_id", row.media_asset_id) : q.is("media_asset_id", null)).maybeSingle();
+  };
+  const same = (r: any) => r && r.status !== "removed" && (r.caption ?? null) === row.caption;
+  const { data: before, error: unread } = await read();
+  if (unread) return refuse("db_error", unread.message);
+  if (same(before)) return { kind: "stands", row: before };
+  const closed = await momentClosed(sc, row.moment_id);
+  if (closed) return closed;
+  const table = sc.from("shared_moment_contributions");
+  const { data, error } = !before
+    ? await table.insert(row).select("*").maybeSingle()
+    : await table.update({ caption: row.caption, status: "pending", approved_by: null, approved_at: null, removed_at: null }).eq("id", (before as any).id).eq("status", (before as any).status).select("*").maybeSingle();
+  if (error && String(error.code) !== "23505") return momentWriteRefused(error);
+  if (!error && data) return { kind: "written", row: data };
+  const { data: now, error: unreadNow } = await read();
+  if (unreadNow) return refuse("db_error", unreadNow.message);
+  return same(now) ? { kind: "stands", row: now } : refuse("conflict", CHANGED);
+}
+
+/** Was this already decided so? Then the same decision again is answered as done. */
+async function contributionStands(sc: any, momentId: string, id: string, status: "approved" | "removed"): Promise<boolean> {
+  const { data, error } = await sc.from("shared_moment_contributions").select("status").eq("id", id).eq("moment_id", momentId).maybeSingle();
+  return !error && (data as any)?.status === status;
+}
+
+/**
+ * Does this invitation take the place of an open one from somebody else? An invitation is shown only while its sender and
+ * the person invited have not blocked each other, so one from somebody else is a new one. The owner's own stays.
+ */
+async function invitedByOther(sc: any, momentId: string, existing: any, inviterId: string, role: string): Promise<boolean> {
+  if (existing?.status !== "invited" || existing.invited_by === inviterId) return false;
+  return role === "owner" || !existing.invited_by || await momentRole(sc, momentId, existing.invited_by) !== "owner";
+}
