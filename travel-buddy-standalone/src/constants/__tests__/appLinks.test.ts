@@ -29,12 +29,13 @@ for (const [name, read] of Object.entries(readers)) {
         build(web, api);
         assert.equal(read(`${SITE}/posts/${ID}`), ID);
         assert.equal(read(`${EARLIER}/posts/${ID}`), ID);
+        assert.equal(read(`https://www.rumazi.com/posts/${ID}`), ID); // typed by hand, or copied from a browser
         if (api) assert.equal(read(`${API}/posts/${ID}`), ID);
       });
     }
     it('any other address is not', () => {
       build(SITE, API);
-      for (const url of [`https://rumazi.com.example.org/posts/${ID}`, `https://notrumazi.com/posts/${ID}`, `https://rumazi.com@example.org/posts/${ID}`,
+      for (const url of [`https://rumazi.com.example.org/posts/${ID}`, `https://notrumazi.com/posts/${ID}`, `https://www.rumazi.com.example.org/posts/${ID}`, `https://api.rumazi.com/posts/${ID}`, `https://rumazi.com@example.org/posts/${ID}`,
         `https://rumazi-staging.onrender.com/posts/${ID}`, `https://portava-beta.replit.app/posts/${ID}`, `http://rumazi.com/posts/${ID}`, `${SITE}/posts/${ID}/edit`, `${SITE}/posts/none`]) assert.equal(read(url), null, url);
     });
   });

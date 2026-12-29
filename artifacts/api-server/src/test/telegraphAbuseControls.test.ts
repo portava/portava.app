@@ -162,6 +162,16 @@ describe("Telegraph §22 — links: structural findings and reserved official id
     }
   });
 
+  it("does not warn about our own links sent under an earlier address, nor lets that address vouch for others", () => {
+    for (const host of ["portava.replit.app", "rumazi-production-api.onrender.com"]) {
+      assert.equal(messageSafetySignals(`look at this https://${host}/posts/123`), null, host);
+    }
+    for (const url of ["https://portava.replit.app.evil.example/login", "https://portava.evil.example/", "https://rumazi.replit.app/", "https://portava.replit.app@bit.ly/x"]) {
+      assert.equal(scanLinks(url)[0]!.suspicious, true, url);
+    }
+    assert.deepEqual(scanLinks("https://somebody.replit.app/")[0]!.findings, ["UNKNOWN_HOST"], "other people's sites beside it are strangers, not imitations");
+  });
+
   it("an ordinary unknown https host is UNKNOWN_HOST and NOT suspicious", () => {
     const [link] = scanLinks("the hostel site is https://someplacehostel.vn/rooms");
     assert.deepEqual(link!.findings, ["UNKNOWN_HOST"]);

@@ -9,8 +9,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   BETA_AUTH_SETTINGS_URL,
@@ -229,6 +231,28 @@ describe("beta-smoke", () => {
     assert.ok(smokeBaseRefusal("portava-beta"));
     assert.ok(smokeBaseRefusal("http://portava-beta.replit.app"));
     assert.equal(smokeBaseRefusal(BASE), null);
+  });
+
+  it("refuses every address production answers under", async () => {
+    const rule = pathToFileURL(join(REPO_ROOT, "artifacts/api-server/src/lib/deploymentEnvironment.ts")).href;
+    const { PRODUCTION_API_HOSTS } = (await import(rule)) as { PRODUCTION_API_HOSTS: readonly string[] };
+    assert.ok(PRODUCTION_API_HOSTS.length >= 3);
+    for (const host of [...PRODUCTION_API_HOSTS, "www.rumazi.com", "RUMAZI.com", "rumazi.com."]) {
+      assert.match(String(smokeBaseRefusal(`https://${host}/api`)), /PRODUCTION/, host);
+    }
+    assert.equal(smokeBaseRefusal("https://rumazi-staging.onrender.com"), null);
+  });
+
+  it("the development proxy says so when its API is production, under each of those addresses", async () => {
+    const said = (api: string) => new Promise<string>((done, fail) => {
+      const proxy = spawn(process.execPath, [join(REPO_ROOT, "travel-buddy-standalone/scripts/dev-same-origin-proxy.mjs"), "--api", api, "--port", "0"], { env: { ...process.env, NODE_ENV: "development" } });
+      let out = "";
+      proxy.stdout.on("data", (chunk) => { out += chunk; if (/─\s*$/.test(out) && out.includes("listening") && out.trimEnd().split("─".repeat(72)).length === 4) proxy.kill(); });
+      proxy.on("error", fail);
+      proxy.on("close", () => done(out));
+    });
+    for (const host of ["portava.replit.app", "rumazi.com", "www.rumazi.com", "rumazi-production-api.onrender.com"]) assert.match(await said(`https://${host}`), /API target is PRODUCTION/, host);
+    assert.doesNotMatch(await said("https://rumazi-staging.onrender.com"), /PRODUCTION/);
   });
 
   it("says plainly what it cannot check", () => {

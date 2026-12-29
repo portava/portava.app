@@ -301,7 +301,7 @@ export function scanLinks(body: string | null | undefined): ScannedLink[] {
       if (NON_ASCII_RE.test(host)) findings.push("MIXED_SCRIPT_HOST");
       if (SHORTENER_HOSTS.has(host)) findings.push("SHORTENER");
 
-      const official = RESERVED_OFFICIAL_HOSTS.includes(host);
+      const official = RESERVED_OFFICIAL_HOSTS.includes(host) || host === "portava.replit.app"; // what our links carried until October 2026; not in the list, which would clear every other site under replit.app
       if (!official) {
         const tail = registrableTail(host);
         const lookalike = RESERVED_OFFICIAL_HOSTS.some((o) => {

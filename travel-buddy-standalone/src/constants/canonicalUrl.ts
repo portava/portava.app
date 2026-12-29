@@ -84,7 +84,7 @@ export function canonicalOrigin(): string {
  * domain, or the API's host while that served the share pages.
  */
 export function isAppOrigin(origin: string): boolean {
-  const own = [canonicalOrigin(), CANONICAL_APP_URL, EARLIER_APP_URL, (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim()];
+  const own = [canonicalOrigin(), CANONICAL_APP_URL, CANONICAL_APP_URL.replace('://', '://www.'), EARLIER_APP_URL, (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim()];
   return own.some((address) => { try { return new URL(address).origin === origin; } catch { return false; } });
 }
 

@@ -85,8 +85,8 @@ export interface SmokeResult {
   detail: string;
 }
 
-/** Production's API origin — this smoke is for the beta and refuses it. */
-const PRODUCTION_ORIGIN_HOST = "portava.replit.app";
+/** Where production answers: the API's own list (lib/deploymentEnvironment.ts PRODUCTION_API_HOSTS) and www. This smoke is for the beta and refuses them. */
+const PRODUCTION_ORIGIN_HOSTS = ["portava.replit.app", "rumazi.com", "www.rumazi.com", "rumazi-production-api.onrender.com"];
 
 export function smokeBaseRefusal(base: string | null): string | null {
   if (!base) return "--base <url> is required, e.g. --base https://rumazi-staging.onrender.com";
@@ -99,7 +99,7 @@ export function smokeBaseRefusal(base: string | null): string | null {
   if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
     return "--base must be https (or localhost)";
   }
-  if (url.hostname === PRODUCTION_ORIGIN_HOST) return `${base} is PRODUCTION's origin. This smoke checks the beta only.`;
+  if (PRODUCTION_ORIGIN_HOSTS.includes(url.hostname.replace(/\.$/, ""))) return `${base} is PRODUCTION's origin. This smoke checks the beta only.`;
   return null;
 }
 
