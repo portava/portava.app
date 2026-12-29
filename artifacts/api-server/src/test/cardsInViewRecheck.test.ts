@@ -211,6 +211,7 @@ describe("Compass cards in view", () => {
     ["a cancelled event", cards[1]!, () => { tables.events![0]!.state = "cancelled"; }],
     ["an event that began", cards[1]!, () => { tables.events![0]!.starts_at = new Date(Date.now() - 1_000).toISOString(); }],
     ["a stopped Buddy offer", cards[2]!, () => { tables.rent_buddy_profiles![0]!.risk_hold = true; }],
+    ["the offer of a Buddy whom an administrator closed", cards[2]!, () => { tables.rent_buddy_user_limits = [{ user_id: author, rent_buddy_disabled: false, buddy_disabled: true }]; }],
     ["a removed place", cards[3]!, () => { tables.discovery_places![0]!.status = "hidden"; }],
     ["a gem that became sensitive", cards[4]!, () => { tables.hidden_gems![0]!.sensitivity_level = "protected"; }],
     ["a card the viewer hid on another device", cards[3]!, () => {
@@ -264,7 +265,7 @@ describe("Compass cards in view", () => {
     assert.deepEqual((await compass(cards.join(","))).body.still, []);
   });
 
-  for (const table of ["posts", "events", "rent_buddy_profiles", "discovery_places", "hidden_gems", "blocks", "user_mutes", "compass_settings",
+  for (const table of ["posts", "events", "rent_buddy_profiles", "rent_buddy_user_limits", "discovery_places", "hidden_gems", "blocks", "user_mutes", "compass_settings",
     "compass_recent_context", "compass_user_preferences", "feature_flags"]) {
     it(`says that it cannot tell when ${table} is not readable`, async () => {
       faults.add(table);

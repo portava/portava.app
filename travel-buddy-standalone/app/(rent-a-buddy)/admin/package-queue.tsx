@@ -132,7 +132,7 @@ export default function PackageQueue() {
     const res = await adminPost(`/api/rent-a-buddy/admin/packages/${pkg.id}/${action}`, {});
     if (res.ok) setPackages((prev) => prev.filter((p) => p.id !== pkg.id));
     else {
-      if (noReply(res)) await load(true); // a decided package is no longer pending
+      if (noReply(res) || res.conflict) await load(true); // a decided package is no longer pending
       Alert.alert(...changeNotice(res, 'Error'));
     }
     setActioningId(null);

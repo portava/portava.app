@@ -140,7 +140,7 @@ function makeClient(): any { return withVerifiedBookingParties(makeClientRaw(), 
       }
       if (table === "profile_privacy_settings") return { data: (ins.user_id ?? []).map((user_id) => ({ user_id, show_real_name: true })), error: null };
       if (table === "rent_buddy_global_controls" || table === "rent_buddy_user_limits" || table === "rent_buddy_beta_access") {
-        return { data: null, error: null };
+        return { data: single ? null : [], error: null };
       }
       if (table === "rent_buddy_city_rollouts") {
         const want = String(ilikes.city ?? "").toLowerCase();

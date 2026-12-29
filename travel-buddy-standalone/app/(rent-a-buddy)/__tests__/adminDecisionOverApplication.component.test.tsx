@@ -62,7 +62,7 @@ it.each([['Approve', 'approved', ['food']], ['Reject', 'rejected', undefined]])(
   if (categories) await pressText('museums');
   await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(NOTES), 'Checked'); });
   await pressText('Confirm');
-  expect(sent).toEqual([['applications/ap1', { status, reviewNotes: 'Checked', ...(categories ? { approvedCategories: categories } : {}) }]]);
+  expect(sent).toEqual([['applications/ap1', { status, reviewNotes: 'Checked', ...(categories ? { approvedCategories: categories } : {}), seenStatus: 'pending', seenUpdatedAt: APPLICATION.updatedAt }]]);
   await act(async () => { decided(); });
   await wait(MOVE_MS + 50);
   expect([form(), application(), phone.frozen]).toEqual([false, true, false]);

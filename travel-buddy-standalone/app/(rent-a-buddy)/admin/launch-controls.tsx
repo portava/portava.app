@@ -71,7 +71,7 @@ function NewControlSheet({ visible, unanswered, onClose, onCreate }: {
         <View style={m.overlay}>
           <View style={m.sheet}>
             <Text style={m.title}>New launch control</Text>
-            <Text style={m.sub}>A control applies to the country, city and category you give; leave one blank to mean "any".</Text>
+            <Text style={m.sub}>A control applies to the country, city and category you give; leave one blank to mean "any". A city without its country can only be closed. To open a city, give the country too.</Text>
             <DraftInput saved="" style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} accessibilityLabel="Country code" placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
             <DraftInput saved="" style={m.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
             <DraftInput saved="" style={m.input} value={category} onChangeText={setCategory} accessibilityLabel="Category" placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
@@ -140,6 +140,7 @@ export default function AdminLaunchControls() {
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
         return;
       }
+      if (r.message) Alert.alert('Saved', r.message);
       await load(true);
     } finally {
       lock.current = false;
@@ -158,6 +159,7 @@ export default function AdminLaunchControls() {
       Alert.alert(...changeNotice(r, "Couldn't create the control", 'Please try again.', 'Rumazi did not answer, so the control may or may not have been created. Look for it in this list before you create it again.'));
       return;
     }
+    if (r.message) Alert.alert('Saved', r.message);
     await load(true);
   }, [load]);
 

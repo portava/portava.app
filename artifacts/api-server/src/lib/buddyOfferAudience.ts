@@ -6,8 +6,8 @@
  * Buddy, opens a page of theirs or takes a booking asks here.
  *
  * Nor does a ban, a suspension or a request for deletion touch the offer: that stands on the account of the Buddy, and
- * is asked for each time, so the offer is back by itself when it ends.
- */
+ * is asked for each time, so the offer is back by itself when it ends. The same goes for somebody whom an administrator
+ * closed for Rent a Buddy alone (`rent_buddy_user_limits`, set by hand or by the risk status "suspended"). */
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendError } from "./http.js";
@@ -33,19 +33,19 @@ export async function withoutStoppedOffers<T extends { user_id: string }>(sc: Su
   const { data, error } = await sc.from("rent_buddy_profiles").select(`user_id, ${OFFER_STATE_COLUMNS}`).in("user_id", [...new Set(rows.map((r) => r.user_id))]);
   if (error || !Array.isArray(data)) { notRead?.(); return []; }
   const stopped = new Set((data as any[]).filter((offer) => !isLiveOffer(offer)).map((offer) => offer.user_id as string));
-  return rows.filter((r) => !stopped.has(r.user_id));
+  return await withoutLimited(sc, null, rows.filter((r) => !stopped.has(r.user_id)), (r) => r.user_id) ?? (notRead?.(), []);
 }
 
 /** The rows of Buddies whose account does not close their offer, for a list. `null` when the accounts could not be read. The reader's own row stays. */
 export async function ofOpenAccounts<T>(sc: SupabaseClient, viewerId: string | null, rows: readonly T[], where: string, personOf: (row: T) => unknown = (row) => (row as any)?.user_id): Promise<T[] | null> {
   const known = (row: T) => { const person = personOf(row); return typeof person === "string" ? person : ""; }; // an offer without a person is nobody's to book
   const accounts = await askOwners(sc, viewerId, rows.map(known).filter(Boolean), undefined, where);
-  return accounts.unreadable ? null : rows.filter((row) => accounts.isOpen(known(row)));
+  return accounts.unreadable ? null : withoutLimited(sc, viewerId, rows.filter((row) => accounts.isOpen(known(row))), known);
 }
 
 /** Before a booking is made: refuses it, and answers false, when the account of the Buddy is closed or could not be read. */
 export async function buddyAccountOpen(sc: SupabaseClient, res: Response, travelerId: string, buddyUserId: string): Promise<boolean> {
-  const refused = (await askOwners(sc, travelerId, [buddyUserId], undefined, "a booking")).refused.get(buddyUserId);
+  const refused = (await askOwners(sc, travelerId, [buddyUserId], undefined, "a booking")).refused.get(buddyUserId) ?? await limitOf(sc, buddyUserId);
   if (!refused) return true;
   if (refused === "owner_unreadable") sendError(res, "degraded_unavailable", "This booking could not be checked, so it was not made. Please try again.");
   else res.status(403).json({ error: "buddy_unavailable", message: "This Buddy can't take bookings right now." });
@@ -66,7 +66,7 @@ export async function offerAudience(
     if (!offer) return "closed";
     const buddy = (offer as any).user_id as string;
     if (viewerId === buddy) return "buddy";
-    const account = buddy && isLiveOffer(offer as any) ? (await askOwners(sc, viewerId, [buddy], undefined, "Buddy offer")).refused.get(buddy) : "owner_inactive";
+    const account = buddy && isLiveOffer(offer as any) ? (await askOwners(sc, viewerId, [buddy], undefined, "Buddy offer")).refused.get(buddy) ?? await limitOf(sc, buddy) : "owner_inactive";
     const toAStranger = !account ? "anybody" : account === "owner_unreadable" ? "unavailable" : "closed";
     if (!viewerId) return toAStranger;
     if (buddy) { // a page of cards asks for all its Buddies in one query for each direction (coalescedReads.ts)
@@ -80,4 +80,30 @@ export async function offerAudience(
     if (booked?.length) return "guest";
     return await isAdmin(sc, viewerId) ? "admin" : toAStranger;
   } catch { return "unavailable"; }
+}
+
+import { idParts } from "./idParts.js";
+import { logger } from "./logger.js";
+
+/** Which of these people an administrator closed for Rent a Buddy, altogether or as a Buddy. `null`: it could not be read. */
+async function limitedAmong(sc: SupabaseClient, people: readonly string[]): Promise<Set<string> | null> {
+  const limited = new Set<string>();
+  for (const part of idParts(people)) {
+    const { data, error } = await sc.from("rent_buddy_user_limits").select("user_id, rent_buddy_disabled, buddy_disabled").in("user_id", part);
+    if (error || !Array.isArray(data)) { logger.error({ err: error }, "the limits of Buddies could not be read, so their offers are withheld"); return null; }
+    for (const row of data as any[]) if (row.rent_buddy_disabled === true || row.buddy_disabled === true) limited.add(row.user_id);
+  }
+  return limited;
+}
+
+/** The rows of a list without the Buddies whom an administrator closed. `null` when that could not be read. The reader's own row stays. */
+export async function withoutLimited<T>(sc: SupabaseClient, viewerId: string | null, rows: readonly T[], personOf: (row: T) => string): Promise<T[] | null> {
+  const limited = await limitedAmong(sc, rows.map(personOf).filter((person) => person && person !== viewerId));
+  return limited && rows.filter((row) => !limited.has(personOf(row)));
+}
+
+/** The same question about one Buddy, in the words that `askOwners` answers in. */
+async function limitOf(sc: SupabaseClient, buddyUserId: string): Promise<"owner_inactive" | "owner_unreadable" | undefined> {
+  const limited = await limitedAmong(sc, [buddyUserId]);
+  return !limited ? "owner_unreadable" : limited.has(buddyUserId) ? "owner_inactive" : undefined;
 }

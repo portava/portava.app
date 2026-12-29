@@ -10,10 +10,10 @@ import {
   adminPatch as sharedAdminPatch,
   type AdminApiResult,
 } from './adminApi.ts'; import { PROVIDER_ANSWER_MS } from '../lib/answerWithin.ts';
-type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean; /** Somebody else was first: the list has to be read again. */ conflict?: true };
+type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean; /** Somebody else was first: the list has to be read again. */ conflict?: true; /** Saved, and something the administrator should know about it. */ message?: string };
 // Rent a Buddy admin endpoints signal missing admin role with HTTP 403, which
 // callers detect via the 'forbidden' sentinel error.
-const FORBIDDEN = { treat403AsForbidden: true } as const, saved = (r: AdminApiResult<unknown>): Saved => (r.ok ? { ok: true } : { ok: false, error: r.error, ...(r.uncertain && { uncertain: true }), ...(r.conflict && { conflict: true }) });
+const FORBIDDEN = { treat403AsForbidden: true } as const, saved = (r: AdminApiResult<unknown>): Saved => (r.ok ? { ok: true, ...(typeof (r.data as any)?.message === 'string' && { message: (r.data as any).message }) } : { ok: false, error: r.error, ...(r.uncertain && { uncertain: true }), ...(r.conflict && { conflict: true }) });
 
 function adminGet<T>(path: string): Promise<AdminApiResult<T>> {
   return sharedAdminGet<T>(path, FORBIDDEN);
@@ -133,19 +133,12 @@ export async function reviewApplication(
   appId: string,
   status: 'approved' | 'rejected' | 'under_review',
   reviewNotes?: string,
-  approvedCategories?: string[],
+  approvedCategories?: string[], seenStatus?: string, seenUpdatedAt?: string, // the application on the screen: a decision about an old one is refused
 ): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     status,
     reviewNotes: reviewNotes ?? null,
-    ...(approvedCategories !== undefined ? { approvedCategories } : {}),
-  });
-  return saved(res);
-}
-
-export async function limitApplication(appId: string): Promise<Saved> {
-  const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
-    adminStatus: 'limited',
+    ...(approvedCategories !== undefined ? { approvedCategories } : {}), ...(seenStatus && { seenStatus }), ...(seenUpdatedAt && { seenUpdatedAt }),
   });
   return saved(res);
 }
@@ -308,7 +301,7 @@ export interface AdminSupportReport {
   status: 'open' | 'in_review' | 'resolved' | 'closed' | 'escalated';
   admin_notes: string | null;
   template_id: string | null;
-  created_at: string;
+  created_at: string; updated_at?: string;
 }
 
 export async function getAdminSupportReports(
@@ -321,7 +314,7 @@ export async function getAdminSupportReports(
 
 export async function updateSupportReport(
   reportId: string,
-  updates: { status?: string; adminNotes?: string },
+  updates: { status?: string; adminNotes?: string; /** The report's `updated_at` as it was on the screen. */ seenUpdatedAt?: string },
 ): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/support/reports/${reportId}`, updates as Record<string, unknown>);
   return saved(res);
@@ -400,7 +393,7 @@ export async function createLaunchControl(
   data: LaunchControlInput,
 ): Promise<Saved & { control?: LaunchControl }> {
   const res = await adminPost<{ control: LaunchControl }>('/api/rent-a-buddy/admin/launch-controls', { ...data });
-  return res.ok ? { ok: true, control: res.data?.control } : saved(res);
+  return res.ok ? { ...saved(res), control: res.data?.control } : saved(res);
 }
 
 export async function updateLaunchControl(
@@ -484,13 +477,14 @@ export function holdServiceReview(reviewId: string, basis: 'attendance' | 'deliv
   return adminPost<string>(`/api/rent-a-buddy/admin/reviews/${reviewId}/eligibility-hold`, {basis, reason});
 }
 
-export async function approveReview(reviewId: string): Promise<Saved> {
-  const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/approve`, {});
+/** `seenStatus`: the state the review had on the screen. */
+export async function approveReview(reviewId: string, seenStatus?: string): Promise<Saved> {
+  const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/approve`, seenStatus ? { seenStatus } : {});
   return saved(res);
 }
 
-export async function rejectReview(reviewId: string, reason?: string): Promise<Saved> {
-  const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/reject`, { reason: reason ?? null });
+export async function rejectReview(reviewId: string, reason?: string, seenStatus?: string): Promise<Saved> {
+  const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/reject`, { reason: reason ?? null, ...(seenStatus && { seenStatus }) });
   return saved(res);
 }
 

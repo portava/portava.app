@@ -129,6 +129,7 @@ function makeClient() {
       async _resolve(): Promise<any> {
         const t = this._table;
 
+        if (this._upsert !== null && t !== "rent_buddy_launch_controls") return { data: [this._upsert], error: null }; // the pause of all bookings
         if (this._upsert !== null) {
           const row = applyUpsert(this._upsert);
           return { data: this._single ? row : [row], error: null };

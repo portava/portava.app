@@ -35,9 +35,9 @@ const ADMIN_STATUS_COLORS: Record<string, string> = {
   disabled: '#EF4444',
 };
 
-/** Each of these sets a state, so the same one twice changes nothing more. */
-function buddyAction(buddyId: string, action: 'suspend' | 'reactivate' | 'feature' | 'unfeature') {
-  return adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/${action}`, {}, { treat403AsForbidden: true });
+/** Each of these sets a state, so the same one twice changes nothing more. `riskHold`: the hold that was on the screen, which Reactivate lifts. */
+function buddyAction(buddyId: string, action: 'suspend' | 'reactivate' | 'feature' | 'unfeature', riskHold: boolean) {
+  return adminPost<{ message?: string }>(`/api/rent-a-buddy/admin/buddies/${buddyId}/${action}`, action === 'reactivate' ? { riskHold } : {}, { treat403AsForbidden: true });
 }
 
 function BuddyRow({ item, onPress }: { item: AdminBuddy; onPress: () => void }) {
@@ -139,14 +139,23 @@ export default function AdminBuddiesScreen() {
   async function handleAction(action: 'suspend' | 'reactivate' | 'feature' | 'unfeature') {
     if (!selected) return;
     setActing(true);
-    const res = await buddyAction(selected.id, action);
+    const res = await buddyAction(selected.id, action, selected.riskHold);
     setActing(false);
+    if (res.ok && res.data?.message) Alert.alert('Saved', res.data.message);
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed'));
       if (!noReply(res) && !res.conflict) return;
     }
     setSelected(null); // the list is read again
     load(1);
+  }
+
+  function reactivate() {
+    if (!selected?.riskHold) { void handleAction('reactivate'); return; }
+    Alert.alert('Lift the hold?', 'This page is on hold after a report. Reactivate lifts the hold and opens the page again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Reactivate', style: 'destructive', onPress: () => { void handleAction('reactivate'); } },
+    ]);
   }
 
   /** The sheet and its row show a new level or category only once it is saved. From an old row the next change would store what this one took away. */
@@ -316,7 +325,7 @@ export default function AdminBuddiesScreen() {
                       <Text style={[detail.btnText, { color: '#F59E0B' }]}>Suspend</Text>
                     </Pressable>
                     <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#10B98120' }]}
-                      onPress={() => handleAction('reactivate')} disabled={acting}>
+                      onPress={reactivate} disabled={acting}>
                       <Shield size={14} color='#10B981' />
                       <Text style={[detail.btnText, { color: '#10B981' }]}>Reactivate</Text>
                     </Pressable>

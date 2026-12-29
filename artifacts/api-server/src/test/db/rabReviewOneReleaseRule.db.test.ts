@@ -143,8 +143,8 @@ async function write(w: World, side: Side, b: string, rating = 5): Promise<strin
   assert.equal(saved.status, 201, `the ${side}'s review: ${JSON.stringify(saved.body)}`);
   return saved.body.review.id;
 }
-async function decide(review: string, decision: "approve" | "reject"): Promise<void> {
-  const r = await call(admin, "POST", `/admin/reviews/${review}/${decision}`, decision === "reject" ? { reason: "synthetic" } : {});
+async function decide(review: string, decision: "approve" | "reject", seenStatus?: string): Promise<void> {
+  const r = await call(admin, "POST", `/admin/reviews/${review}/${decision}`, { seenStatus, ...(decision === "reject" && { reason: "synthetic" }) });
   assert.equal(r.status, 200, JSON.stringify(r.body));
 }
 /** The worker's step, as its minute tick runs it, and the job of the earlier design where that is installed. */
@@ -446,7 +446,7 @@ const CHECKS: Check[] = [
     await sweep();
     const gone = await shown(w, b);
     assert.deepEqual([gone.toBuddy, gone.inPublic, gone.reviews, gone.stars, gone.asBuddy, gone.toTraveler], [false, false, 0, 0, 0, true], "the other person's stays");
-    await decide(mine, "approve");
+    await decide(mine, "approve", "rejected");
     await sweep(); await sweep();
     const again = await shown(w, b);
     assert.deepEqual([again.inPublic, again.reviews, again.stars, again.asBuddy, again.credits], [true, 1, 5, 1, 2], "back, with each credit once");

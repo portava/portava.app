@@ -30,7 +30,7 @@ import { NotificationPreferenceService } from "../services/notifications/Notific
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { buildCompassContext, defaultSignals } from "./CompassContextEngine.js";
-import { eventsStillOpenTo } from "./CompassEventAccess.js";
+import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { withoutLimited } from "../lib/buddyOfferAudience.js";
 import { hydrateCompassItems } from "./CompassItemHydrator.js";
 import { runPipeline } from "./CompassPipeline.js";
 import { getCompassProfile } from "./CompassProfileService.js";
@@ -156,14 +156,14 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
       return b.verified === true && !b.risk_hold && !s.told(`buddy:${b.id}`) && !about.some((one) => ADULT.has(choiceSlug(one))) &&
         (!publicOnly || b.public_meetup_only === true || b.new_buddy_public_only === true);
     });
-    if (suited.length === 0) return null;
+    if (suited.length === 0) return null; const allowed = await withoutLimited(s.db, null, suited, (b) => b.user_id); if (!allowed) throw new Unreadable("the limits of buddies");
     const day = (ahead: number) => new Date(s.now.getTime() + ahead * DAY).toISOString().slice(0, 10);
     const free = new Set((await rows<{ buddy_id: string }>(s.db.from("rent_buddy_availability").select("buddy_id")
       .in("buddy_id", suited.map((b) => b.id)).eq("is_available", true).gte("date", day(0)).lt("date", day(BUDDY_DAYS)), "free days of buddies"))
       .map((r) => r.buddy_id));
     const freeNow = (b: Record<string, any>) => b.available_now === true && Date.parse(b.available_now_until ?? "") > s.now.getTime();
     const wantToBeFound = await whoAllows(s.db, suited.map((b) => b.user_id), (c) => c.buddyDiscoverable);
-    const inOrder = suited.filter((b) => (free.has(b.id) || freeNow(b)) && wantToBeFound.has(b.user_id))
+    const inOrder = allowed.filter((b) => (free.has(b.id) || freeNow(b)) && wantToBeFound.has(b.user_id))
       .sort((a, b) => people.indexOf(a.user_id) - people.indexOf(b.user_id));
     for (const buddy of inOrder) {
       const account = await resolveGateAccountRestriction(s.db, buddy.user_id, s.now, "current");

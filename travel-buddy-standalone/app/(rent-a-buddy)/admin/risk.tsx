@@ -90,7 +90,7 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
                   ))}
                 </View>
                 {status === 'suspended' ? (
-                  <Text style={m.warn}>Suspended also switches this user's Rent a Buddy access off (rent_buddy_user_limits.rent_buddy_disabled).</Text>
+                  <Text style={m.warn}>Suspended also switches this person's Rent a Buddy access off. Only Normal switches it on again.</Text>
                 ) : null}
               </>
             ) : (
@@ -174,7 +174,7 @@ export default function AdminRiskReview() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const write = useCallback(async (what: string, entered: Entered, call: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const write = useCallback(async (what: string, entered: Entered, call: () => Promise<{ ok: boolean; error?: string; conflict?: true; message?: string }>, done: string) => {
     if (lock.current) return;
     lock.current = true;
     setEditing(null);
@@ -182,10 +182,11 @@ export default function AdminRiskReview() {
       const r = await call(); if (!noReply(r)) unanswered.current.delete(what); // answered: what was kept from before is out of date
       if (!r.ok) {
         if (noReply(r)) { unanswered.current.set(what, entered); await load(true); } // it may have been saved: the list shows what the server holds
+        else if (r.conflict) await load(true);
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.', ENTRY_KEPT));
         return;
       }
-      Alert.alert(done);
+      if (r.message) Alert.alert(done, r.message); else Alert.alert(done);
       await load(true);
     } finally {
       lock.current = false;

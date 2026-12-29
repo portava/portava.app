@@ -241,7 +241,7 @@ describe("the routes", () => {
     assert.deepEqual([opened.status, opened.body.toStatus], [200, "public_mvp"], JSON.stringify(opened.body));
     const [notice] = await arrived(1);
     assert.deepEqual([notice.user_id, notice.event_type, notice.action_url], [id(2), "rent_buddy.waitlist_city_open", "/(rent-a-buddy)/search?city=Lisbon"]);
-    use(city("paused")); assert.equal((await call("POST", `${path}/resume`, {}, ADMIN)).status, 200); assert.equal((await arrived(1)).length, 1);
+    use(city("paused")); assert.equal((await call("POST", `${path}/resume`, { resumeStatus: "public_mvp", overrideReason: "launch" }, ADMIN)).status, 200); assert.equal((await arrived(1)).length, 1);
     use(city("paused")); assert.equal((await call("POST", `${path}/resume`, { resumeStatus: "beta_testing" }, ADMIN)).status, 200); await quiet();
     use(city("beta_testing", down("rent_buddy_city_rollouts", "update"))); refused(await call("POST", `${path}/advance-status`, { overrideReason: "launch" }, ADMIN)); await quiet();
   });

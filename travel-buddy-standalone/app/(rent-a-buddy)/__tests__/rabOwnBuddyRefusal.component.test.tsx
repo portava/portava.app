@@ -1,7 +1,7 @@
 /** What an administrator sees when a decision about their own Buddy profile is refused: why, and not the change as if it had been made. */
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — navigation is not under test.
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
@@ -59,11 +59,8 @@ it('a level that was not set says why', async () => {
   expect(sent()).toEqual([['buddies/bp1/level', { level: 'elite' }]]);
 });
 
-for (const what of ['limited', 'suspended'] as const) {
-  const press = async (ui: Ui) => {
-    await fireEvent.press(ui.getByText(what === 'limited' ? 'Limit' : 'Suspend'));
-    if (what === 'limited') await act(async () => { alert.mock.calls.at(-1)![2][1].onPress(); });
-  };
+for (const what of ['suspended'] as const) { // "Limit" was taken away: it limited nothing
+  const press = async (ui: Ui) => { await fireEvent.press(ui.getByText('Suspend')); };
   it(`an application that was not ${what} stays open and says why, and closes when it was`, async () => {
     decision = refused;
     const ui = await openApplication();

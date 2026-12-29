@@ -394,7 +394,7 @@ function makeClient(userId: string, role = "user") {
             return { data: null, error: err };
           }
           if (t === "rent_buddy_reviews" && this._updateData !== "__delete__") {
-            for (const r of state.reviews ?? []) if (this._filters.every(([op, col, val]) => op !== "eq" || r[col] === val)) Object.assign(r, this._updateData);
+            const hit = (state.reviews ?? []).filter((r) => this._filters.every(([op, col, val]) => op !== "eq" || r[col] === val)); for (const r of hit) Object.assign(r, this._updateData); return { data: hit.map(({ id }) => ({ id })), error: null };
           }
           if (t === "buddy_availability_exceptions" && this._updateData === "__delete__") {
             let rows = (state as any).availabilityExceptions ?? [];

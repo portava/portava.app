@@ -108,9 +108,10 @@ export default function AdminSupportReports() {
     lock.current = true;
     setEditing(null);
     try {
-      const r = await updateSupportReport(report.id, { status, adminNotes: notes }); if (!noReply(r)) unanswered.current.delete(report.id); // answered: what was kept from before is out of date
+      const r = await updateSupportReport(report.id, { status, adminNotes: notes, seenUpdatedAt: report.updated_at }); if (!noReply(r)) unanswered.current.delete(report.id); // answered: what was kept from before is out of date
       if (!r.ok) {
         if (noReply(r)) { unanswered.current.set(report.id, { status, notes }); await load(true); } // it may have been saved: the list shows what the server holds
+        else if (r.conflict) await load(true); // a colleague changed it meanwhile
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.', ENTRY_KEPT));
         return;
       }

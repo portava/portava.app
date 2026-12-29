@@ -308,13 +308,14 @@ it("checks an exact slot against current eligibility before issuing its alert",a
   assert.deepEqual(notified,[{p_watch:"watch",p_source:8,p_provider:3,p_until:1800}]);
 });
 
-/** The two tables behind an offer: whose it is, and that person's account. A Buddy who is not named here is open. */
+/** The tables behind an offer: whose it is, that person's account, and whether they are closed for Rent a Buddy. A Buddy who is not named here is open. */
 function accountsOf(accounts: Record<string, object | "unreadable"> = {}, others?: (table: string) => unknown, read = { offers: true }) {
   const personOf = (offer: string) => "person " + offer;
   return (table: string) => {
-    if (table !== "rent_buddy_profiles" && table !== "profiles") return others?.(table);
+    if (table !== "rent_buddy_profiles" && table !== "profiles" && table !== "rent_buddy_user_limits") return others?.(table);
     return { select: () => ({ in: async (_column: string, ids: string[]) => {
       if (table === "rent_buddy_profiles") return read.offers ? { data: ids.map((id) => ({ id, user_id: personOf(id) })), error: null } : { data: null, error: Error("no answer") };
+      if (table === "rent_buddy_user_limits") return { data: Object.entries(accounts).filter(([offer, account]) => (account as any).limited && ids.includes(personOf(offer))).map(([offer]) => ({ user_id: personOf(offer), rent_buddy_disabled: false, buddy_disabled: true })), error: null };
       if (ids.some((id) => Object.entries(accounts).some(([offer, account]) => account === "unreadable" && personOf(offer) === id))) return { data: null, error: Error("no answer") };
       return { data: ids.map((id) => ({ id, account_status: "active", user_account_states: [], ...(Object.entries(accounts).find(([offer]) => personOf(offer) === id)?.[1] as object) })), error: null };
     } }) };
@@ -326,6 +327,7 @@ const CLOSED: Record<string, object> = {
   suspended: { user_account_states: [{ state: "suspended", expires_at: "2099-01-01T00:00:00Z" }] },
   "deactivated, which is also what a request for deletion does": { account_status: "deactivated" },
   "being deleted": { account_status: "pending_deletion" },
+  "closed by an administrator for Rent a Buddy alone": { limited: true },
 };
 const OVER = { user_account_states: [{ state: "suspended", expires_at: "1970-01-01T00:00:01Z" }] };
 /** Linh and Minh are free for the same appointment, now and a little later. Everything but the accounts is as it should be. */

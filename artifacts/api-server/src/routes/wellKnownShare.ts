@@ -633,7 +633,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (!data) return null;
       if (data.status !== "active") return null;
       if (data.admin_status !== "active") return null;
-      if (data.risk_hold === true || await ownerRefused(sc, data.user_id, "buddy link")) return null; // the account behind the offer
+      if (data.risk_hold === true || await ownerRefused(sc, data.user_id, "buddy link") || !(await withoutLimited(sc, null, [data], () => data.user_id))?.length) return null; // the account behind the offer, or an administrator
 
       const where = joinPlace(data.city, data.country);
       let name = "";
@@ -807,4 +807,4 @@ function readShareToken(raw: unknown): ShareToken {
 async function ownerRefused(sc: any, ownerId: string | null, where: string): Promise<boolean> {
   return !ownerId || (await refusedOwners(sc, null, [ownerId], undefined, where)).size > 0;
 }
-import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { withoutLimited } from "../lib/buddyOfferAudience.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";

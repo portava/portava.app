@@ -31,7 +31,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-type Answer<T> = { ok: true; data: T } | { ok: false; error: string; /** A change that may have been made. */ uncertain?: boolean };
+type Answer<T> = { ok: true; data: T } | { ok: false; error: string; /** The server's word for a refusal. */ code?: string; /** A change that may have been made. */ uncertain?: boolean };
 /** Every request ends. A change without an answer is neither made nor refused. */
 function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<Answer<T>> {
   const late: Answer<T> = opts.method ? { ok: false, error: 'no_answer', uncertain: true } : { ok: false, error: 'network_error' };
@@ -52,7 +52,7 @@ async function send<T>(path: string, opts: RequestInit, late: Answer<T>): Promis
     const res = await fetch(`${API_BASE}${path}`, { ...opts, headers: { ...headers, ...(opts.headers as any) } });
     const body = await res.json().catch(() => ({}));
     if (!res.ok && (res.status === 502 || res.status === 504) && !(body as any)?.message) return late;
-    if (!res.ok) return { ok: false, error: (body as any)?.message ?? `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, error: (body as any)?.message ?? `HTTP ${res.status}`, code: (body as any)?.error };
     return { ok: true, data: body as T };
   } catch (e: any) {
     return opts.method ? late : { ok: false, error: e?.message ?? 'network_error' };
@@ -83,6 +83,9 @@ const STATUS_LABEL: Record<CityStatus, string> = {
   suspended:              'Suspended',
 };
 
+/** Where a paused city can go back to, least open first. */
+const RESUME_TO = ['waitlist_only', 'buddy_applications_open', 'internal_testing', 'beta_testing', 'public_mvp'] as const;
+
 type Tab = 'cities' | 'beta' | 'qa' | 'controls' | 'audit';
 
 // ── Status chip ───────────────────────────────────────────────────────────────
@@ -110,6 +113,7 @@ function CityBoard() {
   const [adding, setAdding] = useState(false);
   const [overrideCity, setOverrideCity] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
+  const [resuming, setResuming] = useState<{ id: string; to?: CityStatus; ask?: true } | null>(null); // the override is for this Resume. `ask`: the server does not know where to
   const unanswered = useRef(new Map<string, string>()); // of every city whose override got no answer: the reason that was sent, for the next try there
   const [cityMetrics, setCityMetrics] = useState<Record<string, any>>({});
   const [metricsLoading, setMetricsLoading] = useState<string | null>(null);
@@ -132,22 +136,13 @@ function CityBoard() {
   const advance = (id: string, reason?: string) => once(async () => {
     const r = await apiFetch<any>(`/api/admin/rent-buddy/rollout/cities/${id}/advance-status`, {
       method: 'POST',
-      body: JSON.stringify(reason ? { overrideReason: reason } : {}),
+      body: JSON.stringify({ fromStatus: cities.find((c) => c.id === id)?.status, ...(reason && { overrideReason: reason }) }), // what is on the screen
     });
     if (!r.ok) {
       if ((r as any).error === 'qa_not_passed' || r.error?.includes('QA')) {
-        Alert.alert('QA Not Passed', 'All QA checklist items must be passed before going live. Provide an override reason to bypass.', [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Override with reason',
-            style: 'destructive',
-            onPress: () => {
-              setOverrideReason(unanswered.current.get(id) ?? ''); unanswered.current.delete(id);
-              setOverrideCity(id);
-            },
-          },
-        ]);
+        askReason(id, null);
       } else {
+        if (r.code === 'conflict') await load(); // a colleague moved it meanwhile
         if (noReply(r)) { if (reason) unanswered.current.set(id, reason); await load(); } // a second press would move the city one status further
         Alert.alert(...changeNotice(r, 'Error', undefined, 'Rumazi did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
       }
@@ -156,6 +151,21 @@ function CityBoard() {
     }
     if (reason) setOverrideCity((open) => (open === id ? null : open)); // here, so that a press that was dropped closes nothing
   });
+
+  /** Going live takes the checklist, or a reason. */
+  function askReason(id: string, resume: { id: string; to?: CityStatus } | null) {
+    Alert.alert('QA Not Passed', 'All QA checklist items must be passed before going live. Provide an override reason to bypass.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Override with reason',
+        style: 'destructive',
+        onPress: () => {
+          setOverrideReason(unanswered.current.get(id) ?? ''); unanswered.current.delete(id);
+          setResuming(resume); setOverrideCity(id);
+        },
+      },
+    ]);
+  }
 
   const pause = (id: string) => {
     // Ignore the call entirely while a pause POST is already in flight.
@@ -180,10 +190,18 @@ function CityBoard() {
     ]);
   };
 
-  const resume = async (id: string) => {
-    await change(`/api/admin/rent-buddy/rollout/cities/${id}/resume`, { method: 'POST', body: JSON.stringify({ resumeStatus: 'public_mvp' }) });
-    load();
-  };
+  /** The city goes back to where it was before the pause: the server knows. `to` only where it does not. */
+  const resume = (id: string, to?: CityStatus, reason?: string) => once(async () => {
+    const r = await apiFetch(`/api/admin/rent-buddy/rollout/cities/${id}/resume`, { method: 'POST', body: JSON.stringify({ ...(to && { resumeStatus: to, chosen: true }), ...(reason && { overrideReason: reason }) }) });
+    setResuming((was) => (was?.id === id ? null : was)); if (reason) setOverrideCity((open) => (open === id ? null : open));
+    if (!r.ok && r.code === 'resume_status_needed') { setResuming({ id, ask: true }); return; }
+    if (!r.ok && r.code === 'qa_not_passed') { askReason(id, { id, to }); return; }
+    if (!r.ok) {
+      if (noReply(r) && reason) unanswered.current.set(id, reason);
+      Alert.alert(...changeNotice(r, 'Not saved', 'Please try again.'));
+    }
+    await load();
+  });
 
   const fetchMetrics = useCallback(async (cityId: string) => {
     if (metricsExpanded === cityId) { setMetricsExpanded(null); return; }
@@ -242,12 +260,12 @@ function CityBoard() {
             multiline
           />
           <View style={bStyles.overrideRow}>
-            <Pressable accessibilityRole="button" style={bStyles.cancelBtn} onPress={() => { setOverrideCity(null); setOverrideReason(''); }}>
+            <Pressable accessibilityRole="button" style={bStyles.cancelBtn} onPress={() => { setOverrideCity(null); setOverrideReason(''); setResuming(null); }}>
               <Text style={bStyles.cancelBtnText}>Cancel</Text>
             </Pressable>
             <Pressable accessibilityRole="button"
               style={[bStyles.overrideBtn, !overrideReason.trim() && { opacity: 0.4 }]}
-              onPress={() => { if (overrideReason.trim()) void advance(overrideCity, overrideReason); }}
+              onPress={() => { if (overrideReason.trim()) void (resuming && resuming.id === overrideCity ? resume(overrideCity, resuming.to, overrideReason) : advance(overrideCity, overrideReason)); }}
               disabled={!overrideReason.trim()}
             >
               <Text style={bStyles.overrideBtnText}>Confirm Override</Text>
@@ -301,6 +319,19 @@ function CityBoard() {
                   <Text style={bStyles.actionBtnText}>{metricsLoading === city.id ? '…' : metricsExpanded === city.id ? 'Hide' : 'Metrics'}</Text>
                 </Pressable>
               </View>
+
+              {resuming?.ask && resuming.id === city.id && city.status === 'paused' && (
+                <View>
+                  <Text style={bStyles.meta}>Which status does the city go back to?</Text>
+                  <View style={bStyles.btnRow}>
+                    {RESUME_TO.map((status) => (
+                      <Pressable accessibilityRole="button" key={status} style={bStyles.actionBtn} onPress={() => { void resume(city.id, status); }}>
+                        <Text style={bStyles.actionBtnText}>{STATUS_LABEL[status]}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
 
               {metricsExpanded === city.id && cityMetrics[city.id] && (
                 <View style={mtrStyles.wrap}>

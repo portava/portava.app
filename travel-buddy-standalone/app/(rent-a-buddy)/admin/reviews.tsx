@@ -62,14 +62,14 @@ export default function AdminReviews() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const act = useCallback(async (id: string, call: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const act = useCallback(async (id: string, call: () => Promise<{ ok: boolean; error?: string; conflict?: true }>, done: string) => {
     if (lock.current) return;
     lock.current = true;
     setActing(id);
     try {
       const r = await call();
       if (!r.ok) {
-        if (noReply(r)) await load(true); // it may have been saved: the list shows what the server holds
+        if (noReply(r) || r.conflict) await load(true); // it may have been saved, or a colleague was first: the list shows what the server holds
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
         return;
       }
@@ -122,7 +122,7 @@ export default function AdminReviews() {
                     style={[c.btn, c.btnPrimary]}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}
-                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Moderation approved. The disclosure policy controls publication.'); }}
+                    onPress={() => { void act(item.id, () => approveReview(item.id, item.moderation_status), 'Moderation approved. The disclosure policy controls publication.'); }}
                   >
                     {acting === item.id ? <ActivityIndicator color={color.onInk} /> : <Check size={15} color={color.onInk} />}
                     <Text style={c.btnTextPrimary}>Approve</Text>
@@ -134,7 +134,7 @@ export default function AdminReviews() {
                     onPress={() => Alert.alert('Reject this review?', 'Pick the reason. It is kept in the admin log.', [
                       ...REJECT_REASONS.map((reason) => ({
                         text: reason,
-                        onPress: () => { void act(item.id, () => rejectReview(item.id, reason), 'Rejected — the review stays hidden.'); },
+                        onPress: () => { void act(item.id, () => rejectReview(item.id, reason, item.moderation_status), 'Rejected — the review stays hidden.'); },
                       })),
                       { text: 'Cancel', style: 'cancel' as const },
                     ])}

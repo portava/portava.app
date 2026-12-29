@@ -8360,6 +8360,7 @@
         "feature_flags",
         "compass_user_preferences",
         "profiles",
+        "rent_buddy_user_limits",
         "feature_flags"
       ],
       "selects": [
@@ -8590,6 +8591,10 @@
         {
           "table": "profiles",
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "rent_buddy_user_limits",
+          "cols": "user_id, rent_buddy_disabled, buddy_disabled"
         }
       ],
       "ors": [
@@ -8803,6 +8808,7 @@
         "user_friendships",
         "compass_user_preferences",
         "profiles",
+        "rent_buddy_user_limits",
         "feature_flags"
       ],
       "selects": [
@@ -8913,6 +8919,10 @@
         {
           "table": "profiles",
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "rent_buddy_user_limits",
+          "cols": "user_id, rent_buddy_disabled, buddy_disabled"
         }
       ],
       "ors": [
@@ -10045,6 +10055,7 @@
         "feature_flags",
         "compass_user_preferences",
         "profiles",
+        "rent_buddy_user_limits",
         "feature_flags"
       ],
       "selects": [
@@ -10271,6 +10282,10 @@
         {
           "table": "profiles",
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "rent_buddy_user_limits",
+          "cols": "user_id, rent_buddy_disabled, buddy_disabled"
         }
       ],
       "ors": [
@@ -10935,6 +10950,7 @@
         "feature_flags",
         "compass_user_preferences",
         "profiles",
+        "rent_buddy_user_limits",
         "feature_flags"
       ],
       "selects": [
@@ -11161,6 +11177,10 @@
         {
           "table": "profiles",
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "rent_buddy_user_limits",
+          "cols": "user_id, rent_buddy_disabled, buddy_disabled"
         }
       ],
       "ors": [
@@ -11501,6 +11521,7 @@
         "feature_flags",
         "compass_user_preferences",
         "profiles",
+        "rent_buddy_user_limits",
         "feature_flags",
         "feature_flags",
         "profiles",
@@ -11739,6 +11760,10 @@
         {
           "table": "profiles",
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "rent_buddy_user_limits",
+          "cols": "user_id, rent_buddy_disabled, buddy_disabled"
         },
         {
           "table": "profiles",

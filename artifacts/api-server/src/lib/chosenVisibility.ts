@@ -11,7 +11,7 @@
  * the Buddy marketplace, the list of events, their bookings, plans and invitations.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { whoAllows, type CompassChoices } from "./compassChoices.js"; import { refusedOwners } from "./contentOwnerAccounts.js";
+import { whoAllows, type CompassChoices } from "./compassChoices.js"; import { refusedOwners } from "./contentOwnerAccounts.js"; import { withoutLimited } from "./buddyOfferAudience.js";
 
 type Rule = (choices: CompassChoices) => boolean;
 export interface About { id?: unknown; type: string; personId: string | null | undefined }
@@ -47,15 +47,15 @@ async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (i
 
 /**
  * The list without Buddies, events and people who do not want to be recommended, and without Buddies whose account is
- * closed or could not be read: nothing of a ban stands on their offer. Their own things stay for the viewer.
- `notRead`: their choices could not be read, so theirs are missing. */
+ * closed or could not be read, or whom an administrator closed: none of it stands on their offer. Their own things stay for the viewer.
+ `notRead`: their choices or limits could not be read, so theirs are missing. */
 export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About, notRead?: () => void): Promise<T[]> {
   const buddyOf = (item: T) => { const { type, personId } = about(item); return type === "buddy" && personId ? personId : null; };
-  const [off, closed] = await Promise.all([
+  const [off, closed, unlimited] = await Promise.all([
     switchedOff(db, items, about, SUGGESTED, viewerId, notRead),
-    refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"),
-  ]);
-  return items.filter((item) => !off.has(item) && !closed.has(buddyOf(item) ?? ""));
+    refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"), withoutLimited(db, viewerId, items.filter(buddyOf), (item) => buddyOf(item) ?? ""),
+  ]); if (!unlimited) notRead?.(); const open = new Set(unlimited);
+  return items.filter((item) => !off.has(item) && !closed.has(buddyOf(item) ?? "") && (!buddyOf(item) || open.has(item)));
 }
 
 /** The same for search results that are offered while somebody types. An event they go to is no suggestion. */

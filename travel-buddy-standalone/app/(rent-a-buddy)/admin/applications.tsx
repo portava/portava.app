@@ -16,7 +16,7 @@ import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import {
-  listAdminApplications, reviewApplication, limitApplication, suspendApplication,
+  listAdminApplications, reviewApplication, suspendApplication,
   type AdminApplication,
 } from '../../../src/services/rentABuddyAdmin';
 import { dollarsText } from '../../../src/lib/currencyDigits.ts';
@@ -118,12 +118,12 @@ export default function AdminApplicationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<AdminApplication | null>(null);
   const [notes, setNotes] = useState('');
-  const [actionTarget, setActionTarget] = useState<{ id: string; action: 'approved' | 'rejected' | 'under_review' } | null>(null);
+  const [actionTarget, setActionTarget] = useState<{ id: string; action: 'approved' | 'rejected' | 'under_review'; seen?: AdminApplication } | null>(null);
   const [approvedCategories, setApprovedCategories] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [limiting, setLimiting] = useState(false);
+  const [suspending, setSuspending] = useState(false);
   const unanswered = useRef(new Map<string, { notes: string; categories: string[] }>()); // of every decision that got no answer: what was sent, for the next try of that decision
 
   const load = useCallback(async (p = 1, append = false) => {
@@ -167,39 +167,22 @@ export default function AdminApplicationsScreen() {
     unanswered.current.delete(action + id);
     setNotes(again?.notes ?? '');
     setApprovedCategories(again?.categories ?? selected?.categories ?? []);
-    setActionTarget({ id, action });
+    setActionTarget({ id, action, seen: selected ?? items.find((one) => one.id === id) }); // what the decision is about
   }
 
   async function confirmAction() {
     if (!actionTarget) return;
     setSaving(true);
     const cats = actionTarget.action === 'approved' ? approvedCategories : undefined;
-    const res = await reviewApplication(actionTarget.id, actionTarget.action, notes || undefined, cats);
+    const res = await reviewApplication(actionTarget.id, actionTarget.action, notes || undefined, cats, actionTarget.seen?.status, actionTarget.seen?.updatedAt);
     setSaving(false);
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed to update', ENTRY_KEPT));
       if (!noReply(res)) { unanswered.current.delete(actionTarget.action + actionTarget.id); if (!res.conflict) return; setSelected(null); }
       else unanswered.current.set(actionTarget.action + actionTarget.id, { notes, categories: approvedCategories });
-    } else for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); // all of them write the same notes
+    } else { for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); if (res.message) Alert.alert('Saved', res.message); } // all of them write the same notes
     setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);
-  }
-
-  async function handleLimit(id: string) {
-    Alert.alert('Limit Buddy', 'Restrict this buddy\'s booking capacity?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Limit', style: 'destructive', onPress: async () => {
-          setLimiting(true);
-          const res = await limitApplication(id);
-          setLimiting(false);
-          if (!res.ok) Alert.alert(...changeNotice(res, 'Error', 'Failed to update'));
-          if (!res.ok && !noReply(res)) return;
-          setSelected(null);
-          load(1);
-        },
-      },
-    ]);
   }
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
@@ -344,30 +327,26 @@ export default function AdminApplicationsScreen() {
                 <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                 {/* All of them rest while one is on its way: this sheet closes with the answer, and closing it under a form that is just coming up leaves an iPhone without touches. */}
                 <View style={detail.actions}>
-                  <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
-                    onPress={() => handleLimit(selected.id)} disabled={limiting || saving}>
-                    <Text style={[detail.btnText, { color: '#F59E0B' }]}>Limit</Text>
-                  </Pressable>
                   <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={async () => {
-                      setLimiting(true);
+                      setSuspending(true);
                       const res = await suspendApplication(selected.id);
-                      setLimiting(false);
+                      setSuspending(false);
                       if (!res.ok) Alert.alert(...changeNotice(res, 'Error', 'Failed to update'));
                       if (!res.ok && !noReply(res)) return;
                       setSelected(null);
                       load(1);
-                    }} disabled={limiting || saving}>
+                    }} disabled={suspending || saving}>
                     <X size={14} color='#EF4444' />
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Suspend</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#10B98120' }]}
-                    onPress={() => initiateAction(selected.id, 'approved')} disabled={limiting || saving}>
+                    onPress={() => initiateAction(selected.id, 'approved')} disabled={suspending || saving}>
                     <Check size={14} color='#10B981' />
                     <Text style={[detail.btnText, { color: '#10B981' }]}>Approve</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" style={[detail.btn, { backgroundColor: '#EF444420' }]}
-                    onPress={() => initiateAction(selected.id, 'rejected')} disabled={limiting || saving}>
+                    onPress={() => initiateAction(selected.id, 'rejected')} disabled={suspending || saving}>
                     <X size={14} color='#EF4444' />
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Reject</Text>
                   </Pressable>

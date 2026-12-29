@@ -689,6 +689,8 @@ describe("Flow 7 + 15: Admin city pause/resume", () => {
 
   it("resume transitions city back to public_mvp", async () => {
     state.cityRollouts[CITY_ID].status = "paused";
+    // The record of the pause says where the city was. Without it an administrator is asked, instead of taking it to be public.
+    state.auditLogs.push({ id: "log-pause", action: "city_paused", city_rollout_id: CITY_ID, from_status: "public_mvp", to_status: "paused", metadata: {}, created_at: state.cityRollouts[CITY_ID].status_changed_at });
     setupClient(ADMIN_ID, "admin");
     const r = await req("POST", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/resume`, { resumeStatus: "public_mvp" }, ADMIN_TOKEN);
     assert.equal(r.status, 200);

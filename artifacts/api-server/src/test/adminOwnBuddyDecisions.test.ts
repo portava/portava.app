@@ -59,7 +59,7 @@ function client() {
     const q: any = {
       select: (c = "*") => { columns = /^[\w, ]+$/.test(c) ? c.split(",").map((x: string) => x.trim()) : null; return q; }, order: () => q, limit: () => q, or: () => q, is: (c: string, v: unknown) => { keep.push((r) => (r[c] ?? null) === v); return q; },
       in: (c: string, v: unknown[]) => { keep.push((r) => v.map(uuid).includes(uuid(r[c]))); return q; },
-      eq: (c: string, v: unknown) => { keep.push((r) => uuid(r[c]) === uuid(v)); return q; },
+      eq: (c: string, v: unknown) => { keep.push((r) => uuid(r[c]) === uuid(v)); return q; }, neq: (c: string, v: unknown) => { keep.push((r) => uuid(r[c]) !== uuid(v)); return q; },
       insert: () => { write = "insert"; return q; }, update: () => { write = "update"; return q; }, upsert: () => { write = "upsert"; return q; }, delete: () => { write = "delete"; return q; },
       maybeSingle: async () => answer(true), single: async () => answer(true),
       then: (yes: any, no: any) => Promise.resolve(answer(false)).then(yes, no),
@@ -94,7 +94,7 @@ beforeEach(() => {
     rent_buddy_profiles: [{ id: PROFILE, user_id: ME }, { id: OTHER_PROFILE, user_id: STRANGER }],
     rent_buddy_applications: [{ id: APPLICATION, user_id: ME, city: "Testville", categories: ["food"], languages: [] }, { id: OTHER_APPLICATION, user_id: STRANGER, city: "Testville", categories: ["food"], languages: [] }],
     rent_buddy_training_checklist: [APPLICATION, OTHER_APPLICATION].flatMap((a) => TRAINING_CHECKLIST_ITEMS.map((_, n) => ({ id: n, application_id: a, completed: true }))),
-    rent_buddy_packages: [{ id: PACKAGE, buddy_id: PROFILE }], buddy_services: [{ id: SERVICE, buddy_id: PROFILE }],
+    rent_buddy_packages: [{ id: PACKAGE, buddy_id: PROFILE, admin_review_status: "pending" }], buddy_services: [{ id: SERVICE, buddy_id: PROFILE }],
     rab_experience_editions: [{ series: SERIES, edition: 1, buddy_id: PROFILE, content: { market: "Testville", service: "food" }, state: "submitted" }],
     trust_restrictions: [[HOSTING, ME, "hosting"], [MESSAGING, ME, "messaging"], [THEIRS, STRANGER, "hosting"]].map(([i, user, type]) => ({ id: i, user_id: user, restriction_type: type, lifted_at: null })),
     rent_buddy_beta_access: [{ id: ACCESS, user_id: ME, city: "Testville" }, { id: OTHER_ACCESS, user_id: STRANGER, city: "Testville" }],

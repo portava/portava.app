@@ -250,18 +250,18 @@ async function applyPolicySeverity(opts: {
       .eq("user_id", userId); if (refused) logger.error({ err: refused }, "a profile with critical text could not be disabled"); }
   } else if (consequence === "limit") {
     // Apply access limits; Trust Score penalty deferred to admin confirmation
-    { const { error: refused } = await sc
-      .from("rent_buddy_user_limits")
-      .upsert(
+    { const { error: refused } = await saveUserLimits(
+        sc,
+        userId,
         {
-          user_id: userId,
           nightlife_disabled: true,
           public_meetup_required: true,
           full_in_app_payment_required: true,
-          reason: `Auto-restricted: policy flag (${worst.category})`,
-          updated_at: new Date().toISOString(),
         },
-        { onConflict: "user_id" },
+        {
+          reason:
+            `Auto-restricted: policy flag (${worst.category})`,
+        },
       ); if (refused) logger.error({ err: refused }, "limits after a policy flag could not be saved"); }
   }
   // medium and low: flag created, no immediate action — admin reviews
@@ -1634,9 +1634,9 @@ async function loadCityRestriction(
   for (const q of lookups) {
     let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);
     query = q.category === null ? query.is("category", null) : query.eq("category", q.category);
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query.limit(50); // before 4482 a whole city can have several rows: the one decided last applies
     if (error) return { row: null, error: true };
-    if (data) return { row: data, error: false };
+    const row = lastRestriction(Array.isArray(data) ? data : data ? [data] : []); if (row) return { row, error: false };
   }
   return { row: null, error: false };
 }
@@ -5574,7 +5574,7 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     displayName, bio, hourlyRateUsd, availability, zones, photos,
   } = req.body ?? {};
   if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [photos])) return;
-
+  const sent = await readOwnApplication(serviceClient, auth.user.id, req.body); if (sent.error) return sendError(res, "db_error", sent.error.message); if (sent.repeated) return res.status(201).json(applicationAnswer(sent.stored, sent.page));
   if (motivation) {
     const matches = await scanForPolicyViolations({
       sc: serviceClient, text: motivation, sourceType: "profile", flaggedUserId: auth.user.id,
@@ -5589,10 +5589,7 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     await applyPolicySeverity({ sc: serviceClient, userId: auth.user.id, matches: bioMatches });
   }
 
-  const { data, error } = await serviceClient
-    .from("rent_buddy_applications")
-    .upsert(
-      {
+  const application = {
         user_id: auth.user.id,
         city,
         country: country ?? null,
@@ -5604,13 +5601,18 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
         policy_accepted_at: new Date().toISOString(),
         status: "pending",
         updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    )
-    .select()
-    .maybeSingle();
-
+  };
+  // Over the state that was read, so that a decision made in between stands.
+  // The same application again is not written a second time.
+  const { data, error } = sent.same && sent.stands
+    ? { data: sent.stored, error: null }
+    : !sent.stored
+      ? await serviceClient.from("rent_buddy_applications")
+        .upsert(application, { onConflict: "user_id", ignoreDuplicates: true }).select().maybeSingle()
+      : await serviceClient.from("rent_buddy_applications").update(application)
+        .eq("id", sent.stored.id).eq("status", sent.stored.status).select().maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
+  if (!data) return answerAppliedMeanwhile(res, serviceClient, auth.user.id, req.body);
 
   // Persist wizard-collected profile fields atomically with the application
   // so admin review has complete data without requiring a separate profile-patch call.
@@ -5618,7 +5620,6 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     user_id: auth.user.id,
     city,
     country: country ?? null,
-    categories,
     languages,
     updated_at: new Date().toISOString(),
   };
@@ -5636,15 +5637,14 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     .maybeSingle();
 
   if (profileError) return sendError(res, "db_error", profileError.message);
+  // The categories of a page that is live are the ones that were approved: the next approval writes the new ones.
   // Applied again after a rejection: under review again.
-  const { error: againError } = await serviceClient.from("rent_buddy_profiles").update({ status: "pending" }).eq("user_id", auth.user.id).eq("status", "rejected");
+  const { error: againError } = await serviceClient.from("rent_buddy_profiles").update({ categories, status: "pending" }).eq("user_id", auth.user.id).in("status", ["pending", "rejected"]);
   if (againError) return sendError(res, "db_error", againError.message);
 
-  return res.status(201).json({
-    application: mapApplication(data, profileRow),
-    message: "Application submitted. Our team will review it soon.",
-    policyText: POLICY_TEXT,
-  });
+  return res.status(201).json(
+    applicationAnswer(data, profileRow),
+  );
 });
 
 // ── Buddy me profile ──────────────────────────────────────────────────────────
@@ -6412,15 +6412,15 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     if (!["limited", "suspended"].includes(adminStatus)) {
       return res.status(400).json({ error: "invalid_payload" });
     }
-    { const { error: refused } = await serviceClient.from("rent_buddy_applications").update({
-      admin_status: adminStatus,
-      updated_at: new Date().toISOString(),
-    }).eq("id", appId); if (refused) return sendError(res, "db_error", refused.message); }
-    await serviceClient.from("rent_buddy_admin_actions").insert({
+    const suspended = adminStatus === "suspended" ? await suspendApplicant(serviceClient, res, userId, appId) : null;
+    if (adminStatus === "suspended" && !suspended) return; // answered
+    { const { data: marked, error: refused } = await serviceClient.from("rent_buddy_applications").update({ admin_status: adminStatus, updated_at: new Date().toISOString(),
+    }).eq("id", appId).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(marked) === 0) return res.status(404).json({ error: "not_found" }); }
+    if (suspended !== "already") await serviceClient.from("rent_buddy_admin_actions").insert({
       admin_id: userId, target_type: "application", target_id: appId,
       action: `admin_status_${adminStatus}`, notes: null,
     });
-    return res.json({ ok: true });
+    return res.json(suspended ? { ok: true } : { ok: true, message: "This is only noted on the application and does not limit anything. To limit this person, use Risk review." });
   }
 
   if (!["approved", "rejected", "under_review"].includes(status)) {
@@ -6429,10 +6429,10 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
 
   const { data: app } = await serviceClient
     .from("rent_buddy_applications")
-    .select("user_id, city, categories, languages, status")
+    .select("user_id, city, categories, languages, status, review_notes, reviewed_by, reviewed_at, updated_at")
     .eq("id", appId)
     .maybeSingle();
-  if (!app) return res.status(404).json({ error: "not_found" });
+  if (!app) return res.status(404).json({ error: "not_found" }); const late = seenOtherwise(req.body?.seenStatus, (app as any).status); if ((app as any).status !== status && (late || changedSince(req.body?.seenUpdatedAt, (app as any).updated_at))) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_applications", appId, status);
 
   // Training must be completed before a buddy can be approved.
   // Source of truth: rent_buddy_training_checklist (where training route writes),
@@ -6451,51 +6451,51 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     }
   }
 
+  // An approval opens a page that waits or was rejected. A page that somebody suspended or put on hold stays as it is.
+  const finished = status === "approved" && req.body?.seenStatus !== "approved" ? await approvalOnRecord(serviceClient, appId, app) : null, page = status === "approved" ? await readBuddyPage(serviceClient, (app as any).user_id) : null; if (finished?.error) return sendError(res, "db_error", finished.error.message);
+  if (page?.error) return sendError(res, "db_error", page.error.message);
+  const closed = page?.row ? pageClosedBy(page.row) : null, chosen = namedCategories(approvedCategories), standing = (app as any).status === "approved" && isStanding(page?.row) ? page!.row.categories ?? [] : null;
+  if (closed && closed !== "paused") {
+    return sendError(res, "conflict", `This Buddy's page is ${closed}, so nothing was changed. If it should be open, use Reactivate under Buddies.`);
+  } if (late && standing && chosen && !sameList(standing, chosen)) return sendError(res, "conflict", APPROVED_OTHERWISE); if (finished && rejectedSince(page?.row, app, finished.found)) return sendError(res, "conflict", REJECTED_SINCE);
+  // The same decision again is one decision, with one record.
+  const decidedAt = new Date().toISOString(), again = (app as any).status === status; let changed = !again || (!late && reviewNotes != null && reviewNotes !== (app as any).review_notes);
   let newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
-  const { data: decided, error: decisionError } = await serviceClient.from("rent_buddy_applications").update({
+  const { data: decided, error: decisionError } = !changed ? { data: [{ id: appId }], error: null } : await onlyThisVersion(serviceClient.from("rent_buddy_applications").update({
     status,
     review_notes: reviewNotes ?? null,
     reviewed_by: userId,
-    reviewed_at: new Date().toISOString(),
+    reviewed_at: decidedAt,
     updated_at: new Date().toISOString(),
-  }).eq("id", appId).eq("status", (app as any).status).select("id"); // only what this administrator has seen
-  if (decisionError) return sendError(res, "db_error", decisionError.message); if (affectedRows(decided) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_applications", appId, status); // nobody is told of a decision that was not saved
+  }).eq("id", appId).eq("status", (app as any).status), app).select("id"); // only what this administrator has seen
+  if (decisionError) return sendError(res, "db_error", decisionError.message); if (affectedRows(decided) === 0) return answerDecidedMeanwhile(res, serviceClient, "rent_buddy_applications", appId, status, status !== "approved" ? undefined : chosen ?? (app as any).categories ?? []); // nobody is told of a decision that was not saved
   // The dashboard reads the profile, not the application. Somebody who is a Buddy already stays one.
   if (status !== "approved") {
     const [shown, now] = status === "rejected" ? ["pending", "rejected"] : ["rejected", "pending"];
     const { data: moved, error: shownError } = await serviceClient.from("rent_buddy_profiles")
       .update({ status: now, updated_at: new Date().toISOString() }).eq("user_id", (app as any).user_id).eq("status", shown).select("user_id");
     if (shownError) return sendError(res, "db_error", shownError.message); // decided, and still shown as before: pressing again repairs it
-    if (status === "rejected" && moved?.length) newlyRejected = true; // and this is that second time: nobody was told the first time
+    if (moved?.length) changed = true; if (status === "rejected" && moved?.length) newlyRejected = true; // and this is that second time: nobody was told the first time
   }
   if (newlyRejected) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_rejected", appId);
-
+  let note: { message?: string } = {}, stopped: string | undefined;
   if (status === "approved") {
-    // Use admin-selected subset of categories if provided; fall back to all application categories
+    // Use admin-selected subset of categories if provided; fall back to the ones that were
+    // approved before, and at the first approval to all application categories
     const categoriesToApprove: string[] = (
-      Array.isArray(approvedCategories) && approvedCategories.length > 0
-        ? approvedCategories
-        : (app as any).categories ?? []
+      chosen ?? standing
+        ?? (app as any).categories ?? []
     );
     // Told when this makes them a Buddy, not when an active Buddy's categories are saved again.
-    const { data: formerProfile, error: formerError } = await serviceClient.from("rent_buddy_profiles").select("status").eq("user_id", (app as any).user_id).maybeSingle();
-    if (formerError) return sendError(res, "db_error", formerError.message); // as below: pressing again repairs it
-    const alreadyBuddy = (formerProfile as any)?.status === "active";
-    const { data: approvedProfile, error: profileError } = await serviceClient.from("rent_buddy_profiles").upsert({
-      user_id: (app as any).user_id,
-      city: (app as any).city ?? "Unknown",
-      categories: categoriesToApprove,
-      languages: (app as any).languages ?? [],
-      status: "active",
-      admin_status: "active",
-      updated_at: new Date().toISOString(),
-    }, { onConflict: "user_id" }).select("id, user_id, city, categories").maybeSingle();
-    if (profileError) return sendError(res, "db_error", profileError.message); // approved, and no Buddy page: pressing again repairs it
-    if (!alreadyBuddy) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_approved", appId);
-    if (!alreadyBuddy && approvedProfile) void notifyWaitlistedTravelers(serviceClient, approvedProfile as any);
+    const opened = await openBuddyPage(serviceClient, app as any, categoriesToApprove, page!.row);
 
-    // Positive trust event for the newly approved buddy
-    void recordTrustEvent(serviceClient, {
+    if (opened.error) return sendError(res, "db_error", opened.error.message); // approved, and no Buddy page: pressing again repairs it
+    stopped = opened.refusal; // answered below: the approval itself is stored, and goes on record
+    if (opened.now) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_approved", appId);
+    if (opened.now) void notifyWaitlistedTravelers(serviceClient, opened.now);
+    if (opened.changed) changed = true; note = opened.paused ? { message: "The application is approved. This Buddy paused their own page, so it stays closed until they open it again." } : await stillClosedNote(serviceClient, (app as any).user_id);
+    // Positive trust event for the newly approved buddy, once
+    if (opened.now) void recordTrustEvent(serviceClient, {
       userId: (app as any).user_id,
       eventType: "rent_buddy_application_approved",
       category: "community_value",
@@ -6506,15 +6506,15 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     });
   }
 
-  await serviceClient.from("rent_buddy_admin_actions").insert({
-    admin_id: userId,
+  await recordDecision(serviceClient, {
+    admin_id: changed ? userId : (app as any).reviewed_by ?? userId,
     target_type: "application",
     target_id: appId,
     action: `status_changed_to_${status}`,
     notes: reviewNotes ?? null,
-  });
-
-  return res.json({ ok: true });
+  }, changed ? decidedAt : (app as any).reviewed_at, changed ? undefined : ["status_changed_to_approved", "status_changed_to_rejected", "status_changed_to_under_review"]);
+  if (stopped) return sendError(res, "conflict", stopped);
+  return res.json({ ok: true, ...note });
 });
 
 // ── Admin — Buddies & Bookings ────────────────────────────────────────────────
@@ -6563,11 +6563,11 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   if (!admin) return;
   const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
-  const { data: buddy, error: unread } = await serviceClient.from("rent_buddy_profiles").select("id,user_id,status,admin_status").eq("id", buddyId).maybeSingle();
+  const { data: buddy, error: unread } = await serviceClient.from("rent_buddy_profiles").select("id,user_id,status,admin_status,risk_hold,updated_at").eq("id", buddyId).maybeSingle(), at = new Date().toISOString(), hold = (buddy as any)?.risk_hold === true;
   if (unread) return sendError(res, "db_error", unread.message); if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
-  { const { data: stored, error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id).eq("status", (buddy as any).status).eq("admin_status", (buddy as any).admin_status).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerNotReactivated(res, serviceClient, buddyId); } // nor one whose Buddy leaves at this moment
-  await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: null });
-  return res.json({ ok: true });
+  const unseen = holdNotSeen(req.body?.riskHold, buddy); if (unseen) return sendError(res, "conflict", unseen); const opens = (buddy as any).status !== "active" || (buddy as any).admin_status !== "active" || hold; // the same press again leaves one record
+  { const { data: stored, error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", risk_hold: false, updated_at: at }).eq("id", buddyId).eq("user_id", (buddy as any).user_id).eq("status", (buddy as any).status).eq("admin_status", (buddy as any).admin_status).neq("risk_hold", !hold).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerNotReactivated(res, serviceClient, buddyId); } // nor one whose Buddy leaves, or that is put on hold, at this moment
+  await recordDecision(serviceClient, { admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: hold ? HOLD_LIFTED : null }, opens ? at : (buddy as any).updated_at, opens ? undefined : ["reactivated", "suspended", "rejected"]); return res.json({ ok: true, ...await stillClosedNote(serviceClient, (buddy as any).user_id) });
 });
 
 router.post("/rent-a-buddy/admin/buddies/:buddyId/feature", async (req, res) => {
@@ -6803,16 +6803,16 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
 
   const { data: review } = await serviceClient.from("rent_buddy_reviews").select("*").eq("id", reviewId).maybeSingle();
   if (!review) return res.status(404).json({ error: "not_found" });
-
-  const { error: approveErr } = await againAfterDeadlock(() => serviceClient
+  const standing = reviewStands(req.body?.seenStatus, review.moderation_status, "approved"); if (standing === "otherwise") return answerReviewDecided(res, serviceClient, reviewId, "approved");
+  const at = standing === "already" ? review.updated_at : new Date().toISOString(), { data: approved, error: approveErr } = standing === "already" ? { data: [review], error: null } : await againAfterDeadlock(() => serviceClient
     .from("rent_buddy_reviews")
-    .update({ moderation_status: "approved", updated_at: new Date().toISOString() })
-    .eq("id", reviewId));
-  if (approveErr) return sendError(res, "db_error", approveErr.message);
-  const { error: unrecorded } = await serviceClient.from("rent_buddy_admin_actions").insert({
+    .update({ moderation_status: "approved", updated_at: at })
+    .eq("id", reviewId).eq("moderation_status", review.moderation_status).select("id"));
+  if (approveErr) return sendError(res, "db_error", approveErr.message); if (affectedRows(approved) === 0) return answerReviewDecided(res, serviceClient, reviewId, "approved");
+  const { error: unrecorded } = await recordDecision(serviceClient, {
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_approved", notes: null,
-  });
+  }, at, standing === "already" ? REVIEW_DECISIONS : undefined);
   if (unrecorded) req.log?.error?.({ err: unrecorded, reviewId, adminId: userId }, "a Buddy review was approved, but the record of the decision could not be written");
 
   // Approval may release both reviews, or neither. Only the database's
@@ -6834,20 +6834,20 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/reject", async (req, res) => 
 
   const { data: review } = await serviceClient
     .from("rent_buddy_reviews")
-    .select("id, reviewee_id")
+    .select("id, reviewee_id, moderation_status, updated_at")
     .eq("id", reviewId)
     .maybeSingle();
   if (!review) return res.status(404).json({ error: "not_found" });
-
-  const { error: rejectErr } = await againAfterDeadlock(() => serviceClient
+  const standing = reviewStands(req.body?.seenStatus, review.moderation_status, "rejected"); if (standing === "otherwise") return answerReviewDecided(res, serviceClient, reviewId, "rejected");
+  const at = standing === "already" ? review.updated_at : new Date().toISOString(), { data: rejected, error: rejectErr } = standing === "already" ? { data: [review], error: null } : await againAfterDeadlock(() => serviceClient
     .from("rent_buddy_reviews")
-    .update({ is_public: false, moderation_status: "rejected", updated_at: new Date().toISOString() })
-    .eq("id", reviewId));
-  if (rejectErr) return sendError(res, "db_error", rejectErr.message);
-  const { error: unrecorded } = await serviceClient.from("rent_buddy_admin_actions").insert({
+    .update({ is_public: false, moderation_status: "rejected", updated_at: at })
+    .eq("id", reviewId).eq("moderation_status", review.moderation_status).select("id"));
+  if (rejectErr) return sendError(res, "db_error", rejectErr.message); if (affectedRows(rejected) === 0) return answerReviewDecided(res, serviceClient, reviewId, "rejected");
+  const { error: unrecorded } = await recordDecision(serviceClient, {
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_rejected", notes: reason ?? null,
-  });
+  }, at, standing === "already" ? REVIEW_DECISIONS : undefined);
   if (unrecorded) req.log?.error?.({ err: unrecorded, reviewId, adminId: userId }, "a Buddy review was rejected, but the record of the decision could not be written");
   return res.json({ ok: true });
 });
@@ -7185,34 +7185,34 @@ router.post("/rent-a-buddy/admin/users/:userId/limits", async (req, res) => {
 
   const { userId } = req.params;
   const {
-    rentBuddyDisabled = false,
-    buddyDisabled = false,
-    travelerBookingDisabled = false,
-    nightlifeDisabled = false,
-    cashBalanceDisabled = false,
+    rentBuddyDisabled,
+    buddyDisabled,
+    travelerBookingDisabled,
+    nightlifeDisabled,
+    cashBalanceDisabled,
     maxBookingDurationMinutes,
-    publicMeetupRequired = false,
-    fullInAppPaymentRequired = false,
+    publicMeetupRequired,
+    fullInAppPaymentRequired,
     reason,
   } = req.body ?? {};
 
-  const { data, error } = await serviceClient.from("rent_buddy_user_limits").upsert(
+  // Only what is named is changed: one more limit does not take away one that somebody else set. A first row
+  // starts without any other limit, by the defaults of the table.
+  const { data, error } = await saveUserLimits(
+    serviceClient,
+    userId,
     {
-      user_id: userId,
-      rent_buddy_disabled: rentBuddyDisabled,
-      buddy_disabled: buddyDisabled,
-      traveler_booking_disabled: travelerBookingDisabled,
-      nightlife_disabled: nightlifeDisabled,
-      cash_balance_disabled: cashBalanceDisabled,
-      max_booking_duration_minutes: maxBookingDurationMinutes ?? null,
-      public_meetup_required: publicMeetupRequired,
-      full_in_app_payment_required: fullInAppPaymentRequired,
-      reason: reason ?? null,
-      created_by_admin_id: adminId,
-      updated_at: new Date().toISOString(),
+      rent_buddy_disabled: rentBuddyDisabled ?? undefined,
+      buddy_disabled: buddyDisabled ?? undefined,
+      traveler_booking_disabled: travelerBookingDisabled ?? undefined,
+      nightlife_disabled: nightlifeDisabled ?? undefined,
+      cash_balance_disabled: cashBalanceDisabled ?? undefined,
+      max_booking_duration_minutes: maxBookingDurationMinutes,
+      public_meetup_required: publicMeetupRequired ?? undefined,
+      full_in_app_payment_required: fullInAppPaymentRequired ?? undefined,
     },
-    { onConflict: "user_id" },
-  ).select().maybeSingle();
+    { reason, adminId },
+  );
 
   if (error) return sendError(res, "db_error", error.message);
 
@@ -7254,13 +7254,13 @@ router.patch("/rent-a-buddy/admin/users/:userId/limits", async (req, res) => {
   // "limits_updated" admin-action row while the user stayed unrestricted. The
   // error was not read either. `.select()` makes the update RETURNING so the
   // rows it actually touched can be counted.
-  const { data: limitRows, error: limitsErr } = await serviceClient
-    .from("rent_buddy_user_limits")
-    .update(patch)
-    .eq("user_id", userId)
-    .select("user_id");
+  const { reason, updated_at: _at, ...limits } = patch;
+  const { data: limitRow, error: limitsErr } =
+    await saveUserLimits(serviceClient, userId, limits, { reason, onlyExisting: true });
+
   if (limitsErr) return sendError(res, "db_error", limitsErr.message);
-  if (!Array.isArray(limitRows) || limitRows.length === 0) {
+
+  if (!limitRow) {
     req.log?.error(
       { userId, adminId, patch },
       "rent-a-buddy admin limits PATCH matched no rent_buddy_user_limits row — no restriction was applied",
@@ -7342,15 +7342,15 @@ export interface ResolvedLaunchControl {
  * first. Every path that resolves a launch control — getLaunchControl() (DB) and
  * resolveLaunchControlFromRows() (in-memory, used by the /request shorthand) —
  * builds its match order from THIS function so the two cannot drift. Mirrors the
- * `country → city → category` fallthrough the product owner specified.
+ * `country → city → category` fallthrough the product owner specified. A control for a city without its country goes before the one of the country as well, but only closes: see onlyCloses.
  */
 export function launchControlPrecedence(
   { countryCode, city, category }: { countryCode?: string | null; city?: string | null; category?: string | null },
 ): Array<{ country_code: string | null; city: string | null; category: string | null }> {
   const specs: Array<{ country_code: string | null; city: string | null; category: string | null }> = [];
-  if (category && city && countryCode) specs.push({ country_code: countryCode, city, category });
+  if (category && city && countryCode) specs.push({ country_code: countryCode, city, category }); if (category && city) specs.push({ country_code: null, city, category });
   if (category && countryCode)         specs.push({ country_code: countryCode, city: null, category });
-  if (city && countryCode)             specs.push({ country_code: countryCode, city, category: null });
+  if (city && countryCode)             specs.push({ country_code: countryCode, city, category: null }); if (city) specs.push({ country_code: null, city, category: null });
   // Country-wide catch-all (country-level gating without city/category specificity)
   if (countryCode)                     specs.push({ country_code: countryCode, city: null, category: null });
   if (category)                        specs.push({ country_code: null, city: null, category });
@@ -7385,7 +7385,7 @@ export function resolveLaunchControlFromRows(
       ((c.country_code ?? null) === s.country_code) &&
       ((c.city ?? null) === s.city) &&
       ((c.category ?? null) === s.category));
-    if (m) return mapLaunchControlRow(m);
+    if (m && !(onlyCloses(s) && m.enabled)) return mapLaunchControlRow(m);
   }
   return null;
 }
@@ -7426,7 +7426,7 @@ async function getLaunchControl(
     // the first match, exactly as resolveLaunchControlFromRows' `.find()` does,
     // so the DB-backed and in-memory resolvers agree instead of diverging.
     const { row } = await findLaunchControlRow(client, q);
-    if (row) return mapLaunchControlRow(row);
+    if (row && !(onlyCloses(q) && row.enabled)) return mapLaunchControlRow(row);
   }
   return null;
 }
@@ -7543,7 +7543,7 @@ router.get("/rent-a-buddy/availability/location", async (req, res) => {
 
   const globalEnabled = await checkRentBuddyEnabled(serviceClient);
   if (!globalEnabled) return res.json({ available: false, waitlistOnly: false, reason: "feature_disabled" });
-
+  if (await allBookingsPaused(serviceClient)) return res.json({ available: false, waitlistOnly: false, reason: "globally_paused" });
   const countryCode = (req.query.country as string) ?? undefined;
   const city = (req.query.city as string) ?? undefined;
   const category = (req.query.category as string) ?? undefined;
@@ -7670,7 +7670,7 @@ router.post("/rent-a-buddy/admin/launch-controls", async (req, res) => {
     reason: `Created/updated launch control: enabled=${enabled}`,
   });
 
-  return res.status(201).json({ control: data, ok: true });
+  return res.status(201).json({ control: data, ok: true, ...opensNothing({ ...controlKey, enabled }) });
 });
 
 router.patch("/rent-a-buddy/admin/launch-controls/:controlId", async (req, res) => {
@@ -7691,14 +7691,14 @@ router.patch("/rent-a-buddy/admin/launch-controls/:controlId", async (req, res) 
   if (b.fullPaymentRequired !== undefined)     patch.full_payment_required    = b.fullPaymentRequired;
   if (b.notes !== undefined)                   patch.notes                    = b.notes;
 
-  const { error: lcPatchErr } = await serviceClient.from("rent_buddy_launch_controls").update(patch).eq("id", controlId);
+  const { data: patched, error: lcPatchErr } = await serviceClient.from("rent_buddy_launch_controls").update(patch).eq("id", controlId).select("country_code, city, enabled");
   if (lcPatchErr) return sendError(res, "db_error", lcPatchErr.message);
   await serviceClient.from("rent_buddy_admin_access_logs").insert({
     admin_id: userId, resource: "launch_control", resource_id: controlId,
     reason: `Patched launch control`,
   });
 
-  return res.json({ ok: true });
+  return res.json({ ok: true, ...(b.enabled === true && opensNothing(patched?.[0])) });
 });
 
 // ── Mutual tagging consent ─────────────────────────────────────────────────────
@@ -7986,17 +7986,17 @@ router.patch("/rent-a-buddy/admin/support/reports/:reportId", async (req, res) =
     });
   }
 
-  const patch: Record<string, any> = { updated_at: new Date().toISOString() };
-  if (status) patch.status = status;
-  if (adminNotes !== undefined) patch.admin_notes = adminNotes;
-  if (status === "resolved" || status === "closed") patch.resolved_at = new Date().toISOString();
+  // seenUpdatedAt: the report as this administrator saw it. An earlier app does not send it.
+  const seenUpdatedAt: unknown = req.body?.seenUpdatedAt ?? null;
+  if (
+    seenUpdatedAt !== null
+    && (typeof seenUpdatedAt !== "string" || Number.isNaN(Date.parse(seenUpdatedAt)))
+  ) {
+    return sendError(res, "invalid_payload", "seenUpdatedAt must be the time the report has.");
+  }
   if (await isOwnSupportReport(req, res, serviceClient, admin.userId, reportId)) return;
-  const { error: updateErr } = await serviceClient
-    .from("rent_buddy_support_reports")
-    .update(patch)
-    .eq("id", reportId);
-  if (updateErr) return sendError(res, "db_error", updateErr.message);
-  return res.json({ ok: true });
+  return saveSupportReport(res, serviceClient, reportId,
+    { status, adminNotes, seenUpdatedAt });
 });
 
 router.get("/rent-a-buddy/admin/support/templates", async (req, res) => {
@@ -8052,12 +8052,12 @@ router.post("/rent-a-buddy/admin/users/:userId/risk-status", async (req, res) =>
     risk_reviewed_at: new Date().toISOString(),
   }).eq("user_id", userId);
   if (riskErr) return sendError(res, "db_error", riskErr.message);
-  if (status === "suspended") {
-    { const { error: refused } = await serviceClient.from("rent_buddy_user_limits").upsert(
-      { user_id: userId, rent_buddy_disabled: true, reason: `Risk status: ${status}`, updated_at: new Date().toISOString() },
-      { onConflict: "user_id" },
-    ); if (refused) return sendError(res, "db_error", refused.message); }
-  }
+  // Suspended closes Rent a Buddy for this person. Normal lifts that again, and only that; any other status leaves it as it is.
+  const access = status === "suspended" ? await closeForRisk(serviceClient, userId) : status === "normal" ? await openAfterRisk(serviceClient, userId) : await leftByRisk(serviceClient, userId);
+  if (access.error) return sendError(res, "db_error", access.error.message);
+  if (access.closed === "suspended") return sendError(res, "conflict", "This person was set to Suspended meanwhile, so they stay closed. Look at them again before you decide."); if (access.closed === "opened") return sendError(res, "conflict", "This person was set to Normal meanwhile, so they are not Suspended. Look at them again before you decide.");
+  const held = status === "suspended" ? null : await stillHeldNote(serviceClient, userId, access.closed);
+
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: adminId,
@@ -8072,7 +8072,7 @@ router.post("/rent-a-buddy/admin/users/:userId/risk-status", async (req, res) =>
     reason: `Risk status updated to ${status}`,
   });
 
-  return res.status(201).json({ ok: true });
+  return res.status(201).json(held ? { ok: true, message: held } : { ok: true });
 });
 
 // ── Repeat-abuse pattern detector (run on-demand by admin or triggered job) ────
@@ -10050,14 +10050,15 @@ async function readDecision(serviceClient: any, table: DecidedTable, id: string)
 const decidedAs = async (serviceClient: any, table: DecidedTable, id: string, wanted: string) => (await readDecision(serviceClient, table, id)).state === wanted;
 
 /** Nothing was stored: somebody else decided first. The same decision is an answer, any other a refusal in words. */
-async function answerDecidedMeanwhile(res: any, serviceClient: any, table: DecidedTable, id: string, wanted: string) {
+async function answerDecidedMeanwhile(res: any, serviceClient: any, table: DecidedTable, id: string, wanted: string, categories?: string[]) {
   const { state, error } = await readDecision(serviceClient, table, id);
   if (error) return sendError(res, "db_error", error.message);
   if (state === null) return res.status(404).json({ error: "not_found" });
+  if (state === wanted && await otherCategories(serviceClient, id, categories)) return sendError(res, "conflict", APPROVED_OTHERWISE);
   if (state === wanted) return res.json({ ok: true });
   if (table === "rent_buddy_tag_consents") return sendError(res, "conflict", state === "removed" || state === "auto_removed" ? "This tagging request was withdrawn, so nothing was changed." : "This tagging request was answered meanwhile, so nothing was changed. Look at it again before you decide.");
   const word = state === "resolved" ? "confirmed" : state.replace(/_/g, " ");
-  return sendError(res, "conflict", table === "rent_buddy_applications" ? `This application is ${word} by now, so nothing was changed. Look at it again before you decide.` : `This report is ${word} by now, so nothing was changed.`);
+  return sendError(res, "conflict", table === "rent_buddy_applications" && state === "pending" ? "This application was changed, or answered and sent again, meanwhile, so nothing was changed. Look at it again before you decide." : table === "rent_buddy_applications" ? `This application is ${word} by now, so nothing was changed. Look at it again before you decide.` : `This report is ${word} by now, so nothing was changed.`);
 }
 
 /** In `decline_reason` of a request that the person who asked took back themselves, while nobody had refused it. Only then may they ask again. */
@@ -10098,9 +10099,10 @@ function penaltyOutcome(req: any, flagId: string, done: { ok: boolean; skipReaso
 
 /** The page was changed after this administrator had read it, so it was not activated. Another one who activated it is an answer; a rejection or a suspension stands. */
 async function answerNotReactivated(res: any, serviceClient: any, buddyId: string) {
-  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status").eq("id", buddyId).maybeSingle();
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status, risk_hold").eq("id", buddyId).maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
   if (!data) return res.status(404).json({ error: "not_found" });
+  if (data.risk_hold === true) return sendError(res, "conflict", HOLD_NOT_SEEN);
   if (data.status === "active" && data.admin_status === "active") return res.json({ ok: true });
   return sendError(res, "conflict", `This Buddy is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at the page again before you decide.`);
 }
@@ -10114,3 +10116,356 @@ const buddyReviewDetails = (() => {
     photos: z.array(z.unknown()).max(0, "Photos cannot be added to this review.").nullish(),
   });
 })();
+
+import { isDeepStrictEqual } from "node:util"; import { allBookingsPaused } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
+
+const sameList = (a: unknown, b: unknown) => JSON.stringify([...(Array.isArray(a) ? a : [])].sort()) === JSON.stringify([...(Array.isArray(b) ? b : [])].sort());
+/** A time after `before`, so that a change is always seen as one. */
+const timeAfter = (before: string | null | undefined) => new Date(Math.max(Date.now(), (Date.parse(before ?? "") || 0) + 1)).toISOString();
+
+// ── Applications and pages ───────────────────────────────────────────────────
+
+/** Why no approval opens this page, in words for an administrator, or null. "paused" alone is the Buddy's own doing. */
+export function pageClosedBy(page: { status?: unknown; admin_status?: unknown; risk_hold?: unknown }): string | null {
+  if (page.risk_hold === true) return "on hold after a report";
+  if (page.status === "suspended") return page.status;
+  if (page.admin_status === "disabled") return "switched off by an administrator";
+  return page.status === "paused" ? page.status : null;
+}
+
+async function readBuddyPage(client: any, userId: string): Promise<{ row: any | null; error: { message: string } | null }> {
+  const { data, error } = await client.from("rent_buddy_profiles").select("id, user_id, city, categories, languages, status, admin_status, risk_hold, updated_at").eq("user_id", userId).maybeSingle();
+  return { row: data ?? null, error };
+}
+
+/**
+ * Makes or opens the page of an approved application, or saves the categories of one that is open. Written only over the page that
+ * was read: a suspension, a rejection or a hold that comes in between stands. A page that the Buddy paused stays paused, and gets the
+ * categories. `now` is the page when this made the person a Buddy.
+ */
+async function openBuddyPage(client: any, app: any, categories: string[], first: any | null): Promise<{ error?: { message: string } | null; refusal?: string; now?: any; changed?: boolean; paused?: boolean }> {
+  let page = first;
+  for (let tries = 0; tries < 5; tries += 1) {
+    const now = new Date().toISOString();
+    if (!page) {
+      const made = await client.from("rent_buddy_profiles").upsert({
+        user_id: app.user_id, city: app.city ?? "Unknown", categories, languages: app.languages ?? [], status: "active", admin_status: "active", updated_at: now,
+      }, { onConflict: "user_id", ignoreDuplicates: true }).select("id, user_id, city, categories").maybeSingle();
+      if (made.error || made.data) return { error: made.error, now: made.data, changed: true };
+    } else {
+      const closed = pageClosedBy(page), paused = closed === "paused", open = paused || (page.status === "active" && page.admin_status === "active");
+      if (closed && !paused) return { refusal: `The application is approved, but the page is ${closed} by now and stays closed. Look at it under Buddies before you decide.` };
+      if (page.status === "rejected" && tries > 0 && first?.status !== "rejected") {
+        return { refusal: "The application is approved, but a colleague rejected the page meanwhile, so it stays closed. Look at it under Buddies before you decide." };
+      }
+      const moved = app.status !== "approved"; // the Buddy applied again: with another city or language as well
+      if (open && sameList(page.categories, categories) && (!moved || (page.city === (app.city ?? "Unknown") && sameList(page.languages, app.languages)))) return { changed: false, paused };
+      if (open && tries > 0 && !(first && sameList(first.categories, page.categories) && (paused || first.status === page.status))) {
+        return { refusal: "The application is approved. A colleague opened the page meanwhile, with other categories, and those stay. Look at it under Buddies before you decide." };
+      }
+      let write = open && !moved
+        ? client.from("rent_buddy_profiles").update({ categories, updated_at: timeAfter(page.updated_at) })
+        : client.from("rent_buddy_profiles").update({ city: app.city ?? "Unknown", categories, languages: app.languages ?? [], ...(paused ? {} : { status: "active", admin_status: "active" }), updated_at: timeAfter(page.updated_at) });
+      write = write.eq("id", page.id).eq("user_id", app.user_id).eq("status", page.status).neq("risk_hold", true);
+      if (page.admin_status) write = write.eq("admin_status", page.admin_status);
+      if (page.updated_at) write = write.eq("updated_at", page.updated_at);
+      const { data, error } = await write.select("id, user_id, city, categories").maybeSingle();
+      if (error || data) return { error, now: paused || page.status === "active" ? null : data, changed: true, paused };
+    }
+    const again = await readBuddyPage(client, app.user_id);
+    if (again.error) return { error: again.error };
+    page = again.row;
+  }
+  return { refusal: "The application is approved, but the page changes at this moment. Please approve it again." };
+}
+
+/** Whether a colleague approved the application in between, and gave the page other categories than this administrator chose. */
+async function otherCategories(client: any, appId: string, categories: string[] | undefined): Promise<boolean> {
+  if (!categories) return false;
+  const { data: app } = await client.from("rent_buddy_applications").select("user_id").eq("id", appId).maybeSingle();
+  const page = app ? (await readBuddyPage(client, app.user_id)).row : null;
+  return page?.status === "active" && !sameList(page.categories, categories);
+}
+
+/** Suspend on the Applications screen is Suspend on the page: only that closes it. Null: refused, and answered. */
+async function suspendApplicant(client: any, res: any, adminId: string, appId: string): Promise<"done" | "already" | null> {
+  const { data: app, error } = await client.from("rent_buddy_applications").select("user_id").eq("id", appId).maybeSingle();
+  const page = app ? await readBuddyPage(client, app.user_id) : null, unread = error ?? page?.error;
+  if (unread) { sendError(res, "db_error", unread.message); return null; }
+  if (!app) { res.status(404).json({ error: "not_found" }); return null; }
+  if (!page?.row) { sendError(res, "conflict", "There is no Buddy page for this application yet, so there is nothing to suspend. Reject the application instead."); return null; }
+  if (page.row.status === "suspended" && page.row.admin_status === "disabled") return "already";
+  const { error: refused } = await client.from("rent_buddy_profiles").update({ admin_status: "disabled", status: "suspended", updated_at: timeAfter(page.row.updated_at) }).eq("id", page.row.id);
+  if (refused) { sendError(res, "db_error", refused.message); return null; }
+  await client.from("rent_buddy_admin_actions").insert({ admin_id: adminId, target_type: "buddy", target_id: page.row.id, action: "suspended", notes: null });
+  await invalidateCompassCache(client, app.user_id as string, "buddy_suspend");
+  return "done";
+}
+
+/**
+ * The application this person has already sent. `same`: this one says the same. `stands`: it waits, or it is approved and the
+ * page was not rejected since; otherwise it goes to the administrators again. `repeated`: it stands approved, and nothing at all
+ * is new, so it is only answered.
+ */
+async function readOwnApplication(client: any, userId: string, body: any): Promise<{ stored: any | null; page: any | null; same: boolean; stands: boolean; repeated: boolean; error: { message: string } | null }> {
+  const { data: stored, error } = await client.from("rent_buddy_applications").select("*").eq("user_id", userId).maybeSingle();
+  if (error || !stored) return { stored: null, page: null, same: false, stands: false, repeated: false, error };
+  const same = stored.city === body?.city && (stored.country ?? null) === (body?.country ?? null) && (stored.motivation ?? null) === (body?.motivation ?? null)
+    && sameList(stored.categories, body?.categories) && sameList(stored.languages, body?.languages) && isDeepStrictEqual(stored.social_links ?? {}, body?.socialLinks ?? {});
+  if (!same || stored.status !== "approved") return { stored, page: null, same, stands: stored.status !== "rejected", repeated: false, error: null };
+  const { data: page, error: unread } = await client.from("rent_buddy_profiles").select("display_name, bio, hourly_rate_usd, availability_blocks, preferred_meetup_zones, gallery_urls, status").eq("user_id", userId).maybeSingle();
+  const stands = isStanding(page), as = (sent: unknown, has: unknown) => sent == null || isDeepStrictEqual(sent, has);
+  const repeated = stands && as(body.displayName, page.display_name) && as(body.bio, page.bio) && as(body.hourlyRateUsd, page.hourly_rate_usd == null ? null : Number(page.hourly_rate_usd))
+    && as(body.availability, page.availability_blocks) && as(body.zones, page.preferred_meetup_zones) && (as(body.photos, page.gallery_urls) || (Array.isArray(body.photos) && !body.photos.length));
+  return { stored, page, same, stands, repeated, error: unread };
+}
+
+function applicationAnswer(application: any, page: any) {
+  return {
+    application: mapApplication(application, page),
+    message: application.status === "approved" ? "Your application is already approved."
+      : application.status === "under_review" ? "We already have your application and are looking at it."
+      : application.status === "rejected" ? "We have already answered this application."
+      : "Application submitted. Our team will review it soon.",
+    policyText: POLICY_TEXT,
+  };
+}
+
+/** The application changed while this one was on its way: decided, or sent a second time. The same one is an answer. */
+async function answerAppliedMeanwhile(res: any, client: any, userId: string, body: any) {
+  const now = await readOwnApplication(client, userId, body);
+  if (now.error) return sendError(res, "db_error", now.error.message);
+  if (now.stored && now.same) return res.status(201).json(applicationAnswer(now.stored, now.page));
+  return sendError(res, "conflict", "Your application was changed or answered in the meantime, so this one was not saved. Please look at it again before you send it.");
+}
+
+export const HOLD_LIFTED = "The hold after a report was lifted with it.";
+const HOLD_NOT_SEEN = "This page is on hold after a report, so nothing was changed. Look at it again before you decide.";
+/** The hold that this administrator saw is not the one there is. Null: it is. An earlier app does not say what it saw, and lifts no hold: nobody was asked there. */
+export function holdNotSeen(seen: unknown, page: any): string | null {
+  const hold = page?.risk_hold === true;
+  if (hold && typeof seen !== "boolean") return "This page is on hold after a report, so nothing was changed. To lift the hold, use the newest version of the app.";
+  if (typeof seen !== "boolean" || seen === hold) return null;
+  if (hold) return HOLD_NOT_SEEN;
+  return page?.status === "active" && page?.admin_status === "active" ? null : "The hold on this page was lifted meanwhile, so nothing was changed. Look at it again before you decide.";
+}
+
+/** With the answer to Reactivate: the page is open, and the person may still not be. */
+export async function stillClosedNote(client: any, userId: string): Promise<{ message?: string }> {
+  const limits = await getUserLimits(client, userId);
+  return limits?.rent_buddy_disabled || limits?.buddy_disabled
+    ? { message: "The page is active, but this person is still closed for Rent a Buddy. Set them to Normal in Risk review, or lift their limit." } : {};
+}
+
+/** A page that an approval has made, whatever became of it since, short of a rejection. */
+const isStanding = (page: any): boolean => !!page && !["pending", "pending_review", "rejected"].includes(page.status);
+const namedCategories = (sent: unknown): string[] | null => (Array.isArray(sent) && sent.length > 0 ? sent : null);
+/** The state on the administrator's screen is not the one there is. An earlier app does not say what it has seen, and decides as before. */
+const seenOtherwise = (seen: unknown, state: string): boolean => typeof seen === "string" && seen !== state;
+/** The same for the time of the application: rejected and sent again, it has the status from before. */
+const changedSince = (seen: unknown, at: string | null | undefined): boolean => typeof seen === "string" && !!at && Date.parse(seen) !== Date.parse(at);
+/** A write over the version that was read. */
+const onlyThisVersion = (write: any, row: any) => (row.updated_at ? write.eq("updated_at", row.updated_at) : write);
+
+/** A control for a city without its country. The name may mean a town elsewhere, so it closes, and never opens what is closed for the country or everywhere. */
+const onlyCloses = (key: { country_code: string | null; city: string | null }): boolean => key.city !== null && key.country_code === null;
+/** With the answer to whoever saved one that says "open": it closes nothing any more, and opens nothing either. */
+const opensNothing = (control: any): { message?: string } => (control?.enabled && onlyCloses(control)
+  ? { message: "This control opens nothing: without its country a city can only be closed. To open the city, save a control that names the country too." } : {});
+
+// ── The record of a decision ─────────────────────────────────────────────────
+
+const APPROVED_OTHERWISE = "A colleague approved this application meanwhile, with other categories, so nothing was changed. Look at it again before you decide.";
+const REJECTED_SINCE = "The application is approved, but the page was rejected, so nothing was changed. If it should be open, use Reactivate under Buddies.";
+const REVIEW_DECISIONS = ["review_approved", "review_rejected"];
+/**
+ * Writes down who decided what. `at` is the time that is stored with the decision: with it the record has the same id each time, so
+ * that two presses at once leave one. `among`: the same press again. Then it is only written when the newest of these records is another one.
+ */
+export async function recordDecision(
+  client: any, record: { admin_id: string; target_type: string; target_id: string; action: string; notes: string | null }, at: string | null | undefined, among?: string[],
+): Promise<{ error: { message: string; code?: string } | null }> {
+  if (among) {
+    const { data, error } = await client.from("rent_buddy_admin_actions").select("action").eq("target_type", record.target_type).eq("target_id", record.target_id)
+      .in("action", among).order("created_at", { ascending: false }).limit(1);
+    if (error || data?.[0]?.action === record.action) return { error };
+  }
+  const id = recordId(record, at);
+  const { error } = await client.from("rent_buddy_admin_actions").insert({ ...(id ? { id } : {}), ...record });
+  return { error: error?.code === "23505" ? null : error ?? null };
+}
+function recordId(record: { target_type: string; target_id: string; action: string }, at: string | null | undefined): string | null {
+  const moment = Date.parse(at ?? ""), h = createHash("sha256").update(`rent_buddy_admin_action:${record.target_type}:${record.target_id}:${record.action}:${moment}`).digest("hex");
+  return Number.isNaN(moment) ? null : `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+/** Whether the approval that the application has now was carried through: one whose page could not be saved is not on record. Null: it is not approved. To be read before the page. */
+async function approvalOnRecord(client: any, appId: string, app: any): Promise<{ found: boolean; error: { message: string } | null } | null> {
+  if (app.status !== "approved") return null;
+  const id = recordId({ target_type: "application", target_id: appId, action: "status_changed_to_approved" }, app.reviewed_at);
+  if (!id) return { found: false, error: null };
+  const { data, error } = await client.from("rent_buddy_admin_actions").select("id").eq("id", id).maybeSingle();
+  return { found: !!data, error: error ?? null };
+}
+/** A colleague rejected the page after the approval. One that is still rejected from before it waits for the same press again, which opens it. */
+const rejectedSince = (page: any, app: any, onRecord: boolean): boolean => page?.status === "rejected"
+  && (onRecord || (page.admin_status === "rejected" && !(Date.parse(page.updated_at) <= Date.parse(app.reviewed_at))));
+
+// ── Reviews ──────────────────────────────────────────────────────────────────
+
+/** `seen` is the state on the administrator's screen. An earlier app does not say it: then a rejected review stays rejected. */
+function reviewStands(seen: unknown, state: string, wanted: "approved" | "rejected"): "open" | "already" | "otherwise" {
+  if (state === wanted) return "already";
+  if (typeof seen === "string") return seen === state ? "open" : "otherwise";
+  return wanted === "approved" && state === "rejected" ? "otherwise" : "open";
+}
+async function answerReviewDecided(res: any, client: any, id: string, wanted: string) {
+  const { data, error } = await client.from("rent_buddy_reviews").select("moderation_status").eq("id", id).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return res.status(404).json({ error: "not_found" });
+  if (data.moderation_status === wanted) return res.json({ ok: true });
+  return sendError(res, "conflict", `This review is ${data.moderation_status === "pending_moderation" ? "waiting for a decision" : String(data.moderation_status).replace(/_/g, " ")} by now, so nothing was changed. Look at it again before you decide.`);
+}
+
+// ── Limits and the risk status ───────────────────────────────────────────────
+
+/** At the start of `reason` while the block comes from the risk status, and from nothing else. */
+const RISK_MARK = "Risk status: suspended";
+const markedByRisk = (row: any) => String(row?.reason ?? "").startsWith(RISK_MARK);
+const ownReason = (row: any): string | null => (markedByRisk(row) ? String(row.reason).slice(RISK_MARK.length).replace(/^; /, "") : row?.reason) || null;
+const readLimits = (client: any, userId: string) => client.from("rent_buddy_user_limits").select("*").eq("user_id", userId).maybeSingle();
+const LIMITS_BUSY = { message: "The limits of this person change at this moment. Please try again." };
+
+/** Stores the limits that are named and leaves the others. A block that the risk status set stays marked as such, until somebody names it. */
+export async function saveUserLimits(
+  client: any, userId: string, limits: Record<string, unknown>, opts: { reason?: string | null; adminId?: string; onlyExisting?: boolean } = {},
+): Promise<{ data: any | null; error: { message: string } | null }> {
+  const named = Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined));
+  if (opts.adminId) named.created_by_admin_id = opts.adminId;
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { data: row, error: unread } = await readLimits(client, userId);
+    if (unread) return { data: null, error: unread };
+    if (!row) {
+      if (opts.onlyExisting) return { data: null, error: null };
+      const made = await client.from("rent_buddy_user_limits").upsert({ ...named, user_id: userId, reason: opts.reason ?? null, updated_at: new Date().toISOString() }, { onConflict: "user_id", ignoreDuplicates: true }).select().maybeSingle();
+      if (made.error || made.data) return made;
+      continue;
+    }
+    const own = opts.reason === undefined ? ownReason(row) : opts.reason || null;
+    const reason = markedByRisk(row) && named.rent_buddy_disabled === undefined ? [RISK_MARK, own].filter(Boolean).join("; ") : own;
+    const { data, error } = await onlyThisRow(client.from("rent_buddy_user_limits").update({ ...named, reason, updated_at: timeAfter(row.updated_at) }), row).select().maybeSingle();
+    if (error || data) return { data, error };
+  }
+  return { data: null, error: LIMITS_BUSY };
+}
+const onlyThisRow = (write: any, row: any) => (row.updated_at ? write.eq("user_id", row.user_id).eq("updated_at", row.updated_at) : write.eq("user_id", row.user_id));
+
+type RiskAccess = { error: { message: string } | null; closed?: "suspended" | "limit" | "opened" | "until_normal" };
+/** The risk status closes Rent a Buddy for this person. A block that an administrator set before stays theirs, and is not lifted with the status. */
+async function closeForRisk(client: any, userId: string): Promise<RiskAccess> {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { data: row, error: unread } = await readLimits(client, userId);
+    if (unread) return { error: unread };
+    if (!row) {
+      const { data, error } = await client.from("rent_buddy_user_limits").upsert({ user_id: userId, rent_buddy_disabled: true, reason: RISK_MARK, updated_at: new Date().toISOString() }, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id");
+      if (error || affectedRows(data) > 0) return error ? { error } : stillSuspended(client, userId);
+      continue;
+    }
+    // Already closed: only touched, so that a Normal which is on its way finds that something came in between.
+    const change = row.rent_buddy_disabled ? {} : { rent_buddy_disabled: true, reason: [RISK_MARK, ownReason(row)].filter(Boolean).join("; ") };
+    const { data, error } = await onlyThisRow(client.from("rent_buddy_user_limits").update({ ...change, updated_at: timeAfter(row.updated_at) }), row).select("user_id");
+    if (error || affectedRows(data) > 0) return error ? { error } : stillSuspended(client, userId);
+  }
+  return { error: LIMITS_BUSY };
+}
+
+/** After the block is stored: whoever set Normal in between did not see it yet, so it is lifted again here. "opened": that happened. */
+async function stillSuspended(client: any, userId: string): Promise<RiskAccess> {
+  const { data: page, error } = await client.from("rent_buddy_profiles").select("risk_review_status").eq("user_id", userId).maybeSingle();
+  if (error || page?.risk_review_status !== "normal") return { error };
+  const lifted = await openAfterRisk(client, userId);
+  return lifted.error || lifted.closed === "suspended" ? { error: lifted.error } : { error: null, closed: "opened" };
+}
+
+/** Under review, Limited and Watch change nothing about the access. "until_normal": the block of a suspension stands. */
+async function leftByRisk(client: any, userId: string): Promise<RiskAccess> {
+  const { data: row, error } = await readLimits(client, userId);
+  return { error, closed: error || !row?.rent_buddy_disabled ? undefined : markedByRisk(row) ? "until_normal" : "limit" };
+}
+
+/** Lifts the block that the risk status set, and no other. "suspended": somebody suspended this person meanwhile. "limit": another block stays. */
+async function openAfterRisk(client: any, userId: string): Promise<RiskAccess> {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { data: row, error: unread } = await readLimits(client, userId);
+    if (unread) return { error: unread };
+    if (!row?.rent_buddy_disabled) return { error: null };
+    if (!markedByRisk(row)) return { error: null, closed: "limit" };
+    const { data: page, error } = await client.from("rent_buddy_profiles").select("risk_review_status").eq("user_id", userId).maybeSingle();
+    if (error) return { error };
+    if (page?.risk_review_status === "suspended" || (!page && tries > 0)) return { error: null, closed: "suspended" };
+    const { data, error: refused } = await onlyThisRow(client.from("rent_buddy_user_limits").update({ rent_buddy_disabled: false, reason: ownReason(row), updated_at: timeAfter(row.updated_at) }), row).select("user_id");
+    if (refused || affectedRows(data) > 0) return { error: refused };
+  }
+  return { error: LIMITS_BUSY };
+}
+
+/** What still keeps this person out after the risk status was changed. The hold on the page is lifted by Reactivate alone. */
+async function stillHeldNote(client: any, userId: string, closed: string | undefined): Promise<string | null> {
+  const { row } = await readBuddyPage(client, userId), stopped = row && pageClosedBy(row);
+  return [
+    stopped && stopped !== "paused" ? `Saved. The Buddy page is still ${stopped}. Use Reactivate under Buddies if it should be open.` : null,
+    closed === "until_normal" ? "Rent a Buddy stays off for this person, as it was when they were Suspended. Set them to Normal to switch it on again." : null,
+    closed === "limit" ? "A limit that was set separately still keeps this person out of Rent a Buddy." : null,
+  ].filter(Boolean).join(" ") || null;
+}
+
+// ── City restrictions and support reports ────────────────────────────────────
+
+/** Of several rows for one city and category the newest, as 4482 keeps it; from the same moment the one with more restrictions. */
+function lastRestriction(rows: any[]): any | null {
+  const strict = (r: any) => Number(!!r.require_public_meetup) + Number(!!r.disable_deposit_cash) + Number(!!r.require_full_in_app);
+  return [...rows].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")) || strict(b) - strict(a) || String(a.id ?? "").localeCompare(String(b.id ?? "")))[0] ?? null;
+}
+
+/** One row for a city and category, also for a whole city, whose category is empty and which ON CONFLICT does not find before 4482. */
+export async function saveCityRestriction(svc: any, row: {
+  city: string; category: string | null; disable_deposit_cash: boolean; require_public_meetup: boolean; require_full_in_app: boolean; reason: string | null; created_by: string;
+}): Promise<{ error: { message: string; code?: string } | null }> {
+  const change = async () => {
+    const write = svc.from("rent_buddy_city_restrictions").update({
+      disable_deposit_cash: row.disable_deposit_cash, require_public_meetup: row.require_public_meetup, require_full_in_app: row.require_full_in_app, reason: row.reason, created_by: row.created_by,
+    }).eq("city", row.city);
+    return (row.category === null ? write.is("category", null) : write.eq("category", row.category)).select("id");
+  };
+  const changed = await change();
+  if (changed.error || affectedRows(changed.data) > 0) return { error: changed.error };
+  const { error } = await svc.from("rent_buddy_city_restrictions").insert(row);
+  return { error: error?.code === "23505" ? (await change()).error : error }; // a colleague saved the first one at this moment
+}
+
+const isClosedReport = (status: unknown) => status === "resolved" || status === "closed";
+/** Saves a report over the one the administrator saw. What a colleague did meanwhile stands, and the same save again is an answer. */
+async function saveSupportReport(res: any, client: any, id: string, sent: { status?: string; adminNotes?: string | null; seenUpdatedAt: unknown }) {
+  const read = () => client.from("rent_buddy_support_reports").select("id, status, admin_notes, updated_at").eq("id", id).maybeSingle();
+  const saved = (r: any) => (!sent.status || r.status === sent.status) && (sent.adminNotes === undefined || (sent.adminNotes || null) === (r.admin_notes || null));
+  const refuse = (r: any) => sendError(res, "conflict", `This report was changed meanwhile and is ${String(r.status).replace(/_/g, " ")} now, so nothing was saved. Look at it again before you decide.`);
+  const { data: report, error: unread } = await read();
+  if (unread) return sendError(res, "db_error", unread.message);
+  if (!report) return res.status(404).json({ error: "not_found" });
+  if (saved(report)) return res.json({ ok: true });
+  // An earlier app does not say what it has seen. One whose notes for a closed report leave out what stands there has not seen it.
+  if (sent.seenUpdatedAt === null && isClosedReport(report.status) && report.admin_notes && sent.adminNotes !== undefined && !(sent.adminNotes ?? "").includes(report.admin_notes.trim())) return refuse(report);
+  const patch: Record<string, unknown> = { updated_at: timeAfter(report.updated_at) };
+  if (sent.status) patch.status = sent.status;
+  if (sent.adminNotes !== undefined) patch.admin_notes = sent.adminNotes;
+  if (sent.status && isClosedReport(sent.status) !== isClosedReport(report.status)) patch.resolved_at = isClosedReport(sent.status) ? patch.updated_at : null;
+  let write = client.from("rent_buddy_support_reports").update(patch).eq("id", id).eq("status", report.status);
+  const seen = sent.seenUpdatedAt ?? report.updated_at;
+  if (seen) write = write.eq("updated_at", seen);
+  const { data: stored, error } = await write.select("id");
+  if (error) return sendError(res, "db_error", error.message);
+  if (affectedRows(stored) > 0) return res.json({ ok: true });
+  const { data: now, error: gone } = await read();
+  if (gone) return sendError(res, "db_error", gone.message);
+  if (!now) return res.status(404).json({ error: "not_found" });
+  return saved(now) ? res.json({ ok: true }) : refuse(now);
+}

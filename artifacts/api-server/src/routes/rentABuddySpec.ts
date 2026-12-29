@@ -1133,7 +1133,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
     }
   }
 
-  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const closed = pageClosedBy(before); if (closed) return res.status(409).json({ error: "invalid_state", message: closed === "paused" ? "This Buddy paused their own page, so nothing was changed. They can open it again themselves." : `This Buddy's page is ${closed}, so nothing was changed. If it should be open, use Reactivate under Buddies.` });
   const { data, error } = await serviceClient.from("rent_buddy_profiles")
     .update({
       admin_status: "active",
@@ -1141,7 +1141,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
       training_completed: true,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
+    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status).neq("risk_hold", true)
     .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message); if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["active", "active"], "admin");
@@ -1219,10 +1219,10 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
 
-  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const hold = before.risk_hold === true, unseen = holdNotSeen(req.body?.riskHold, before); if (unseen) return res.status(409).json({ error: "invalid_state", message: unseen });
   const { data, error } = await serviceClient.from("rent_buddy_profiles")
-    .update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() })
-    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
+    .update({ admin_status: "active", status: "active", risk_hold: false, updated_at: new Date().toISOString() }) // the hold is lifted with it, for whoever has read it
+    .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status).neq("risk_hold", !hold)
     .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
@@ -1233,10 +1233,10 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
     target_type: "buddy",
     target_id: buddyId,
     action: "unsuspended",
-    notes: note ?? null,
+    notes: hold ? [note, HOLD_LIFTED].filter(Boolean).join(" ") : note ?? null,
   });
 
-  return res.json({ buddy: data });
+  return res.json({ buddy: data, ...await stillClosedNote(serviceClient, (data as any).user_id) });
 }));
 
 // ── favorite / unfavorite ──────────────────────────────────────────────────────
@@ -1699,10 +1699,10 @@ router.post("/rent-a-buddy/admin/kill-switch", asyncHandler(async (req, res) => 
   // whose key is all-NULL. Every press INSERTed another global row: the switch
   // could be pressed but never lifted, and the duplicated key then made the
   // global control unreadable to getLaunchControl. See lib/rentBuddyLaunchControls.ts.
+  // A place with a control of its own does not look at that one. What stops every booking is the switch the booking gate reads first.
+  { const { error: notSwitched } = await pauseAllBookings(serviceClient, auth.user.id, !enabled); if (notSwitched) return sendError(res, "db_error", notSwitched.message); }
   const { data, error } = await upsertLaunchControlRow(
-    serviceClient,
-    normalizeLaunchControlKey({}),
-    {
+    serviceClient, normalizeLaunchControlKey({}), {
       enabled,
       notes: enabled ? "Kill switch lifted by admin" : "Kill switch activated by admin",
     },
@@ -2591,8 +2591,8 @@ function toOwnBuddyProfileRow(row: any) {
 const ADMIN_ONLY_SAFETY_EVENT = "venue_scam_complaint";
 
 /** The two states an administrator decides on, or null once it is answered that there is no such page. */
-async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string } | null> {
-  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status").eq("id", buddyId).maybeSingle();
+async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string; risk_hold?: boolean } | null> {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status, risk_hold").eq("id", buddyId).maybeSingle();
   if (error) sendError(res, "db_error", error.message);
   else if (!data) res.status(404).json({ error: "not_found" });
   return error ? null : data;
@@ -2603,10 +2603,24 @@ async function answerBuddyMeanwhile(res: any, serviceClient: any, id: string, wa
   const { data, error } = await serviceClient.from("rent_buddy_profiles").select("*").eq("id", id).maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
   if (!data) return res.status(404).json({ error: to === "admin" ? "not_found" : "profile_not_found" });
+  if (to === "admin" && wanted[0] === "active" && data.risk_hold === true) return res.status(409).json({ error: "invalid_state", message: holdNotSeen(false, data) });
   if (data.status === wanted[0] && (wanted[1] === undefined || data.admin_status === wanted[1])) {
     return res.json(to === "admin" ? { buddy: data } : { profile: toOwnBuddyProfileRow(data) });
   }
   return res.status(409).json({ error: "invalid_state", message: to === "admin"
     ? `This Buddy is ${data.status} by now, so nothing was changed. Look at the page again before you decide.`
     : "Your Buddy profile was changed meanwhile, so nothing was saved. Look at it again before you decide." });
+}
+
+import { HOLD_LIFTED, holdNotSeen, pageClosedBy, stillClosedNote } from "./rentABuddy.js"; import { invalidateGcCache, writeAuditLog } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
+
+/** Stops all bookings everywhere, or lifts that. The booking gate reads it before the control of any place. The row is made when it is missing. */
+async function pauseAllBookings(sc: any, adminId: string, paused: boolean): Promise<{ error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_global_controls")
+    .upsert({ id: 1, all_bookings_paused: paused, updated_by_admin_id: adminId, updated_at: new Date().toISOString() }, { onConflict: "id" }).select("id");
+  if (error) return { error };
+  if (affectedRows(data) === 0) return { error: { message: "The switch for all bookings was not stored." } };
+  invalidateGcCache();
+  await writeAuditLog(sc, { adminId, action: "global_controls_updated", metadata: { fields: { all_bookings_paused: paused }, by: "kill_switch" } });
+  return { error: null };
 }

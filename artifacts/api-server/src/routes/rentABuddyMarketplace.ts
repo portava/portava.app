@@ -1123,7 +1123,7 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
   const { user } = auth;
   const svc = sc() ?? auth.client;
   if (!await requireRentBuddyEnabled(svc, res)) return;
-
+  { const limits = await getUserLimits(svc, user.id); if (limits?.rent_buddy_disabled || limits?.traveler_booking_disabled) return res.status(403).json({ error: "access_limited", message: "Rent a Buddy access is limited while your account is under review." }); } // as in POST /rent-a-buddy/bookings
   const {
     city, lat, lng, category, desiredDate, desiredTime,
     durationMinutes, groupSize, budgetMinUsd, budgetMaxUsd,
@@ -2851,19 +2851,19 @@ router.post("/rent-a-buddy/admin/packages/:id/approve", async (req, res) => {
   if (!admin) return;
   const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
-  const { error: approveErr } = await svc.from("rent_buddy_packages")
+  const at = new Date().toISOString(), { data: approvedRows, error: approveErr } = await svc.from("rent_buddy_packages")
     .update({
       admin_review_status: "approved",
       admin_reviewed_by: admin.userId,
-      admin_reviewed_at: new Date().toISOString(),
+      admin_reviewed_at: at,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id);
-  if (approveErr) return sendError(res, 'db_error', approveErr.message);
+    .eq("id", req.params.id).eq("admin_review_status", "pending").select("id"); // a decision that somebody made before stands
+  if (approveErr) return sendError(res, 'db_error', approveErr.message); if (affectedRows(approvedRows) === 0) return answerPackageDecided(res, svc, req.params.id, "approved", admin.userId);
 
-  const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
+  const { error: auditErr } = await recordDecision(svc, {
     admin_id: admin.userId, target_type: "package", target_id: req.params.id, action: "package_approve", notes: req.body?.reason ?? null,
-  });
+  }, at);
   if (auditErr) logger.error({ err: auditErr }, "admin action audit insert failed (best-effort)");
 
   // Compass: buddy's approved package changes their feed ranking — invalidate their cache
@@ -2884,20 +2884,20 @@ router.post("/rent-a-buddy/admin/packages/:id/disable", async (req, res) => {
   if (!admin) return;
   const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
-  const { error: disableErr } = await svc.from("rent_buddy_packages")
+  const at = new Date().toISOString(), { data: disabledRows, error: disableErr } = await svc.from("rent_buddy_packages")
     .update({
       admin_review_status: "disabled",
       is_active: false,
       admin_reviewed_by: admin.userId,
-      admin_reviewed_at: new Date().toISOString(),
+      admin_reviewed_at: at,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id);
-  if (disableErr) return sendError(res, 'db_error', disableErr.message);
+    .eq("id", req.params.id).neq("admin_review_status", "disabled").select("id"); // from whatever it is: the stricter decision holds
+  if (disableErr) return sendError(res, 'db_error', disableErr.message); if (affectedRows(disabledRows) === 0) return answerPackageDecided(res, svc, req.params.id, "disabled", admin.userId);
 
-  const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
+  const { error: auditErr } = await recordDecision(svc, {
     admin_id: admin.userId, target_type: "package", target_id: req.params.id, action: "package_disable", notes: req.body?.reason ?? null,
-  });
+  }, at);
   if (auditErr) logger.error({ err: auditErr }, "admin action audit insert failed (best-effort)");
 
   // Compass: buddy's package was revoked — their ranking/availability changes
@@ -3052,13 +3052,13 @@ router.post("/rent-a-buddy/admin/users/:userId/force-public-meetup", async (req,
   if (!admin) return;
   const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
-  const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
-    user_id: req.params.userId,
+  const { error: limitErr } = await saveUserLimits(svc, req.params.userId, {
     public_meetup_required: true,
+  }, {
     reason: req.body?.reason ?? "Admin restriction",
-    created_by_admin_id: admin.userId,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
+    adminId: admin.userId,
+
+  });
   if (limitErr) return sendError(res, 'db_error', limitErr.message);
 
   const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
@@ -3074,14 +3074,14 @@ router.post("/rent-a-buddy/admin/users/:userId/force-full-in-app", async (req, r
   if (!admin) return;
   const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
-  const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
-    user_id: req.params.userId,
+  const { error: limitErr } = await saveUserLimits(svc, req.params.userId, {
     full_in_app_payment_required: true,
     cash_balance_disabled: true,
+  }, {
     reason: req.body?.reason ?? "Admin restriction",
-    created_by_admin_id: admin.userId,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
+    adminId: admin.userId,
+
+  });
   if (limitErr) return sendError(res, 'db_error', limitErr.message);
 
   const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
@@ -3100,15 +3100,15 @@ router.post("/rent-a-buddy/admin/restrictions/city-category", async (req, res) =
   const { city, category, disableDepositCash, requirePublicMeetup, requireFullInApp, reason } = req.body ?? {};
   if (!city) return sendError(res, 'invalid_payload', "city is required.");
 
-  const { error: restrictionErr } = await svc.from("rent_buddy_city_restrictions").upsert({
+  const { error: restrictionErr } = await saveCityRestriction(svc, {
     city,
-    category: category ?? null,
+    category: category || null,
     disable_deposit_cash: disableDepositCash ?? false,
     require_public_meetup: requirePublicMeetup ?? false,
     require_full_in_app: requireFullInApp ?? false,
     reason: reason ?? null,
     created_by: admin.userId,
-  }, { onConflict: "city,category" });
+  });
   if (restrictionErr) return sendError(res, 'db_error', restrictionErr.message);
 
   // Compass: city/category restriction immediately invalidates all affected buddy caches.
@@ -3226,7 +3226,7 @@ async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: strin
   return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
 }
 
-import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js";
+import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js"; import { recordDecision, saveCityRestriction, saveUserLimits } from "./rentABuddy.js"; import { affectedRows } from "../lib/affectedRows.js";
 /** One package by its id: while the offer is open to the reader and staff approved the package; the Buddy, administrators and whoever booked it always. */
 async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<boolean> {
   const audience = await offerAudience(svc, pkg.buddy_id, viewerId);
@@ -3240,4 +3240,16 @@ async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<bool
 /** "Show my Buddy profile more often" off: ranked as if not featured and no ambassador (whose level below that is elite). */
 function withoutBuddyLift(row: any) {
   return { ...row, featured: false, city_ambassador: false, buddy_level: row.buddy_level === "city_ambassador" ? "elite" : row.buddy_level };
+}
+
+/** Nothing was stored about this package: it is decided already. The same decision is an answer. */
+async function answerPackageDecided(res: any, svc: any, id: string, wanted: "approved" | "disabled", adminId: string) {
+  const { data, error } = await svc.from("rent_buddy_packages").select("admin_review_status, admin_reviewed_by, admin_reviewed_at").eq("id", id).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return sendError(res, "not_found", "There is no such package.");
+  if (data.admin_review_status === wanted) {
+    await recordDecision(svc, { admin_id: data.admin_reviewed_by ?? adminId, target_type: "package", target_id: id, action: wanted === "approved" ? "package_approve" : "package_disable", notes: null }, data.admin_reviewed_at, ["package_approve", "package_disable"]);
+    return res.json({ ok: true });
+  }
+  return sendError(res, "conflict", `This package is ${data.admin_review_status === "pending" ? "waiting for a decision" : data.admin_review_status} by now, so nothing was changed. Look at it again before you decide.`);
 }

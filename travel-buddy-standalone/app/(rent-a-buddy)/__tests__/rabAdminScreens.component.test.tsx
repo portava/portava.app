@@ -142,7 +142,7 @@ describe('review moderation', () => {
     const { findByTestId, getByText } = await render(<AdminReviews />);
     await fireEvent.press(await findByTestId('review-approve-rv1', {}, { timeout: 5000 }));
     expect(getByText('Great guide')).toBeTruthy();
-    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith('rv1'));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith('rv1', 'pending_moderation'));
     await waitFor(() => expect(mockReviews).toHaveBeenCalledTimes(2));
   });
 

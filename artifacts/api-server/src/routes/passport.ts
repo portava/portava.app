@@ -6,7 +6,7 @@ import { getServiceClient } from "../lib/supabase";
 import { stampOverlayCol, feedVariantCol } from "../lib/postMediaOverlay";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { resolveProfileVisibility, extractBearerToken } from "../lib/profileVisibility";
-import { nameVisibleFor } from "../lib/publicIdentity";
+import { nameVisibleFor } from "../lib/publicIdentity"; import { withoutLimited } from "../lib/buddyOfferAudience.js";
 import type { StampPalette } from "../lib/stamps/composition/identities";
 import {
   toPrivateProfilePreview,
@@ -332,7 +332,7 @@ router.get("/users/:username/passport", async (req, res) => {
       .eq("admin_status", "active")
       .maybeSingle();
 
-    if (bp) {
+    if (bp && (await withoutLimited(sc, viewerId, [bp], () => targetId))?.length) { // nor the offer of somebody an administrator closed
       // available_now lives on rent_buddy_profiles itself (not rent_buddy_availability)
       const { data: avail } = await sc
         .from("rent_buddy_profiles")

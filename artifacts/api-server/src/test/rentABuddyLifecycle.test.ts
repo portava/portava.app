@@ -392,7 +392,7 @@ function makeApplyClient(
       update: () => b,
       delete: () => b,
       eq: (col: string, val: string) => { eqArgs[col] = String(val); return b; },
-      neq: () => b,
+      neq: () => b, in: () => b,
       ilike: () => b,
       is: () => b,
       gte: () => b,

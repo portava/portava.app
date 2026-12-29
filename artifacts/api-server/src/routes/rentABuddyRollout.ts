@@ -511,7 +511,7 @@ export async function checkRentBuddyAccess(opts: {
 
 // ── Audit log helper ───────────────────────────────────────────────────────────
 
-async function writeAuditLog(sc: any, opts: {
+export async function writeAuditLog(sc: any, opts: {
   adminId: string;
   action: string;
   cityRolloutId?: string | null;
@@ -675,23 +675,25 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { overrideReason } = req.body ?? {};
-
-  const { data: rollout } = await admin.sc
+  // fromStatus: what the administrator saw. An earlier app does not send it.
+  const { overrideReason, fromStatus } = req.body ?? {};
+  const { data: rollout, error: unread } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .select("*")
     .eq("id", req.params.id)
     .maybeSingle();
-
+  if (unread) return sendError(res, "db_error", unread.message);
   if (!rollout) return sendError(res, "not_found", "City rollout not found");
-
   const current: CityRolloutStatus = (rollout as any).status;
+
+  if (fromStatus != null && fromStatus !== current)
+    return nextStatus(fromStatus) === current ? res.json({ ok: true, fromStatus, toStatus: current }) : cityMovedOn(res, current); // the same press again, or an old screen
   const next = nextStatus(current);
   if (!next) {
     return res.status(409).json({ error: "no_next_status", message: `City is already at ${current} — cannot advance further.` });
   }
 
-  // Advancing to public_mvp requires QA checklist passed (or admin override with reason)
+  let overridden = false; // Advancing to public_mvp requires QA checklist passed (or admin override with reason)
   if (next === "public_mvp") {
     const { data: checklist } = await admin.sc
       .from("rent_buddy_launch_checklists")
@@ -727,23 +729,21 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
       // failed checklist was impossible before and is now possible for an admin who
       // supplies an overrideReason. That is the intended escape hatch finally
       // working, and it remains audit-logged below.
-      await writeAuditLog(admin.sc, {
-        adminId:       admin.userId,
-        action:        "qa_override",
-        cityRolloutId: req.params.id,
-        fromStatus:    current,
-        toStatus:      next,
-        overrideReason,
-      });
+      overridden = true;
     }
   }
 
   const now = new Date().toISOString();
-  const { error: advanceError } = await admin.sc
+  const { data: advanced, error: advanceError } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .update({ status: next, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+    .eq("id", req.params.id).eq("status", current).select("id"); // only from the status the decision was made about
   if (advanceError) return sendError(res, "db_error", advanceError.message);
+  if (affectedRows(advanced) === 0) {
+    const by = await cityStatusNow(admin.sc, req.params.id); if (by.error) return sendError(res, "db_error", by.error.message);
+    return fromStatus === current && by.status === next ? res.json({ ok: true, fromStatus, toStatus: next }) : cityMovedOn(res, by.status);
+  }
+  if (overridden) await writeAuditLog(admin.sc, { adminId: admin.userId, action: "qa_override", cityRolloutId: req.params.id, fromStatus: current, toStatus: next, overrideReason });
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -765,20 +765,20 @@ router.post("/admin/rent-buddy/rollout/cities/:id/pause", asyncHandler(async (re
 
   const { reason } = req.body ?? {};
 
-  const { data: rollout } = await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .select("status")
-    .eq("id", req.params.id)
-    .maybeSingle();
-
-  if (!rollout) return sendError(res, "not_found", "City rollout not found");
-  const current: CityRolloutStatus = (rollout as any).status;
-
-  const now = new Date().toISOString();
-  { const { error: refused } = await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .update({ status: "paused", status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id); if (refused) return sendError(res, "db_error", refused.message); }
+  // A pause holds against whatever comes in between, except a stricter state: it is stored over the status that was read, and read again when that changed.
+  let current: CityRolloutStatus, now: string;
+  for (let tries = 1; ; tries += 1) {
+    const by = await cityStatusNow(admin.sc, req.params.id);
+    if (by.error) return sendError(res, "db_error", by.error.message);
+    if (!by.status) return sendError(res, "not_found", "City rollout not found");
+    if (by.status === "paused") return res.json({ ok: true, fromStatus: "paused", toStatus: "paused" });
+    if (by.status === "suspended" || by.status === "disabled") return cityMovedOn(res, by.status); // Resume would open it
+    current = by.status; now = new Date().toISOString();
+    const { data: stored, error: refused } = await admin.sc.from("rent_buddy_city_rollouts").update({ status: "paused", status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
+      .eq("id", req.params.id).eq("status", current).select("id");
+    if (refused) return sendError(res, "db_error", refused.message);
+    if (affectedRows(stored) > 0) break;
+    if (tries === 5) return cityMovedOn(res, (await cityStatusNow(admin.sc, req.params.id)).status); }
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -786,7 +786,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/pause", asyncHandler(async (re
     cityRolloutId: req.params.id,
     fromStatus:    current,
     toStatus:      "paused",
-    metadata:      { reason: reason ?? null },
+    metadata:      { reason: reason ?? null, statusChangedAt: now }, // Resume finds this pause by it
   });
 
   return res.json({ ok: true, fromStatus: current, toStatus: "paused" });
@@ -797,35 +797,35 @@ router.post("/admin/rent-buddy/rollout/cities/:id/resume", asyncHandler(async (r
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { resumeStatus } = req.body ?? {};
-
-  const { data: rollout } = await admin.sc
+  const { resumeStatus, overrideReason, chosen } = req.body ?? {}; // chosen: the administrator was asked where to
+  if (resumeStatus != null && !STATUS_ORDER.includes(resumeStatus)) return sendError(res, "invalid_payload", "There is no such status to resume to.");
+  const { data: rollout, error: unread } = await admin.sc
     .from("rent_buddy_city_rollouts")
-    .select("status, city")
+    .select("status, city, status_changed_at")
     .eq("id", req.params.id)
     .maybeSingle();
-
+  if (unread) return sendError(res, "db_error", unread.message);
   if (!rollout) return sendError(res, "not_found", "City rollout not found");
-  const current: CityRolloutStatus = (rollout as any).status;
-
+  const current: CityRolloutStatus = (rollout as any).status, lastStep = await lastStatusStep(admin.sc, req.params.id, (rollout as any).status_changed_at); if (lastStep.error) return sendError(res, "db_error", lastStep.error.message);
   if (current !== "paused") {
+    if (lastStep.step?.action === "city_resumed" && lastStep.step.to_status === current) return res.json({ ok: true, fromStatus: "paused", toStatus: current }); // the same press again
     return res.status(409).json({ error: "not_paused", message: `City is not paused (current: ${current})` });
   }
-
-  const target: CityRolloutStatus = resumeStatus ?? "public_mvp";
-  const now = new Date().toISOString();
-  const { error: resumeError } = await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .update({ status: target, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
-  if (resumeError) return sendError(res, "db_error", resumeError.message);
+  const to = await whereToResume(admin.sc, res, req.params.id, lastStep.step, resumeStatus, overrideReason, chosen === true); if (!to) return;
+  const { target } = to, now = new Date().toISOString();
+  let write = admin.sc.from("rent_buddy_city_rollouts").update({ status: target, status_changed_at: now, status_changed_by: admin.userId, updated_at: now }).eq("id", req.params.id).eq("status", "paused");
+  if ((rollout as any).status_changed_at) write = write.eq("status_changed_at", (rollout as any).status_changed_at); // this pause, not a later one
+  const { data: resumed, error: resumeError } = await write.select("id");
+  if (resumeError) return sendError(res, "db_error", resumeError.message); if (affectedRows(resumed) === 0) { const by = await cityStatusNow(admin.sc, req.params.id); if (by.error) return sendError(res, "db_error", by.error.message);
+    return by.status === target ? res.json({ ok: true, fromStatus: "paused", toStatus: target }) : cityMovedOn(res, by.status); }
+  if (to.override) await writeAuditLog(admin.sc, { adminId: admin.userId, action: "qa_override", cityRolloutId: req.params.id, fromStatus: current, toStatus: target, overrideReason: to.override });
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
     action:        "city_resumed",
     cityRolloutId: req.params.id,
     fromStatus:    current,
-    toStatus:      target,
+    toStatus:      target, metadata: { statusChangedAt: now },
   });
   if (target === "public_mvp") void notifyCityOpened(admin.sc, (rollout as any).city); // for those who joined while it was paused
 
@@ -1522,4 +1522,60 @@ async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
 /** /rent-a-buddy/available-now leaves out who does not want to be recommended, so a count that announces it does too. */
 async function howManyAreShown(sc: NonNullable<ReturnType<typeof getServiceClient>>, rows: any[] | null): Promise<number> {
   return (await onlySuggestable(sc, "", rows ?? [], (row) => ({ type: "buddy", personId: row.user_id }))).length;
+}
+
+import { affectedRows } from "../lib/affectedRows.js"; // at the foot: every cited line above keeps its number
+
+/** All Rent a Buddy bookings are stopped, or it cannot be read whether they are. For places that say whether somebody can book. */
+export async function allBookingsPaused(sc: any): Promise<boolean> {
+  return (await getGlobalControls(sc)).all_bookings_paused === true;
+}
+
+async function cityStatusNow(sc: any, id: string): Promise<{ status: CityRolloutStatus | null; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_city_rollouts").select("status").eq("id", id).maybeSingle();
+  return { status: data?.status ?? null, error };
+}
+
+/** Nothing was stored: the city is not in the status this decision was made about. */
+function cityMovedOn(res: any, status: string | null) {
+  if (!status) return sendError(res, "not_found", "City rollout not found");
+  const word = status === "public_mvp" ? "open to everybody" : status.replace(/_/g, " ");
+  return sendError(res, "conflict", `This city is ${word}, so nothing was changed. Look at it again before you decide.`);
+}
+
+/** The recorded step that brought the city into its present status, or null: it came there in another way, or the record is missing. */
+async function lastStatusStep(sc: any, id: string, changedAt: string | null): Promise<{ step: any | null; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_launch_audit_logs").select("action, from_status, to_status, metadata, created_at")
+    .eq("city_rollout_id", id).in("action", ["city_paused", "city_resumed", "city_status_advanced"]).order("created_at", { ascending: false }).limit(1);
+  const step = Array.isArray(data) ? data[0] : null, at = Date.parse(changedAt ?? "");
+  if (error || !step) return { step: null, error };
+  // A record from before the moment was kept in it follows its change within a minute.
+  const same = step.metadata?.statusChangedAt ? Date.parse(step.metadata.statusChangedAt) === at : Math.abs(Date.parse(step.created_at) - at) < 60_000;
+  return { step: same ? step : null, error: null };
+}
+
+/**
+ * Back to where the city was before this pause, never further: an earlier app always asks for public_mvp. Opening it to
+ * everybody takes the checklist or a reason, as Advance does. Null: refused, and answered.
+ */
+async function whereToResume(sc: any, res: any, id: string, step: any, asked: CityRolloutStatus | null | undefined, overrideReason: unknown, chosen: boolean): Promise<{ target: CityRolloutStatus; override: string | null } | null> {
+  const before: CityRolloutStatus | null = step?.action === "city_paused" && STATUS_ORDER.includes(step.from_status) ? step.from_status : null;
+  const target = before && (asked == null || STATUS_ORDER.indexOf(asked) > STATUS_ORDER.indexOf(before)) ? before : asked;
+  const reason = typeof overrideReason === "string" ? overrideReason.trim() : "";
+  if (!target || (!before && target === "public_mvp" && !chosen && !reason)) {
+    res.status(409).json({ error: "resume_status_needed", message: "It is not recorded where this city was before the pause, so nothing was changed. Choose the status it goes back to." });
+    return null;
+  }
+  if (target !== "public_mvp") return { target, override: null };
+  const qa = await checklistOf(sc, id);
+  if (qa.error) { sendError(res, "db_error", qa.error.message); return null; }
+  if (qa.passed || reason) return { target, override: qa.passed ? null : reason };
+  res.status(409).json({ error: "qa_not_passed", message: "The QA checklist of this city is not passed, so it was not opened to everybody again. Give a reason to open it anyway. The reason is recorded.", checklistStatus: qa.status });
+  return null;
+}
+
+/** Whether the city's checklist lets it open to everybody. */
+async function checklistOf(sc: any, id: string): Promise<{ passed: boolean; status: string; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_launch_checklists").select("*").eq("city_rollout_id", id).maybeSingle();
+  return { passed: !error && !!data && allChecklistItemsPassed(data) && data.checklist_status === "passed", status: data?.checklist_status ?? "missing", error };
 }

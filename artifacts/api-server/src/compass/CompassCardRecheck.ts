@@ -21,7 +21,7 @@ import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { inGoodStanding } from "./CompassItemStanding.js";
 import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
 import { isGovernedBySafeReturn, offeredDuring, readSafetyAttention } from "./CompassSafetyAttention.js";
-import { isLiveOffer, OFFER_STATE_COLUMNS } from "../lib/buddyOfferAudience.js";
+import { isLiveOffer, OFFER_STATE_COLUMNS, withoutLimited } from "../lib/buddyOfferAudience.js";
 import { maySuggest } from "../lib/chosenVisibility.js";
 import { readManyCompassChoices, type CompassChoices } from "../lib/compassChoices.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
@@ -99,8 +99,8 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
       return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r), place: { city: r.city }, category: r.category }));
     }
     case "buddy":
-      return (await rowsOf(db.from("rent_buddy_profiles").select(`user_id, categories, ${OFFER_STATE_COLUMNS}`).in("user_id", ids)))
-        .filter(isLiveOffer).map((r) => ({ id: r.user_id, author: r.user_id, item: recommendedBuddy(r) }));
+      return (await notClosed(db, viewer, (await rowsOf(db.from("rent_buddy_profiles").select(`user_id, categories, ${OFFER_STATE_COLUMNS}`).in("user_id", ids)))
+        .filter(isLiveOffer))).map((r) => ({ id: r.user_id, author: r.user_id, item: recommendedBuddy(r) }));
     case "place":
       return (await rowsOf(db.from("discovery_places").select("id, submitted_by, status, name, category, place_type, city").in("id", ids)))
         .filter((r) => r.status === "active")
@@ -148,4 +148,11 @@ export async function cardsStillShown(db: SupabaseClient, viewer: CardViewer, ca
   } catch {
     return null;
   }
+}
+
+/** Without the Buddies whom an administrator closed. Throws when that could not be read: "cannot tell" is not "withdrawn". */
+async function notClosed(db: SupabaseClient, viewer: string, rows: Row[]): Promise<Row[]> {
+  const open = await withoutLimited(db, viewer, rows, (row) => row.user_id);
+  if (!open) throw new Error("whether these Buddies are closed could not be read");
+  return open;
 }

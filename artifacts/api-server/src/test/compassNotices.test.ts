@@ -231,6 +231,8 @@ describe("a buddy", () => {
     ["the buddy does not want to be found", () => save({ rent_buddy_discoverable: false }, GUIDE)],
     ["the listing is not approved", () => { listing().admin_status = "pending"; }],
     ["the listing is held", () => { listing().risk_hold = true; }],
+    ["an administrator closed the buddy", () => { db.tables.rent_buddy_user_limits = [{ user_id: GUIDE, rent_buddy_disabled: true, buddy_disabled: false }]; }],
+    ["whether the buddy is closed cannot be read", () => { db.unreadable.add("rent_buddy_user_limits"); }],
     ["there is no free day this week", () => { db.tables.rent_buddy_availability![0]!.date = at(20 * DAY).slice(0, 10); }],
     ["the buddy is suspended", () => { db.tables.profiles!.find((p) => p.id === GUIDE)!.user_account_states = [{ state: "suspended", expires_at: null }]; }],
     ["I want no buddy suggestions", () => { db.tables.compass_settings = [{ user_id: ME, show_buddy_recommendations: false }]; }],
