@@ -188,6 +188,21 @@ describe('ForYouTab — pull-to-refresh', () => {
     expect(await screen.findByTestId('discovery-event-posts-rail-refused')).toBeTruthy();
   });
 
+  it('asks as the list on screen, and a refresh or leaving it stops the read before', async () => {
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: true, data: { places: [MOCK_PLACE], total: 1 } });
+    const view = await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+    const scroll = await screen.findByTestId('main-scroll');
+    mockGetDiscoveryPlaces.mockReturnValue(new Promise(() => {}));
+    const request = (n: number) => mockGetDiscoveryPlaces.mock.calls[n][14];
+    await act(async () => { scroll.props.refreshControl.props.onRefresh(); });
+    await act(async () => { scroll.props.refreshControl.props.onRefresh(); });
+    expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(3);
+    for (const n of [0, 1, 2]) expect(request(n)).toEqual({ onScreen: true, signal: expect.any(AbortSignal) });
+    expect([request(1).signal.aborted, request(2).signal.aborted]).toEqual([true, false]);
+    await view.unmount();
+    expect(request(2).signal.aborted).toBe(true);
+  });
+
   it('tells Discover when the list has left its top', async () => {
     const tell = jest.fn();
     await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} onAwayFromTop={tell} />);

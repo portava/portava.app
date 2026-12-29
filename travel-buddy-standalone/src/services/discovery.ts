@@ -7,7 +7,7 @@ import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
-import { requestDeadline } from '../lib/requestDeadline.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts'; import { beginVisiblePage, readInBackground, visiblePagesSettled } from './discoveryRequests.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
@@ -780,6 +780,8 @@ export async function getDiscoveryPlaces(
    */
   emitSignal = false,
   walk?: string,
+  /** `signal` stops the read. `onScreen` says the traveller is looking at this list, so it goes before the badges. */
+  request?: { signal?: AbortSignal; onScreen?: boolean },
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string; restart?: boolean }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
@@ -805,7 +807,7 @@ export async function getDiscoveryPlaces(
   });
   if (walk) params.set('walk', walk);
   const requested = currentDiscoveryScope();
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, request?.signal); const endVisiblePage = request?.onScreen ? beginVisiblePage() : undefined;
   try {
     const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -868,11 +870,11 @@ export async function getDiscoveryPlaces(
     return { ok: true, data };
   } catch {
     return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
-  } finally { deadline.dispose(); }
+  } finally { deadline.dispose(); endVisiblePage?.(); }
 }
 
 /**
- * Fetch total result counts for every countable Discovery category in parallel.
+ * Fetch total result counts for every countable Discovery category, after the page on screen and two at a time.
  * Match tab filters and the selected destination centre. Personal coordinates
  * used only for nearest sorting are not needed for counts.
  * Skips `for_you` — the personalised feed has no stable total count.
@@ -892,7 +894,7 @@ export async function getDiscoveryCategoryCounts(
   ageFilter?: DiscoveryAgeFilter | null,
   customMinAge?: number | null,
   customMaxAge?: number | null,
-  lat?: number | null, lng?: number | null,
+  lat?: number | null, lng?: number | null, signal?: AbortSignal,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -900,7 +902,8 @@ export async function getDiscoveryCategoryCounts(
   if (contextMode === 'in_city' && (!ageFilter || ageFilter === 'any') &&
       !filters.openNow && filters.minRating == null && !filters.sortBy && !filters.intentMode &&
       (viewer === undefined || viewer === viewerKeyForToken(null))) {
-    const batch = await readCategoryBatch(destination, filters.radiusKm, lat, lng, true);
+    await visiblePagesSettled(); // one request here, but the server makes it a search for each category
+    const batch: DiscoveryCountsResult | undefined = signal?.aborted ? { counts: {} } : await readCategoryBatch(destination, filters.radiusKm, lat, lng, true, signal);
     if (batch) {
       const counts: Partial<Record<DiscoveryCategory, number>> = {};
       if (refusedEverything(batch.refusal)) return counts;
@@ -912,14 +915,17 @@ export async function getDiscoveryCategoryCounts(
       return counts;
     }
   }
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng),
-    ),
-  );
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
-  results.forEach((result, i) => {
-    if (result.status !== 'fulfilled' || !result.value.ok) return;
+  // The badges are no longer read in one moment, so one row must not mix the counts of two accounts.
+  let countedFor = currentDiscoveryScope().viewer;
+  const wanted = () => {
+    countedFor ??= currentDiscoveryScope().viewer; // the first token of a cold start names the viewer
+    return !signal?.aborted && currentDiscoveryScope().viewer === countedFor;
+  };
+  await readInBackground(COUNTABLE_CATEGORIES, wanted, async (category) => {
+    const result = await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, undefined, undefined, false, undefined, { signal });
+    if (!result.ok) return;
     // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
     // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
     // category the server never read contribute a real-looking ZERO — and the
@@ -931,10 +937,10 @@ export async function getDiscoveryCategoryCounts(
     // An ABSENT key is the only honest value this return type can carry for
     // "not counted". `coverage: "partial"` is NOT this case — the total it
     // carries is reported if valid, under the same rules as the batch.
-    const { refusal, total } = result.value.data;
-    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[COUNTABLE_CATEGORIES[i]] = total;
+    const { refusal, total } = result.data;
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[category] = total;
   });
-  return counts;
+  return wanted() ? counts : {};
 }
 
 /**
@@ -968,14 +974,14 @@ export async function getDiscoveryCategoryCountsBatch(
 
 async function readCategoryBatch(
   destination: string, radiusKm: number, lat: number | null | undefined,
-  lng: number | null | undefined, guestOnly: boolean,
+  lng: number | null | undefined, guestOnly: boolean, signal?: AbortSignal,
 ): Promise<DiscoveryCountsResult | undefined> {
   const base = apiBase();
   if (!base) return { counts: {} };
   const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', searchCentre(lat));
   if (lng != null) params.set('lng', searchCentre(lng));
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS, signal);
   try {
     const requested = currentDiscoveryScope();
     const token = await deadline.wait(freshToken);
