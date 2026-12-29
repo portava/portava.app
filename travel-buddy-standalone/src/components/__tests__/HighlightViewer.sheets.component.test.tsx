@@ -272,4 +272,33 @@ describe('a reply', () => {
     await wait(1000);
     expect([sent(), closed.mock.calls.length, ...mockPushed]).toEqual([[['two', 'ben', 'For Ben']], 1, '/messages/thread']);
   });
+
+  it.each([
+    ['the end of the video', () => act(async () => { mockVideo.ends(); })],
+    ['"Next"', () => pressLabel('Next highlight')],
+  ] as const)('sent under the last video, which runs on: %s closes nothing a second time', async (_name, then) => {
+    await render(<HighlightViewer visible highlights={[highlight('one', 'ana', 'video/mp4')]} currentUserId="me" onClose={closed} />);
+    await wait(MOVE_MS + 40);
+    await pressLabel('Reply to this highlight');
+    await type('Lovely!');
+    await pressLabel('Send');
+    await wait(200);
+    expect([mockVideo.plays, closed.mock.calls.length]).toEqual([true, 1]);
+    await then();
+    await wait(1000);
+    expect([sent(), closed.mock.calls.length, ...mockPushed]).toEqual([[['one', 'ana', 'Lovely!']], 1, '/messages/thread']);
+  });
+
+  it('a viewer that is opened again after a sent reply closes by itself again', async () => {
+    await open(highlight('one', 'ana', 'video/mp4'));
+    await pressLabel('Reply to this highlight');
+    await type('Lovely!');
+    await pressLabel('Send');
+    await wait(3 * MOVE_MS);
+    await act(async () => { show(true); });
+    await wait(MOVE_MS + 40);
+    await act(async () => { mockVideo.ends(); });
+    await wait(3 * MOVE_MS);
+    expect(closed.mock.calls.length).toBe(2);
+  });
 });

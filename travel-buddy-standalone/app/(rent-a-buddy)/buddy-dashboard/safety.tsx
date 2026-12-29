@@ -14,8 +14,8 @@ import {
   getMyRequests, reportBooking, endBookingEarly, feelUnsafe, confirmCashBalance,
   type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
-import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
-import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whoAndWhen, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts, whoIsThere } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
 import { showClock } from '../../../src/lib/meetupTime.ts';
 
 const REPORT_AGAIN = 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
@@ -29,7 +29,7 @@ const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(
 const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${showClock(b.booking.startTime, 'numeric')}.` : ''}`;
 type Found = SafetyChoice<BuddyBooking>;
 /** Nothing is asked only about this one: the rule is certain, and the session took place. */
-const sure = (b: Found) => b.certain && hasBegun(b);
+const sure = (b: Named & { certain: boolean }) => b.certain && hasBegun(b);
 /** Another booking to choose, and what is done with it. */
 type Choosing = { title: string; about: string; confirm: string; list: Named[]; go: (chosen: Named) => void };
 /** The same choice in dialogs, one booking after the other, for when the screen with the sheet is gone. */
@@ -39,9 +39,22 @@ function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
   ]);
 }
 /** What the person was shown when they opened an action. It is sent about exactly that, whatever is read meanwhile. */
-type Shown = { found: Found | null | undefined; account: string | undefined };
-/** Whom a form was sent about; a new one for each time. */
-type SentAbout = { travelerId?: string };
+type Shown = { found: Named & { certain: boolean } | null | undefined; account: string | undefined; /** The person chose it, so nothing is asked about it. */ chosen?: true };
+/** What a person wrote, and about which booking; none while that is not known. */
+type Written = { about?: Named; reason: string; detail: string };
+/** Texts about one booking in one form, each kept. The last reason is the chosen one; another one stands in words before its text. */
+function together(all: Written[]): { reason: string; detail: string } {
+  const reason = all.map((w) => w.reason).filter(Boolean).slice(-1)[0] ?? '';
+  return { reason, detail: all.map((w) => [w.reason !== reason && w.reason, w.detail].filter(Boolean).join(': ')).filter(Boolean).join('\n') };
+}
+/** The old words are gone: emptied, both ends replaced, or down to one letter in one step, as when a person selects everything and types. */
+function writtenAnew(before: string, next: string): boolean {
+  if (!before) return false;
+  const left = [...next].length;
+  return (left <= 1 && [...before].length - left > 1) || (next[0] !== before[0] && next.slice(-1) !== before.slice(-1));
+}
+/** Goes on for the account that began it. Another one that signed in meanwhile does nothing with its words or its booking. */
+const onlyFor = (account: string | undefined, go: (which: Named) => void) => (which: Named) => { if (whoIsThere(account) !== 'another') go(which); };
 
 const REPORT_REASONS = [
   'Harassment or disrespectful behaviour',
@@ -74,8 +87,9 @@ function ReasonSheet({
   onConfirm,
   plain,
   sent = 0,
-  person,
+  named,
   sentAbout,
+  onShow,
 }: {
   visible: boolean;
   title: string;
@@ -91,20 +105,34 @@ function ReasonSheet({
   plain?: boolean;
   /** How many were sent. What was sent is not there for the next one. */
   sent?: number;
-  /** Who it is about, once that is known. Words about one person are never in the form about another. */
-  person?: string;
-  /** Whom the words were last sent about. If that failed they are kept, and are about that person, whoever the form named. */
-  sentAbout?: SentAbout;
+  /** The booking it is about, once that is known. Words about one booking are never in the form about another: they are set aside, and lead back to their own form. */
+  named?: Named | null;
+  /** What the words were last sent about; a new one for each time. If that failed they are kept, and are about that booking, whichever the form named. */
+  sentAbout?: Named;
+  /** Opens the form about the booking of words that were set aside. */
+  onShow?: (about: Named) => void;
 }) {
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState('');
+  const [picked, setPicked] = useState(false); // the reason was chosen since the form was last sent
   const insets = useSafeAreaInsets();
   /** The next time it may be about another person. What could not be sent stays, to try again. */
   const clear = () => { setReason(''); setDetail(''); setWhom(undefined); };
   useEffect(clear, [sent]);
-  const [whom, setWhom] = useState(person); // whom the words are about; without words nobody
-  useEffect(() => { if (sentAbout) setWhom(sentAbout.travelerId); }, [sentAbout]);
-  if (person && person !== whom) { if (whom) clear(); setWhom(person); } // while the booking is not known they stay
+  const [whom, setWhom] = useState<Named>(), [aside, setAside] = useState<Written[]>([]); // the booking the words are about; without words none
+  const [old, setOld] = useState(''); // the words that were in the form when it was last sent about that booking
+  useEffect(() => { if (sentAbout) { setWhom(sentAbout); setOld(detail); } }, [sentAbout]);
+  const isNamed = (b?: Named) => b?.booking.id === named?.booking.id;
+  if (named && (!isNamed(whom) || aside.some((w) => isNamed(w.about)))) { // while the booking is not known they stay
+    const all = [...aside, { about: whom, reason, detail }], here = all.filter((w) => !w.about || isNamed(w.about));
+    setAside(all.filter((w) => !here.includes(w) && (w.reason || w.detail)));
+    const kept = together(here); setReason(kept.reason); setDetail(kept.detail); setWhom(named);
+  }
+  /** Once nothing of the old words is left, the new ones are about no booking yet, and the old reason goes with the old words. A reason that was sent without words keeps its booking, whatever is typed and removed after it. */
+  const write = (next: string) => {
+    if (whom && !named && old.trim() && writtenAnew(detail, next)) { setWhom(undefined); if (!picked) setReason(''); }
+    setDetail(next);
+  };
   const close = () => { clear(); onClose(); };
 
   return (
@@ -119,11 +147,16 @@ function ReasonSheet({
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
+          {(whom || !(reason || detail)) && aside.map((w, i) => (
+            <Pressable key={i} style={modal.aside} accessibilityRole="button" onPress={() => onShow?.(w.about!)}>
+              <Text style={modal.asideText}>{`What you wrote about the booking ${whoAndWhen(w.about!.booking)} is still here. Open it`}</Text>
+            </Pressable>
+          ))}
           {reasons.map((r) => (
             <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }}
               key={r}
               style={[modal.option, reason === r && modal.optionActive]}
-              onPress={() => setReason(r)}
+              onPress={() => { setReason(r); setPicked(true); }}
             >
               <View style={[modal.radio, reason === r && modal.radioOn]}>
                 {reason === r && <View style={modal.radioDot} />}
@@ -134,7 +167,7 @@ function ReasonSheet({
           {!plain && <DraftInput saved=""
             style={modal.input}
             value={detail}
-            onChangeText={setDetail}
+            onChangeText={write}
             placeholder="Add any additional details (optional)…" accessibilityLabel="Additional details (optional)"
             placeholderTextColor={color.mute}
             multiline
@@ -142,7 +175,7 @@ function ReasonSheet({
           <TravelButton
             label={confirmLabel}
             variant={reason ? confirmVariant : 'ghost'}
-            onPress={() => reason && onConfirm(reason, detail)}
+            onPress={() => { if (reason) { setPicked(false); if (named) setOld(detail); onConfirm(reason, detail); } }}
             full
           />
         </FormScrollView>
@@ -190,8 +223,8 @@ function SafetyActionButton({
 
 export default function BuddySafetyTools() {
   const insets = useSafeAreaInsets();
-  const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0), [reportAbout, setReportAbout] = useState<SentAbout>();
-  const [endOpen, setEndOpen] = useState<Shown | null>(null), [endsSent, setEndsSent] = useState(0), [endAbout, setEndAbout] = useState<SentAbout>();
+  const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0), [reportAbout, setReportAbout] = useState<Named>();
+  const [endOpen, setEndOpen] = useState<Shown | null>(null), [endsSent, setEndsSent] = useState(0), [endAbout, setEndAbout] = useState<Named>();
   const [choosing, setChoosing] = useState<Choosing | null>(null);
 
   // Which booking these tools are about is told by pickSafetyBooking, the one rule for it. The list is read when the
@@ -270,6 +303,20 @@ export default function BuddySafetyTools() {
     return null;
   }
 
+  /** Whose words the forms hold: another login finds none, nor whom they were about. Signed out for a moment, the same person finds them again. */
+  const [writer, setWriter] = useState<string>(), here = currentAccountKey();
+  if (here?.startsWith('u:') && here !== writer) {
+    setWriter(here);
+    if (writer) { setReportAbout(undefined); setEndAbout(undefined); setChoosing(null); }
+    const own = (open: Shown | null) => (whoIsThere(open?.account) === 'another' ? null : open); // the new login may have opened it itself
+    setReportOpen(own); setEndOpen(own);
+  }
+  /** The buttons under a failure: the same once more, about the same booking, for the account that began it. */
+  const orAgain = (account: string | undefined, text: string, send: () => Promise<void>, notNow?: () => void) => [
+    { text: 'Not now', style: 'cancel' as const, onPress: notNow }, { text: 'Send it again', onPress: () => { if (!loginEnded(account)) void during(text, send); } },
+  ];
+  /** A form about a booking the person chose, as it was read last. */
+  const showChosen = (b: Named): Shown => ({ found: { ...(others().find((o) => o.booking.id === b.booking.id) ?? b), certain: true }, account: currentAccountKey(), chosen: true });
   const showNow = (): Shown => ({ found: bookingNow(), account: currentAccountKey() });
   const aboutShown = ({ found }: Shown) => (found ? `It is about ${describeSafetyBooking(found)}.` : 'We look up which booking it is about and ask you before anything is sent.');
   const chooseAnother = (c: Choosing) => { if (inFront.current) setChoosing(c); else chooseInDialogs(c); };
@@ -285,20 +332,21 @@ export default function BuddySafetyTools() {
   function sendAbout(shown: Shown, text: string, send: (found: Named) => Promise<void>): Promise<void> {
     return during(text, async () => {
       const known = shown.account === currentAccountKey() ? shown.found : undefined;
+      if (known && shown.chosen) { await send(known); return; }
       const found = known && sure(known) ? known : await requireBooking();
-      if (!found) return;
+      if (!found || whoIsThere(shown.account) === 'another') return;
       if (sure(found) && found.booking.id === known?.booking.id) { await send(found); return; }
-      askWhich('Is this the right booking?', found, ['No, send nothing', 'Yes, send it'], others(found), (which) => { void during(text, () => send(which)); });
+      askWhich('Is this the right booking?', found, ['No, send nothing', 'Yes, send it'], others(found), onlyFor(shown.account, (which) => { void during(text, () => send(which)); }));
     });
   }
 
-  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => { setReportAbout({ travelerId: found.booking.travelerId });
+  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async function send(found: Named): Promise<void> { setReportAbout({ ...found });
     const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason, details: detail || undefined }); if (loginEnded(account)) return; // nothing of this is told to another account
     if (res.ok) {
       setReportsSent((n) => n + 1);
       Alert.alert('Report submitted', `Thank you for reporting. Our safety team will review it. It is about ${describeSafetyBooking(found)}.`);
     } else {
-      Alert.alert(...changeNotice(res, 'Could not submit report', 'Please try again.', REPORT_AGAIN));
+      Alert.alert(...changeNotice(res, 'Could not submit report', 'Please try again.', REPORT_AGAIN), orAgain(account, 'Sending your report…', () => send(found)));
     }
   }); };
 
@@ -308,12 +356,12 @@ export default function BuddySafetyTools() {
       const { title, text, cancel } = whyNotEnded(found.booking.status);
       Alert.alert(title, `${sentence(describeSafetyBooking(found))} ${cancel ? 'You can cancel it on its page.' : text} ${DANGER}`, [
         { text: 'Not now', style: 'cancel' },
-        ...(others(found).some(hasBegun) ? [{ text: 'End another one', onPress: () => chooseAnother({ title: 'Which session do you want to end?', about: 'Nothing has been ended yet.', confirm: 'End this session', list: others(found).filter(hasBegun), go: (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); } }) }] : []),
+        ...(others(found).some(hasBegun) ? [{ text: 'End another one', onPress: () => chooseAnother({ title: 'Which session do you want to end?', about: 'Nothing has been ended yet.', confirm: 'End this session', list: others(found).filter(hasBegun), go: onlyFor(currentAccountKey(), (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); }) }) }] : []),
         { text: 'Open the booking', onPress: () => openBooking(found) },
       ]);
       return;
     }
-    setEndAbout({ travelerId: found.booking.travelerId });
+    setEndAbout({ ...found });
     const account = currentAccountKey(), res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason); if (loginEnded(account)) return;
     if (res.ok) {
       setEndsSent((n) => n + 1);
@@ -324,8 +372,8 @@ export default function BuddySafetyTools() {
       );
     } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined; if (loginEnded(account)) return; const { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
       Alert.alert(title, `${text} ${DANGER}`, [{ text: 'OK' }, ...(cancel ? [{ text: 'Open the booking', onPress: () => openBooking(found) }] : []), callForHelp]);
-    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Send it again', onPress: () => { void during('Ending the booking…', () => endNow(found, reason, detail)); } }]); } else {
-      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Rumazi did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
+    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), orAgain(account, 'Ending the booking…', () => endNow(found, reason, detail), leave)); } else {
+      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Rumazi did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`), orAgain(account, 'Ending the booking…', () => endNow(found, reason, detail)));
     }
   }
   const handleEndBooking = (reason: string, detail: string): Promise<void> => {
@@ -333,10 +381,11 @@ export default function BuddySafetyTools() {
     setEndOpen(null);
     return during('Ending the booking…', async () => {
       const known = shown.account === currentAccountKey() ? shown.found : undefined;
+      if (known && shown.chosen) { await endNow(known, reason, detail); return; }
       const found = known && sure(known) ? known : await requireBooking();
-      if (!found) return;
+      if (!found || whoIsThere(shown.account) === 'another') return;
       if (!hasBegun(found) || (sure(found) && found.booking.id === known?.booking.id)) { await endNow(found, reason, detail); return; }
-      askWhich('End this session?', found, ['No, do not end it', 'Yes, end it'], others(found).filter(hasBegun), (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); });
+      askWhich('End this session?', found, ['No, do not end it', 'Yes, end it'], others(found).filter(hasBegun), onlyFor(shown.account, (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); }));
     });
   };
 
@@ -568,23 +617,23 @@ export default function BuddySafetyTools() {
         </TravelCard>
       </ScrollView>
 
-      <ReasonSheet
+      <ReasonSheet key={`report ${writer}`}
         visible={reportOpen !== null}
         title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
         sub="Tell us what happened. This report is confidential and reviewed by our safety team."
         reasons={REPORT_REASONS}
-        confirmLabel="Submit report" sent={reportsSent} person={reportOpen?.found?.booking.travelerId} sentAbout={reportAbout}
+        confirmLabel="Submit report" sent={reportsSent} named={reportOpen?.found} sentAbout={reportAbout} onShow={(b) => setReportOpen(showChosen(b))}
         confirmVariant="secondary"
         onClose={() => setReportOpen(null)}
         onConfirm={handleReport}
       />
 
-      <ReasonSheet
+      <ReasonSheet key={`end ${writer}`}
         visible={endOpen !== null}
         title="End booking early" about={endOpen ? aboutShown(endOpen) : ''}
         sub="Please tell us why you're ending this booking. No penalties apply for safety reasons."
         reasons={END_REASONS}
-        confirmLabel="End booking now" sent={endsSent} person={endOpen?.found?.booking.travelerId} sentAbout={endAbout}
+        confirmLabel="End booking now" sent={endsSent} named={endOpen?.found} sentAbout={endAbout} onShow={(b) => setEndOpen(showChosen(b))}
         confirmVariant="secondary"
         onClose={() => setEndOpen(null)}
         onConfirm={handleEndBooking}
@@ -660,6 +709,8 @@ const modal = StyleSheet.create({
   title: { ...t.heading, color: color.ink },
   about: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
   sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
+  aside: { minHeight: 44, justifyContent: 'center', marginBottom: space.md },
+  asideText: { ...t.bodyStrong, color: color.signal },
   option: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
     paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze,

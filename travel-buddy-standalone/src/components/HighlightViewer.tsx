@@ -156,7 +156,7 @@ export function HighlightViewer({
   const webVideoRef = useRef<any>(null);
   // goNextRef lets the stable handleVideoStatus callback call the latest goNext
   const goNextRef = useRef<() => void>(() => {});
-  const endedRef = useRef(false);
+  const endedRef = useRef(false), leftRef = useRef(false); // `leftRef`: a reply was sent, and that closes the viewer
 
   const current = localHighlights[index];
   const replyOpen = replyTo !== null && replyTo === current?.id;
@@ -225,7 +225,7 @@ export function HighlightViewer({
   // the latest version without a stale closure. A video whose end arrives just
   // after something was opened above it goes on once that is closed again.
   goNextRef.current = stays ? () => { endedRef.current = true; } : goNext;
-  useEffect(() => { endedRef.current = false; }, [visible, index]);
+  useEffect(() => { endedRef.current = false; leftRef.current = false; }, [visible, index]);
   useEffect(() => {
     if (stays || !endedRef.current) return;
     endedRef.current = false;
@@ -345,6 +345,7 @@ export function HighlightViewer({
   }
 
   function goNext() {
+    if (leftRef.current) return;
     if (index < localHighlights.length - 1) {
       const next = index + 1;
       setIndex(next);
@@ -452,7 +453,7 @@ export function HighlightViewer({
       const r = await sendHighlightReply(current.id, current.ownerId, replyText.trim());
       if (r.state === 'sent') {
         setReplyTo(null);
-        setReplyText(''); endedRef.current = false; // it closes here, and not a second time for a video that has ended
+        setReplyText(''); endedRef.current = false; leftRef.current = true; // it closes here, and not a second time for a video that has ended or runs on
         // BUG CC/CD fix: defer navigation until after the sheet close animation.
         share.afterSheet(() => closeThenNavigate(onClose, `/messages/${r.threadId}`));
       } else if (r.state !== 'ended') {

@@ -774,4 +774,322 @@ describe('words that could not be sent', () => {
     await pass(2 * 60_000);
     expect(await opened(label, 'Ben')).toEqual(['Ben shouted at me', true]);
   });
+
+  const tessAndBen = () => [running('tess', 'Tess', 20), running('ben', 'Ben', 60)];
+  /** Written in the form that names Tess, sent about Ben, and refused. */
+  const refusedAboutBen = async (label: string, confirm: string, words = 'Ben hit me') => {
+    await write(label, confirm, words);
+    await answer('Choose another one');
+    await fireEvent.press(screen.getByText(/^Your session with Ben/));
+    await act(async () => { fireEvent.press(screen.getByText(yes[label as keyof typeof yes])); await jest.advanceTimersByTimeAsync(1500); });
+  };
+  /** Keeps what is sent, besides what the server above does. */
+  const listen = () => {
+    const before = global.fetch, sent: string[] = [];
+    global.fetch = ((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { const body = JSON.parse(String(init.body)); sent.push(`${/bookings\/([^/]+)\//.exec(url)![1]}: ${body.details ?? body.reason}`); }
+      return before(url as never, init);
+    }) as never;
+    return sent;
+  };
+  const buttons = () => alerts().at(-1)![2].map((b) => b.text);
+
+  it.each(sheets)('%s: "Send it again" sends the same words about the same booking, as often as it is refused', async (label, confirm) => {
+    server(tessAndBen());
+    const sent = listen();
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await refusedAboutBen(label, confirm);
+    expect(buttons()).toEqual(['Not now', 'Send it again']);
+    await answer('Send it again');
+    expect(buttons()).toEqual(['Not now', 'Send it again']);
+    const refusing = global.fetch;
+    global.fetch = ((url: string, init?: RequestInit) => { void refusing(url as never, init); return Promise.resolve({ ok: true, status: 200, json: async () => (init?.method === 'POST' ? { ok: true } : { requests: tessAndBen() }) }); }) as never;
+    await answer('Send it again');
+    expect(alerts().at(-1)![0]).toBe(label === 'Report traveller' ? 'Report submitted' : 'Booking ended early');
+    expect(sent).toEqual(Array(3).fill(expect.stringMatching(/^ben: .*Ben hit me$/)));
+    expect(await opened(label, 'Tess')).toEqual(['', false]);
+    expect(screen.queryByText(/is still here/)).toBeNull(); // they were sent
+  });
+
+  it.each(sheets)('%s: "Send it again" sends nothing for another account, which does not find the words either', async (label, confirm) => {
+    setDiscoveryViewerFromSession('me');
+    try {
+      const api = server(tessAndBen());
+      await render(<BuddySafetyTools />);
+      await pass(0);
+      await refusedAboutBen(label, confirm);
+      await opened(label, 'Tess');
+      expect(screen.getByText(/is still here/)).toBeTruthy();
+      await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+      await answer('Send it again');
+      expect(api.posts).toEqual(['ben']);
+      await pass(2 * 60_000);
+      await fireEvent.press(screen.getByLabelText(label));
+      expect([details().props.value, screen.queryByText(/is still here/)]).toEqual(['', null]);
+    } finally { setDiscoveryViewerFromSession(null); }
+  });
+
+  it.each(sheets)('%s: after "Not now" the form about another traveller leads to the words, and they go out about their own booking without a question', async (label, confirm) => {
+    server(tessAndBen());
+    const sent = listen();
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await refusedAboutBen(label, confirm);
+    expect(await opened(label, 'Tess')).toEqual(['', false]);
+    await fireEvent.changeText(details(), 'Tess was late');
+    await fireEvent.press(screen.getByText(/^What you wrote about the booking with Ben on .* is still here/));
+    expect(screen.getByText(/It is about your session with Ben/)).toBeTruthy();
+    expect(details().props.value).toBe('Ben hit me');
+    const told = alerts().length;
+    await act(async () => { fireEvent.press(screen.getByText(confirm)); await jest.advanceTimersByTimeAsync(1500); });
+    expect(alerts().slice(told).map(([title]) => title)).not.toContain('Is this the right booking?');
+    expect(sent).toEqual(Array(2).fill(expect.stringMatching(/^ben: .*Ben hit me$/)));
+    expect((await opened(label, 'Tess'))[0]).toBe('Tess was late'); // what was begun about Tess is not lost by looking
+  });
+
+  it.each(sheets)('%s: they come back when their traveller is named again after another one', async (label, confirm) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'Tess shouted at me');
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual(['', false]);
+    const told = alerts().length;
+    await fireEvent.press(screen.getByLabelText('Close'));
+    expect(alerts().slice(told)).toEqual([]);
+    api.list = [running('tess', 'Tess', 60)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Tess')).toEqual(['Tess shouted at me', true]);
+  });
+
+  it.each(sheets.flatMap(([label, confirm]) => [[label, confirm, 'emptied first', ['', 'Ben hit me']], [label, confirm, 'written over', ['B', 'Ben hit me']]] as const))('%s, "%s": old words %s while nobody is named are about nobody', async (label, confirm, _how, typed) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'Tess shouted at me');
+    api.list = null;
+    await pass(30 * 60_000);
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(details().props.value).toBe('Tess shouted at me');
+    for (const words of typed) await fireEvent.changeText(details(), words);
+    expect(checked()).toEqual([]); // the reason was about Tess too
+    await fireEvent.press(screen.getAllByRole('radio')[1]!);
+    await act(async () => { fireEvent.press(screen.getByText(confirm)); await jest.advanceTimersByTimeAsync(20_000); });
+    expect([api.posts, alerts().at(-1)![0]]).toEqual([['tess'], 'Could not load your booking']);
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual(['Ben hit me', true]);
+  });
+
+  it.each(sheets)('%s: two texts about one traveller that were not sent are both there', async (label, confirm) => {
+    server(tessAndBen());
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await refusedAboutBen(label, confirm, 'Ben hit me');
+    await refusedAboutBen(label, confirm, 'Ben took my phone');
+    await opened(label, 'Tess');
+    await fireEvent.press(screen.getAllByText(/^What you wrote about the booking with Ben/)[0]!);
+    expect(details().props.value).toBe('Ben hit me\nBen took my phone');
+    expect(screen.queryByText(/is still here/)).toBeNull();
+  });
+
+  it.each(sheets)('%s: with two bookings of one traveller they stay with the booking they were sent about', async (label, confirm) => {
+    const of = (id: string, minutes: number) => ({ ...running(id, 'Tess', minutes), travelerId: 't' });
+    const api = server([of('first', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'Tess shouted at me');
+    api.list = [of('second', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Tess')).toEqual(['', false]);
+    await fireEvent.press(screen.getByText(/^What you wrote about the booking with Tess/));
+    expect(details().props.value).toBe('Tess shouted at me');
+    await act(async () => { fireEvent.press(screen.getByText(confirm)); await jest.advanceTimersByTimeAsync(1500); });
+    expect(api.posts).toEqual(['first', 'first']);
+  });
+
+  /** Which reasons are chosen, by their place in the list. */
+  const checked = () => screen.getAllByRole('radio').flatMap((r, i) => (r.props.accessibilityState?.checked || r.props['aria-checked'] ? [i] : []));
+  const submit = (confirm: string, ms = 20_000) => act(async () => { fireEvent.press(screen.getByText(confirm)); await jest.advanceTimersByTimeAsync(ms); });
+
+  it.each(sheets)('%s: words added to a refused report that held only a reason are about the same traveller', async (label, confirm) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await fireEvent.press(screen.getByLabelText(label));
+    await fireEvent.press(screen.getAllByRole('radio')[2]!);
+    await submit(confirm, 1500);
+    api.list = null;
+    await pass(30 * 60_000);
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(checked()).toEqual([2]);
+    for (const words of ['T', 'Tess', 'Tess grabbed my arm']) await fireEvent.changeText(details(), words);
+    await submit(confirm);
+    expect([api.posts, alerts().at(-1)![0]]).toEqual([['tess'], 'Could not load your booking']);
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual(['', false]);
+    await fireEvent.press(screen.getByText(/^What you wrote about the booking with Tess on .* is still here/));
+    expect([details().props.value, checked()]).toEqual(['Tess grabbed my arm', [2]]);
+    await submit(confirm, 1500);
+    expect(api.posts).toEqual(['tess', 'tess']);
+  });
+
+  it.each(sheets.flatMap(([label, confirm]) => [
+    [label, confirm, 'a wrong letter is removed', ['R', '', 'T', 'Tess grabbed my arm']],
+    [label, confirm, 'the phone corrects the first word', ['s', 'sj', 'sje', 'She ', 'Tess grabbed my arm']],
+    [label, confirm, 'everything is typed once more', ['He took it', 'T', 'Tess grabbed my arm']],
+  ] as const))('%s, "%s": a refused report that held only a reason keeps it and its traveller when %s', async (label, confirm, _how, typed) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await fireEvent.press(screen.getByLabelText(label));
+    await fireEvent.press(screen.getAllByRole('radio')[2]!);
+    await submit(confirm, 1500);
+    api.list = null;
+    await pass(30 * 60_000);
+    for (let time = 0; time < 2; time += 1) { // the second time the words are there that could not be sent the first time
+      await fireEvent.press(screen.getByLabelText(label));
+      for (const words of typed) {
+        await fireEvent.changeText(details(), words);
+        expect([words, checked()]).toEqual([words, [2]]);
+      }
+      await submit(confirm);
+      expect([api.posts, alerts().at(-1)![0]]).toEqual([['tess'], 'Could not load your booking']);
+    }
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual(['', false]);
+    await fireEvent.press(screen.getByText(/^What you wrote about the booking with Tess on .* is still here/));
+    expect([details().props.value, checked()]).toEqual(['Tess grabbed my arm', [2]]);
+    await submit(confirm, 1500);
+    expect(api.posts).toEqual(['tess', 'tess']);
+  });
+
+  it.each(sheets)('%s: words that were not sent because the person said no are about nobody once they are replaced', async (label, confirm) => {
+    const api = server(tessAndBen());
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'Tess shouted at me');
+    expect(buttons()).toContain(label === 'Report traveller' ? 'No, send nothing' : 'No, do not end it'); // it only closes the question
+    api.list = null;
+    await pass(30 * 60_000);
+    await fireEvent.press(screen.getByLabelText(label));
+    expect([details().props.value, checked()]).toEqual(['Tess shouted at me', [0]]);
+    for (const words of ['B', 'Ben hit me']) await fireEvent.changeText(details(), words);
+    expect([api.posts, checked()]).toEqual([[], []]);
+  });
+
+  it.each(sheets.flatMap(([label, confirm]) => [[label, confirm, 'He stole my phone', ['H', 'He', 'He stole my phone']], [label, confirm, 'Everything was taken', ['E', 'Everything was taken']]] as const))('%s, "%s": "%s" typed over the old words is about nobody yet, also when it begins or ends with the same letter', async (label, confirm, words, typed) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'He shouted at me');
+    api.list = null;
+    await pass(30 * 60_000);
+    await fireEvent.press(screen.getByLabelText(label));
+    await fireEvent.press(screen.getAllByRole('radio')[3]!);
+    for (const text of typed) await fireEvent.changeText(details(), text);
+    expect(checked()).toEqual([3]); // chosen just now, so it goes with the new words
+    await submit(confirm);
+    expect(alerts().at(-1)![0]).toBe('Could not load your booking');
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual([words, true]);
+    expect([checked(), screen.queryAllByText(/is still here/).length]).toEqual([[3], 0]);
+  });
+
+  it.each(sheets)('%s: old words that are only shortened stay about their traveller', async (label, confirm) => {
+    const api = server([running('tess', 'Tess', 60)]);
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    await write(label, confirm, 'He hit');
+    api.list = null;
+    await pass(30 * 60_000);
+    await fireEvent.press(screen.getByLabelText(label));
+    for (const text of ['He ', 'He', 'H', 'He', 'He ran']) await fireEvent.changeText(details(), text);
+    await submit(confirm);
+    api.list = [running('ben', 'Ben', 5)];
+    await pass(2 * 60_000);
+    expect(await opened(label, 'Ben')).toEqual(['', false]);
+    expect(screen.getByText(/^What you wrote about the booking with Tess/)).toBeTruthy();
+  });
+
+  it.each(sheets.flatMap(([label, confirm]) => [[label, confirm, ''], [label, confirm, 'first']] as const))('%s, "%s": of two unsent reports about one traveller with different reasons, the first with "%s", both reasons are kept and sent', async (label, confirm, first) => {
+    server(tessAndBen());
+    const before = global.fetch, sent: string[] = [];
+    global.fetch = ((url: string, init?: RequestInit) => { if (init?.method === 'POST') sent.push(String(init.body)); return before(url as never, init); }) as never;
+    await render(<BuddySafetyTools />);
+    await pass(0);
+    const names: string[] = [];
+    for (const [place, words] of [[2, first], [1, 'second']] as const) {
+      await fireEvent.press(screen.getByLabelText(label));
+      const radio = screen.getAllByRole('radio')[place]!;
+      names.push(place === 2 ? (label === 'Report traveller' ? 'Brought unapproved extra guests' : 'Traveller requested inappropriate services') : (label === 'Report traveller' ? 'Requested adult or romantic services' : 'Traveller is being disrespectful'));
+      await fireEvent.press(radio);
+      if (words) await fireEvent.changeText(details(), words);
+      await submit(confirm, 1500);
+      await answer('Choose another one');
+      await fireEvent.press(screen.getByText(/^Your session with Ben/));
+      await submit(yes[label], 1500);
+    }
+    await opened(label, 'Tess');
+    await fireEvent.press(screen.getAllByText(/^What you wrote about the booking with Ben/)[0]!);
+    expect([details().props.value, checked()]).toEqual([`${names[0]}${first && `: ${first}`}\nsecond`, [1]]);
+    expect(screen.queryByText(/is still here/)).toBeNull();
+    await submit(confirm, 1500);
+    for (const said of [...names, first, 'second']) expect(sent.at(-1)).toContain(said);
+  });
+
+  describe('when another account signs in while the page stays open', () => {
+    beforeEach(() => setDiscoveryViewerFromSession('me'));
+    afterEach(() => setDiscoveryViewerFromSession(null));
+
+    it.each(sheets)('%s: it does not read whom the first one wrote about, and its own reason stays in its own form', async (label, confirm) => {
+      const api = server([running('ben', 'Ben', 60)]);
+      await render(<BuddySafetyTools />);
+      await pass(0);
+      await write(label, confirm, 'Ben hit me');
+      api.list = null;
+      await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+      await fireEvent.press(screen.getByLabelText(label));
+      expect([details().props.value, checked()]).toEqual(['', []]);
+      await fireEvent.press(screen.getAllByRole('radio')[1]!);
+      await submit(confirm);
+      expect(alerts().at(-1)![0]).toBe('Could not load your booking');
+      api.list = [running('zoe', 'Zoe', 5)];
+      await pass(2 * 60_000);
+      await opened(label, 'Zoe');
+      expect([details().props.value, checked(), screen.queryAllByText(/Ben/).length]).toEqual(['', [1], 0]);
+    });
+
+    it.each(sheets)('%s: a form that was open is closed', async (label) => {
+      server([running('ben', 'Ben', 60)]);
+      await render(<BuddySafetyTools />);
+      await pass(0);
+      await opened(label, 'Ben');
+      await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+      await pass(2 * 60_000);
+      expect(screen.queryByText(/It is about your session with Ben/)).toBeNull();
+    });
+
+    it.each(sheets)('%s: a question about the booking that the first one left open sends nothing', async (label, confirm) => {
+      const api = server(null);
+      await render(<BuddySafetyTools />);
+      await pass(0);
+      await fireEvent.press(screen.getByLabelText(label));
+      api.list = [running('ben', 'Ben', 60)];
+      await write(label, confirm, 'Ben hit me');
+      expect(alerts().at(-1)![2].map((b) => b.text)).toContain(yes[label]);
+      api.list = [running('zoe', 'Zoe', 5)];
+      await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+      await answer(yes[label]);
+      expect(api.posts).toEqual([]);
+      await pass(2 * 60_000);
+      expect(await opened(label, 'Zoe')).toEqual(['', false]);
+      expect(screen.queryByText(/Ben/)).toBeNull();
+    });
+  });
 });
